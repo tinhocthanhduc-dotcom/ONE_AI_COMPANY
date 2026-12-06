@@ -11,14 +11,18 @@ from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
 
+import audit
+from approvals import OUTBOUND_CHANNELS, create_approval, current_policy, is_valid
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 from task_states import TRANSITIONS
 from tenant import TenantContext, tenant_transaction
@@ -86,14 +90,40 @@ def digest(value):
     return hashlib.sha256(value.encode("utf-8")).digest()
 
 
+def audit_denial(request, session, reason):
+    """Record a 403 in its own transaction; any business transaction has already rolled back."""
+    logger.info("authorization_denied")
+    # Route template, never the raw path: path segments can carry user-supplied secrets.
+    with tenant_transaction(engine(), TenantContext(session["organization_id"])) as c:
+        audit.record(c, session["organization_id"], "authz.denied", actor_id=session["user_id"],
+                     request=request, metadata={"method": request.method, "route": getattr(request.state, "route", None), "reason": reason})
+
+
+def deny(request, session, reason):
+    audit_denial(request, session, reason)
+    return JSONResponse({"detail": "Forbidden"}, status_code=403)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    # 403s raised inside endpoints (self-approval, membership rules, org switch) are audited
+    # here, after the endpoint's tenant transaction has rolled back.
+    session = getattr(request.state, "session", None)
+    if exc.status_code == 403 and session is not None:
+        audit_denial(request, session, str(exc.detail)[:100])
+    return await http_exception_handler(request, exc)
+
+
 @app.middleware("http")
 async def security(request: Request, call_next):
     request.state.request_id = str(uuid4())
     endpoint = None
+    request.state.route = None
     for route in app.router.routes:
         match, _ = route.matches(request.scope)
         if match == Match.FULL:
             endpoint = getattr(route, "endpoint", None)
+            request.state.route = getattr(route, "path", None)
             break
     required = getattr(endpoint, "required_role", None)
     if required is None:
@@ -116,11 +146,9 @@ async def security(request: Request, call_next):
         if not allowed(("session", str(session["session_id"])), 120):
             return JSONResponse({"detail": "Too many requests"}, status_code=429)
         if not session["membership_active"] or session["role"] not in ROLES or ROLES[session["role"]] < ROLES[required]:
-            logger.info("authorization_denied")
-            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+            return deny(request, session, "role")
         if session["organization_status"] == "suspended" and request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/auth/logout", "/auth/switch-org"):
-            logger.info("authorization_denied")
-            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+            return deny(request, session, "organization_suspended")
         request.state.session = session
         with engine().begin() as c:
             c.execute(text("UPDATE sessions SET last_seen_at=now() WHERE id=:id"), {"id": session["session_id"]})
@@ -214,13 +242,19 @@ def login(data: Login, request: Request, response: Response):
         valid = False
     if row is None or not valid:
         logger.info("login_failed")
+        if row is not None:
+            with tenant_transaction(engine(), TenantContext(row["organization_id"])) as c:
+                audit.record(c, row["organization_id"], "auth.login_failed", actor_id=row["user_id"],
+                             target_type="user", target_id=row["user_id"], request=request)
         raise HTTPException(401, "Invalid credentials")
     token = secrets.token_urlsafe(32)
     duration = int(os.environ.get("SESSION_HOURS", "12"))
     if not 1 <= duration <= 168:
         raise ValueError("invalid SESSION_HOURS")
-    with engine().begin() as c:
+    with tenant_transaction(engine(), TenantContext(row["organization_id"])) as c:
         c.execute(text("INSERT INTO sessions(id,user_id,active_organization_id,token_hash,expires_at) VALUES (:id,:user,:org,:hash,now()+(:hours * interval '1 hour'))"), {"id": uuid4(), "user": row["user_id"], "org": row["organization_id"], "hash": digest(token), "hours": duration})
+        audit.record(c, row["organization_id"], "auth.login", actor_id=row["user_id"],
+                     target_type="user", target_id=row["user_id"], request=request)
     response.set_cookie("one_session", token, httponly=True, secure=True, samesite="lax", max_age=duration * 3600)
     logger.info("login_success")
     return {"status": "ok"}
@@ -229,8 +263,10 @@ def login(data: Login, request: Request, response: Response):
 @app.post("/auth/logout")
 @access("viewer")
 def logout(request: Request, response: Response):
-    with engine().begin() as c:
-        c.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id"), {"id": request.state.session["session_id"]})
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        c.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id"), {"id": s["session_id"]})
+        audit.record(c, s["organization_id"], "auth.logout", actor_id=s["user_id"], request=request)
     response.delete_cookie("one_session", secure=True, httponly=True, samesite="lax")
     return {"status": "ok"}
 
@@ -244,6 +280,8 @@ def switch_org(data: Switch, request: Request):
         if not member:
             raise HTTPException(403, "Forbidden")
         c.execute(text("UPDATE sessions SET active_organization_id=:org WHERE id=:id"), {"org": data.organization_id, "id": s["session_id"]})
+        audit.record(c, data.organization_id, "auth.switch_org", actor_id=s["user_id"], request=request,
+                     metadata={"from_organization_id": str(s["organization_id"])})
     return {"status": "ok"}
 
 
@@ -268,6 +306,8 @@ def create_unit(data: Unit, request: Request):
     unit = uuid4()
     with tenant_transaction(engine(), TenantContext(org)) as c:
         c.execute(text("INSERT INTO business_units(id, organization_id, name, status) VALUES (:id,:org,:name,'active')"), {"id": unit, "org": org, "name": data.name})
+        audit.record(c, org, "business_unit.create", actor_id=request.state.session["user_id"],
+                     target_type="business_unit", target_id=unit, request=request)
     return {"id": str(unit), "name": data.name, "status": "active"}
 
 
@@ -298,6 +338,9 @@ def update_membership(membership_id: UUID, data: MembershipUpdate, request: Requ
         if target["user_id"] == s["user_id"] and role != target["role"]:
             raise HTTPException(403, "Forbidden")
         c.execute(text("UPDATE memberships SET role=:role,status=:status,updated_at=now() WHERE id=:id"), {"role": role, "status": status, "id": membership_id})
+        audit.record(c, org, "membership.update", actor_id=s["user_id"], target_type="membership",
+                     target_id=membership_id, request=request,
+                     metadata={"role": [target["role"], role], "status": [target["status"], status]})
     logger.info("membership_changed")
     return {"id": str(membership_id), "role": role, "status": status}
 
@@ -362,6 +405,8 @@ def create_task(data: TaskCreate, request: Request, response: Response,
             response.status_code = 200
         else:
             response.status_code = 201
+            audit.record(c, s["organization_id"], "task.create", actor_id=s["user_id"],
+                         target_type="task", target_id=row["id"], request=request)
         return task_view(row)
 
 
@@ -401,6 +446,9 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
               {"id": uuid4(), "org": request.state.session["organization_id"], "task": task_id, "worker": request.state.session["user_id"]})
         if old == "running":
             c.execute(text("UPDATE task_runs SET status=:status,finished_at=now() WHERE task_id=:id AND status='running'"), {"status": "failed" if data.to in ("failed", "blocked") else "done", "id": task_id})
+        audit.record(c, request.state.session["organization_id"], "task.transition",
+                     actor_id=request.state.session["user_id"], target_type="task", target_id=task_id,
+                     request=request, metadata={"from": old, "to": data.to})
     task_log(request, task_id, old, data.to)
     return task_view(row)
 
@@ -418,8 +466,150 @@ def claim_task(task_id: UUID, request: Request):
         c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
           SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'running' FROM task_runs WHERE task_id=:task"""),
           {"id": uuid4(), "org": s["organization_id"], "task": task_id, "worker": s["user_id"]})
+        audit.record(c, s["organization_id"], "task.claim", actor_id=s["user_id"], target_type="task",
+                     target_id=task_id, request=request, metadata={"from": "ready", "to": "running"})
     task_log(request, task_id, "ready", "running")
     return task_view(row)
+
+
+class PolicyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: dict[str, Any]
+
+
+class ApprovalCreate(BaseModel):
+    # requested_by is never accepted from the client (NC-005-08).
+    model_config = ConfigDict(extra="forbid")
+    task_id: UUID
+    action_type: str = Field(min_length=1, max_length=100, pattern=r"^[a-z][a-z0-9_.]*$")
+    action_payload: dict[str, Any]
+    ttl_hours: int = Field(default=72, ge=1, le=720)
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str = Field(pattern=r"^(approved|rejected)$")
+
+
+class ApprovalCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action_type: str = Field(min_length=1, max_length=100)
+    action_payload: dict[str, Any]
+
+
+def json_size_ok(value, limit=32768):
+    try:
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode()) <= limit
+    except (TypeError, ValueError):
+        return False
+
+
+@app.post("/org/policy-versions", status_code=201)
+@access("owner")
+def create_policy_version(data: PolicyCreate, request: Request):
+    if not json_size_ok(data.document):
+        raise HTTPException(413, "Policy too large")
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('policy:' || :org, 0))"), {"org": str(s["organization_id"])})
+        row = c.execute(text("""INSERT INTO policy_versions(id,organization_id,version,document,created_by)
+          SELECT :id,:org,coalesce(max(version),0)+1,CAST(:doc AS jsonb),:user FROM policy_versions RETURNING id,version,created_at"""),
+          {"id": uuid4(), "org": s["organization_id"], "doc": json.dumps(data.document, ensure_ascii=False), "user": s["user_id"]}).mappings().one()
+        audit.record(c, s["organization_id"], "policy.create", actor_id=s["user_id"], target_type="policy_version",
+                     target_id=row["id"], request=request, metadata={"version": row["version"]})
+    return dict(row)
+
+
+@app.get("/org/policy-versions/current")
+@access("viewer")
+def get_current_policy(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        row = c.execute(text("SELECT id,version,document,created_by,created_at FROM policy_versions ORDER BY version DESC LIMIT 1")).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    return dict(row)
+
+
+@app.post("/org/approvals", status_code=201)
+@access("operator")
+def request_approval(data: ApprovalCreate, request: Request):
+    if not json_size_ok(data.action_payload):
+        raise HTTPException(413, "Payload too large")
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": data.task_id}):
+            raise HTTPException(404, "Not found")
+        row = create_approval(c, s["organization_id"], data.task_id, data.action_type, data.action_payload,
+                              requested_by_type="user", requested_by=s["user_id"], ttl_hours=data.ttl_hours)
+        if row is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, s["organization_id"], "approval.request", actor_id=s["user_id"], target_type="approval",
+                     target_id=row["id"], request=request, metadata={"action_type": data.action_type})
+    return dict(row)
+
+
+@app.get("/org/approvals")
+@access("viewer")
+def list_approvals(request: Request, status: str | None = None, limit: int = 50, offset: int = 0):
+    if not 1 <= limit <= 100 or offset < 0 or status not in (None, "pending", "approved", "rejected"):
+        raise HTTPException(422, "Invalid filter")
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return [dict(r) for r in c.execute(text("SELECT * FROM approvals WHERE (CAST(:status AS text) IS NULL OR status=:status) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"status": status, "limit": limit, "offset": offset}).mappings()]
+
+
+@app.get("/org/approvals/{approval_id}")
+@access("viewer")
+def get_approval(approval_id: UUID, request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        row = c.execute(text("SELECT * FROM approvals WHERE id=:id"), {"id": approval_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    return dict(row)
+
+
+@app.post("/org/approvals/{approval_id}/decide")
+@access("admin")
+def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("SELECT * FROM approvals WHERE id=:id FOR UPDATE"), {"id": approval_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        if row["requested_by"] == s["user_id"]:
+            raise HTTPException(403, "Cannot decide own request")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Already decided")
+        policy = current_policy(c)
+        expired = c.scalar(text("SELECT :expires <= now()"), {"expires": row["expires_at"]})
+        if expired or policy is None or policy["id"] != row["policy_version_id"]:
+            raise HTTPException(409, "Approval is stale")
+        row = c.execute(text("UPDATE approvals SET status=:d,decision=:d,decided_by=:user,decided_at=now() WHERE id=:id RETURNING *"),
+                        {"d": data.decision, "user": s["user_id"], "id": approval_id}).mappings().one()
+        if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
+            c.execute(text("INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:id,:org,:approval,:key,:channel)"),
+                      {"id": uuid4(), "org": s["organization_id"], "approval": approval_id, "key": uuid4(), "channel": OUTBOUND_CHANNELS[row["action_type"]]})
+        audit.record(c, s["organization_id"], "approval.decide", actor_id=s["user_id"], target_type="approval",
+                     target_id=approval_id, request=request, metadata={"decision": data.decision})
+    return dict(row)
+
+
+@app.post("/org/approvals/{approval_id}/check")
+@access("operator")
+def check_approval_endpoint(approval_id: UUID, data: ApprovalCheck, request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        row = c.execute(text("SELECT * FROM approvals WHERE id=:id"), {"id": approval_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        return {"valid": is_valid(c, row, data.action_type, data.action_payload)}
+
+
+@app.get("/org/audit-events")
+@access("admin")
+def list_audit_events(request: Request, limit: int = 50, offset: int = 0):
+    if not 1 <= limit <= 200 or offset < 0:
+        raise HTTPException(422, "Invalid filter")
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return [dict(r) for r in c.execute(text("SELECT id,actor_type,actor_id,action,target_type,target_id,request_id,metadata,created_at FROM audit_events ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset"), {"limit": limit, "offset": offset}).mappings()]
 
 
 # Outermost: applied after all routes and the security middleware are registered.
