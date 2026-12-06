@@ -97,4 +97,4 @@ Admin trở lên có thể `GET /org/budgets`. Các hàm reserve/reconcile là n
 
 Compose khởi động service `worker` nội bộ, không mở cổng. Worker mặc định chỉ chạy recovery; handler giả được bật có chủ đích bằng `WORKER_FAKE_HANDLER=1`, chỉ dùng với dữ liệu thử. Cấu hình `WORKER_POLL_SECONDS` (mặc định 5), `WORKER_LEASE_SECONDS` (mặc định 300) và `RUN_TIMEOUT` (mặc định 1800 giây, tối đa 1800). Handler giả hoàn thành task mà không gọi model; không dùng với dữ liệu thật.
 
-Heartbeat và kết quả chỉ hợp lệ khi lease/deadline còn hạn. Recovery chặn kết quả đến muộn và ghi audit; worker dừng tiến trình handler giả khi timeout hoặc mất lease. Outbound worker được xử lý trong PR 2. Worker hiện dùng chung role DB `one_app`, chưa phải ranh giới cách ly riêng.
+Run do người claim qua API có lease bằng deadline 30 phút; service worker dùng lease 5 phút mặc định và heartbeat. Heartbeat và kết quả chỉ hợp lệ khi lease/deadline còn hạn. Recovery chặn kết quả đến muộn và ghi audit; worker dừng tiến trình handler giả khi timeout hoặc mất lease. Outbound worker được xử lý trong PR 2. Worker hiện dùng chung role DB `one_app`, chưa phải ranh giới cách ly riêng.

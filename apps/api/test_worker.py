@@ -50,6 +50,9 @@ def test_nc_007_01_recover_expired_lease(wctx):
     ctx = wctx
     run = call(ctx, claim, uuid4())
     assert run["attempt"] == 1
+    assert run["worker_kind"] == "service"
+    assert (run["lease_expires_at"] - run["started_at"]).total_seconds() == 300
+    assert (run["deadline_at"] - run["started_at"]).total_seconds() == 1800
     expire(ctx, run)
     assert call(ctx, recover) == 1 and state(ctx) == "ready"
     next_run = call(ctx, claim, uuid4())

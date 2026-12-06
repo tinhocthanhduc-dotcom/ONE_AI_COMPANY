@@ -450,8 +450,8 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
                 raise HTTPException(409, "Retry limit reached")
         row = c.execute(text("UPDATE tasks SET state=:state,version=version+1,updated_at=now() WHERE id=:id RETURNING *"), {"state": data.to, "id": task_id}).mappings().one()
         if old == "ready" and data.to == "running":
-            c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
-              SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'running' FROM task_runs WHERE task_id=:task"""),
+            c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,lease_expires_at,deadline_at)
+              SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
               {"id": uuid4(), "org": request.state.session["organization_id"], "task": task_id, "worker": request.state.session["user_id"]})
         if old == "running":
             c.execute(text("UPDATE task_runs SET status=:status,finished_at=now() WHERE task_id=:id AND status='running'"), {"status": "failed" if data.to in ("failed", "blocked") else "done", "id": task_id})
@@ -472,8 +472,8 @@ def claim_task(task_id: UUID, request: Request):
             if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": task_id}):
                 raise HTTPException(404, "Not found")
             raise HTTPException(409, "Task not ready")
-        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
-          SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'running' FROM task_runs WHERE task_id=:task"""),
+        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,lease_expires_at,deadline_at)
+          SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
           {"id": uuid4(), "org": s["organization_id"], "task": task_id, "worker": s["user_id"]})
         audit.record(c, s["organization_id"], "task.claim", actor_id=s["user_id"], target_type="task",
                      target_id=task_id, request=request, metadata={"from": "ready", "to": "running"})

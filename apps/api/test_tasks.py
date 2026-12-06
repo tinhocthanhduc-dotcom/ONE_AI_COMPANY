@@ -238,3 +238,45 @@ def test_blocked_run_and_request_id(task_context, caplog, monkeypatch):
     assert logged["request_id"] == response.headers["X-Request-ID"]
     with task_context["admin"].connect() as c:
         assert c.scalar(text("SELECT status FROM task_runs WHERE task_id=:id"), {"id": UUID(task["id"])}) == "failed"
+
+
+@pytest.mark.parametrize("method", ["claim", "transition"])
+@pytest.mark.parametrize("elapsed_minutes", [6, 31])
+def test_user_claim_lease_covers_deadline(task_context, method, elapsed_minutes):
+    from main import engine
+    from worker import recover
+
+    ctx = task_context
+    client = sign_in(ctx)
+    task = create(client).json()
+    url = f"/org/tasks/{task['id']}"
+    assert client.post(url + "/transition", json={"to": "ready", "expected_version": 1}).status_code == 200
+    if method == "claim":
+        result = client.post(url + "/claim")
+    else:
+        result = client.post(url + "/transition", json={"to": "running", "expected_version": 2})
+    assert result.status_code == 200
+    with ctx["admin"].begin() as c:
+        run = c.execute(text("SELECT id,worker_kind,started_at,lease_expires_at,deadline_at FROM task_runs WHERE task_id=:id"), {"id": task["id"]}).mappings().one()
+        assert run["worker_kind"] == "user"
+        assert run["lease_expires_at"] == run["deadline_at"]
+        assert (run["deadline_at"] - run["started_at"]).total_seconds() == 1800
+        # Only the isolated test administrator moves time; the production guards stay enabled.
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("""UPDATE task_runs SET started_at=now()-(:minutes * interval '1 minute'),
+          lease_expires_at=now()-(:minutes * interval '1 minute')+interval '30 minutes',
+          deadline_at=now()-(:minutes * interval '1 minute')+interval '30 minutes' WHERE id=:id"""),
+          {"id": run["id"], "minutes": elapsed_minutes})
+    if elapsed_minutes == 6:
+        with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+            assert recover(c) == 0
+    done = client.post(url + "/transition", json={"to": "done", "expected_version": 3})
+    if elapsed_minutes == 6:
+        assert done.status_code == 200 and done.json()["state"] == "done"
+    else:
+        assert done.status_code == 409
+        with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+            assert recover(c) == 1
+        assert client.get(url).json()["state"] == "ready"
+        with ctx["admin"].connect() as c:
+            assert c.execute(text("SELECT status,error_code FROM task_runs WHERE id=:id"), {"id": run["id"]}).one() == ("timed_out", "timeout")
