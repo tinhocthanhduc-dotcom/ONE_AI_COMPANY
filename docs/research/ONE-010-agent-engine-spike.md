@@ -93,7 +93,7 @@ Rủi ro còn lại nếu dùng LangGraph:
 | Khả năng thay thế về sau | Khó hơn: dữ liệu checkpoint gắn với định dạng của thư viện | Dễ: nằm sau giao diện Model Adapter của ONE, đổi provider hoặc thư viện không đụng dữ liệu |
 | Điểm mạnh riêng | Luồng dài, rẽ nhánh, resume bền vững, human-in-the-loop sẵn có | Structured output, retry theo schema, tool cần duyệt, fake/test model tốt |
 
-Mã prototype: LangGraph 245 dòng (graph + bọc checkpoint), Pydantic AI 164 dòng. Cả hai dùng chung lớp ONE 253 dòng.
+Mã prototype: LangGraph 246 dòng (graph + bọc checkpoint), Pydantic AI 164 dòng. Cả hai dùng chung lớp ONE 254 dòng.
 
 ## 6. Giới hạn của spike (chưa chứng minh)
 
