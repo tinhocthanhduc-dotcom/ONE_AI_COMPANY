@@ -1,0 +1,14 @@
+# Roadmap 180 ngày — mục tiêu đề xuất
+| Sprint | Ngày | Đầu ra | Gate |
+|---|---|---|---|
+| 0 | 1–7 | Repo, quy tắc, CI, môi trường dev, health API, khung web | Clean checkout chạy được, CI xanh, review PASS |
+| 1 | 8–21 | Org, RBAC, task state, audit, API | Test tenant isolation, deny-by-default, migrations |
+| 2 | 22–35 | Worker, lease, retry, approval, budget ledger | Crash/retry không nhân đôi; quá hạn mức bị chặn |
+| 3 | 36–49 | Dev dispatcher, Codex/Claude handoff, cost dashboard | 5 ticket thử, không auto merge, cancel/timeout hoạt động |
+| 4 | 50–70 | Model gateway, CEO/Research/Finance/Auditor, evidence report | ≥10 case đánh giá, nguồn & chi phí, human approval |
+| 5 | 71–90 | Chọn 1 cơ hội, MVP, khách thử | 10 phỏng vấn, ≥2 khách trả tiền là mục tiêu |
+| 6 | 91–120 | Sales, delivery, support, báo cáo | Đo biên đóng góp và time/khách, backup restore |
+| 7 | 121–150 | Chuẩn hóa, thêm khách, tách đơn vị kinh doanh | Cách ly tenant, SLA thực đo, chi phí có kiểm soát |
+| 8 | 151–180 | Load/security audit, Level 3 assessment | 3 tháng dòng tiền dương, MRR 30 triệu, dự phòng 3 tháng là mục tiêu, không tự động mở rộng |
+
+Nghiên cứu thị trường song song từ tuần đầu, không đợi ONE OS. Giải ngân trần đề xuất: 12+10+10+4+4=40 triệu trong 5 tháng, giữ 10 triệu dự phòng; kế hoạch phải được điều chỉnh theo chi phí thực và doanh thu. Không giải ngân nếu chưa duyệt. Gate không đạt thì sửa hoặc thu hẹp, không tự tăng vốn.
