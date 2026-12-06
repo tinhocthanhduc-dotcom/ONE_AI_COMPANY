@@ -28,7 +28,7 @@ Cả hai prototype làm cùng một agent "Research" 2 bước, dùng chung fake
 | Retry giới hạn khi output sai | ONE tự làm (2 lần/bước); framework không tự retry node nếu không khai báo `RetryPolicy` | `retries=1` → đúng 2 request, mỗi request đều qua reserve |
 | Timeout | ONE tự làm (`future.result(timeout)`) | ONE tự làm trong `GuardedModel` (`asyncio.wait_for`) |
 | Reserve trước call, settle sau call | Cổng `guarded_call_sync` gọi trong node | `GuardedModel` bọc `request()`: tự động cho mỗi request qua `request()`, kể cả retry; streaming/batch/compaction bị từ chối (có test) |
-| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` và `TestModel` tự *ước lượng* usage khi provider không báo; sau khi trả về thì không phân biệt được số thật với số ước lượng. Vì vậy `GuardedModel` chỉ bọc model đánh dấu `ProviderUsageModel` (usage do provider báo, không ước lượng) và từ chối FunctionModel/TestModel. Ngoài ra `has_values()` chỉ cần một trường khác 0, nên ONE bắt buộc **cả** input và output tokens > 0; thiếu một trường cũng giữ reservation và dừng |
+| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` và `TestModel` tự *ước lượng* usage khi provider không báo; sau khi trả về thì không phân biệt được số thật với số ước lượng. Vì vậy `GuardedModel` chỉ bọc đúng lớp adapter nằm trong allowlist đã review (`REVIEWED_USAGE_ADAPTERS`, không nhận lớp con), và từ chối mọi lớp có FunctionModel/TestModel trong MRO, kể cả khi gắn marker `ProviderUsageModel`. Marker chỉ là khai báo; adapter provider thật phải có ticket và test hợp đồng riêng trước khi vào allowlist. Ngoài ra `has_values()` chỉ cần một trường khác 0, nên ONE bắt buộc **cả** input và output tokens > 0; thiếu một trường cũng giữ reservation và dừng |
 | Điểm dừng chờ duyệt | `interrupt()` + `Command(resume=...)` | ONE giữ trạng thái giữa 2 lần `agent.run` |
 | Tool có hiệu ứng ra ngoài | Không có khái niệm tool mặc định; ONE chuyển `proposed_actions` thành outbound chờ duyệt | `requires_approval=True` → run trả `DeferredToolRequests`, thân tool không chạy |
 | Crash giữa chừng rồi chạy tiếp | Checkpoint Postgres: bước đã xong không gọi lại | Trạng thái giữa bước do ONE lưu: bước đã xong không gọi lại; vòng lặp tool *trong* một bước thì mất |
@@ -41,10 +41,10 @@ Môi trường: Python 3.13.18, PostgreSQL 16 cục bộ, role ứng dụng `spi
 ```
 $ python -m pytest tests -q
 .....................                                                    [100%]
-32 passed in 7.32s        # chạy trong `unshare -n` (không có mạng)
+33 passed in 7.85s        # chạy trong `unshare -n` (không có mạng)
 ```
 
-| Nhóm | LangGraph (17) | Pydantic AI (15) |
+| Nhóm | LangGraph (17) | Pydantic AI (16) |
 |---|---|---|
 | Luồng chuẩn, dừng chờ duyệt, chạy tiếp bằng kết nối mới | pass | pass |
 | Từ chối duyệt → không chạy bước 2 | pass | pass |
@@ -63,9 +63,10 @@ $ python -m pytest tests -q
 | Giới hạn đã biết: role app chạy SQL thô đổi được context (mục 4b) | ghi nhận (1) | không áp dụng |
 | Streaming bị từ chối trước khi reserve | không áp dụng | pass |
 | Guard từ chối bọc model tự ước lượng usage (FunctionModel, TestModel), kèm test chứng minh FunctionModel thật sự ước lượng | không áp dụng | pass (2) |
+| Đa kế thừa FunctionModel/TestModel + marker, hoặc lớp con của adapter đã review: vẫn bị từ chối | không áp dụng | pass |
 | Mọi đường gọi provider async của `WrapperModel` đều được bọc hoặc từ chối (test đỏ khi bản mới thêm) | không áp dụng | pass |
 
-**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ** đúng ở assertion RLS. Bỏ CHECK tiền tố `thread_id` thì test **đỏ** đúng ở bước chèn, vì org B chèn được dòng vào `thread_id` của org A. Script chỉ chấp nhận đúng loại lỗi và assertion mong đợi; lỗi kết nối hay setup bị tính là đối chứng thất bại. Các test mới cho F1–F3 và cho phát hiện vòng 2 cũng đã được chạy trên mã cũ và đỏ như mong đợi.
+**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ** đúng ở assertion RLS. Bỏ CHECK tiền tố `thread_id` thì test **đỏ** đúng ở bước chèn, vì org B chèn được dòng vào `thread_id` của org A. Script chỉ chấp nhận đúng loại lỗi và assertion mong đợi; lỗi kết nối hay setup bị tính là đối chứng thất bại. Các test mới cho F1–F3 và cho phát hiện vòng 2, vòng 3 cũng đã được chạy trên mã cũ và đỏ như mong đợi.
 
 **Phát hiện khi crash** (đúng cho cả hai): lần gọi model đang dở của process chết để lại một reservation mồ côi (`a1:report:0` ở trạng thái `reserved`). Attempt mới reserve riêng (`a2:report:0`). Không framework nào tự xử lý việc này, nên đây phải là việc của ONE: `call_id` gắn với attempt của task_run, và reservation mồ côi được đối soát theo quy tắc ONE-006 (sweep không tự release). LangGraph cũng **chạy lại cả node** khi resume. Vì vậy mọi hiệu ứng phụ trong node phải idempotent, và node chứa `interrupt()` không được làm gì trước lệnh `interrupt()`.
 
@@ -111,13 +112,14 @@ Rủi ro còn lại nếu dùng LangGraph:
 | Khả năng thay thế về sau | Khó hơn: dữ liệu checkpoint gắn với định dạng của thư viện | Dễ: nằm sau giao diện Model Adapter của ONE, đổi provider hoặc thư viện không đụng dữ liệu |
 | Điểm mạnh riêng | Luồng dài, rẽ nhánh, resume bền vững, human-in-the-loop sẵn có | Structured output, retry theo schema, tool cần duyệt, fake/test model tốt |
 
-Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 228 dòng. Cả hai dùng chung lớp ONE 263 dòng.
+Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 251 dòng. Cả hai dùng chung lớp ONE 263 dòng.
 
 ## 6. Giới hạn của spike (chưa chứng minh)
 
 - Chỉ dùng fake provider. Chưa thử provider thật, hay việc trích usage từ phản hồi thật.
 - Streaming, batch, compaction **bị từ chối**, chưa được bọc. Khi cần streaming phải viết guard riêng: reserve trước khi mở stream, timeout cả stream, settle sau khi stream kết thúc.
 - Chưa chống giả mạo tenant context bằng SQL thô (mục 4b).
+- Chưa kiểm chứng adapter provider thật nào. Allowlist hiện chỉ có fake adapter.
 - Ledger trong spike ghi bằng role chủ (không phải ledger ONE-006 thật). Spike chỉ chứng minh điểm móc, không thay test ngân sách của `apps/api`.
 - Chưa thử chạy song song nhiều worker trên cùng thread, chưa thử `AsyncPostgresSaver`, chưa thử `pydantic-graph` persistence.
 - Chưa đo hiệu năng.
@@ -139,3 +141,4 @@ Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 228 d
 - Vòng 2, Codex review tại `c06772e`: CHANGES_REQUIRED.
   - High: usage do `FunctionModel` tự ước lượng vẫn được settle. Đã sửa: fake provider là `FakeProviderModel` (không ước lượng, thiếu usage thì trả 0). `GuardedModel` chỉ nhận `ProviderUsageModel`, từ chối FunctionModel/TestModel. Thêm 2 test.
   - Low: báo cáo còn ghi "mọi request". Đã sửa ở mục 1 và mục 2.
+- Vòng 3, Codex review tại `c2afb39`: CHANGES_REQUIRED (Medium): `class X(FunctionModel, ProviderUsageModel)` lọt qua kiểm tra marker. Đã sửa: allowlist theo đúng lớp, từ chối mọi lớp có FunctionModel/TestModel trong MRO. Thêm test đa kế thừa và lớp con; test này đỏ khi chạy trên mã cũ.

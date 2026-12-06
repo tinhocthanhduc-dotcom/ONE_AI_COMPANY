@@ -23,6 +23,8 @@ from uuid import UUID
 from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.test import TestModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.usage import RequestUsage
 
@@ -40,7 +42,8 @@ SEND_EMAIL_EXECUTED: list[dict[str, Any]] = []
 class ProviderUsageModel(Model):
     """Đánh dấu: usage trong ModelResponse là số provider báo, KHÔNG BAO GIỜ ước lượng.
 
-    GuardedModel chỉ bọc model thuộc lớp này. FunctionModel và TestModel của
+    Marker chỉ là khai báo: GuardedModel còn đòi đúng lớp nằm trong allowlist đã review
+    (REVIEWED_USAGE_ADAPTERS) và từ chối mọi lớp có FunctionModel/TestModel trong MRO. FunctionModel và TestModel của
     pydantic-ai tự ước lượng usage khi provider không báo, nên sau khi trả về thì
     không còn phân biệt được số thật với số ước lượng -> bị từ chối ngay từ đầu.
     Adapter provider thật (ticket sau) phải tự chứng minh điều này trước khi được
@@ -88,12 +91,32 @@ def fake_model(provider: FakeProvider, step: str) -> FakeProviderModel:
     return FakeProviderModel(provider, step)
 
 
+# Các lớp pydantic-ai đã biết là tự ước lượng usage. Bất kỳ lớp nào có chúng trong
+# MRO (kể cả đa kế thừa kèm marker) đều bị từ chối.
+KNOWN_ESTIMATING = (FunctionModel, TestModel)
+
+# Allowlist THEO ĐÚNG LỚP (không nhận lớp con): mỗi adapter phải được review riêng
+# để chứng minh usage do provider báo. Marker ProviderUsageModel chỉ là khai báo,
+# không phải bằng chứng; adapter provider thật cần ticket + test hợp đồng riêng.
+REVIEWED_USAGE_ADAPTERS: frozenset[type] = frozenset({FakeProviderModel})
+
+
+def check_usage_adapter(wrapped: object) -> None:
+    cls = type(wrapped)
+    name = cls.__name__
+    if any(issubclass(cls, k) for k in KNOWN_ESTIMATING):
+        raise TypeError(f"GuardedModel từ chối {name}: lớp này tự ước lượng usage")
+    if not isinstance(wrapped, ProviderUsageModel):
+        raise TypeError(f"GuardedModel từ chối {name}: usage có thể là số ước lượng (thiếu marker)")
+    if cls not in REVIEWED_USAGE_ADAPTERS:
+        raise TypeError(f"GuardedModel từ chối {name}: adapter chưa được review (usage có thể là số ước lượng)")
+
+
 class GuardedModel(WrapperModel):
     """Lớp ONE quanh mọi model: reserve -> gọi (có timeout) -> settle / usage_unknown."""
 
     def __init__(self, wrapped, org: UUID, run_id: str, attempt: int, step: str) -> None:
-        if not isinstance(wrapped, ProviderUsageModel):
-            raise TypeError(f"GuardedModel từ chối {type(wrapped).__name__}: usage có thể là số ước lượng")
+        check_usage_adapter(wrapped)
         super().__init__(wrapped)
         self.org, self.run_id, self.attempt, self.step = org, run_id, attempt, step
         self.n = 0

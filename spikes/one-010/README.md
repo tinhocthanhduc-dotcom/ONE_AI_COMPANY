@@ -14,7 +14,7 @@ Báo cáo: [`docs/research/ONE-010-agent-engine-spike.md`](../../docs/research/O
 | `lg_checkpoint_rls.py` | Bọc checkpoint LangGraph: schema `agent_state`, `organization_id` + RLS FORCE, CHECK tiền tố thread_id, saver gắn 1 org |
 | `lg_research.py` | Agent Research 2 bước bằng LangGraph (interrupt chờ duyệt) |
 | `pa_research.py` | Agent Research 2 bước bằng Pydantic AI (`GuardedModel`, tool `requires_approval`) |
-| `tests/` | 32 test (17 LangGraph, 15 Pydantic AI) |
+| `tests/` | 33 test (17 LangGraph, 16 Pydantic AI) |
 
 ## Chạy lại
 

@@ -169,3 +169,26 @@ def test_function_model_really_estimates_usage():
     r = Agent(output_type=one.ResearchPlan).run_sync("x", model=FunctionModel(no_usage))
     u = r.usage
     assert u.input_tokens > 0 and u.output_tokens > 0  # số ước lượng trông như số thật
+
+
+def test_marker_on_estimating_subclass_is_still_refused(org, run_id):
+    """Phát hiện vòng 3: đa kế thừa FunctionModel + marker không được lọt qua guard."""
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from pydantic_ai.models.test import TestModel
+
+    def no_usage(messages, info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, '{"questions": ["q"]}')])
+
+    class EstimatedProvider(FunctionModel, pa.ProviderUsageModel):
+        pass
+
+    class EstimatedTest(TestModel, pa.ProviderUsageModel):
+        pass
+
+    class SneakyFake(pa.FakeProviderModel):  # lớp con của adapter đã review: chưa được review
+        pass
+
+    for m in (EstimatedProvider(no_usage), EstimatedTest(), SneakyFake(FakeProvider({}), "plan")):
+        with pytest.raises(TypeError, match="ước lượng"):
+            pa.GuardedModel(m, org, run_id, 1, "plan")
+    assert one.LEDGER.calls(org) == []
