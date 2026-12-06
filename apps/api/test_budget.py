@@ -95,6 +95,7 @@ def test_nc_006_03_usage_unknown(budget_context):
     assert account(ctx, "org")["reserved_minor"] == 10
     with ctx["admin"].connect() as c:
         assert c.execute(text("SELECT status,error_code FROM task_runs WHERE id=:id"), {"id": ctx["run"]}).one() == ("failed", "usage_unknown")
+        assert c.scalar(text("SELECT state FROM tasks WHERE id=:id"), {"id": ctx["task"]}) == "blocked"
     with ctx["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:o AND action='budget.usage_unknown'"), {"o": ctx["a"]}) == 1
     consistent(ctx)
@@ -341,4 +342,28 @@ def test_stale_sweep_does_not_repeat_audit(budget_context):
                              AND action='budget.stale_reserve' AND metadata->>'call_id'=:call"""),
                         {"org": ctx["a"], "call": str(call)}) == 1
     assert account(ctx, "org")["reserved_minor"] == 10
+    consistent(ctx)
+
+
+def test_budget_direct_limit_and_overrun_changes_are_audited(budget_context):
+    ctx = budget_context
+    aid = ctx["accounts"]["org"]
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        c.execute(text("UPDATE budget_accounts SET limit_minor=1900000,overrun_at=clock_timestamp() WHERE id=:id"), {"id": aid})
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        c.execute(text("SELECT set_config('app.user_id',:user,true)"), {"user": str(ctx["owner"])})
+        c.execute(text("UPDATE budget_accounts SET overrun_at=NULL WHERE id=:id"), {"id": aid})
+    with ctx["admin"].connect() as c:
+        rows = c.execute(text("SELECT actor_type,actor_id FROM audit_events WHERE organization_id=:org AND target_id=:id AND action='budget.db_change' ORDER BY created_at,id"),
+                         {"org": ctx["a"], "id": aid}).all()
+    assert [tuple(row) for row in rows] == [("system", None), ("user", ctx["owner"])]
+
+
+def test_concurrent_stale_sweeps_only_one_flag(budget_context):
+    ctx = budget_context
+    assert reserve_call(ctx, ctx["agent"], uuid4(), 10)
+    cutoff = datetime.now(UTC) + timedelta(seconds=1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: operation(ctx, sweep_stale, cutoff), range(2)))
+    assert sorted(results) == [0, 1]
     consistent(ctx)

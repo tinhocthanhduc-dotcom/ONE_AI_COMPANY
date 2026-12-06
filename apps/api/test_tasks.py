@@ -134,6 +134,10 @@ def test_transition_matrix(task_context):
                     {"id": task_id, "org": ctx["a"], "user": ctx["owner"], "key": str(task_id), "hash": "0" * 64})
                 for state in paths[source]:
                     c.execute(text("UPDATE tasks SET state=:state WHERE id=:id"), {"id": task_id, "state": state})
+                    if state == "running":
+                        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
+                          VALUES (:id,:org,:task,1,:user,'running')"""),
+                          {"id": uuid4(), "org": ctx["a"], "task": task_id, "user": ctx["owner"]})
             result = client.post(f"/org/tasks/{task_id}/transition", json={"to": target, "expected_version": 1})
             assert result.status_code == (200 if target in targets and (source, target) != ("running", "ready") else 409), (source, target, result.text)
 
