@@ -62,7 +62,10 @@ def allowed(key, limit, period=60):
             if not q:
                 del _buckets[k]
         if key not in _buckets and len(_buckets) >= 10000:
-            return False
+            # Evict the least recently used key instead of denying everyone new,
+            # so a flood of random keys cannot lock out legitimate users.
+            oldest = min(_buckets, key=lambda k: _buckets[k][-1])
+            del _buckets[oldest]
         q = _buckets[key]
         if len(q) >= limit:
             return False
@@ -76,24 +79,6 @@ def digest(value):
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    size = 0
-    chunks = []
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > MAX_BODY:
-            return JSONResponse({"detail": "Request too large"}, status_code=413)
-        chunks.append(chunk)
-    body = b"".join(chunks)
-    sent = False
-
-    async def receive():
-        nonlocal sent
-        if sent:
-            return {"type": "http.disconnect"}
-        sent = True
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    request._receive = receive
     endpoint = None
     for route in app.router.routes:
         match, _ = route.matches(request.scope)
@@ -130,6 +115,38 @@ async def security(request: Request, call_next):
         with engine().begin() as c:
             c.execute(text("UPDATE sessions SET last_seen_at=now() WHERE id=:id"), {"id": session["session_id"]})
     return await call_next(request)
+
+
+class BodyLimit:
+    """Reject request bodies over MAX_BODY before they reach routing or validation."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY):
+            return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
+        messages, size = [], 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] != "http.request":
+                break
+            size += len(message.get("body", b""))
+            if size > MAX_BODY:
+                return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
+            if not message.get("more_body", False):
+                break
+
+        async def replay():
+            if messages:
+                return messages.pop(0)
+            return await receive()
+
+        return await self.inner(scope, replay, send)
 
 
 class Login(BaseModel):
@@ -271,3 +288,7 @@ def update_membership(membership_id: UUID, data: MembershipUpdate, request: Requ
         c.execute(text("UPDATE memberships SET role=:role,status=:status,updated_at=now() WHERE id=:id"), {"role": role, "status": status, "id": membership_id})
     logger.info("membership_changed")
     return {"id": str(membership_id), "role": role, "status": status}
+
+
+# Outermost: applied after all routes and the security middleware are registered.
+app.add_middleware(BodyLimit)

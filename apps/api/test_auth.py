@@ -162,3 +162,23 @@ def test_undeclared_endpoint_denied(context):
         assert context["client"].get("/test-unmarked").status_code == 403
     finally:
         app.router.routes.pop()
+
+
+def test_owner_role_cannot_write_through_auth_policies(context):
+    owner = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+    try:
+        with owner.begin() as c:
+            assert c.scalar(text("SELECT count(*) FROM memberships WHERE organization_id=:a"), {"a": context["a"]}) == 2
+            assert c.execute(text("UPDATE memberships SET role='viewer' WHERE organization_id=:a"), {"a": context["a"]}).rowcount == 0
+    finally:
+        owner.dispose()
+
+
+def test_rate_limit_table_full_does_not_lock_out_new_keys(context, monkeypatch):
+    import main
+
+    _buckets.clear()
+    for i in range(10000):
+        main.allowed(("flood", i), 5)
+    assert main.allowed(("login-ip", "203.0.113.7"), 5) is True
+    assert len(_buckets) <= 10000

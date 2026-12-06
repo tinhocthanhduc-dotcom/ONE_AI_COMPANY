@@ -22,9 +22,9 @@ def upgrade():
     REVOKE ALL ON user_credentials, sessions FROM PUBLIC, one_app;
     GRANT SELECT, INSERT, UPDATE ON sessions TO one_app;
     -- The owner is subject to FORCE RLS. These policies allow only the owner
-    -- to perform the narrowly exposed SECURITY DEFINER authentication lookup.
-    CREATE POLICY auth_owner ON memberships TO one_owner USING (true);
-    CREATE POLICY auth_owner ON organizations TO one_owner USING (true);
+    -- to read (never write) rows for the SECURITY DEFINER authentication lookups.
+    CREATE POLICY auth_owner ON memberships FOR SELECT TO one_owner USING (true);
+    CREATE POLICY auth_owner ON organizations FOR SELECT TO one_owner USING (true);
     CREATE FUNCTION auth_login_lookup(p_email text)
       RETURNS TABLE(user_id uuid, password_hash text, organization_id uuid)
       LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$

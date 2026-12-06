@@ -43,11 +43,11 @@ npm run build
 ```
 
 CI chạy cùng các bước lint/test/build. Xem `docs/GOVERNANCE.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` và `tasks/ONE-000.md` để biết phạm vi và quy trình review.
-# ONE-003: tạo owner local và đăng nhập
+
+## ONE-003: tạo owner local và đăng nhập
 
 Chỉ dùng môi trường local giả lập. Sau khi migration hoàn tất, chạy trong `apps/api` với Python virtualenv đã cài `requirements.txt`, đặt `ONE_LOCAL_BOOTSTRAP=yes` và `BOOTSTRAP_DATABASE_URL` trỏ đến role bootstrap của cơ sở dữ liệu local, rồi chạy `python bootstrap.py`. Lệnh hỏi email, tên tổ chức và mật khẩu qua terminal; mật khẩu được nhập ẩn. Không truyền mật khẩu qua tham số lệnh, không dùng dữ liệu thật hoặc role bootstrap cho API.
 
 Gửi `POST /auth/login` với JSON `email` và `password` tới API local. Phản hồi đặt cookie `one_session` HttpOnly, Secure, SameSite=Lax; dùng HTTPS khi kiểm thử cookie bằng trình duyệt. API cũng nhận cookie này dưới dạng `Authorization: Bearer <token>`. Không lưu hoặc chia sẻ token. `GET /me` trả tổ chức hoạt động; `POST /auth/switch-org` nhận `organization_id` và chỉ chuyển tới membership active. `POST /auth/logout` thu hồi phiên. `SESSION_HOURS` mặc định 12, cho phép 1–168 giờ.
 
 Giới hạn request và đăng nhập lưu trong bộ nhớ từng process, không đồng bộ giữa nhiều instance và bị xóa khi khởi động lại; cần cơ chế dùng chung trước khi vận hành nhiều instance. Bootstrap chỉ dành cho local/dev. Migration downgrade xóa phiên và credential; sao lưu và xem xét dữ liệu trước khi áp dụng ở môi trường cần giữ dữ liệu.
-
