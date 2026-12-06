@@ -79,7 +79,7 @@ curl -X POST http://localhost:8000/org/approvals/APPROVAL_ID/decide -H "Authoriz
 curl -X POST http://localhost:8000/org/approvals/APPROVAL_ID/check -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"action_type":"outbound.email","action_payload":{"subject":"thử","body":"dữ liệu thử"}}'
 ```
 
-Người yêu cầu không tự duyệt được. Approval vô hiệu khi hết hạn, nội dung đổi hoặc có phiên bản chính sách mới. Duyệt hành động `outbound.*` tạo đúng một bản ghi `outbound_actions` ở `pending`; chưa có worker gửi.
+Người yêu cầu không tự duyệt được. Approval vô hiệu khi hết hạn, nội dung đổi hoặc có phiên bản chính sách mới. Duyệt hành động `outbound.*` tạo đúng một bản ghi `outbound_actions` ở `pending`; worker chỉ gửi qua kênh giả khi được bật rõ ràng.
 
 ## Budget API (ONE-006)
 
@@ -97,4 +97,8 @@ Admin trở lên có thể `GET /org/budgets`. Các hàm reserve/reconcile là n
 
 Compose khởi động service `worker` nội bộ, không mở cổng. Worker mặc định chỉ chạy recovery; handler giả được bật có chủ đích bằng `WORKER_FAKE_HANDLER=1`, chỉ dùng với dữ liệu thử. Cấu hình `WORKER_POLL_SECONDS` (mặc định 5), `WORKER_LEASE_SECONDS` (mặc định 300) và `RUN_TIMEOUT` (mặc định 1800 giây, tối đa 1800). Handler giả hoàn thành task mà không gọi model; không dùng với dữ liệu thật.
 
-Run do người claim qua API có lease bằng deadline 30 phút; service worker dùng lease 5 phút mặc định và heartbeat. Heartbeat và kết quả chỉ hợp lệ khi lease/deadline còn hạn. Recovery chặn kết quả đến muộn và ghi audit; worker dừng tiến trình handler giả khi timeout hoặc mất lease. Outbound worker được xử lý trong PR 2. Worker hiện dùng chung role DB `one_app`, chưa phải ranh giới cách ly riêng.
+Run do người claim qua API có lease bằng deadline 30 phút; service worker dùng lease 5 phút mặc định và heartbeat. Heartbeat và kết quả chỉ hợp lệ khi lease/deadline còn hạn. Recovery chặn kết quả đến muộn và ghi audit; worker dừng tiến trình handler giả khi timeout hoặc mất lease. Outbound worker giả được mô tả bên dưới. Worker hiện dùng chung role DB `one_app`, chưa phải ranh giới cách ly riêng.
+
+## Outbound worker giả (ONE-007 PR 2)
+
+Worker mặc định không gửi. `OUTBOUND_FAKE_HANDLER=1` bật riêng bộ kênh giả trong bộ nhớ cho dữ liệu thử: email có idempotency, Zalo không có idempotency/tra cứu, và post chỉ có tra cứu. Đây không phải kênh thật; không bật với dữ liệu thật. Trạng thái và bộ đếm kênh giả chỉ tồn tại trong bộ nhớ từng process, không mô phỏng độ bền idempotency của nhà cung cấp qua khởi động lại. `execution_key` giữ nguyên khi retry an toàn. Khi kết quả không rõ ở kênh không idempotency, hoặc lease gửi hết hạn, action vào `needs_reconciliation`; chỉ trường hợp lease hết trên kênh đã xác nhận idempotency mới được retry tự động. Chưa có giao diện đối soát thủ công hoặc adapter thực tế.

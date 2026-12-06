@@ -226,3 +226,20 @@ def test_synthetic_handler_failure_marks_run_and_task_failed(wctx):
     assert state(ctx) == "failed"
     with ctx["admin"].connect() as c:
         assert c.execute(text("SELECT status,error_code FROM task_runs WHERE task_id=:id"), {"id": ctx["task"]}).one() == ("failed", "handler_failed")
+
+
+def test_forked_handler_disposes_inherited_engine_pool(wctx):
+    import multiprocessing
+
+    ctx = wctx
+    shared_engine = engine()
+    with shared_engine.connect() as parent:
+        parent_pid = parent.scalar(text("SELECT pg_backend_pid()"))
+        with multiprocessing.Manager() as manager:
+            child_pids = manager.list()
+            def handler(_run):
+                with shared_engine.connect() as child:
+                    child_pids.append(child.scalar(text("SELECT pg_backend_pid()")))
+            assert process_once(shared_engine, ctx["a"], uuid4(), handler)
+            assert len(child_pids) == 1 and child_pids[0] != parent_pid
+        assert parent.scalar(text("SELECT 1")) == 1

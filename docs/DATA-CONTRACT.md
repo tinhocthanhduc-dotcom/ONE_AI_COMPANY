@@ -112,7 +112,7 @@ Chuyển `running → ready` được ghi là **hoãn sang ONE-007** và tạm b
 - `policy_versions`: đúng §3; version phải tăng đúng 1 theo tổ chức (trigger), append-only. Tạo bằng owner.
 - `agents` **tối thiểu**: id, organization_id, role_key, status, created_at. `one_app` chỉ SELECT; cột tool, ngân sách, policy và API quản lý agent thuộc ticket sau.
 - `approvals`: §3 thêm `action_payload` (JSONB, để người duyệt thấy đúng nội dung; mức C), `status` (pending/approved/rejected), `created_at`. `requested_by` trỏ FK tới membership (user) hoặc agent cùng tổ chức qua cột sinh; `decided_by` chỉ FK tới membership nên không thể là agent; CHECK `decided_by ≠ requested_by`. Trigger: tạo mới phải `pending`; chỉ đổi được phần quyết định khi còn `pending` và chưa hết hạn; sau quyết định bất biến; không xóa. `action_hash` = SHA-256 của `{action_type, payload}` chuẩn hóa, do server tính. Hợp lệ khi approved + chưa hết hạn + hash khớp + `policy_version_id` là bản mới nhất.
-- `outbound_actions`: đúng §3/§5.3. Chỉ tạo được khi approval đã `approved`; tạo tự động khi duyệt `action_type` thuộc `outbound.email|zalo|post`. Trigger chặn đổi danh tính (approval_id, execution_key, channel) và chỉ cho chuyển: pending→sending, sending→sent/failed/needs_reconciliation, failed→sending, needs_reconciliation→sent/failed; `sent` là kết thúc. Không xóa. Chưa có worker gửi.
+- `outbound_actions`: đúng §3/§5.3. Chỉ tạo được khi approval đã `approved`; tạo tự động khi duyệt `action_type` thuộc `outbound.email|zalo|post`. Trigger chặn đổi danh tính (approval_id, execution_key, channel) và chỉ cho chuyển: pending→sending, sending→sent/failed/needs_reconciliation, failed→sending, needs_reconciliation→sent/failed; `sent` là kết thúc. Không xóa. Worker chỉ gửi qua kênh giả khi được bật rõ ràng.
 
 Rollback migration 004 xóa toàn bộ lịch sử audit và approval; chỉ thực hiện sau sao lưu và Founder duyệt.
 
@@ -130,4 +130,12 @@ Rollback migration 005 xóa các tài khoản, ledger và snapshot; chỉ thực
 
 `worker_due_organizations()` chỉ cung cấp ID tổ chức có task cần xử lý qua hàm SECURITY DEFINER; dữ liệu nghiệp vụ tiếp tục qua transaction có tenant. Worker chưa có role DB riêng. `mark_usage_unknown` giữ reserve và chuyển task sang `blocked`; sweep không lặp audit cùng `call_id`. Trigger ghi audit khi limit hoặc overrun thay đổi, kể cả qua SQL; actor lấy từ `app.user_id` trong transaction nếu có, không thì `system`.
 
-Worker giả không chạy handler mặc định; môi trường test có thể bật rõ ràng. Outbound worker và NC-007-05..09 thuộc PR 2. Downgrade 006 xóa các trường lease và không thể áp ràng buộc cũ nếu còn run `expired`/`timed_out`; sao lưu và đánh giá dữ liệu trước rollback, không tự xóa hoặc chuyển trạng thái để ép downgrade.
+Worker giả không chạy handler mặc định; môi trường test có thể bật rõ ràng. Outbound worker giả và NC-007-05..09 được mô tả tại §12. Downgrade 006 xóa các trường lease và không thể áp ràng buộc cũ nếu còn run `expired`/`timed_out`; sao lưu và đánh giá dữ liệu trước rollback, không tự xóa hoặc chuyển trạng thái để ép downgrade.
+
+## 12. Mở rộng ONE-007 PR 2 — Founder duyệt khi merge
+
+`outbound_actions.delivery_mode` lưu bất biến khả năng kênh tại lần claim đầu: `idempotent`, `no_lookup` hoặc `lookup`; bản ghi cũ chưa được claim có thể để null. `pending → sending` là CAS, gắn worker, lease và tăng attempt; kết quả chỉ được ghi khi worker, attempt và lease vẫn khớp. Lease hết chuyển sang `needs_reconciliation`, không trở về `pending`. Chỉ kênh idempotent đã được ghi nhận mới được retry tự động khi kết quả không rõ, dùng lại `execution_key`; poll tự động giới hạn ba attempt. Kênh không idempotent không tự gửi lại khi kết quả không rõ; kết quả tra `not_found`/`in_progress` không chứng minh chưa nhận.
+
+`outbound_due_organizations()` chỉ cung cấp ID tổ chức đến hạn; xử lý vẫn trong transaction tenant. Trước khi gọi kênh giả, worker kiểm lại approval, nội dung, hạn và policy; khóa advisory cùng trigger trên `policy_versions` tuần tự hóa thay đổi policy với lần gọi. Hiện chỉ có kênh giả trong bộ nhớ, không có adapter gửi thật; không suy ra bảo đảm gửi thật từ test giả. Transaction giữ khóa policy trong lúc gọi kênh, nên adapter thật phải có timeout và thiết kế kiểm chứng riêng trước khi tích hợp.
+
+Trong handler con tạo bằng fork, pool DB truyền vào được dispose với `close=False` trước khi gọi handler; không dùng lại kết nối của cha. Downgrade 007 xóa thông tin `delivery_mode`; cần dừng worker và đối soát các hành động chưa hoàn tất, sao lưu và được Founder duyệt trước khi rollback.
