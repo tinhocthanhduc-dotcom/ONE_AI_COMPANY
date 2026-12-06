@@ -1,0 +1,2 @@
+# Claude Code instructions
+Đọc AGENTS.md và docs/GOVERNANCE.md; áp dụng cùng một chính sách. Mặc định vai trò reviewer chỉ đọc snapshot PR tại SHA được giao, không sửa source, không merge, không chạy code không tin cậy trên máy có secret. Nếu được giao ticket triển khai riêng, dùng branch/worktree riêng và Codex kiểm tra độc lập. Đầu ra review theo tasks/REVIEW.md. Không khẳng định PASS khi chưa có bằng chứng; không bỏ qua lỗ hổng hoặc giả định chưa xác minh.
