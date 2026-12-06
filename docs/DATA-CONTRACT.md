@@ -99,3 +99,9 @@ Chuỗi hạn mức của một cuộc gọi: agent → business_unit (nếu có
 `sessions`: `id` là PK; `user_id` và `active_organization_id` là FK; `token_hash` SHA-256 duy nhất, `created_at`, `expires_at`, `revoked_at`, `last_seen_at`. Token ngẫu nhiên chỉ gửi cho client, không lưu bản rõ. Phiên hết hạn hoặc bị thu hồi không xác thực được; tenant lấy từ phiên, không lấy từ tham số nghiệp vụ. Đổi tổ chức phải kiểm tra membership active. Cơ chế rate limit hiện chỉ trong bộ nhớ một process.
 
 `one_app` có SELECT/INSERT/UPDATE trên `sessions` (không có RLS vì phiên thuộc user, không thuộc tenant): role ứng dụng đọc được token_hash của mọi phiên, nhưng không đọc được token gốc. Policy `auth_owner` chỉ cho `one_owner` SELECT memberships/organizations để phục vụ hai hàm SECURITY DEFINER; không cho ghi.
+
+## 8. Mở rộng ONE-004 — Founder duyệt khi merge
+
+`tasks` bổ sung `version` (khóa lạc quan, bắt đầu từ 1), `request_hash` (SHA-256 của payload tạo task chuẩn hóa), `created_at` và `updated_at`. `due_at` đầu vào phải có múi giờ và được chuẩn hóa UTC trước khi tính hash; hash không trả qua API. Trong ONE-004, `created_by` và người được giao tham chiếu user có membership cùng tổ chức; ID agent chưa được nhận đến khi bảng agents tồn tại. `task_runs` trước mắt chỉ có id, organization_id, task_id, attempt, worker_id, status, started_at, finished_at và error_code; lease, retry và chi phí thuộc các ticket sau. Cả hai bảng có RLS và không cấp DELETE cho role ứng dụng.
+
+Chuyển `running → ready` được ghi là **hoãn sang ONE-007** và tạm bị chặn cả API và DB vì chưa có lease và điều kiện số lần thử. Chuyển sang `running` tạo run trong cùng transaction; `failed → ready` hiện chỉ có đường API dành cho người. Log chuyển trạng thái tạm thời không chứa input; audit bền vững thuộc ONE-005. Rollback migration 003 xóa hai bảng và dữ liệu trong đó, chỉ thực hiện sau sao lưu và phê duyệt phù hợp.

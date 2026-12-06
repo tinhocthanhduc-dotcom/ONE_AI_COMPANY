@@ -51,3 +51,15 @@ Chỉ dùng môi trường local giả lập. Sau khi migration hoàn tất, ch�
 Gửi `POST /auth/login` với JSON `email` và `password` tới API local. Phản hồi đặt cookie `one_session` HttpOnly, Secure, SameSite=Lax; dùng HTTPS khi kiểm thử cookie bằng trình duyệt. API cũng nhận cookie này dưới dạng `Authorization: Bearer <token>`. Không lưu hoặc chia sẻ token. `GET /me` trả tổ chức hoạt động; `POST /auth/switch-org` nhận `organization_id` và chỉ chuyển tới membership active. `POST /auth/logout` thu hồi phiên. `SESSION_HOURS` mặc định 12, cho phép 1–168 giờ.
 
 Giới hạn request và đăng nhập lưu trong bộ nhớ từng process, không đồng bộ giữa nhiều instance và bị xóa khi khởi động lại; cần cơ chế dùng chung trước khi vận hành nhiều instance. Bootstrap chỉ dành cho local/dev. Migration downgrade xóa phiên và credential; sao lưu và xem xét dữ liệu trước khi áp dụng ở môi trường cần giữ dữ liệu.
+
+## Task API (ONE-004)
+
+Sau khi đăng nhập và dùng cookie phiên hoặc bearer token, operator trở lên có thể tạo và claim task. Ví dụ dùng biến `TOKEN` chứa token phiên đã có (không ghi token vào mã nguồn):
+
+```sh
+curl -X POST http://localhost:8000/org/tasks -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Idempotency-Key: example-001' -d '{"title":"Công việc thử","input":{"text":"dữ liệu thử"}}'
+curl -X POST http://localhost:8000/org/tasks/TASK_ID/transition -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"to":"ready","expected_version":1}'
+curl -X POST http://localhost:8000/org/tasks/TASK_ID/claim -H "Authorization: Bearer $TOKEN"
+```
+
+Thay `TASK_ID` bằng ID vừa tạo. Viewer có thể `GET /org/tasks` (tham số `state`, `limit`, `offset`) và `GET /org/tasks/TASK_ID`. Key trùng cùng tổ chức trả task cũ nếu nội dung giống, hoặc 409 nếu khác. ID agent chưa hỗ trợ; chuyển `running → ready` chờ ONE-007. Không dùng dữ liệu thật trong môi trường thử.
