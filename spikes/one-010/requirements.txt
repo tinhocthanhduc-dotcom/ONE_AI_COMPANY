@@ -1,0 +1,9 @@
+# ONE-010 spike only. Not used by apps/api or CI. Pinned 2026-12-06.
+langgraph==1.2.25
+langgraph-checkpoint==4.3.2
+langgraph-checkpoint-postgres==3.2.1
+pydantic-ai-slim==2.79.0
+pydantic==2.14.4
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
+pytest==9.2.0
