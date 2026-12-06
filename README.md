@@ -12,9 +12,17 @@ docker compose ps
 curl -f http://localhost:8000/health
 ```
 
-Trên PowerShell thay `cp` bằng `Copy-Item .env.example .env`. Mở http://localhost:3000 và xác nhận API đang phản hồi. Chạy `docker compose stop api`, tải lại trang và xác nhận thông báo không kết nối; sau đó `docker compose start api`. `docker compose ps` cho thấy db healthy sau khi kiểm tra sẵn sàng. Các dịch vụ không kết nối cơ sở dữ liệu trong ticket này.
+Trên PowerShell thay `cp` bằng `Copy-Item .env.example .env`. Mở http://localhost:3000 và xác nhận API đang phản hồi. Chạy `docker compose stop api`, tải lại trang và xác nhận thông báo không kết nối; sau đó `docker compose start api`. `docker compose ps` cho thấy db healthy sau khi kiểm tra sẵn sàng. API dùng role runtime `one_app`; migration dùng `one_owner`. `/health/ready` kiểm tra kết nối runtime.
 
 Dừng không xóa dữ liệu: `docker compose down`. Để reset toàn bộ dữ liệu PostgreSQL thử nghiệm của project này: `docker compose down -v` (xóa volume, không thể hoàn tác). Không dùng lệnh reset nếu volume chứa dữ liệu cần giữ.
+
+## Migration và dữ liệu thử
+
+Compose tự chạy `alembic upgrade head` trước API. Chạy lại: `docker compose run --rm migrate alembic upgrade head`. Rollback phá hủy bốn bảng và dữ liệu của chúng: `docker compose run --rm migrate alembic downgrade base`; chỉ chạy trên dữ liệu thử hoặc sau khi sao lưu và được duyệt. Reset local bằng `docker compose down -v` rồi khởi động lại; volume bị xóa không thể khôi phục. Script khởi tạo role chỉ chạy khi volume mới được tạo.
+
+`users` là bảng toàn cục, `one_app` không có quyền đọc hoặc ghi trực tiếp; luồng auth và truy cập an toàn sẽ thiết kế ở ONE-003. Các bất biến role/membership và chặn ghi khi tổ chức suspended cần được thực thi ở lớp auth/nghiệp vụ ticket sau; chưa có CRUD trong ticket này. NC-002-03 dùng membership tham chiếu business unit chéo tenant vì bảng task thuộc ONE-004. `TenantContext` phải được tạo từ phiên xác thực, không từ request client.
+
+Kiểm thử DB: đặt `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TEST_ADMIN_DATABASE_URL` tới PostgreSQL thử biệt lập, khởi tạo role bằng `infra/init-roles.sh`, chạy `cd apps/api && alembic upgrade head && pytest`. Test dùng quyền bootstrap để tạo và xóa dữ liệu giả; không trỏ vào database thật. Các URL trong `.env.example` chỉ dùng local.
 
 ## Kiểm tra không dùng Docker
 Python 3.13, Node 24:
@@ -24,7 +32,9 @@ python -m venv .venv
 # Kích hoạt .venv theo hệ điều hành
 pip install -r apps/api/requirements.txt
 ruff check apps/api
-pytest apps/api
+cd apps/api
+pytest
+cd ../..
 cd apps/web
 npm ci
 npm run lint
