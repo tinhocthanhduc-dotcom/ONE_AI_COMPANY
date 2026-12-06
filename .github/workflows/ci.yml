@@ -1,0 +1,57 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: pip install -r apps/api/requirements.txt
+      - run: ruff check apps/api
+      - run: pytest apps/api
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run lint
+        working-directory: apps/web
+      - run: npm test
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cp .env.example .env
+      - run: docker compose up -d --build --wait
+      - run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
+      - name: Kiểm tra web khi API hoạt động
+        run: |
+          curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:3000 -o /tmp/one-web.html
+          grep -F 'Đang phản hồi' /tmp/one-web.html
+      - run: docker compose stop api
+      - name: Kiểm tra web khi API dừng
+        run: |
+          curl --fail http://localhost:3000 -o /tmp/one-web.html
+          grep -F 'Không kết nối được' /tmp/one-web.html
+      - name: Dọn môi trường thử
+        if: always()
+        run: docker compose down -v
