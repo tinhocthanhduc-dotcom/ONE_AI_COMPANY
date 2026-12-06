@@ -327,3 +327,18 @@ def test_spent_cannot_decrease_for_one_app(budget_context):
     with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
         assert c.execute(text("UPDATE budget_accounts SET spent_minor=spent_minor WHERE id=:id"), {"id": aid}).rowcount == 1
     consistent(ctx)
+
+
+def test_stale_sweep_does_not_repeat_audit(budget_context):
+    ctx = budget_context
+    call = uuid4()
+    assert reserve_call(ctx, ctx["agent"], call, 10)
+    cutoff = datetime.now(UTC) + timedelta(seconds=1)
+    assert operation(ctx, sweep_stale, cutoff) == 1
+    assert operation(ctx, sweep_stale, cutoff) == 0
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("""SELECT count(*) FROM audit_events WHERE organization_id=:org
+                             AND action='budget.stale_reserve' AND metadata->>'call_id'=:call"""),
+                        {"org": ctx["a"], "call": str(call)}) == 1
+    assert account(ctx, "org")["reserved_minor"] == 10
+    consistent(ctx)

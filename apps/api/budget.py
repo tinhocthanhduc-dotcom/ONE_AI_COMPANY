@@ -122,6 +122,11 @@ def sweep_stale(conn, org, older_than):
         _lock_call(conn, org, row["call_id"])
         if conn.scalar(text("SELECT EXISTS(SELECT 1 FROM usage_ledger WHERE call_id=:id AND kind IN ('actual','release'))"), {"id": row["call_id"]}):
             continue
+        already_flagged = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM audit_events
+          WHERE organization_id=:org AND action='budget.stale_reserve' AND metadata->>'call_id'=:call)"""),
+          {"org": org, "call": str(row["call_id"])})
+        if already_flagged:
+            continue
         audit.record(conn, org, "budget.stale_reserve", actor_type="system", target_type="task_run", target_id=row["task_run_id"], metadata={"call_id": str(row["call_id"])})
         count += 1
     return count
