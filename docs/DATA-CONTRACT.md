@@ -123,3 +123,11 @@ Rollback migration 004 xóa toàn bộ lịch sử audit và approval; chỉ th�
 `usage_ledger` là sổ append-only, một dòng cho mỗi loại reserve/actual/release của mỗi call. `budget_reservations` append-only lưu `(organization_id, call_id, budget_account_id, amount_minor)` cho từng tài khoản tại thời điểm reserve, gắn với dòng reserve. Reconcile dùng đúng snapshot này kể cả khi agent đổi đơn vị hoặc kỳ đã đổi; không tính lại chuỗi. `check_consistency` đối chiếu snapshot và ledger với số dư từng tài khoản. Sweep chỉ ghi audit để đối soát, không tự release. `budget.overrun` là thông báo Founder tạm thời qua audit; chưa có kênh gửi ngoài.
 
 Rollback migration 005 xóa các tài khoản, ledger và snapshot; chỉ thực hiện sau sao lưu và Founder duyệt. Không dùng migration này để reset dữ liệu cần giữ.
+
+## 11. Mở rộng ONE-007 PR 1 — Founder duyệt khi merge
+
+`tasks.max_retries` mặc định 2 (0–10), tổng số attempt tối đa `max_retries + 1`. `task_runs` thêm `worker_kind`, `lease_expires_at`, `heartbeat_at`, `deadline_at`; trạng thái bổ sung `expired`, `timed_out`. Run do service claim có lease mặc định 5 phút và heartbeat; run do người claim qua API có lease bằng deadline để sử dụng trọn 30 phút. Deadline mặc định 30 phút; worker chỉ ghi kết quả và heartbeat khi đúng worker và cả lease lẫn deadline còn hiệu lực. Recovery ghi audit trong transaction, đưa task về `ready` khi lease hết và còn lượt, hoặc `failed` khi hết lượt. Worker dừng tiến trình handler giả khi timeout hoặc mất lease; recovery thu hồi quyền ghi kết quả đến muộn.
+
+`worker_due_organizations()` chỉ cung cấp ID tổ chức có task cần xử lý qua hàm SECURITY DEFINER; dữ liệu nghiệp vụ tiếp tục qua transaction có tenant. Worker chưa có role DB riêng. `mark_usage_unknown` giữ reserve và chuyển task sang `blocked`; sweep không lặp audit cùng `call_id`. Trigger ghi audit khi limit hoặc overrun thay đổi, kể cả qua SQL; actor lấy từ `app.user_id` trong transaction nếu có, không thì `system`.
+
+Worker giả không chạy handler mặc định; môi trường test có thể bật rõ ràng. Outbound worker và NC-007-05..09 thuộc PR 2. Downgrade 006 xóa các trường lease và không thể áp ràng buộc cũ nếu còn run `expired`/`timed_out`; sao lưu và đánh giá dữ liệu trước rollback, không tự xóa hoặc chuyển trạng thái để ép downgrade.

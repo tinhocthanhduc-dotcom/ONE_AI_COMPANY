@@ -107,10 +107,23 @@ def mark_usage_unknown(conn, org, call_id):
     row = conn.execute(text("SELECT * FROM usage_ledger WHERE call_id=:id AND kind='reserve'"), {"id": call_id}).mappings().first()
     if row is None or conn.scalar(text("SELECT EXISTS(SELECT 1 FROM usage_ledger WHERE call_id=:id AND kind='release')"), {"id": call_id}):
         raise ValueError("no outstanding reservation")
-    updated = conn.execute(text("UPDATE task_runs SET status='failed',error_code='usage_unknown',finished_at=now() WHERE id=:id AND status='running' RETURNING id"), {"id": row["task_run_id"]}).first()
-    if updated:
-        audit.record(conn, org, "budget.usage_unknown", actor_type="system", target_type="task_run", target_id=row["task_run_id"], metadata={"call_id": str(call_id)})
-    return bool(updated)
+    task_id = conn.scalar(text("SELECT task_id FROM task_runs WHERE id=:id"), {"id": row["task_run_id"]})
+    task = conn.execute(text("SELECT state FROM tasks WHERE id=:id FOR UPDATE"), {"id": task_id}).mappings().first()
+    if task is None or task["state"] != "running":
+        return False
+    valid = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM task_runs WHERE id=:id AND status='running'
+      AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp())"""), {"id": row["task_run_id"]})
+    if not valid:
+        return False
+    conn.execute(text("UPDATE tasks SET state='blocked',version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"id": task_id})
+    updated = conn.execute(text("""UPDATE task_runs SET status='failed',error_code='usage_unknown',finished_at=clock_timestamp()
+      WHERE id=:id AND status='running' AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp() RETURNING id"""), {"id": row["task_run_id"]}).first()
+    if not updated:
+        raise RuntimeError("lease expired during usage handling")
+    audit.record(conn, org, "task.transition", actor_type="system", target_type="task", target_id=task_id,
+                 metadata={"from": "running", "to": "blocked", "reason": "usage_unknown"})
+    audit.record(conn, org, "budget.usage_unknown", actor_type="system", target_type="task_run", target_id=row["task_run_id"], metadata={"call_id": str(call_id)})
+    return True
 
 
 def sweep_stale(conn, org, older_than):
@@ -121,6 +134,11 @@ def sweep_stale(conn, org, older_than):
     for row in rows:
         _lock_call(conn, org, row["call_id"])
         if conn.scalar(text("SELECT EXISTS(SELECT 1 FROM usage_ledger WHERE call_id=:id AND kind IN ('actual','release'))"), {"id": row["call_id"]}):
+            continue
+        already_flagged = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM audit_events
+          WHERE organization_id=:org AND action='budget.stale_reserve' AND metadata->>'call_id'=:call)"""),
+          {"org": org, "call": str(row["call_id"])})
+        if already_flagged:
             continue
         audit.record(conn, org, "budget.stale_reserve", actor_type="system", target_type="task_run", target_id=row["task_run_id"], metadata={"call_id": str(row["call_id"])})
         count += 1

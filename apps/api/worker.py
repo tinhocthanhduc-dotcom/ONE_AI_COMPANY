@@ -1,0 +1,218 @@
+"""Tenant-scoped task worker; handlers are synthetic until ONE-010."""
+import logging
+import multiprocessing
+import os
+import time
+from uuid import UUID, uuid4
+
+import audit
+from sqlalchemy import create_engine, text
+from tenant import TenantContext, tenant_transaction
+
+LOGGER = logging.getLogger("one.worker")
+
+
+def _tenant(conn):
+    value = conn.scalar(text("SELECT current_setting('app.organization_id', true)"))
+    if not value:
+        raise ValueError("tenant context required")
+    return UUID(value)
+
+
+def _active(conn, org):
+    return conn.scalar(text("SELECT EXISTS(SELECT 1 FROM organizations WHERE id=:id AND status='active' AND deleted_at IS NULL)"), {"id": org})
+
+
+def _duration(value, maximum):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise ValueError("invalid duration")
+    return value
+
+
+def claim(conn, worker_id, lease_seconds=300, run_timeout=1800):
+    org = _tenant(conn)
+    if not _active(conn, org):
+        return None
+    _duration(lease_seconds, 1800)
+    _duration(run_timeout, 1800)
+    task = conn.execute(text("""SELECT t.* FROM tasks t WHERE t.state='ready'
+      AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
+      ORDER BY t.priority DESC,t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1""")).mappings().first()
+    if task is None:
+        return None
+    attempt = conn.scalar(text("SELECT coalesce(max(attempt),0)+1 FROM task_runs WHERE task_id=:task"), {"task": task["id"]})
+    conn.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"id": task["id"]})
+    run = conn.execute(text("""WITH instant AS (SELECT clock_timestamp() AS ts)
+      INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,started_at,heartbeat_at,lease_expires_at,deadline_at)
+      SELECT :id,:org,:task,:attempt,:worker,'service','running',ts,ts,
+      ts+(:lease * interval '1 second'),ts+(:timeout * interval '1 second') FROM instant RETURNING *"""),
+      {"id": uuid4(), "org": org, "task": task["id"], "attempt": attempt, "worker": worker_id,
+       "lease": min(lease_seconds, run_timeout), "timeout": run_timeout}).mappings().one()
+    audit.record(conn, org, "task.claim", actor_type="system", target_type="task", target_id=task["id"],
+                 metadata={"from": "ready", "to": "running", "run_id": str(run["id"])})
+    return dict(run)
+
+
+def heartbeat(conn, run_id, worker_id, lease_seconds=300):
+    org = _tenant(conn)
+    if not _active(conn, org):
+        return False
+    _duration(lease_seconds, 1800)
+    return conn.execute(text("""UPDATE task_runs SET heartbeat_at=clock_timestamp(),
+      lease_expires_at=greatest(lease_expires_at,least(clock_timestamp()+(:lease * interval '1 second'),deadline_at))
+      WHERE id=:id AND worker_id=:worker AND worker_kind='service' AND status='running'
+      AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp() RETURNING id"""),
+      {"id": run_id, "worker": worker_id, "lease": lease_seconds}).first() is not None
+
+
+def _finish(conn, run_id, worker_id, status, error_code=None):
+    org = _tenant(conn)
+    if not _active(conn, org):
+        return False
+    task_id = conn.scalar(text("SELECT task_id FROM task_runs WHERE id=:id"), {"id": run_id})
+    if task_id is None:
+        return False
+    task = conn.execute(text("SELECT id,state FROM tasks WHERE id=:id FOR UPDATE"), {"id": task_id}).mappings().first()
+    if task is None or task["state"] != "running":
+        return False
+    valid = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM task_runs WHERE id=:id AND worker_id=:worker
+      AND worker_kind='service' AND status='running' AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp())"""),
+      {"id": run_id, "worker": worker_id})
+    if not valid:
+        return False
+    conn.execute(text("UPDATE tasks SET state=:state,version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"state": status, "id": task_id})
+    run = conn.execute(text("""UPDATE task_runs SET status=:status,finished_at=clock_timestamp(),error_code=:error
+      WHERE id=:id AND worker_id=:worker AND worker_kind='service' AND status='running'
+        AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp() RETURNING id"""),
+      {"id": run_id, "worker": worker_id, "status": status, "error": error_code}).first()
+    if run is None:
+        raise RuntimeError("lease expired during completion")
+    audit.record(conn, org, "task.transition", actor_type="system", target_type="task", target_id=task_id,
+                 metadata={"from": "running", "to": status, "run_id": str(run_id)})
+    return True
+
+
+def complete(conn, run_id, worker_id):
+    return _finish(conn, run_id, worker_id, "done")
+
+
+def fail(conn, run_id, worker_id, error_code="handler_failed"):
+    return _finish(conn, run_id, worker_id, "failed", error_code)
+
+
+def recover(conn):
+    org = _tenant(conn)
+    if not _active(conn, org):
+        return 0
+    tasks = conn.execute(text("""SELECT t.id FROM tasks t JOIN task_runs r ON r.task_id=t.id AND r.organization_id=t.organization_id
+      WHERE t.state='running' AND r.status='running' AND (r.lease_expires_at<=clock_timestamp() OR r.deadline_at<=clock_timestamp())
+      ORDER BY t.id FOR UPDATE OF t SKIP LOCKED""")).scalars().all()
+    recovered = 0
+    for task_id in tasks:
+        run = conn.execute(text("""SELECT r.*,t.max_retries,(r.deadline_at<=clock_timestamp()) AS timed_out
+          FROM task_runs r JOIN tasks t ON t.id=r.task_id AND t.organization_id=r.organization_id
+          WHERE r.task_id=:task AND r.status='running' FOR UPDATE OF r"""), {"task": task_id}).mappings().first()
+        if run is None:
+            continue
+        if not run["timed_out"] and conn.scalar(text("SELECT :lease > clock_timestamp()"), {"lease": run["lease_expires_at"]}):
+            continue
+        if run["timed_out"] and conn.scalar(text("SELECT :lease > clock_timestamp()"), {"lease": run["lease_expires_at"]}):
+            conn.execute(text("UPDATE task_runs SET lease_expires_at=clock_timestamp() WHERE id=:id"), {"id": run["id"]})
+        next_state = "ready" if run["attempt"] < run["max_retries"] + 1 else "failed"
+        conn.execute(text("UPDATE tasks SET state=:state,version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"state": next_state, "id": task_id})
+        status = "timed_out" if run["timed_out"] else "expired"
+        conn.execute(text("UPDATE task_runs SET status=:status,error_code=:error,finished_at=clock_timestamp() WHERE id=:id"),
+                     {"id": run["id"], "status": status, "error": "timeout" if run["timed_out"] else "lease_expired"})
+        audit.record(conn, org, "task.recover", actor_type="system", target_type="task", target_id=task_id,
+                     metadata={"from": "running", "to": next_state, "run_id": str(run["id"]), "reason": status})
+        recovered += 1
+    return recovered
+
+
+def _run_handler(handler, run, result):
+    try:
+        handler(run)
+    except Exception:  # noqa: BLE001
+        result.send(False)
+    else:
+        result.send(True)
+    finally:
+        result.close()
+
+
+def _stop_handler(process):
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout=1)
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+
+def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout=1800):
+    with tenant_transaction(engine, TenantContext(org)) as conn:
+        recover(conn)
+        run = claim(conn, worker_id, lease_seconds, run_timeout)
+    if run is None:
+        return False
+    # Separate process lets the worker stop a non-cooperative synthetic handler.
+    context = multiprocessing.get_context("fork")
+    reader, writer = context.Pipe(duplex=False)
+    process = context.Process(target=_run_handler, args=(handler, run, writer), daemon=True)
+    try:
+        process.start()
+        writer.close()
+        stop_at = time.monotonic() + run_timeout
+        while process.is_alive():
+            remaining = stop_at - time.monotonic()
+            if remaining <= 0:
+                _stop_handler(process)
+                with tenant_transaction(engine, TenantContext(org)) as conn:
+                    recover(conn)
+                return True
+            process.join(min(remaining, max(0.1, lease_seconds / 3)))
+            if process.is_alive():
+                with tenant_transaction(engine, TenantContext(org)) as conn:
+                    alive = heartbeat(conn, run["id"], worker_id, lease_seconds)
+                if not alive:
+                    _stop_handler(process)
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        recover(conn)
+                    return True
+        succeeded = process.exitcode == 0 and reader.poll() and reader.recv()
+        with tenant_transaction(engine, TenantContext(org)) as conn:
+            if succeeded:
+                complete(conn, run["id"], worker_id)
+            else:
+                fail(conn, run["id"], worker_id)
+    finally:
+        _stop_handler(process)
+        reader.close()
+        writer.close()
+    return True
+
+
+def main():
+    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+    worker_id = uuid4()
+    interval = _duration(int(os.environ.get("WORKER_POLL_SECONDS", "5")), 300)
+    lease = _duration(int(os.environ.get("WORKER_LEASE_SECONDS", "300")), 1800)
+    timeout = _duration(int(os.environ.get("RUN_TIMEOUT", "1800")), 1800)
+    enabled = os.environ.get("WORKER_FAKE_HANDLER", "0") == "1"
+    while True:
+        try:
+            with engine.connect() as conn:
+                orgs = conn.execute(text("SELECT organization_id FROM worker_due_organizations()" )).scalars().all()
+            for org in orgs:
+                if enabled:
+                    process_once(engine, org, worker_id, lambda _run: None, lease, timeout)
+                else:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        recover(conn)
+        except Exception:  # noqa: BLE001
+            LOGGER.error("worker polling failed")
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    main()
