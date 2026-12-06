@@ -12,6 +12,27 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: one_bootstrap
+          POSTGRES_PASSWORD: local_bootstrap_only
+          POSTGRES_DB: one_local
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U one_bootstrap -d one_local"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_USER: one_bootstrap
+      POSTGRES_DB: one_local
+      PGPASSWORD: local_bootstrap_only
+      PGHOST: localhost
+      ONE_OWNER_PASSWORD: local_owner_only
+      ONE_APP_PASSWORD: local_app_only
+      DATABASE_URL: postgresql+psycopg://one_app:local_app_only@localhost:5432/one_local
+      MIGRATION_DATABASE_URL: postgresql+psycopg://one_owner:local_owner_only@localhost:5432/one_local
+      TEST_ADMIN_DATABASE_URL: postgresql+psycopg://one_bootstrap:local_bootstrap_only@localhost:5432/one_local
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,8 +44,14 @@ jobs:
         with:
           node-version: "24"
       - run: pip install -r apps/api/requirements.txt
+      - run: sh infra/init-roles.sh
+      - run: alembic upgrade head
+        working-directory: apps/api
       - run: ruff check apps/api
-      - run: pytest apps/api
+      - run: pytest
+        working-directory: apps/api
+      - run: alembic downgrade base && alembic upgrade head
+        working-directory: apps/api
       - run: npm ci
         working-directory: apps/web
       - run: npm run lint
@@ -43,6 +70,7 @@ jobs:
       - run: cp .env.example .env
       - run: docker compose up -d --build --wait
       - run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
+      - run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health/ready
       - name: Kiểm tra web khi API hoạt động
         run: |
           curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:3000 -o /tmp/one-web.html
