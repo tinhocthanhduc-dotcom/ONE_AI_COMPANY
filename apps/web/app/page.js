@@ -1,0 +1,7 @@
+import { apiOnline } from "./health.mjs";
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const online = await apiOnline(process.env.API_URL || "http://localhost:8000");
+  return <main><h1>ONE AI COMPANY</h1><p>API: {online ? "Đang phản hồi" : "Không kết nối được hoặc phản hồi không hợp lệ"}</p><p>Trạng thái tại thời điểm tải trang. Health chỉ kiểm tra tiến trình API, không kiểm tra cơ sở dữ liệu.</p></main>;
+}
