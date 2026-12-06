@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 and key=$PAPERCLIP_API_KEY"
