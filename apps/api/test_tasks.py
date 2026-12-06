@@ -115,13 +115,25 @@ def test_transition_matrix(task_context):
         "done": (), "cancelled": (),
     }
     assert TRANSITIONS == expected
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+    spec = spec_from_file_location("frozen_migration", Path(__file__).parent / "migrations/versions/003_tasks.py")
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.TRANSITIONS_003 == expected
+    paths = {"draft": (), "ready": ("ready",), "running": ("ready", "running"),
+             "review": ("ready", "running", "review"), "done": ("ready", "running", "done"),
+             "failed": ("ready", "running", "failed"), "blocked": ("ready", "running", "blocked"),
+             "changes": ("ready", "running", "review", "changes"), "cancelled": ("cancelled",)}
     for source, targets in expected.items():
         for target in expected:
             task_id = uuid4()
             with ctx["admin"].begin() as c:
-                c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,created_by,idempotency_key)
-                    VALUES (:id,:org,'matrix','{}',:state,'user',:user,:key)"""),
-                    {"id": task_id, "org": ctx["a"], "state": source, "user": ctx["owner"], "key": str(task_id)})
+                c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,assignee_type,created_by,idempotency_key,request_hash)
+                    VALUES (:id,:org,'matrix','{}','user',:user,:key,:hash)"""),
+                    {"id": task_id, "org": ctx["a"], "user": ctx["owner"], "key": str(task_id), "hash": "0" * 64})
+                for state in paths[source]:
+                    c.execute(text("UPDATE tasks SET state=:state WHERE id=:id"), {"id": task_id, "state": state})
             result = client.post(f"/org/tasks/{task_id}/transition", json={"to": target, "expected_version": 1})
             assert result.status_code == (200 if target in targets and (source, target) != ("running", "ready") else 409), (source, target, result.text)
 
@@ -131,9 +143,9 @@ def test_agent_id_and_cross_tenant_user_rejected(task_context):
     assert create(client, payload={"title": "fake", "input": {}, "assignee_type": "agent", "assignee_id": str(uuid4())}).status_code == 422
     from main import engine
     with pytest.raises(DBAPIError) as error, tenant_transaction(engine(), TenantContext(task_context["a"])) as c:
-        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,assignee_type,assignee_id,created_by,idempotency_key)
-                       VALUES (:id,:org,'fake','{}','user',:assignee,:creator,:key)"""),
-                  {"id": uuid4(), "org": task_context["a"], "assignee": uuid4(), "creator": task_context["owner"], "key": str(uuid4())})
+        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,assignee_type,assignee_id,created_by,idempotency_key,request_hash)
+                       VALUES (:id,:org,'fake','{}','user',:assignee,:creator,:key,:hash)"""),
+                  {"id": uuid4(), "org": task_context["a"], "assignee": uuid4(), "creator": task_context["owner"], "key": str(uuid4()), "hash": "0" * 64})
     assert error.value.orig.sqlstate == "23503"
 
 
@@ -159,3 +171,66 @@ def test_migration_round_trip_preserves_other_data(task_context):
     subprocess.run(["alembic", "upgrade", "head"], check=True, cwd=os.path.dirname(__file__))
     with ctx["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM organizations WHERE id=:id"), {"id": ctx["a"]}) == 1
+
+
+def test_idempotency_normalizes_due_at_timezone(task_context):
+    client = sign_in(task_context)
+    payload = {"title": "fake", "input": {"a": 1}, "due_at": "2026-12-07T09:00:00+07:00"}
+    first = create(client, "tz-key", payload)
+    assert first.status_code == 201
+    assert "request_hash" not in first.json()
+    retry = create(client, "tz-key", payload)
+    assert retry.status_code == 200 and retry.json()["id"] == first.json()["id"]
+    payload["due_at"] = "2026-12-07T02:00:00Z"
+    assert create(client, "tz-key", payload).status_code == 200
+    payload["due_at"] = "2026-12-07T03:00:00Z"
+    assert create(client, "tz-key", payload).status_code == 409
+    payload["due_at"] = "2026-12-07T09:00:00"
+    assert create(client, "other", payload).status_code == 422
+
+
+def test_one_app_cannot_insert_invalid_task_or_run(task_context):
+    from main import engine
+    ctx = task_context
+    for state in ("running", "done"):
+        with pytest.raises(DBAPIError) as error, tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+            c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,created_by,idempotency_key,request_hash)
+                           VALUES (:id,:org,'fake','{}',:state,'user',:user,:key,:hash)"""),
+                      {"id": uuid4(), "org": ctx["a"], "state": state, "user": ctx["owner"], "key": str(uuid4()), "hash": "0" * 64})
+        assert error.value.orig.sqlstate == "23514"
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        ready_id = uuid4()
+        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,created_by,idempotency_key,request_hash)
+                       VALUES (:id,:org,'fake','{}','ready','user',:user,:key,:hash)"""),
+                  {"id": ready_id, "org": ctx["a"], "user": ctx["owner"], "key": str(uuid4()), "hash": "0" * 64})
+    task = create(sign_in(ctx)).json()
+    with pytest.raises(DBAPIError) as error, tenant_transaction(engine(), TenantContext(ctx["b"])) as c:
+        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
+                       VALUES (:id,:org,:task,1,:user,'running')"""),
+                  {"id": uuid4(), "org": ctx["b"], "task": ready_id, "user": ctx["owner"]})
+    assert error.value.orig.sqlstate == "23514"
+    for status in ("running", "done"):
+        with pytest.raises(DBAPIError) as error, tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+            c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status)
+                           VALUES (:id,:org,:task,1,:user,:status)"""),
+                      {"id": uuid4(), "org": ctx["a"], "task": UUID(task["id"]), "user": ctx["owner"], "status": status})
+        assert error.value.orig.sqlstate == "23514"
+
+
+def test_blocked_run_and_request_id(task_context, caplog, monkeypatch):
+    import json
+
+    from main import task_logger
+    client = sign_in(task_context)
+    task = create(client).json()
+    url = f"/org/tasks/{task['id']}"
+    client.post(url + "/transition", json={"to": "ready", "expected_version": 1})
+    assert client.post(url + "/claim").status_code == 200
+    monkeypatch.setattr(task_logger, "propagate", True)
+    with caplog.at_level("INFO", logger="one.tasks"):
+        response = client.post(url + "/transition", json={"to": "blocked", "expected_version": 3})
+    assert response.status_code == 200
+    logged = json.loads(caplog.records[-1].message)
+    assert logged["request_id"] == response.headers["X-Request-ID"]
+    with task_context["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM task_runs WHERE task_id=:id"), {"id": UUID(task["id"])}) == "failed"

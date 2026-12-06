@@ -1,6 +1,14 @@
 """Tenant tasks and task runs."""
 from alembic import op
-from task_states import TRANSITIONS_003
+
+# Frozen snapshot: do not import mutable application lifecycle definitions.
+TRANSITIONS_003 = {
+    "draft": ("ready", "cancelled"), "ready": ("running", "cancelled"),
+    "running": ("review", "done", "failed", "blocked", "ready"),
+    "review": ("changes", "done"), "changes": ("ready", "cancelled"),
+    "blocked": ("ready", "cancelled"), "failed": ("ready", "cancelled"),
+    "done": (), "cancelled": (),
+}
 
 revision = "003_tasks"
 down_revision = "002_auth"
@@ -21,6 +29,7 @@ def upgrade():
       assignee_id uuid, user_assignee_id uuid GENERATED ALWAYS AS (CASE WHEN assignee_type='user' THEN assignee_id END) STORED,
       CHECK (assignee_type <> 'agent' OR assignee_id IS NULL),
       created_by uuid NOT NULL, idempotency_key varchar(128) NOT NULL,
+      request_hash varchar(64) NOT NULL,
       priority integer NOT NULL DEFAULT 0, due_at timestamptz,
       version integer NOT NULL DEFAULT 1 CHECK (version > 0),
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
@@ -45,6 +54,29 @@ def upgrade():
       END IF;
       RETURN NEW;
     END $$;
+    CREATE FUNCTION check_task_initial_state() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.state NOT IN ('draft', 'ready') THEN
+        RAISE EXCEPTION 'invalid initial task state' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER task_initial_state BEFORE INSERT ON tasks
+      FOR EACH ROW EXECUTE FUNCTION check_task_initial_state();
+    CREATE FUNCTION check_run_initial_state() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.status <> 'running' THEN
+        RAISE EXCEPTION 'invalid initial run status' USING ERRCODE = '23514';
+      END IF;
+      PERFORM 1 FROM tasks WHERE id=NEW.task_id AND organization_id=NEW.organization_id
+        AND state='running' FOR UPDATE;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'task is not running' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER run_initial_state BEFORE INSERT ON task_runs
+      FOR EACH ROW EXECUTE FUNCTION check_run_initial_state();
     CREATE TRIGGER task_transition BEFORE UPDATE OF state ON tasks
       FOR EACH ROW EXECUTE FUNCTION check_task_transition();
     REVOKE ALL ON tasks, task_runs FROM PUBLIC, one_app;
@@ -58,4 +90,4 @@ def upgrade():
 
 
 def downgrade():
-    op.execute("DROP TABLE task_runs, tasks; DROP FUNCTION check_task_transition()")
+    op.execute("DROP TABLE task_runs, tasks; DROP FUNCTION check_task_transition(), check_task_initial_state(), check_run_initial_state()")

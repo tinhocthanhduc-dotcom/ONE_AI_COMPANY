@@ -6,7 +6,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import UTC
 from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +16,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Match
@@ -88,6 +88,7 @@ def digest(value):
 
 @app.middleware("http")
 async def security(request: Request, call_next):
+    request.state.request_id = str(uuid4())
     endpoint = None
     for route in app.router.routes:
         match, _ = route.matches(request.scope)
@@ -123,7 +124,9 @@ async def security(request: Request, call_next):
         request.state.session = session
         with engine().begin() as c:
             c.execute(text("UPDATE sessions SET last_seen_at=now() WHERE id=:id"), {"id": session["session_id"]})
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
 
 
 class BodyLimit:
@@ -306,7 +309,7 @@ class TaskCreate(BaseModel):
     assignee_type: str = "user"
     assignee_id: UUID | None = None
     priority: int = 0
-    due_at: datetime | None = None
+    due_at: AwareDatetime | None = None
 
 
 class TaskTransition(BaseModel):
@@ -314,11 +317,15 @@ class TaskTransition(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+def task_view(row):
+    return {key: value for key, value in row.items() if key != "request_hash"}
+
+
 def task_log(request, task_id, old, new):
     task_logger.info(json.dumps({"event": "task_transition", "task_id": str(task_id),
                                 "from": old, "to": new,
                                 "actor": str(request.state.session["user_id"]),
-                                "request_id": str(uuid4())}))
+                                "request_id": request.state.request_id}))
 
 
 @app.post("/org/tasks")
@@ -327,30 +334,35 @@ def create_task(data: TaskCreate, request: Request, response: Response,
                 idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
     if data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None):
         raise HTTPException(422, "Invalid assignee type")
+    if data.due_at is not None:
+        data = data.model_copy(update={"due_at": data.due_at.astimezone(UTC)})
     payload = data.model_dump(mode="json")
+    try:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Invalid input") from None
+    request_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if len(json.dumps(payload["input"], ensure_ascii=False).encode()) > 32768:
         raise HTTPException(413, "Input too large")
     s = request.state.session
     params = {**payload, "id": uuid4(), "org": s["organization_id"], "user": s["user_id"],
-              "key": idempotency_key, "input": json.dumps(payload["input"], ensure_ascii=False)}
+              "key": idempotency_key, "request_hash": request_hash, "input": json.dumps(payload["input"], ensure_ascii=False)}
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         if data.business_unit_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM business_units WHERE id=:id AND deleted_at IS NULL)"), {"id": data.business_unit_id}):
             raise HTTPException(422, "Invalid business unit")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
             raise HTTPException(422, "Invalid assignee")
-        row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,created_by,idempotency_key,priority,due_at)
-          VALUES (:id,:org,:business_unit_id,:title,CAST(:input AS jsonb),:assignee_type,:assignee_id,:user,:key,:priority,:due_at)
+        row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,created_by,idempotency_key,request_hash,priority,due_at)
+          VALUES (:id,:org,:business_unit_id,:title,CAST(:input AS jsonb),:assignee_type,:assignee_id,:user,:key,:request_hash,:priority,:due_at)
           ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING *"""), params).mappings().first()
         if row is None:
             row = c.execute(text("SELECT * FROM tasks WHERE organization_id=:org AND idempotency_key=:key"), params).mappings().one()
-            existing = {k: row[k] for k in payload}
-            existing = TaskCreate(**existing).model_dump(mode="json")
-            if existing != payload:
+            if row["request_hash"] != request_hash:
                 raise HTTPException(409, "Idempotency key conflict")
             response.status_code = 200
         else:
             response.status_code = 201
-        return dict(row)
+        return task_view(row)
 
 
 @app.get("/org/tasks")
@@ -359,7 +371,7 @@ def list_tasks(request: Request, state: str | None = None, limit: int = 50, offs
     if not 1 <= limit <= 100 or offset < 0 or (state is not None and state not in TRANSITIONS):
         raise HTTPException(422, "Invalid filter")
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
-        return [dict(row) for row in c.execute(text("SELECT * FROM tasks WHERE (:state IS NULL OR state=:state) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"state": state, "limit": limit, "offset": offset}).mappings()]
+        return [task_view(row) for row in c.execute(text("SELECT * FROM tasks WHERE (:state IS NULL OR state=:state) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"state": state, "limit": limit, "offset": offset}).mappings()]
 
 
 @app.get("/org/tasks/{task_id}")
@@ -369,7 +381,7 @@ def get_task(task_id: UUID, request: Request):
         row = c.execute(text("SELECT * FROM tasks WHERE id=:id"), {"id": task_id}).mappings().first()
         if row is None:
             raise HTTPException(404, "Not found")
-        return dict(row)
+        return task_view(row)
 
 
 @app.post("/org/tasks/{task_id}/transition")
@@ -388,9 +400,9 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
               SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'running' FROM task_runs WHERE task_id=:task"""),
               {"id": uuid4(), "org": request.state.session["organization_id"], "task": task_id, "worker": request.state.session["user_id"]})
         if old == "running":
-            c.execute(text("UPDATE task_runs SET status=:status,finished_at=now() WHERE task_id=:id AND status='running'"), {"status": "failed" if data.to == "failed" else "done", "id": task_id})
+            c.execute(text("UPDATE task_runs SET status=:status,finished_at=now() WHERE task_id=:id AND status='running'"), {"status": "failed" if data.to in ("failed", "blocked") else "done", "id": task_id})
     task_log(request, task_id, old, data.to)
-    return dict(row)
+    return task_view(row)
 
 
 @app.post("/org/tasks/{task_id}/claim")
@@ -407,7 +419,7 @@ def claim_task(task_id: UUID, request: Request):
           SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'running' FROM task_runs WHERE task_id=:task"""),
           {"id": uuid4(), "org": s["organization_id"], "task": task_id, "worker": s["user_id"]})
     task_log(request, task_id, "ready", "running")
-    return dict(row)
+    return task_view(row)
 
 
 # Outermost: applied after all routes and the security middleware are registered.

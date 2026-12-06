@@ -1,4 +1,4 @@
-"""Task lifecycle shared by API and migration."""
+"""Task lifecycle for the API."""
 TRANSITIONS_003 = {
     "draft": ("ready", "cancelled"),
     "ready": ("running", "cancelled"),
@@ -11,5 +11,5 @@ TRANSITIONS_003 = {
     "cancelled": (),
 }
 
-# Migration 003 uses this frozen contract. Future changes must define a new version.
+# Migration 003 contains its own frozen snapshot.
 TRANSITIONS = TRANSITIONS_003
