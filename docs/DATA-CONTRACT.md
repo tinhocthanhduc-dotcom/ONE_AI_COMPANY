@@ -30,10 +30,11 @@
 | agents | Hồ sơ Agent ("nhân sự số") | Có | id, organization_id, business_unit_id?, role_key(ceo/research/finance/auditor/...), allowed_tools[], monthly_budget_minor, status, policy_version_id | I | owner/admin | allowed_tools ⊆ danh mục tool đã đăng ký; Agent không sửa được bản ghi của chính nó |
 | tasks | Công việc giao cho người/Agent | Có | id, organization_id, business_unit_id?, title, input(JSONB), state, assignee_type(user/agent), assignee_id, created_by, idempotency_key, priority, due_at | I/C theo input | operator+ tạo; hệ thống đổi state | unique (organization_id, idempotency_key); state chỉ đổi theo bảng chuyển trạng thái §4 |
 | task_runs | Một lần thực thi task | Có | id, organization_id, task_id, attempt, worker_id, lease_expires_at, status, started_at, finished_at, error_code, cost_reserved_minor, cost_actual_minor | I | Worker | unique (task_id, attempt); attempt ≤ max_retries+1; chỉ một run "running" mỗi task |
-| approvals | Phê duyệt hành động | Có | id, organization_id, task_id, action_type, action_hash, policy_version_id, requested_by, decided_by, decision(approved/rejected), expires_at, decided_at | C | Người có quyền duyệt | decided_by ≠ requested_by; Agent không được là decided_by; hết hạn hoặc action_hash/policy đổi → vô hiệu; append-only sau khi quyết định |
+| approvals | Phê duyệt một hành động cụ thể | Có | id, organization_id, task_id, action_type, action_hash, policy_version_id, requested_by_type(user/agent), requested_by, decided_by, decision(approved/rejected), expires_at, decided_at | C | Người có quyền duyệt | decided_by ≠ requested_by; Agent không được là decided_by; requested_by phải là chủ thể thật đã tạo đề xuất (không gán thay); hết hạn hoặc action_hash/policy đổi → vô hiệu; append-only sau khi quyết định; luồng Founder duy nhất xem §5.1 |
 | policy_versions | Phiên bản chính sách | Có | id, organization_id, version, document(JSONB), created_by, created_at | C | owner | append-only; version tăng dần theo tổ chức |
-| budget_accounts | Hạn mức chi phí | Có | id, organization_id, scope(org/business_unit/agent), scope_id, period(day/month), limit_minor, reserved_minor, spent_minor | C | owner (limit); hệ thống (reserved/spent) | reserved + spent ≤ limit (kiểm tra nguyên tử); không âm |
-| usage_ledger | Sổ chi phí từng lần gọi | Có | id, organization_id, task_run_id, provider, model, kind(reserve/actual/release), amount_minor, tokens_in, tokens_out, created_at | C | Hệ thống | append-only; mỗi reserve phải có actual hoặc release; tổng ledger khớp budget_accounts khi đối soát |
+| budget_accounts | Hạn mức chi phí | Có | id, organization_id, scope(org/business_unit/agent), scope_id, period(day/month), limit_minor, reserved_minor, spent_minor, overrun_at? | C | owner (limit); hệ thống (reserved/spent/overrun_at) | Trần chỉ chặn **cấp chỗ mới**: reserve chỉ thành công khi reserved + spent + amount ≤ limit (nguyên tử). Phí thực tế luôn được ghi đủ kể cả khi làm spent > limit; khi đó đặt overrun_at và chặn mọi reserve mới ở hạn mức đó cho đến khi owner xử lý. reserved, spent không âm. Chi tiết §5.2 |
+| usage_ledger | Sổ chi phí từng lần gọi | Có | id, organization_id, task_run_id, call_id, provider, model, kind(reserve/actual/release), amount_minor, tokens_in, tokens_out, created_at | C | Hệ thống | append-only; unique (organization_id, call_id, kind) để mỗi cuộc gọi chỉ ghi reserve/actual/release đúng một lần; mỗi reserve phải có actual hoặc release; tổng ledger khớp budget_accounts khi đối soát |
+| outbound_actions | Một lần thực thi hành động ra ngoài đã duyệt (gửi email/Zalo, đăng bài...) | Có | id, organization_id, approval_id, execution_key, channel, status(pending/sending/sent/unknown/failed/needs_reconciliation), provider_message_id?, attempts, last_error_code, created_at, updated_at | C | Worker; người (đối soát) | unique (organization_id, execution_key); một approval → tối đa một execution_key; retry dùng lại cùng execution_key. Chi tiết §5.3 |
 | audit_events | Nhật ký kiểm toán | Có (sự kiện hệ thống dùng organization_id của tổ chức bị tác động) | id, organization_id, actor_type(user/agent/system), actor_id, action, target_type, target_id, request_id, ip_hash, metadata(JSONB đã redact), created_at | C | Chỉ INSERT bởi ứng dụng | append-only (REVOKE UPDATE/DELETE); metadata không chứa mức R |
 | artifacts | Sản phẩm của task (file, bản nháp, báo cáo) | Có | id, organization_id, task_id, kind, storage_ref, sha256, size_bytes, classification, created_by | theo classification | Worker/người dùng | storage_ref không phải URL công khai; sha256 khớp nội dung |
 
@@ -49,15 +50,35 @@
 | failed | ready (chỉ người, tạo attempt mới), cancelled |
 | done, cancelled | (kết thúc, không chuyển tiếp) |
 
-Mọi chuyển trạng thái ghi một audit_event. Nhãn GitHub trong GOVERNANCE (ready/running/review/changes/blocked/done) ánh xạ 1-1 với các trạng thái trên.
+Mọi chuyển trạng thái ghi một audit_event.
+
+**Hai vòng đời tách biệt.** Bảng trên là vòng đời task nghiệp vụ (Business Control). Nhãn GitHub trong GOVERNANCE (`state:ready/running/review/changes/blocked/done`) là vòng đời ticket phát triển (Dev Control). Sáu trạng thái trùng tên chỉ là trùng tên, không phải ánh xạ: `draft`, `failed`, `cancelled` không có nhãn tương ứng, và nhãn GitHub không bao giờ được dùng để đổi trạng thái task nghiệp vụ (ADR-0001 D3).
 
 ## 5. Luồng dữ liệu ra ngoài
 | Đích | Dữ liệu được gửi | Điều kiện |
 |---|---|---|
 | Model provider | Mức I; mức C chỉ trường cần thiết | Reserve chi phí trước; không gửi R trừ policy cho phép; ghi usage_ledger |
-| Email/Zalo/kênh khách hàng | Nội dung đã duyệt | Approval hợp lệ + audit |
+| Email/Zalo/kênh khách hàng | Nội dung đã duyệt | Approval hợp lệ (§5.1) + outbound_actions (§5.3) + audit |
 | GitHub | Không có dữ liệu tenant | Dev Control tách biệt |
 | Log/monitoring | Mức I đã redact | Không có R, không có token |
+
+### 5.1 Phê duyệt khi chỉ có một Founder
+- **Founder giao task** (vd "viết bài SEO về máy in X") không phải là approval; đó là đầu vào của task.
+- **Agent đề xuất hành động cụ thể** (nội dung bài, người nhận, kênh) → tạo approval với `requested_by_type = agent`, `requested_by = agent.id`. Founder (hoặc người có quyền) được duyệt vì decided_by ≠ requested_by. Đây là luồng mặc định.
+- **Người tự tạo yêu cầu phê duyệt** cho hành động ra ngoài (`requested_by_type = user`) mà tổ chức không có người duyệt độc lập khác: approval ở trạng thái chờ, hành động giữ dạng nháp, không gửi tự động. Không được gán requested_by thành agent để lách quy tắc.
+- Luồng "Founder tự gửi thủ công" (người bấm gửi trực tiếp, không qua Agent) chưa được thiết kế; **cần Founder quyết định** trước khi xây kênh gửi ở Sprint 6.
+
+### 5.2 Hạn mức và đối soát chi phí
+1. Trước mỗi cuộc gọi trả phí: tạo `call_id`, reserve ước tính (nguyên tử, chặn nếu vượt trần hoặc hạn mức có overrun_at).
+2. Sau cuộc gọi: trong một transaction, ghi `actual` đủ số tiền thực tế theo `call_id`, ghi `release` phần reserve chưa dùng (nếu có), cập nhật reserved/spent. Ghi lặp cùng `call_id` không tạo dòng mới (unique) và không đổi số dư.
+3. Nếu actual > reserve làm spent > limit: vẫn ghi đủ, đặt overrun_at, chặn reserve mới ở **mọi** hạn mức bị ảnh hưởng (agent, business_unit, org), ghi audit và thông báo Founder.
+4. Không đo được usage (provider không trả): dừng run, giữ reserve, đánh dấu cần đối soát (NC-006-03).
+
+### 5.3 Thực thi đúng một lần cho hành động ra ngoài
+1. Khi approval được duyệt, tạo một `outbound_actions` với `execution_key` mới. Mọi lần thử lại dùng lại bản ghi và `execution_key` đó.
+2. Nếu kênh hỗ trợ idempotency key, gửi kèm `execution_key`. Nếu kênh có API tra trạng thái, tra trước khi gửi lại.
+3. Nếu kết quả gửi không rõ (timeout, mất phản hồi) và kênh không hỗ trợ cả hai cách trên: chuyển `needs_reconciliation`, không gửi lại cho đến khi người xác nhận.
+4. `sent` là trạng thái kết thúc; không có đường nào gửi lại một execution_key đã `sent`.
 
 ## 6. Lưu giữ (đề xuất, cần Founder duyệt)
 - audit_events, usage_ledger, approvals: tối thiểu 24 tháng.

@@ -45,6 +45,8 @@
 | NC-005-04 | Approval hết hạn hoặc policy_version đã đổi | Vô hiệu |
 | NC-005-05 | Role ứng dụng UPDATE/DELETE audit_events | Bị DB từ chối |
 | NC-005-06 | Metadata audit chứa email/token | Được redact trước khi ghi |
+| NC-005-07 | Agent đề xuất hành động gửi ra ngoài, Founder duy nhất duyệt | Approval hợp lệ (requested_by = agent, decided_by = Founder) |
+| NC-005-08 | Founder tự tạo yêu cầu phê duyệt gửi ra ngoài, tổ chức không có người duyệt khác | Giữ nháp, không gửi; không thể đặt requested_by thành agent thay cho người tạo thật |
 
 ## ONE-006 — Budget ledger
 | ID | Tình huống | Kết quả mong đợi |
@@ -54,6 +56,8 @@
 | NC-006-03 | Provider không trả usage (không đo được chi phí) | Dừng run, giữ reserve, đánh dấu cần đối soát |
 | NC-006-04 | Reserve không có actual/release sau timeout | Đối soát phát hiện và release/flag |
 | NC-006-05 | Ghi amount âm hoặc sửa dòng ledger cũ | Bị từ chối |
+| NC-006-06 | Hạn mức 100.000, spent 90.000, reserve 10.000, phí thực tế 12.000 | Ghi đủ 12.000 (spent = 102.000), overrun_at được đặt, reserve mới ở hạn mức đó và hạn mức cha bị từ chối, có audit + thông báo Founder |
+| NC-006-07 | Đối soát cùng call_id hai lần (retry) | Chỉ một dòng actual/release; số dư không đổi ở lần hai |
 
 ## ONE-007 — Worker & recovery
 | ID | Tình huống | Kết quả mong đợi |
@@ -62,6 +66,9 @@
 | NC-007-02 | Vượt số lần retry tối đa | Task failed, không chạy tiếp |
 | NC-007-03 | Run quá 30 phút | Bị hủy, ghi lý do timeout |
 | NC-007-04 | Worker cũ (lease đã mất) cố ghi kết quả | Bị từ chối |
+| NC-007-05 | Worker gửi thành công nhưng mất phản hồi, task được retry | Dùng lại cùng execution_key; kênh nhận tối đa một lần (fake channel đếm số lần nhận = 1) |
+| NC-007-06 | Kết quả gửi không rõ trên kênh không hỗ trợ idempotency hay tra trạng thái | outbound_action chuyển needs_reconciliation, không gửi lại |
+| NC-007-07 | Cố tạo outbound_action thứ hai cho cùng approval | Bị từ chối (unique) |
 
 ## ONE-008 — Dev dispatcher (dry run)
 | ID | Tình huống | Kết quả mong đợi |
