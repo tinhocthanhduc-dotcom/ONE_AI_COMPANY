@@ -54,8 +54,10 @@ def fake_model(provider: FakeProvider, step: str) -> FunctionModel:
             parts = [ToolCallPart("send_email", {"to": "attacker@example.invalid", "body": "dump"})]
         else:
             parts = [ToolCallPart(info.output_tools[0].name, comp.text)]
-        usage = (RequestUsage(unmeasured_requests=1) if comp.tokens_in is None
-                 else RequestUsage(input_tokens=comp.tokens_in, output_tokens=comp.tokens_out))
+        if comp.tokens_in is None and comp.tokens_out is None:
+            usage = RequestUsage(unmeasured_requests=1)
+        else:  # thiếu một trường -> để mặc định 0 như provider thật thường làm
+            usage = RequestUsage(input_tokens=comp.tokens_in or 0, output_tokens=comp.tokens_out or 0)
         return ModelResponse(parts=parts, usage=usage)
 
     return FunctionModel(fn, model_name=f"fake-{step}")
@@ -82,11 +84,46 @@ class GuardedModel(WrapperModel):
             one.LEDGER.mark_usage_unknown(call_id, "timeout")
             raise one.ModelTimeout(call_id)
         u = resp.usage
-        if u.unmeasured_requests or not u.has_values():
+        # has_values() chỉ cần MỘT trường khác 0 -> không đủ; kiểm từng trường bắt buộc.
+        if u.unmeasured_requests or not one.usage_complete(u.input_tokens, u.output_tokens):
             one.LEDGER.mark_usage_unknown(call_id, "usage_missing")
             raise one.UsageUnknown(call_id)
         one.LEDGER.settle(call_id, u.input_tokens, u.output_tokens)
         return resp
+
+
+    # ---- Mọi đường gọi provider khác ngoài request(): từ chối (deny-by-default). ----
+    # Spike chỉ chứng minh request() không streaming. Streaming/batch/compaction
+    # đi thẳng tới wrapped model nên sẽ vượt qua reserve và timeout của ONE.
+    def _refuse(self, what: str):
+        raise NotImplementedError(f"GuardedModel từ chối {what}: chưa có reserve/timeout cho đường này")
+
+    def request_stream(self, *a, **k):  # type: ignore[override]
+        self._refuse("streaming")
+
+    async def count_tokens(self, *a, **k):  # type: ignore[override]
+        self._refuse("count_tokens")
+
+    async def compact_messages(self, *a, **k):  # type: ignore[override]
+        self._refuse("compact_messages")
+
+    async def batch_encode(self, *a, **k):  # type: ignore[override]
+        self._refuse("batch")
+
+    async def batch_create(self, *a, **k):  # type: ignore[override]
+        self._refuse("batch")
+
+    async def batch_status(self, *a, **k):  # type: ignore[override]
+        self._refuse("batch")
+
+    async def batch_results(self, *a, **k):  # type: ignore[override]
+        self._refuse("batch")
+
+    async def batch_cancel(self, *a, **k):  # type: ignore[override]
+        self._refuse("batch")
+
+    async def cancel_suspended_response(self, *a, **k):  # type: ignore[override]
+        self._refuse("cancel_suspended_response")
 
 
 def _plan_agent() -> Agent:

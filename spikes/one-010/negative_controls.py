@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "tests")]
 
 import psycopg
+import pytest
 
 import one_controls as one
 from lg_checkpoint_rls import TABLES, setup_checkpoint_schema
@@ -32,19 +33,34 @@ def cleanup() -> None:
     setup_checkpoint_schema()
 
 
+# Mỗi thay đổi phải làm test đỏ ĐÚNG ở assertion tương ứng; lỗi khác (kết nối, setup...)
+# không được tính là bằng chứng.
+EXPECTED = {
+    "no_rls": (AssertionError, "RLS:"),
+    "no_prefix_check": (pytest.fail.Exception, "DID NOT RAISE CheckViolation"),
+}
+
+
 def main() -> int:
     import test_langgraph as tl
     one.ensure_schema()
     setup_checkpoint_schema()
     ok = True
-    for mode in ("no_rls", "no_prefix_check"):
+    for mode, (exc_type, marker) in EXPECTED.items():
         weaken(mode)
         try:
             tl.test_cross_tenant_checkpoint_isolation(f"neg-{uuid.uuid4().hex[:8]}")
             print(f"{mode}: test vẫn XANH -> đối chứng âm THẤT BẠI")
             ok = False
-        except BaseException as e:  # noqa: BLE001 - pytest.fail là BaseException
-            print(f"{mode}: test ĐỎ như mong đợi ({type(e).__name__}: {str(e)[:80]})")
+        except exc_type as e:
+            if marker in str(e):
+                print(f"{mode}: test ĐỎ đúng chỗ ({type(e).__name__}: {str(e).splitlines()[0][:90]})")
+            else:
+                print(f"{mode}: đỏ nhưng sai assertion -> không tính ({str(e)[:90]})")
+                ok = False
+        except Exception as e:  # noqa: BLE001 - lỗi không liên quan = đối chứng thất bại
+            print(f"{mode}: lỗi không liên quan -> không tính ({type(e).__name__}: {str(e)[:90]})")
+            ok = False
         finally:
             cleanup()
     return 0 if ok else 1

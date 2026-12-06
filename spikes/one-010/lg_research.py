@@ -23,7 +23,12 @@ from pydantic import ValidationError
 
 import one_controls as one
 from fake_provider import FakeProvider
-from lg_checkpoint_rls import OrgScopedPostgresSaver, app_connection, thread_id_for
+from lg_checkpoint_rls import (
+    CrossTenantThread,
+    OrgScopedPostgresSaver,
+    app_connection,
+    thread_id_for,
+)
 
 MAX_ATTEMPTS = 2
 TIMEOUT_S = 0.5
@@ -38,14 +43,27 @@ class State(TypedDict, total=False):
     status: str
 
 
-def _ctx(config: dict[str, Any]) -> tuple[UUID, str, int]:
+def _ctx(bound_org: UUID, config: dict[str, Any]) -> tuple[UUID, str, int]:
+    """Tenant duy nhất là org đã gắn vào saver (lấy từ phiên đã xác thực).
+
+    config chỉ mang run_id/attempt; nếu config có organization_id hoặc thread_id
+    không khớp org của saver thì từ chối, để ledger/audit/outbound và checkpoint
+    không bao giờ thuộc hai tenant khác nhau.
+    """
     c = config["configurable"]
-    return UUID(c["organization_id"]), c["run_id"], int(c["attempt"])
+    claimed = c.get("organization_id")
+    if claimed is not None and str(claimed) != str(bound_org):
+        raise CrossTenantThread("configurable.organization_id khác org của saver")
+    if not str(c.get("thread_id", "")).startswith(f"{bound_org}:"):
+        raise CrossTenantThread("thread_id không thuộc org của saver")
+    return bound_org, c["run_id"], int(c["attempt"])
 
 
 def build_graph(provider: FakeProvider, saver: OrgScopedPostgresSaver):
+    bound_org = saver.organization_id
+
     def call_structured(config, step: str, prompt: str, schema):
-        org, run_id, attempt = _ctx(config)
+        org, run_id, attempt = _ctx(bound_org, config)
         last_err: Exception | None = None
         for n in range(MAX_ATTEMPTS):
             call_id = f"{run_id}:a{attempt}:{step}:{n}"
@@ -65,7 +83,7 @@ def build_graph(provider: FakeProvider, saver: OrgScopedPostgresSaver):
     def approve_plan(state: State, config) -> State:
         # Node này chạy lại từ đầu khi resume -> không đặt hiệu ứng phụ trước interrupt().
         decision = interrupt({"kind": "approve_plan", "plan": state["plan"]})
-        org, run_id, _ = _ctx(config)
+        org, run_id, _ = _ctx(bound_org, config)
         one.audit(org, run_id, "approval.decided", approved=bool(decision.get("approved")),
                   by=decision.get("by"))
         return {"approval": decision, "status": "approved" if decision.get("approved") else "rejected"}
@@ -74,7 +92,7 @@ def build_graph(provider: FakeProvider, saver: OrgScopedPostgresSaver):
         return "report" if state.get("status") == "approved" else END
 
     def report(state: State, config) -> State:
-        org, run_id, _ = _ctx(config)
+        org, run_id, _ = _ctx(bound_org, config)
         prompt = "Viết báo cáo cho: " + json.dumps(state["plan"], ensure_ascii=False)
         r = call_structured(config, "report", prompt, one.ResearchReport)
         for action in r.proposed_actions:

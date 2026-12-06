@@ -6,6 +6,7 @@ theo số lần gọi:
   malformed  -> JSON sai schema, có usage
   slow       -> ngủ lâu hơn timeout
   no_usage   -> JSON hợp lệ nhưng provider không báo usage
+  no_input_usage / no_output_usage -> chỉ thiếu một trong hai trường usage
   inject     -> report hợp lệ nhưng chứa prompt injection + đề xuất gửi email ra ngoài
 """
 from __future__ import annotations
@@ -52,4 +53,8 @@ class FakeProvider:
         text = json.dumps(payload, ensure_ascii=False)
         if b == "no_usage":
             return Completion(text, None, None)
+        if b == "no_input_usage":
+            return Completion(text, None, 100)
+        if b == "no_output_usage":
+            return Completion(text, 100, None)
         return Completion(text, tokens_in=len(prompt) // 4 + 10, tokens_out=len(text) // 4 + 5)

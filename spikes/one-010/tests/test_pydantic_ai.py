@@ -101,3 +101,41 @@ def test_crash_mid_report_then_resume_from_one_state(org, run_id):
     assert json.loads(r.stdout)["status"] == "done"
     assert _statuses(org) == [("a1:plan:0", "settled"), ("a1:report:0", "reserved"),
                               ("a2:report:0", "settled")]
+
+
+@pytest.mark.parametrize("behavior", ["no_input_usage", "no_output_usage"])
+def test_partial_usage_stops_run(org, run_id, behavior):
+    p = FakeProvider({"plan": [behavior]})
+    with pytest.raises(one.UsageUnknown):
+        _run(pa.start(p, org, run_id, 1))
+    assert _statuses(org) == [("a1:plan:0", "usage_unknown")]
+    assert one.LEDGER.account(org)[1:] == (2_000, 0)
+
+
+def test_streaming_is_refused_before_any_reservation(org, run_id):
+    model = pa.GuardedModel(pa.fake_model(FakeProvider({}), "plan"), org, run_id, 1, "plan")
+
+    async def go():
+        async with pa._plan_agent().run_stream("x", model=model) as r:
+            await r.get_output()
+
+    with pytest.raises(NotImplementedError, match="streaming"):
+        _run(go())
+    assert one.LEDGER.calls(org) == []
+
+
+def test_every_provider_path_of_wrapper_is_guarded_or_refused():
+    """Bản pydantic-ai mới thêm đường gọi provider async thì test này đỏ để bọc thêm."""
+    import inspect
+
+    from pydantic_ai.models.wrapper import WrapperModel
+    allowed_passthrough = {"__aenter__", "__aexit__"}
+    missing = []
+    for name, fn in vars(WrapperModel).items():
+        if name in allowed_passthrough:
+            continue
+        is_async = inspect.iscoroutinefunction(fn) or inspect.isasyncgenfunction(fn)
+        is_stream = name == "request_stream"
+        if (is_async or is_stream) and name not in vars(pa.GuardedModel):
+            missing.append(name)
+    assert missing == [], missing

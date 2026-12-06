@@ -233,6 +233,15 @@ class Completion:
     tokens_out: int | None
 
 
+def usage_complete(tokens_in: int | None, tokens_out: int | None) -> bool:
+    """Cả hai trường usage bắt buộc phải do provider báo và > 0.
+
+    Một lần gọi model thật luôn có >= 1 token vào và >= 1 token ra; thư viện
+    thường mặc định trường thiếu = 0, nên 0 được coi là THIẾU, không phải miễn phí.
+    """
+    return tokens_in is not None and tokens_out is not None and tokens_in > 0 and tokens_out > 0
+
+
 _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4)
 
 
@@ -247,7 +256,7 @@ def guarded_call_sync(org: UUID, call_id: str, estimate_vnd: int,
     except concurrent.futures.TimeoutError:
         LEDGER.mark_usage_unknown(call_id, "timeout")
         raise ModelTimeout(call_id)
-    if comp.tokens_in is None or comp.tokens_out is None:
+    if not usage_complete(comp.tokens_in, comp.tokens_out):
         LEDGER.mark_usage_unknown(call_id, "usage_missing")
         raise UsageUnknown(call_id)
     LEDGER.settle(call_id, comp.tokens_in, comp.tokens_out)

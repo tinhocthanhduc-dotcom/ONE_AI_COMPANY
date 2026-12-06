@@ -10,9 +10,10 @@ ONE cần một lớp gọi model và chạy agent cho 11 vai trò, nhưng phả
 
 ## Quyết định đề xuất
 1. **Model Adapter dùng `pydantic-ai-slim`** (ghim phiên bản chính xác), luôn bọc trong `GuardedModel` của ONE:
-   - reserve trước **mọi** request, kể cả retry do framework tự làm;
+   - reserve trước mọi request qua `request()`, kể cả retry do framework tự làm;
+   - từ chối mọi đường đi thẳng tới provider chưa có guard (streaming, batch, compaction, count_tokens). Có test đỏ khi bản thư viện mới thêm đường như vậy. Muốn bật streaming phải có ticket riêng với guard riêng;
    - timeout do ONE đặt;
-   - settle bằng usage provider báo; usage thiếu hoặc chỉ là ước lượng thì đánh dấu `usage_unknown`, giữ reservation và dừng run;
+   - settle bằng usage provider báo. Cả input và output tokens phải có và > 0; thiếu một trường, hoặc usage chỉ là ước lượng, thì đánh dấu `usage_unknown`, giữ reservation và dừng run;
    - `call_id` gồm task_run attempt, tên bước và số thứ tự.
 2. **Luồng agent và điểm dừng chờ duyệt do máy trạng thái của ONE giữ** (tasks/task_runs/approvals). Framework không giữ trạng thái bền vững riêng.
 3. Tool có hiệu ứng ra ngoài hệ thống phải khai báo `requires_approval=True`. Kết quả được ghi thành `outbound_actions` chờ duyệt, không bao giờ chạy trực tiếp trong agent run.
@@ -20,9 +21,10 @@ ONE cần một lớp gọi model và chạy agent cho 11 vai trò, nhưng phả
    - schema riêng;
    - `organization_id` + RLS FORCE;
    - CHECK tiền tố `thread_id`;
-   - saver gắn một org;
+   - saver gắn một org, graph lấy org từ saver và từ chối config lệch org;
    - migration đưa vào Alembic.
-5. Không bật telemetry gửi ra ngoài (Logfire/LangSmith/OTel exporter) khi chưa có quyết định riêng về dữ liệu.
+5. Tenant context (org) chỉ lấy từ phiên đã xác thực hoặc từ task_run do worker claim. Agent và tool không bao giờ cầm kết nối DB hay chạy SQL thô. RLS là lớp chặn thứ hai, chống lỗi ứng dụng, không chống người chạy được SQL tùy ý bằng role ứng dụng (giống ADR-0001 D1).
+6. Không bật telemetry gửi ra ngoài (Logfire/LangSmith/OTel exporter) khi chưa có quyết định riêng về dữ liệu.
 
 ## Hệ quả
 - Ít phụ thuộc hơn (17 gói thay vì 42), một nơi giữ trạng thái, dễ thay thư viện sau này.

@@ -6,7 +6,7 @@
 
 ## 1. Kết luận ngắn
 
-**Đề xuất:** dùng **Pydantic AI (gói `pydantic-ai-slim`) làm Model Adapter**, bọc trong một lớp ONE (`GuardedModel`) để reserve chi phí trước mọi request. Trước mắt, **luồng agent và điểm dừng chờ duyệt do máy trạng thái của ONE giữ** (tasks/task_runs/approvals đã có từ ONE-004/005/007). **Chưa đưa LangGraph vào sản phẩm.** Chỉ đánh giá lại khi có agent cần luồng dài, nhiều nhánh. Nếu khi đó chọn LangGraph thì dùng đúng cách bọc checkpoint đã chứng minh ở mục 4.
+**Đề xuất:** dùng **Pydantic AI (gói `pydantic-ai-slim`) làm Model Adapter**, bọc trong một lớp ONE (`GuardedModel`) để reserve chi phí trước mọi request qua `request()`. Các đường đi thẳng tới provider mà spike chưa bọc (streaming, batch, compaction, count_tokens) bị từ chối. Trước mắt, **luồng agent và điểm dừng chờ duyệt do máy trạng thái của ONE giữ** (tasks/task_runs/approvals đã có từ ONE-004/005/007). **Chưa đưa LangGraph vào sản phẩm.** Chỉ đánh giá lại khi có agent cần luồng dài, nhiều nhánh. Nếu khi đó chọn LangGraph thì dùng đúng cách bọc checkpoint đã chứng minh ở mục 4.
 
 Lý do chính:
 1. Cả hai đều cho phép lớp ONE kiểm soát chi phí, timeout, retry và approval từ bên ngoài framework. Không ứng viên nào bị loại vì bảo mật.
@@ -27,8 +27,8 @@ Cả hai prototype làm cùng một agent "Research" 2 bước, dùng chung fake
 | Structured output (Pydantic) | ONE tự validate trong node | Có sẵn (`output_type`) |
 | Retry giới hạn khi output sai | ONE tự làm (2 lần/bước); framework không tự retry node nếu không khai báo `RetryPolicy` | `retries=1` → đúng 2 request, mỗi request đều qua reserve |
 | Timeout | ONE tự làm (`future.result(timeout)`) | ONE tự làm trong `GuardedModel` (`asyncio.wait_for`) |
-| Reserve trước call, settle sau call | Cổng `guarded_call_sync` gọi trong node | `GuardedModel` bọc model: tự động cho mọi request |
-| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` tự *ước lượng* usage khi provider không báo, nên ONE phải kiểm tra `unmeasured_requests` / `has_values()` chứ không tin con số |
+| Reserve trước call, settle sau call | Cổng `guarded_call_sync` gọi trong node | `GuardedModel` bọc `request()`: tự động cho mọi request không streaming, kể cả retry; streaming/batch/compaction bị từ chối (có test) |
+| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` tự *ước lượng* usage khi provider không báo, và `has_values()` chỉ cần một trường khác 0. Vì vậy ONE bắt buộc **cả** input và output tokens phải do provider báo và > 0; thiếu một trường cũng giữ reservation và dừng |
 | Điểm dừng chờ duyệt | `interrupt()` + `Command(resume=...)` | ONE giữ trạng thái giữa 2 lần `agent.run` |
 | Tool có hiệu ứng ra ngoài | Không có khái niệm tool mặc định; ONE chuyển `proposed_actions` thành outbound chờ duyệt | `requires_approval=True` → run trả `DeferredToolRequests`, thân tool không chạy |
 | Crash giữa chừng rồi chạy tiếp | Checkpoint Postgres: bước đã xong không gọi lại | Trạng thái giữa bước do ONE lưu: bước đã xong không gọi lại; vòng lặp tool *trong* một bước thì mất |
@@ -41,10 +41,10 @@ Môi trường: Python 3.13.18, PostgreSQL 16 cục bộ, role ứng dụng `spi
 ```
 $ python -m pytest tests -q
 .....................                                                    [100%]
-21 passed in 7.46s        # chạy trong `unshare -n` (không có mạng)
+30 passed in 7.28s        # chạy trong `unshare -n` (không có mạng)
 ```
 
-| Nhóm | LangGraph (12) | Pydantic AI (9) |
+| Nhóm | LangGraph (17) | Pydantic AI (13) |
 |---|---|---|
 | Luồng chuẩn, dừng chờ duyệt, chạy tiếp bằng kết nối mới | pass | pass |
 | Từ chối duyệt → không chạy bước 2 | pass | pass |
@@ -52,14 +52,19 @@ $ python -m pytest tests -q
 | Chạm trần retry | pass | pass |
 | Timeout: giữ reservation, không retry | pass | pass |
 | Provider không báo usage: dừng | pass | pass |
+| Chỉ thiếu input hoặc chỉ thiếu output tokens: dừng, không settle | pass (2) | pass (2) |
 | Ngân sách không đủ hoặc không có tài khoản: chặn **trước khi** gọi provider | pass | pass |
 | Prompt injection đòi gửi email: chỉ tạo outbound `pending_approval` | pass | pass (thân tool không chạy) |
 | Process chết (`os._exit`) sau reserve ở bước 2 → chạy lại với attempt mới | pass | pass |
 | Cross-tenant checkpoint (6 kiểu tấn công, xem mục 4) | pass | không áp dụng |
 | Role app không phải owner, RLS FORCE trên 3 bảng | pass | không áp dụng |
 | Mọi method theo thread của saver đều được bọc (test đỏ khi bản mới thêm method) | pass | không áp dụng |
+| Config tự nhận org khác org của saver, hoặc thread của org khác: từ chối trước khi tính phí/audit | pass (2) | không áp dụng |
+| Giới hạn đã biết: role app chạy SQL thô đổi được context (mục 4b) | ghi nhận (1) | không áp dụng |
+| Streaming bị từ chối trước khi reserve | không áp dụng | pass |
+| Mọi đường gọi provider async của `WrapperModel` đều được bọc hoặc từ chối (test đỏ khi bản mới thêm) | không áp dụng | pass |
 
-**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ**. Bỏ CHECK tiền tố `thread_id` thì test cũng **đỏ**, vì org B chèn được dòng vào `thread_id` của org A.
+**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ** đúng ở assertion RLS. Bỏ CHECK tiền tố `thread_id` thì test **đỏ** đúng ở bước chèn, vì org B chèn được dòng vào `thread_id` của org A. Script chỉ chấp nhận đúng loại lỗi và assertion mong đợi; lỗi kết nối hay setup bị tính là đối chứng thất bại. Các test mới cho F1–F3 cũng đã được chạy trên mã cũ và đỏ như mong đợi.
 
 **Phát hiện khi crash** (đúng cho cả hai): lần gọi model đang dở của process chết để lại một reservation mồ côi (`a1:report:0` ở trạng thái `reserved`). Attempt mới reserve riêng (`a2:report:0`). Không framework nào tự xử lý việc này, nên đây phải là việc của ONE: `call_id` gắn với attempt của task_run, và reservation mồ côi được đối soát theo quy tắc ONE-006 (sweep không tự release). LangGraph cũng **chạy lại cả node** khi resume. Vì vậy mọi hiệu ứng phụ trong node phải idempotent, và node chứa `interrupt()` không được làm gì trước lệnh `interrupt()`.
 
@@ -72,8 +77,20 @@ Cách bọc trong `lg_checkpoint_rls.py`:
 2. Thêm cột `organization_id NOT NULL DEFAULT current_setting('app.organization_id')`, kèm RLS `ENABLE + FORCE` với USING + WITH CHECK, cùng predicate với các bảng ONE.
 3. `CHECK (starts_with(thread_id, organization_id::text || ':'))`. Vì khóa chính là toàn cục theo `thread_id`, thiếu CHECK này thì org B có thể chiếm trước khóa của org A. Khi đó `ON CONFLICT DO NOTHING` của thư viện sẽ âm thầm bỏ dữ liệu đúng.
 4. `OrgScopedPostgresSaver`: mỗi thao tác là một transaction có `set_config('app.organization_id', org, true)` (tương đương `TenantContext`). Saver từ chối config có `thread_id` không thuộc org của nó.
+5. **Một tenant cho cả run:** graph lấy org từ saver, không từ config. Config tự nhận `organization_id` khác, hoặc `thread_id` của org khác, bị từ chối trước khi reserve, audit hay ghi outbound. Nhờ vậy checkpoint, ledger, audit và outbound luôn thuộc cùng một org.
 
 Test cross-tenant chứng minh org B: (1) bị guard chặn khi hỏi thread của A; (2) gọi thẳng lớp gốc vẫn nhận rỗng nhờ RLS; (3) dùng SQL thô, có hoặc không có context, đều đếm được 0 dòng; (4) không chèn được vào `thread_id` của A, cũng không tự gán `organization_id` của A; (5) không sửa hay xóa được dòng của A; (6) không đọc được bảng migration. Org A vẫn đọc đủ dữ liệu của mình.
+
+### 4b. Ranh giới tin cậy (giả định của threat model)
+
+RLS ở đây là lớp chặn thứ hai, chống **lỗi của ứng dụng** (quên lọc, nhầm thread, config sai). Nó **không** chống được kẻ chạy được SQL tùy ý bằng role ứng dụng. `app.organization_id` do chính role đó đặt, nên ai có SQL thô có thể đổi sang UUID của org khác và đọc dữ liệu. Test `test_known_limit_app_role_with_raw_sql_can_switch_context` ghi lại giới hạn này một cách tường minh. Đây cũng là giả định chung của ADR-0001 D1 cho mọi bảng ONE.
+
+Điều kiện bắt buộc để cách ly có giá trị:
+- org của saver/TenantContext chỉ lấy từ phiên đã xác thực (hoặc từ task_run do worker claim), không bao giờ từ input của client hay output model;
+- agent và tool không bao giờ được cầm kết nối DB hay chạy SQL thô;
+- chống SQL injection bằng truy vấn tham số hóa.
+
+Nếu cần chống cả giả mạo context, phương án cho ticket sau: chỉ cấp quyền qua hàm `SECURITY DEFINER` nhận context đã ký, hoặc dùng role DB riêng cho từng tenant. Spike chưa thử hai phương án này.
 
 Rủi ro còn lại nếu dùng LangGraph:
 - Ghi đè `_cursor` là hàm nội bộ, có thể vỡ khi nâng bản.
@@ -93,11 +110,13 @@ Rủi ro còn lại nếu dùng LangGraph:
 | Khả năng thay thế về sau | Khó hơn: dữ liệu checkpoint gắn với định dạng của thư viện | Dễ: nằm sau giao diện Model Adapter của ONE, đổi provider hoặc thư viện không đụng dữ liệu |
 | Điểm mạnh riêng | Luồng dài, rẽ nhánh, resume bền vững, human-in-the-loop sẵn có | Structured output, retry theo schema, tool cần duyệt, fake/test model tốt |
 
-Mã prototype: LangGraph 246 dòng (graph + bọc checkpoint), Pydantic AI 164 dòng. Cả hai dùng chung lớp ONE 254 dòng.
+Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 201 dòng. Cả hai dùng chung lớp ONE 263 dòng.
 
 ## 6. Giới hạn của spike (chưa chứng minh)
 
-- Chỉ dùng fake provider. Chưa thử provider thật, streaming, hay việc trích usage từ phản hồi thật.
+- Chỉ dùng fake provider. Chưa thử provider thật, hay việc trích usage từ phản hồi thật.
+- Streaming, batch, compaction **bị từ chối**, chưa được bọc. Khi cần streaming phải viết guard riêng: reserve trước khi mở stream, timeout cả stream, settle sau khi stream kết thúc.
+- Chưa chống giả mạo tenant context bằng SQL thô (mục 4b).
 - Ledger trong spike ghi bằng role chủ (không phải ledger ONE-006 thật). Spike chỉ chứng minh điểm móc, không thay test ngân sách của `apps/api`.
 - Chưa thử chạy song song nhiều worker trên cùng thread, chưa thử `AsyncPostgresSaver`, chưa thử `pydantic-graph` persistence.
 - Chưa đo hiệu năng.
@@ -107,3 +126,12 @@ Mã prototype: LangGraph 246 dòng (graph + bọc checkpoint), Pydantic AI 164 d
 1. Founder duyệt ADR-0002 (chọn Pydantic AI làm Model Adapter, ONE giữ luồng).
 2. Ticket mới: Model Adapter trong `apps/api`. Gồm giao diện `ModelGateway`, `GuardedModel` nối với `budget.reserve/reconcile/mark_usage_unknown` thật, `call_id` = task_run attempt + bước + số thứ tự, và test hợp đồng với fake model. Chọn nhà cung cấp model là quyết định riêng.
 3. Ghi vào BACKLOG điều kiện đánh giá lại LangGraph: agent cần hơn 3 bước có rẽ nhánh, hoặc cần resume giữa vòng lặp tool.
+
+## 8. Lịch sử review
+
+- Vòng 1, Codex review tại `ed56c30`: CHANGES_REQUIRED với 5 phát hiện. Đã sửa như sau.
+  - F1 (High), graph và saver có thể khác tenant: `_ctx` lấy org từ saver và từ chối config lệch org. Thêm 2 test.
+  - F2 (High), usage thiếu một phần vẫn được settle: `usage_complete` bắt buộc cả hai trường > 0. Thêm 4 test.
+  - F3 (Medium), streaming đi vòng qua guard: từ chối streaming, batch, compaction và count_tokens. Thêm test kiểm tra mọi đường async của `WrapperModel`. Đã sửa câu "mọi request".
+  - F4 (Medium), giả định tenant context: thêm mục 4b và một test ghi nhận giới hạn.
+  - F5 (Low), đối chứng âm bắt mọi lỗi: giờ chỉ chấp nhận đúng loại lỗi và đúng assertion.
