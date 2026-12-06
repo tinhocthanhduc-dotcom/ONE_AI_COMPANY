@@ -56,7 +56,8 @@
 | NC-006-03 | Provider không trả usage (không đo được chi phí) | Dừng run, giữ reserve, đánh dấu cần đối soát |
 | NC-006-04 | Reserve không có actual/release sau timeout | Đối soát phát hiện và release/flag |
 | NC-006-05 | Ghi amount âm hoặc sửa dòng ledger cũ | Bị từ chối |
-| NC-006-06 | Hạn mức 100.000, spent 90.000, reserve 10.000, phí thực tế 12.000 | Ghi đủ 12.000 (spent = 102.000), overrun_at được đặt, reserve mới ở hạn mức đó và hạn mức cha bị từ chối, có audit + thông báo Founder |
+| NC-006-06 | Agent A: limit 100.000, spent 90.000, reserved 10.000. Organization: limit 1.000.000, spent 300.000, reserved 10.000 (cùng cuộc gọi). Phí thực tế 12.000 | Agent A: spent 102.000, reserved 0, overrun_at đặt. Organization: spent 312.000, reserved 0, không overrun. Reserve mới của agent A bị từ chối; reserve 5.000 của agent B cùng tổ chức thành công; có audit + thông báo Founder |
+| NC-006-08 | Organization: limit 1.000.000, spent 995.000, reserved 10.000 cho một cuộc gọi của agent A (agent A còn dư trần). Phí thực tế 12.000 | Organization: spent 1.007.000, overrun_at đặt; reserve mới của mọi agent trong tổ chức bị từ chối |
 | NC-006-07 | Đối soát cùng call_id hai lần (retry) | Chỉ một dòng actual/release; số dư không đổi ở lần hai |
 
 ## ONE-007 — Worker & recovery
@@ -68,7 +69,9 @@
 | NC-007-04 | Worker cũ (lease đã mất) cố ghi kết quả | Bị từ chối |
 | NC-007-05 | Worker gửi thành công nhưng mất phản hồi, task được retry | Dùng lại cùng execution_key; kênh nhận tối đa một lần (fake channel đếm số lần nhận = 1) |
 | NC-007-06 | Kết quả gửi không rõ trên kênh không hỗ trợ idempotency hay tra trạng thái | outbound_action chuyển needs_reconciliation, không gửi lại |
-| NC-007-07 | Cố tạo outbound_action thứ hai cho cùng approval | Bị từ chối (unique) |
+| NC-007-07 | Cố tạo outbound_action thứ hai cho cùng approval | DB từ chối (UNIQUE organization_id, approval_id) |
+| NC-007-08 | Kênh chỉ có API tra trạng thái (không idempotency key); gửi bị timeout; tra trả "chưa thấy" hoặc "đang xử lý" | needs_reconciliation, không gửi lại (fake channel đếm số lần nhận ≤ 1) |
+| NC-007-09 | Hai worker cùng cố chuyển một outbound_action từ pending sang sending | Đúng một worker được gửi |
 
 ## ONE-008 — Dev dispatcher (dry run)
 | ID | Tình huống | Kết quả mong đợi |
