@@ -6,7 +6,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import UTC
+from datetime import UTC, date
 from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 from task_states import TRANSITIONS
@@ -610,6 +610,85 @@ def list_audit_events(request: Request, limit: int = 50, offset: int = 0):
         raise HTTPException(422, "Invalid filter")
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
         return [dict(r) for r in c.execute(text("SELECT id,actor_type,actor_id,action,target_type,target_id,request_id,metadata,created_at FROM audit_events ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset"), {"limit": limit, "offset": offset}).mappings()]
+
+
+class BudgetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: str = Field(pattern=r"^(org|business_unit|agent)$")
+    scope_id: UUID
+    period: str = Field(pattern=r"^(day|month)$")
+    period_start: date
+    limit_minor: int = Field(strict=True, ge=0, le=9223372036854775807)
+
+
+class BudgetLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit_minor: int = Field(strict=True, ge=0, le=9223372036854775807)
+
+
+class OverrunClear(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/org/budgets", status_code=201)
+@access("owner")
+def create_budget(data: BudgetCreate, request: Request):
+    s = request.state.session
+    if data.period == "month" and data.period_start.day != 1:
+        raise HTTPException(422, "Invalid period start")
+    try:
+        with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+            if data.scope == "org":
+                valid = data.scope_id == s["organization_id"]
+            else:
+                table = {"agent": "agents", "business_unit": "business_units"}[data.scope]
+                valid = c.scalar(text(f"SELECT EXISTS(SELECT 1 FROM {table} WHERE id=:id)"), {"id": data.scope_id})
+            if not valid:
+                raise HTTPException(404, "Scope not found")
+            row = c.execute(text("""INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor)
+              VALUES (:id,:org,:scope,:scope_id,:period,:start,:limit) RETURNING *"""),
+              {"id": uuid4(), "org": s["organization_id"], "scope": data.scope, "scope_id": data.scope_id,
+               "period": data.period, "start": data.period_start, "limit": data.limit_minor}).mappings().one()
+            audit.record(c, s["organization_id"], "budget.create", actor_id=s["user_id"], target_type="budget_account", target_id=row["id"], request=request)
+    except IntegrityError as exc:
+        if exc.orig.sqlstate == "23505":
+            raise HTTPException(409, "Budget already exists") from None
+        raise
+    return dict(row)
+
+
+@app.get("/org/budgets")
+@access("admin")
+def list_budgets(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return [dict(row) for row in c.execute(text("SELECT * FROM budget_accounts ORDER BY scope,scope_id,period,period_start")).mappings()]
+
+
+@app.patch("/org/budgets/{budget_id}")
+@access("owner")
+def update_budget(budget_id: UUID, data: BudgetLimit, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("UPDATE budget_accounts SET limit_minor=:limit,updated_at=now() WHERE id=:id RETURNING *"), {"id": budget_id, "limit": data.limit_minor}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        audit.record(c, s["organization_id"], "budget.limit", actor_id=s["user_id"], target_type="budget_account", target_id=budget_id, request=request, metadata={"limit_minor": data.limit_minor})
+    return dict(row)
+
+
+@app.post("/org/budgets/{budget_id}/clear-overrun")
+@access("owner")
+def clear_budget_overrun(budget_id: UUID, data: OverrunClear, request: Request):
+    if not data.reason.strip():
+        raise HTTPException(422, "Reason required")
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("UPDATE budget_accounts SET overrun_at=NULL,updated_at=now() WHERE id=:id RETURNING *"), {"id": budget_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        audit.record(c, s["organization_id"], "budget.clear_overrun", actor_id=s["user_id"], target_type="budget_account", target_id=budget_id, request=request, metadata={"reason": data.reason})
+    return dict(row)
 
 
 # Outermost: applied after all routes and the security middleware are registered.

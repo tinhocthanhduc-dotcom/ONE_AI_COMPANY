@@ -57,7 +57,7 @@
 | NC-006-04 | Reserve không có actual/release sau timeout | Đối soát phát hiện và release/flag |
 | NC-006-05 | Ghi amount âm hoặc sửa dòng ledger cũ | Bị từ chối |
 | NC-006-06 | Agent A: limit 100.000, spent 90.000, reserved 10.000. Organization: limit 1.000.000, spent 300.000, reserved 10.000 (cùng cuộc gọi). Phí thực tế 12.000 | Agent A: spent 102.000, reserved 0, overrun_at đặt. Organization: spent 312.000, reserved 0, không overrun. Reserve mới của agent A bị từ chối; reserve 5.000 của agent B cùng tổ chức thành công; có audit + thông báo Founder |
-| NC-006-08 | Organization: limit 1.000.000, spent 995.000, reserved 10.000 cho một cuộc gọi của agent A (agent A còn dư trần). Phí thực tế 12.000 | Organization: spent 1.007.000, overrun_at đặt; reserve mới của mọi agent trong tổ chức bị từ chối |
+| NC-006-08 | Organization: limit 1.000.000, spent 990.000, reserved 10.000 cho một cuộc gọi của agent A (agent A còn dư trần). Phí thực tế 12.000 | Organization: spent 1.002.000, overrun_at đặt; reserve mới của mọi agent trong tổ chức bị từ chối |
 | NC-006-07 | Đối soát cùng call_id hai lần (retry) | Chỉ một dòng actual/release; số dư không đổi ở lần hai |
 
 ## ONE-007 — Worker & recovery

@@ -80,3 +80,15 @@ curl -X POST http://localhost:8000/org/approvals/APPROVAL_ID/check -H "Authoriza
 ```
 
 Người yêu cầu không tự duyệt được. Approval vô hiệu khi hết hạn, nội dung đổi hoặc có phiên bản chính sách mới. Duyệt hành động `outbound.*` tạo đúng một bản ghi `outbound_actions` ở `pending`; chưa có worker gửi.
+
+## Budget API (ONE-006)
+
+Owner tạo hạn mức cho tổ chức, đơn vị và agent; thiếu một cấp thì reserve bị từ chối. Kỳ ngày và tháng reset lúc 0h theo giờ Việt Nam (`Asia/Ho_Chi_Minh`). Ví dụ ngày/tháng sau phải thay bằng kỳ hiện hành và ID thật của dữ liệu thử:
+
+```sh
+curl -X POST http://localhost:8000/org/budgets -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"scope":"org","scope_id":"ORG_UUID","period":"month","period_start":"2026-12-01","limit_minor":1000000}'
+curl -X PATCH http://localhost:8000/org/budgets/BUDGET_UUID -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"limit_minor":1200000}'
+curl -X POST http://localhost:8000/org/budgets/BUDGET_UUID/clear-overrun -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"reason":"Đã đối soát"}'
+```
+
+Admin trở lên có thể `GET /org/budgets`. Các hàm reserve/reconcile là nội bộ, chưa gọi model hay gửi thông báo thật. Chỉ dùng dữ liệu giả trong môi trường thử.
