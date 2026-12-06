@@ -51,8 +51,9 @@ def test_nc_002_01_missing_and_reset_context(orgs):
         assert c.scalar(text("SELECT count(*) FROM business_units")) == 1
     with app.begin() as c:
         assert c.scalar(text("SELECT count(*) FROM business_units")) == 0
-    with pytest.raises(DBAPIError), app.begin() as c:
+    with pytest.raises(DBAPIError) as exc, app.begin() as c:
         c.execute(text("INSERT INTO business_units(id, organization_id,name,status) VALUES (:id,:org,'bad','active')"), {"id": uuid4(), "org": a})
+    assert exc.value.orig.sqlstate == "42501"
 
 
 def test_nc_002_02_select_other_tenant(orgs):
@@ -63,8 +64,9 @@ def test_nc_002_02_select_other_tenant(orgs):
 
 def test_nc_002_03_cross_tenant_fk_rejected(orgs):
     _, b, unit, user, app = orgs
-    with pytest.raises(DBAPIError), tenant_transaction(app, TenantContext(b)) as c:
+    with pytest.raises(DBAPIError) as exc, tenant_transaction(app, TenantContext(b)) as c:
         c.execute(text("INSERT INTO memberships(id,organization_id,user_id,business_unit_id,role,status) VALUES (:id,:org,:user,:unit,'viewer','active')"), {"id": uuid4(), "org": b, "user": user, "unit": unit})
+    assert exc.value.orig.sqlstate == "23503"
     with tenant_transaction(app, TenantContext(b)) as c:
         assert c.scalar(text("SELECT count(*) FROM memberships")) == 0
 
@@ -78,11 +80,13 @@ def test_nc_002_04_update_delete_other_tenant(orgs):
 
 def test_nc_002_05_runtime_cannot_bypass_rls(orgs):
     _, b, _, _, app = orgs
-    with pytest.raises(DBAPIError), app.begin() as c:
+    with pytest.raises(DBAPIError) as exc, app.begin() as c:
         c.execute(text("ALTER TABLE business_units DISABLE ROW LEVEL SECURITY"))
-    with pytest.raises(DBAPIError), tenant_transaction(app, TenantContext(b)) as c:
+    assert exc.value.orig.sqlstate == "42501"
+    with pytest.raises(DBAPIError) as exc, tenant_transaction(app, TenantContext(b)) as c:
         c.execute(text("SET LOCAL row_security = off"))
         c.execute(text("SELECT * FROM business_units"))
+    assert exc.value.orig.sqlstate == "42501"
 
 
 def test_nc_002_06_downgrade_upgrade_preserves_unrelated_data(engines):

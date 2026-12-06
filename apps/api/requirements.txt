@@ -10,6 +10,10 @@ annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.8.0
     # via pydantic
+argon2-cffi==25.1.0
+    # via -r apps/api/requirements.in
+argon2-cffi-bindings==25.1.0
+    # via argon2-cffi
 anyio==4.16.0
     # via
     #   fastapi
@@ -19,6 +23,8 @@ certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
+cffi==2.0.0
+    # via argon2-cffi-bindings
 click==8.5.1
     # via uvicorn
 colorama==0.4.6
@@ -51,6 +57,8 @@ packaging==26.4
     # via pytest
 pluggy==1.7.0
     # via pytest
+pycparser==2.23
+    # via cffi
 psycopg[binary]==3.3.3
     # via -r apps/api/requirements.in
 psycopg-binary==3.3.3

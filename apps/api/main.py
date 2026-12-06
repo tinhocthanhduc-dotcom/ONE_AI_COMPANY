@@ -1,24 +1,166 @@
+import hashlib
+import logging
 import os
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from functools import lru_cache
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.routing import Match
+from tenant import TenantContext, tenant_transaction
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+logger = logging.getLogger("one.security")
+hasher = PasswordHasher()
+DUMMY_HASH = hasher.hash("synthetic-invalid-password")
+ROLES = {"viewer": 0, "operator": 1, "admin": 2, "owner": 3}
+MAX_BODY = 65536
+_buckets = defaultdict(deque)
+_rate_lock = threading.Lock()
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, _exc):
+    # Validation errors must never reflect submitted passwords or other PII.
+    return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
+
+@lru_cache(maxsize=1)
+def database_engine(url: str):
+    return create_engine(url, connect_args={"connect_timeout": 3}, pool_pre_ping=True)
+
+
+def engine():
+    return database_engine(os.environ["DATABASE_URL"])
+
+
+def access(role):
+    def mark(fn):
+        fn.required_role = role
+        return fn
+    return mark
+
+
+def allowed(key, limit, period=60):
+    now = time.monotonic()
+    with _rate_lock:
+        # Bound stale keys as well as per-key storage.
+        for k in list(_buckets):
+            q = _buckets[k]
+            while q and q[0] <= now - period:
+                q.popleft()
+            if not q:
+                del _buckets[k]
+        if key not in _buckets and len(_buckets) >= 10000:
+            return False
+        q = _buckets[key]
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).digest()
+
+
+@app.middleware("http")
+async def security(request: Request, call_next):
+    size = 0
+    chunks = []
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY:
+            return JSONResponse({"detail": "Request too large"}, status_code=413)
+        chunks.append(chunk)
+    body = b"".join(chunks)
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    request._receive = receive
+    endpoint = None
+    for route in app.router.routes:
+        match, _ = route.matches(request.scope)
+        if match == Match.FULL:
+            endpoint = getattr(route, "endpoint", None)
+            break
+    required = getattr(endpoint, "required_role", None)
+    if required is None:
+        logger.info("authorization_denied")
+        return JSONResponse({"detail": "Forbidden"}, status_code=403)
+    if required != "public":
+        authorization = request.headers.get("authorization", "")
+        if authorization:
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not token or " " in token:
+                return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        else:
+            token = request.cookies.get("one_session", "")
+        if not token or len(token) > 256:
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        with engine().connect() as c:
+            session = c.execute(text("SELECT * FROM auth_session_lookup(:hash)"), {"hash": digest(token)}).mappings().first()
+        if session is None:
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        if not allowed(("session", str(session["session_id"])), 120):
+            return JSONResponse({"detail": "Too many requests"}, status_code=429)
+        if not session["membership_active"] or session["role"] not in ROLES or ROLES[session["role"]] < ROLES[required]:
+            logger.info("authorization_denied")
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        if session["organization_status"] == "suspended" and request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/auth/logout", "/auth/switch-org"):
+            logger.info("authorization_denied")
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        request.state.session = session
+        with engine().begin() as c:
+            c.execute(text("UPDATE sessions SET last_seen_at=now() WHERE id=:id"), {"id": session["session_id"]})
+    return await call_next(request)
+
+
+class Login(BaseModel):
+    email: str = Field(min_length=1, max_length=320)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class Switch(BaseModel):
+    organization_id: UUID
+
+
+class Unit(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class MembershipUpdate(BaseModel):
+    role: str | None = None
+    status: str | None = None
 
 
 @app.get("/health")
+@access("public")
 def health():
     return {"status": "ok"}
 
 
 @app.get("/health/ready")
+@access("public")
 def ready():
-    engine = None
     try:
-        engine = create_engine(os.environ["DATABASE_URL"], connect_args={"connect_timeout": 3})
-        with engine.connect() as connection:
+        with engine().connect() as connection:
             role = connection.execute(text("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")).one()
             if role != ("one_app", False, False):
                 raise ValueError("unexpected database role")
@@ -26,6 +168,106 @@ def ready():
         return {"status": "ok"}
     except (SQLAlchemyError, KeyError, ValueError):
         return JSONResponse(status_code=503, content={"status": "unavailable"})
-    finally:
-        if engine is not None:
-            engine.dispose()
+
+
+@app.post("/auth/login")
+@access("public")
+def login(data: Login, request: Request, response: Response):
+    ip = request.client.host if request.client else "unknown"
+    email_key = digest(data.email.strip().lower()).hex()
+    if not allowed(("login-ip", ip), 30) or not allowed(("login-email", email_key), 10):
+        raise HTTPException(429, "Too many requests")
+    with engine().connect() as c:
+        row = c.execute(text("SELECT * FROM auth_login_lookup(:email)"), {"email": data.email.strip()}).mappings().first()
+    try:
+        valid = hasher.verify(row["password_hash"] if row else DUMMY_HASH, data.password)
+    except (VerificationError, InvalidHashError):
+        valid = False
+    if row is None or not valid:
+        logger.info("login_failed")
+        raise HTTPException(401, "Invalid credentials")
+    token = secrets.token_urlsafe(32)
+    duration = int(os.environ.get("SESSION_HOURS", "12"))
+    if not 1 <= duration <= 168:
+        raise ValueError("invalid SESSION_HOURS")
+    with engine().begin() as c:
+        c.execute(text("INSERT INTO sessions(id,user_id,active_organization_id,token_hash,expires_at) VALUES (:id,:user,:org,:hash,now()+(:hours * interval '1 hour'))"), {"id": uuid4(), "user": row["user_id"], "org": row["organization_id"], "hash": digest(token), "hours": duration})
+    response.set_cookie("one_session", token, httponly=True, secure=True, samesite="lax", max_age=duration * 3600)
+    logger.info("login_success")
+    return {"status": "ok"}
+
+
+@app.post("/auth/logout")
+@access("viewer")
+def logout(request: Request, response: Response):
+    with engine().begin() as c:
+        c.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id"), {"id": request.state.session["session_id"]})
+    response.delete_cookie("one_session", secure=True, httponly=True, samesite="lax")
+    return {"status": "ok"}
+
+
+@app.post("/auth/switch-org")
+@access("viewer")
+def switch_org(data: Switch, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(data.organization_id)) as c:
+        member = c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=:u AND m.status='active' AND m.deleted_at IS NULL AND o.deleted_at IS NULL)"), {"u": s["user_id"]})
+        if not member:
+            raise HTTPException(403, "Forbidden")
+        c.execute(text("UPDATE sessions SET active_organization_id=:org WHERE id=:id"), {"org": data.organization_id, "id": s["session_id"]})
+    return {"status": "ok"}
+
+
+@app.get("/me")
+@access("viewer")
+def me(request: Request):
+    s = request.state.session
+    return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"]}
+
+
+@app.get("/org/business-units")
+@access("viewer")
+def list_units(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return [dict(row) for row in c.execute(text("SELECT id, name, status FROM business_units WHERE deleted_at IS NULL ORDER BY name")).mappings()]
+
+
+@app.post("/org/business-units", status_code=201)
+@access("admin")
+def create_unit(data: Unit, request: Request):
+    org = request.state.session["organization_id"]
+    unit = uuid4()
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        c.execute(text("INSERT INTO business_units(id, organization_id, name, status) VALUES (:id,:org,:name,'active')"), {"id": unit, "org": org, "name": data.name})
+    return {"id": str(unit), "name": data.name, "status": "active"}
+
+
+@app.patch("/org/memberships/{membership_id}")
+@access("admin")
+def update_membership(membership_id: UUID, data: MembershipUpdate, request: Request):
+    if data.role not in (*ROLES, None) or data.status not in ("active", "suspended", None) or (data.role is None and data.status is None):
+        raise HTTPException(422, "Invalid membership update")
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        # Every application membership mutation takes the same per-tenant lock.
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:org, 0))"), {"org": str(org)})
+        actor = c.execute(text("SELECT role, status FROM memberships WHERE user_id=:user AND deleted_at IS NULL FOR UPDATE"), {"user": s["user_id"]}).mappings().first()
+        target = c.execute(text("SELECT id,user_id,role,status FROM memberships WHERE id=:id AND deleted_at IS NULL FOR UPDATE"), {"id": membership_id}).mappings().first()
+        if target is None:
+            raise HTTPException(404, "Not found")
+        if actor is None or actor["status"] != "active" or actor["role"] not in ("admin", "owner"):
+            raise HTTPException(403, "Forbidden")
+        role = data.role or target["role"]
+        status = data.status or target["status"]
+        if actor["role"] != "owner" and (role == "owner" or target["role"] == "owner"):
+            raise HTTPException(403, "Forbidden")
+        if target["role"] == "owner" and target["status"] == "active" and (role != "owner" or status != "active"):
+            owners = c.scalar(text("SELECT count(*) FROM memberships WHERE role='owner' AND status='active' AND deleted_at IS NULL"))
+            if owners <= 1:
+                raise HTTPException(409, "Last owner")
+        if target["user_id"] == s["user_id"] and role != target["role"]:
+            raise HTTPException(403, "Forbidden")
+        c.execute(text("UPDATE memberships SET role=:role,status=:status,updated_at=now() WHERE id=:id"), {"role": role, "status": status, "id": membership_id})
+    logger.info("membership_changed")
+    return {"id": str(membership_id), "role": role, "status": status}

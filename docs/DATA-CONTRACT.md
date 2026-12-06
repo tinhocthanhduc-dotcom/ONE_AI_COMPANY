@@ -91,3 +91,9 @@ Chuỗi hạn mức của một cuộc gọi: agent → business_unit (nếu có
 - audit_events, usage_ledger, approvals: tối thiểu 24 tháng.
 - task input/artifacts: theo tổ chức, mặc định 12 tháng sau khi task kết thúc.
 - Khi tổ chức chấm dứt: xuất dữ liệu cho khách, xóa trong 30 ngày, giữ audit/ledger theo nghĩa vụ kế toán.
+# Mở rộng ONE-003 — Founder duyệt khi merge
+
+`user_credentials`: `user_id` là PK/FK tới `users`; `password_hash` là Argon2id, mức R; `updated_at`. `one_app` không được SELECT bảng này; hàm `auth_login_lookup` được cấp riêng để đọc credential phục vụ đăng nhập. Hàm trả hash cho tiến trình API để xác minh; DB role ứng dụng vẫn có thể gọi hàm này trực tiếp, vì vậy DB credential của ứng dụng là ranh giới tin cậy và cần bảo vệ. Không trả hash trong HTTP hoặc log.
+
+`sessions`: `id` là PK; `user_id` và `active_organization_id` là FK; `token_hash` SHA-256 duy nhất, `created_at`, `expires_at`, `revoked_at`, `last_seen_at`. Token ngẫu nhiên chỉ gửi cho client, không lưu bản rõ. Phiên hết hạn hoặc bị thu hồi không xác thực được; tenant lấy từ phiên, không lấy từ tham số nghiệp vụ. Đổi tổ chức phải kiểm tra membership active. Cơ chế rate limit hiện chỉ trong bộ nhớ một process.
+
