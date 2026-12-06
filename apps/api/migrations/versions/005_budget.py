@@ -64,6 +64,15 @@ def upgrade():
     END $$;
     CREATE TRIGGER budget_account_identity BEFORE UPDATE ON budget_accounts
       FOR EACH ROW EXECUTE FUNCTION budget_account_guard();
+    CREATE FUNCTION budget_spent_nondecreasing() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.spent_minor < OLD.spent_minor THEN
+        RAISE EXCEPTION 'budget spent cannot decrease' USING ERRCODE='23514';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER budget_spent_nondecreasing BEFORE UPDATE OF spent_minor ON budget_accounts
+      FOR EACH ROW EXECUTE FUNCTION budget_spent_nondecreasing();
     CREATE TRIGGER ledger_immutable BEFORE UPDATE OR DELETE ON usage_ledger
       FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
     CREATE TRIGGER ledger_no_truncate BEFORE TRUNCATE ON usage_ledger
@@ -86,7 +95,7 @@ def upgrade():
 def downgrade():
     op.execute("""
     DROP TABLE budget_reservations,usage_ledger,budget_accounts;
-    DROP FUNCTION IF EXISTS budget_account_guard(),budget_scope_guard();
+    DROP FUNCTION IF EXISTS budget_account_guard(),budget_scope_guard(),budget_spent_nondecreasing();
     ALTER TABLE agents DROP CONSTRAINT agents_unit_fk;
     ALTER TABLE agents DROP COLUMN business_unit_id;
     """)

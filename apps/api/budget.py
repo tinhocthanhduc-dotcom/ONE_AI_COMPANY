@@ -28,6 +28,11 @@ def _ledger(conn, org, row, kind, amount, tokens_in=None, tokens_out=None):
          "amount": amount, "tin": tokens_in, "tout": tokens_out})
 
 
+def _budget_instant(conn):
+    # PostgreSQL transaction time remains stable throughout the reservation.
+    return conn.scalar(text("SELECT now()"))
+
+
 def reserve(conn, org, agent_id, call_id, amount, task_run_id, provider, model):
     _tenant(conn, org)
     _amount(amount)
@@ -43,11 +48,12 @@ def reserve(conn, org, agent_id, call_id, amount, task_run_id, provider, model):
         scopes.append(("business_unit", agent["business_unit_id"]))
     scopes.append(("agent", agent_id))
     accounts = []
+    instant = _budget_instant(conn)
     for scope, scope_id in scopes:
         rows = conn.execute(text("""SELECT * FROM budget_accounts WHERE scope=:scope AND scope_id=:scope_id
-          AND ((period='day' AND period_start=(now() AT TIME ZONE 'UTC')::date)
-          OR (period='month' AND period_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date))
-          ORDER BY id FOR UPDATE"""), {"scope": scope, "scope_id": scope_id}).mappings().all()
+          AND ((period='day' AND period_start=(CAST(:instant AS timestamptz) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
+          OR (period='month' AND period_start=date_trunc('month',CAST(:instant AS timestamptz) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))
+          ORDER BY id FOR UPDATE"""), {"scope": scope, "scope_id": scope_id, "instant": instant}).mappings().all()
         if not rows:
             return False
         accounts.extend(rows)

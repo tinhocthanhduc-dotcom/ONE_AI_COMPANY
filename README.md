@@ -83,7 +83,7 @@ Người yêu cầu không tự duyệt được. Approval vô hiệu khi hết 
 
 ## Budget API (ONE-006)
 
-Owner tạo hạn mức cho tổ chức, đơn vị và agent; thiếu một cấp thì reserve bị từ chối. Các kỳ được tính theo UTC. Ví dụ ngày/tháng sau phải thay bằng kỳ hiện hành và ID thật của dữ liệu thử:
+Owner tạo hạn mức cho tổ chức, đơn vị và agent; thiếu một cấp thì reserve bị từ chối. Kỳ ngày và tháng reset lúc 0h theo giờ Việt Nam (`Asia/Ho_Chi_Minh`). Ví dụ ngày/tháng sau phải thay bằng kỳ hiện hành và ID thật của dữ liệu thử:
 
 ```sh
 curl -X POST http://localhost:8000/org/budgets -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"scope":"org","scope_id":"ORG_UUID","period":"month","period_start":"2026-12-01","limit_minor":1000000}'

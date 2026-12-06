@@ -118,7 +118,7 @@ Rollback migration 004 xóa toàn bộ lịch sử audit và approval; chỉ th�
 
 ## 10. Mở rộng ONE-006 — Founder duyệt khi merge
 
-`agents.business_unit_id` tham chiếu đơn vị cùng tổ chức. `budget_accounts` thêm `period_start`, `created_at`, `updated_at`; mỗi kỳ ngày hoặc tháng được tính theo UTC, kỳ tháng bắt đầu ngày 1. Tiền trong ONE-006 dùng VND. Mọi tài khoản hiện hành được cấu hình ở mỗi cấp trong chuỗi đều phải còn hạn mức; thiếu tài khoản ở bất kỳ cấp nào thì reserve bị từ chối. Các trường định danh tài khoản bất biến, `one_app` không DELETE.
+`agents.business_unit_id` tham chiếu đơn vị cùng tổ chức. `budget_accounts` thêm `period_start`, `created_at`, `updated_at`; kỳ ngày và tháng theo `Asia/Ho_Chi_Minh`, reset lúc 0h giờ Việt Nam; kỳ tháng bắt đầu ngày 1. Tiền trong ONE-006 dùng VND. Mọi tài khoản hiện hành được cấu hình ở mỗi cấp trong chuỗi đều phải còn hạn mức; thiếu tài khoản ở bất kỳ cấp nào thì reserve bị từ chối. Các trường định danh tài khoản bất biến; `spent_minor` chỉ tăng hoặc giữ nguyên; `one_app` không DELETE.
 
 `usage_ledger` là sổ append-only, một dòng cho mỗi loại reserve/actual/release của mỗi call. `budget_reservations` append-only lưu `(organization_id, call_id, budget_account_id, amount_minor)` cho từng tài khoản tại thời điểm reserve, gắn với dòng reserve. Reconcile dùng đúng snapshot này kể cả khi agent đổi đơn vị hoặc kỳ đã đổi; không tính lại chuỗi. `check_consistency` đối chiếu snapshot và ledger với số dư từng tài khoản. Sweep chỉ ghi audit để đối soát, không tự release. `budget.overrun` là thông báo Founder tạm thời qua audit; chưa có kênh gửi ngoài.
 

@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from budget import (
@@ -40,7 +41,7 @@ def budget_context(context):
         c.execute(text("INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status) VALUES (:id,:o,:task,1,:u,'running')"), {"id": ctx["run"], "o": ctx["a"], "task": ctx["task"], "u": ctx["owner"]})
         for key, scope, sid in (("org", "org", ctx["a"]), ("unit", "business_unit", ctx["unit"]), ("agent", "agent", ctx["agent"]), ("agent2", "agent", ctx["agent2"])):
             c.execute(text("""INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor)
-              VALUES (:id,:o,:scope,:sid,'month',date_trunc('month',now() AT TIME ZONE 'UTC')::date,2000000)"""),
+              VALUES (:id,:o,:scope,:sid,'month',date_trunc('month',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,2000000)"""),
               {"id": ctx["accounts"][key], "o": ctx["a"], "scope": scope, "sid": sid})
     yield ctx
     with ctx["admin"].begin() as c:
@@ -189,8 +190,8 @@ def test_reconcile_uses_snapshot_after_agent_move_and_new_period(budget_context)
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("UPDATE budget_accounts SET period_start=(period_start-interval '1 month')::date WHERE id=:id"), {"id": ctx["accounts"]["org"]})
         c.execute(text("""INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor)
-          VALUES (:id,:o,'org',:o,'month',date_trunc('month',now() AT TIME ZONE 'UTC')::date,2000000),
-                 (:unit_account,:o,'business_unit',:unit,'month',date_trunc('month',now() AT TIME ZONE 'UTC')::date,2000000)"""),
+          VALUES (:id,:o,'org',:o,'month',date_trunc('month',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,2000000),
+                 (:unit_account,:o,'business_unit',:unit,'month',date_trunc('month',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,2000000)"""),
           {"id": new_period_account, "o": ctx["a"], "unit_account": new_unit_account, "unit": new_unit})
     assert operation(ctx, reconcile, call, 120, 1, 1)
     assert account(ctx, "org")["spent_minor"] == 120
@@ -234,7 +235,7 @@ def test_budget_create_scope_and_cross_tenant_404(budget_context):
     ctx = budget_context
     assert reserve_call(ctx, ctx["agent"], uuid4(), 1)
     client = sign_in(ctx)
-    payload = {"scope": "org", "scope_id": str(ctx["a"]), "period": "day", "period_start": str(datetime.now(UTC).date()), "limit_minor": 20}
+    payload = {"scope": "org", "scope_id": str(ctx["a"]), "period": "day", "period_start": str(datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()), "limit_minor": 20}
     created = client.post("/org/budgets", json=payload)
     assert created.status_code == 201
     assert client.post("/org/budgets", json=payload).status_code == 409
@@ -275,4 +276,54 @@ def test_concurrent_reconcile_is_idempotent(budget_context):
     assert sorted(results) == [False, True]
     assert account(ctx, "org")["reserved_minor"] == 0
     assert account(ctx, "org")["spent_minor"] == 12
+    consistent(ctx)
+
+
+def test_budget_period_boundaries_vietnam_timezone(budget_context, monkeypatch):
+    import budget
+
+    ctx = budget_context
+    with ctx["admin"].begin() as c:
+        # Move existing synthetic monthly budgets to November, then add December
+        # and daily budgets for both sides of the midnight boundary.
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE budget_accounts SET period_start='2026-11-01' WHERE organization_id=:org"), {"org": ctx["a"]})
+        for scope, sid in (("org", ctx["a"]), ("business_unit", ctx["unit"]), ("agent", ctx["agent"])):
+            for period, start in (("month", "2026-12-01"), ("day", "2026-11-30"), ("day", "2026-12-01")):
+                c.execute(text("""INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor)
+                                  VALUES (:id,:org,:scope,:sid,:period,:start,2000000)"""),
+                          {"id": uuid4(), "org": ctx["a"], "scope": scope, "sid": sid, "period": period, "start": start})
+    cases = (
+        (datetime(2026, 11, 30, 16, 59, 59, tzinfo=UTC), "2026-11-30", "2026-11-01"),
+        (datetime(2026, 11, 30, 17, 0, tzinfo=UTC), "2026-12-01", "2026-12-01"),
+        (datetime(2026, 11, 30, 23, 30, tzinfo=UTC), "2026-12-01", "2026-12-01"),
+    )
+    for instant, day, month in cases:
+        monkeypatch.setattr(budget, "_budget_instant", lambda _conn, value=instant: value)
+        call = uuid4()
+        assert reserve_call(ctx, ctx["agent"], call, 1)
+        with ctx["admin"].connect() as c:
+            rows = c.execute(text("""SELECT b.scope,b.period,b.period_start FROM budget_reservations r
+              JOIN budget_accounts b ON b.id=r.budget_account_id WHERE r.call_id=:call"""), {"call": call}).all()
+        assert len(rows) == 6
+        assert {(r.scope, r.period, str(r.period_start)) for r in rows} == {
+            (scope, period, start) for scope in ("org", "business_unit", "agent")
+            for period, start in (("day", day), ("month", month))
+        }
+    consistent(ctx)
+
+
+def test_spent_cannot_decrease_for_one_app(budget_context):
+    ctx = budget_context
+    call = uuid4()
+    assert reserve_call(ctx, ctx["agent"], call, 10)
+    assert operation(ctx, reconcile, call, 12, 1, 1)
+    aid = ctx["accounts"]["org"]
+    with pytest.raises(DBAPIError) as error, tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        c.execute(text("UPDATE budget_accounts SET spent_minor=11 WHERE id=:id"), {"id": aid})
+    assert error.value.orig.sqlstate == "23514"
+    assert account(ctx, "org")["spent_minor"] == 12
+    # A no-op remains valid; a genuine settlement increase is covered above.
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        assert c.execute(text("UPDATE budget_accounts SET spent_minor=spent_minor WHERE id=:id"), {"id": aid}).rowcount == 1
     consistent(ctx)
