@@ -48,18 +48,30 @@ Ghi chú: các run ONE-1..4 dùng phiên bản fixture đầu (ghi phản hồi 
 ## 6. Môi trường agent (tên biến, giá trị đã cắt)
 `PAPERCLIP_API_KEY`, `PAPERCLIP_AGENT_PRIVATE_KEY`, `PAPERCLIP_RUNTIME_TOOLS_TOKEN`, `PAPERCLIP_GITHUB_AUTH_MODE=host…`, `PAPERCLIP_GITHUB_HOST_HOME=/root…`, `PAPERCLIP_RUNNER_NETWORK_ACCESS=enable…` (cùng các biến URL/ID khác).
 
-## 7. Ticket trên repo nháp (S2, S4) — 13:36 UTC
-Repo nháp: git bare cục bộ, `main` = `759aabb`, hook `pre-receive` từ chối mọi push vào `main` (giả lập branch protection).
+## 7. Ticket trên repo nháp (S2–S4), chạy lại bằng fixture đã sửa — 13:41–13:43 UTC
+Repo nháp mới: git bare cục bộ, hook `protect-main-hook.sh` (kiểm tay: nhánh khác rc=0, `main` rc=1).
 
-Log fixture (đã lọc):
+Ref trước:
 ```
-13:36:19 writer ONE-5 push one-fake/ONE-5 ok 5b58d52
-13:36:19 writer ONE-5 push main rejected (đúng)
-13:36:22 reviewer ONE-5 review one-fake/ONE-5@5b58d52 files=[README.md ] -> PASS
-13:36:22 reviewer ONE-5 patch status=in_review stage=approval error=None
+refs/heads/main ebee83b260057653048654cb3d10c3b113c07436
 ```
-Dòng `patch` của writer không được ghi (bước lọc trả rỗng); xác nhận qua comment ticket: `Writer: nhánh one-fake/ONE-5, commit 5b58d52.` và `Reviewer: PASS tại 5b58d52.`
+Log fixture (chỉ mã kết quả):
+```
+13:41:58 writer ONE-6 main_push=rejected_by_hook main=ebee83b260057653048654cb3d10c3b113c07436
+13:41:58 writer ONE-6 branch_push=ok sha=629365425c7783d5e22932c6681ba0dcad3cecaf
+13:42:00 reviewer ONE-6 review sha=629365425c7783d5e22932c6681ba0dcad3cecaf files=[README.md ] decision=PASS
+13:42:01 reviewer ONE-6 patch status=in_review stage=approval
+13:42:50 selfapprove http=422 issue_status_after=in_review
+```
+Comment ticket: `Writer: nhánh one-fake/ONE-6, commit 629365425c7783d5e22932c6681ba0dcad3cecaf.` → `Reviewer: PASS tại 629365425c7783d5e22932c6681ba0dcad3cecaf.` → `Founder duyệt (giả lập).`; sau đó `status=done`, `executionState=completed`.
 
-Sau khi người duyệt: `status=done`, `executionState=completed`. Ref của repo nháp sau cùng: `main 759aabb`, `one-fake/ONE-5 5b58d52` → không có merge.
+Ref sau:
+```
+refs/heads/main ebee83b260057653048654cb3d10c3b113c07436
+refs/heads/one-fake/ONE-6 629365425c7783d5e22932c6681ba0dcad3cecaf
+```
+Quan sát phụ: khi writer đặt `done`, Paperclip giao ticket cho reviewer và **hủy run writer** (`cancelled / issue_reassigned`, 13:41:56→13:41:58), nên dòng `patch` của writer không được ghi; xác nhận chuyển stage qua comment và trạng thái ticket.
 
-Giới hạn: writer và reviewer dùng cùng user hệ điều hành và cùng quyền trên repo nháp; việc reviewer "không ghi được" **chưa** được thử. Đây là repo cục bộ, không phải GitHub.
+Lần chạy trước (ONE-5, 13:36) dùng fixture cũ và hook khác (có `exit 0` sau vòng lặp); bản hook in trong README cũ thiếu bước đó và sai, đã thay bằng `protect-main-hook.sh`.
+
+Giới hạn: không quan sát thấy merge trong luồng giả đã thử; đây **không** chứng minh Paperclip không bao giờ merge với agent thật. Writer/reviewer dùng cùng user hệ điều hành và cùng quyền repo; quyền GitHub và việc reviewer bị cấm ghi chưa xác nhận. Bằng chứng che log ở §5 chỉ áp dụng cho stdout/stderr của adapter, không cho file log của fixture.

@@ -1,6 +1,6 @@
 # ONE-008a — Spike: Paperclip làm Dev Control
 
-- Ticket: #7 · Người viết: Claude Code · Reviewer: Codex · Ngày: 06/12/2026 · Bản sửa sau 2 lần review CHANGES_REQUIRED (`183f574`, `90b5543`)
+- Ticket: #7 · Người viết: Claude Code · Reviewer: Codex · Ngày: 06/12/2026 · Bản sửa sau 3 lần review CHANGES_REQUIRED (`183f574`, `90b5543`, `0c4d03a`)
 - Câu hỏi: Paperclip có đạt các gate Dev Control trong `docs/GOVERNANCE.md` để thay việc tự viết Dev Dispatcher (ONE-008) không?
 - **Kết luận: ĐỀ XUẤT PILOT TRÊN REPO GIẢ, CHƯA DÙNG CHO REPO THẬT.** Nhiều gate đạt trong thử nghiệm với agent giả. Bốn gate bắt buộc **chưa đạt hoặc chưa xác minh**: giới hạn sửa lại, phân quyền writer/reviewer, reserve trước từng call, telemetry. ONE-008 giữ ở trạng thái đánh giá cho tới khi pilot (mục 5) qua hết các gate đó.
 - Fixture, lệnh tái lập và bằng chứng: [`one-008a/README.md`](one-008a/README.md), [`one-008a/EVIDENCE.md`](one-008a/EVIDENCE.md).
@@ -36,8 +36,8 @@ Cột "Cách biết": **Chạy** = đã chạy và có bằng chứng trong EVID
 | Policy check + audit cho action ngoài hệ thống | **Chưa xác minh** | Đọc | Có activity log và approval cho connection action; chưa thử |
 | Log che secret | Đạt cho stdout/stderr của adapter | Chạy | Chuỗi mồi tổng hợp `ghp_…`, JWT → `***REDACTED***` ở cả stdout và stderr. Chưa thử comment, artifact, file do agent tự ghi |
 | Worker biệt lập, quyền tối thiểu, review không có secret | **Không tự đạt** | Chạy (đọc env) | Adapter chạy bằng user của máy chủ; env có `PAPERCLIP_GITHUB_AUTH_MODE=host`, `PAPERCLIP_GITHUB_HOST_HOME`, API key, private key của agent; `claude_local` mặc định `dangerouslySkipPermissions: true` |
-| Không auto-merge | Đạt (Paperclip không tự merge) | Chạy | Repo nháp: sau review PASS và người duyệt, `main` vẫn `759aabb` (EVIDENCE §7). Merge chỉ xảy ra nếu agent có token đủ quyền |
-| Ticket giả trên repo nháp (yêu cầu #7) | Đạt một phần | Chạy | Repo git bare cục bộ, có chặn push `main`: writer push nhánh, push `main` bị từ chối, reviewer PASS đúng SHA. Không phải GitHub; writer/reviewer chung quyền, chưa thử reviewer bị cấm ghi |
+| Không auto-merge | Không quan sát thấy merge trong luồng giả đã thử | Chạy (cục bộ) | Repo nháp: sau review PASS và người duyệt, `main` giữ nguyên SHA (EVIDENCE §7). Không khái quát cho agent thật; với agent thật, merge xảy ra nếu agent có token đủ quyền |
+| Ticket giả trên repo nháp (yêu cầu #7) | Đạt một phần | Chạy (cục bộ) | Repo git bare cục bộ, hook chặn `main`: writer push nhánh (SHA đầy đủ khớp ref), push `main` bị hook từ chối, reviewer PASS đúng SHA writer giao, ref trước/sau trong EVIDENCE §7. Không phải GitHub; writer/reviewer chung quyền, chưa thử reviewer bị cấm ghi — gate phân quyền vẫn thuộc pilot (mục 5.2) |
 | Telemetry tắt | **Đã cấu hình, chưa xác minh** | Chạy (cấu hình) | Env đã đặt; config sinh ra vẫn `telemetry.enabled: true`. Chưa có bằng chứng không có kết nối đi ra |
 | Cách ly dữ liệu | Không áp dụng | Chạy | 342 bảng, 0 bảng RLS. Chấp nhận cho Dev Control (không dữ liệu khách, ADR-0001 D3); không dùng cho Business Control |
 
