@@ -6,11 +6,11 @@
 
 ## 1. Kết luận ngắn
 
-**Đề xuất:** dùng **Pydantic AI (gói `pydantic-ai-slim`) làm Model Adapter**, bọc trong một lớp ONE (`GuardedModel`) để reserve chi phí trước mọi request qua `request()`. Các đường đi thẳng tới provider mà spike chưa bọc (streaming, batch, compaction, count_tokens) bị từ chối. Trước mắt, **luồng agent và điểm dừng chờ duyệt do máy trạng thái của ONE giữ** (tasks/task_runs/approvals đã có từ ONE-004/005/007). **Chưa đưa LangGraph vào sản phẩm.** Chỉ đánh giá lại khi có agent cần luồng dài, nhiều nhánh. Nếu khi đó chọn LangGraph thì dùng đúng cách bọc checkpoint đã chứng minh ở mục 4.
+**Đề xuất:** dùng **Pydantic AI (gói `pydantic-ai-slim`) làm Model Adapter**, bọc trong một lớp ONE (`GuardedModel`) để reserve chi phí trước mỗi request qua `request()` (đường duy nhất được phép). Các đường đi thẳng tới provider mà spike chưa bọc (streaming, batch, compaction, count_tokens) bị từ chối. Trước mắt, **luồng agent và điểm dừng chờ duyệt do máy trạng thái của ONE giữ** (tasks/task_runs/approvals đã có từ ONE-004/005/007). **Chưa đưa LangGraph vào sản phẩm.** Chỉ đánh giá lại khi có agent cần luồng dài, nhiều nhánh. Nếu khi đó chọn LangGraph thì dùng đúng cách bọc checkpoint đã chứng minh ở mục 4.
 
 Lý do chính:
 1. Cả hai đều cho phép lớp ONE kiểm soát chi phí, timeout, retry và approval từ bên ngoài framework. Không ứng viên nào bị loại vì bảo mật.
-2. Pydantic AI có điểm móc tự nhiên ở tầng model (`WrapperModel`). Mọi request, kể cả lần retry do chính framework tự làm khi output sai schema, đều đi qua cổng reserve của ONE. LangGraph không có tầng model, nên ONE phải tự viết cổng gọi model trong từng node.
+2. Pydantic AI có điểm móc tự nhiên ở tầng model (`WrapperModel`). Mọi request qua `request()` (không streaming), kể cả lần retry do chính framework tự làm khi output sai schema, đều đi qua cổng reserve của ONE. Streaming, batch, compaction và count_tokens bị từ chối vì chưa được bọc. LangGraph không có tầng model, nên ONE phải tự viết cổng gọi model trong từng node.
 3. Giá trị lớn nhất của LangGraph là checkpoint bền vững và `interrupt`. Nhưng muốn an toàn đa tenant thì phải bọc khá sâu: thêm cột, RLS, CHECK, và ghi đè hàm nội bộ `_cursor` của thư viện. Thư viện còn tự chạy migration ngoài Alembic. ONE đã có máy trạng thái riêng nên chưa cần thêm lớp trạng thái thứ hai.
 4. Gói phụ thuộc nhỏ hơn rõ rệt: 17 gói / 41 MB so với 42 gói / 81 MB. Pydantic AI cũng không kéo theo client telemetry thật.
 
@@ -27,8 +27,8 @@ Cả hai prototype làm cùng một agent "Research" 2 bước, dùng chung fake
 | Structured output (Pydantic) | ONE tự validate trong node | Có sẵn (`output_type`) |
 | Retry giới hạn khi output sai | ONE tự làm (2 lần/bước); framework không tự retry node nếu không khai báo `RetryPolicy` | `retries=1` → đúng 2 request, mỗi request đều qua reserve |
 | Timeout | ONE tự làm (`future.result(timeout)`) | ONE tự làm trong `GuardedModel` (`asyncio.wait_for`) |
-| Reserve trước call, settle sau call | Cổng `guarded_call_sync` gọi trong node | `GuardedModel` bọc `request()`: tự động cho mọi request không streaming, kể cả retry; streaming/batch/compaction bị từ chối (có test) |
-| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` tự *ước lượng* usage khi provider không báo, và `has_values()` chỉ cần một trường khác 0. Vì vậy ONE bắt buộc **cả** input và output tokens phải do provider báo và > 0; thiếu một trường cũng giữ reservation và dừng |
+| Reserve trước call, settle sau call | Cổng `guarded_call_sync` gọi trong node | `GuardedModel` bọc `request()`: tự động cho mỗi request qua `request()`, kể cả retry; streaming/batch/compaction bị từ chối (có test) |
+| Dừng khi không đo được usage | Có (giữ reservation, `usage_unknown`) | Có. **Lưu ý:** `FunctionModel` và `TestModel` tự *ước lượng* usage khi provider không báo; sau khi trả về thì không phân biệt được số thật với số ước lượng. Vì vậy `GuardedModel` chỉ bọc model đánh dấu `ProviderUsageModel` (usage do provider báo, không ước lượng) và từ chối FunctionModel/TestModel. Ngoài ra `has_values()` chỉ cần một trường khác 0, nên ONE bắt buộc **cả** input và output tokens > 0; thiếu một trường cũng giữ reservation và dừng |
 | Điểm dừng chờ duyệt | `interrupt()` + `Command(resume=...)` | ONE giữ trạng thái giữa 2 lần `agent.run` |
 | Tool có hiệu ứng ra ngoài | Không có khái niệm tool mặc định; ONE chuyển `proposed_actions` thành outbound chờ duyệt | `requires_approval=True` → run trả `DeferredToolRequests`, thân tool không chạy |
 | Crash giữa chừng rồi chạy tiếp | Checkpoint Postgres: bước đã xong không gọi lại | Trạng thái giữa bước do ONE lưu: bước đã xong không gọi lại; vòng lặp tool *trong* một bước thì mất |
@@ -41,10 +41,10 @@ Môi trường: Python 3.13.18, PostgreSQL 16 cục bộ, role ứng dụng `spi
 ```
 $ python -m pytest tests -q
 .....................                                                    [100%]
-30 passed in 7.28s        # chạy trong `unshare -n` (không có mạng)
+32 passed in 7.32s        # chạy trong `unshare -n` (không có mạng)
 ```
 
-| Nhóm | LangGraph (17) | Pydantic AI (13) |
+| Nhóm | LangGraph (17) | Pydantic AI (15) |
 |---|---|---|
 | Luồng chuẩn, dừng chờ duyệt, chạy tiếp bằng kết nối mới | pass | pass |
 | Từ chối duyệt → không chạy bước 2 | pass | pass |
@@ -62,9 +62,10 @@ $ python -m pytest tests -q
 | Config tự nhận org khác org của saver, hoặc thread của org khác: từ chối trước khi tính phí/audit | pass (2) | không áp dụng |
 | Giới hạn đã biết: role app chạy SQL thô đổi được context (mục 4b) | ghi nhận (1) | không áp dụng |
 | Streaming bị từ chối trước khi reserve | không áp dụng | pass |
+| Guard từ chối bọc model tự ước lượng usage (FunctionModel, TestModel), kèm test chứng minh FunctionModel thật sự ước lượng | không áp dụng | pass (2) |
 | Mọi đường gọi provider async của `WrapperModel` đều được bọc hoặc từ chối (test đỏ khi bản mới thêm) | không áp dụng | pass |
 
-**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ** đúng ở assertion RLS. Bỏ CHECK tiền tố `thread_id` thì test **đỏ** đúng ở bước chèn, vì org B chèn được dòng vào `thread_id` của org A. Script chỉ chấp nhận đúng loại lỗi và assertion mong đợi; lỗi kết nối hay setup bị tính là đối chứng thất bại. Các test mới cho F1–F3 cũng đã được chạy trên mã cũ và đỏ như mong đợi.
+**Đối chứng âm** (`spikes/one-010/negative_controls.py`, để chắc test không xanh giả): tắt RLS trên 3 bảng checkpoint thì test cross-tenant **đỏ** đúng ở assertion RLS. Bỏ CHECK tiền tố `thread_id` thì test **đỏ** đúng ở bước chèn, vì org B chèn được dòng vào `thread_id` của org A. Script chỉ chấp nhận đúng loại lỗi và assertion mong đợi; lỗi kết nối hay setup bị tính là đối chứng thất bại. Các test mới cho F1–F3 và cho phát hiện vòng 2 cũng đã được chạy trên mã cũ và đỏ như mong đợi.
 
 **Phát hiện khi crash** (đúng cho cả hai): lần gọi model đang dở của process chết để lại một reservation mồ côi (`a1:report:0` ở trạng thái `reserved`). Attempt mới reserve riêng (`a2:report:0`). Không framework nào tự xử lý việc này, nên đây phải là việc của ONE: `call_id` gắn với attempt của task_run, và reservation mồ côi được đối soát theo quy tắc ONE-006 (sweep không tự release). LangGraph cũng **chạy lại cả node** khi resume. Vì vậy mọi hiệu ứng phụ trong node phải idempotent, và node chứa `interrupt()` không được làm gì trước lệnh `interrupt()`.
 
@@ -110,7 +111,7 @@ Rủi ro còn lại nếu dùng LangGraph:
 | Khả năng thay thế về sau | Khó hơn: dữ liệu checkpoint gắn với định dạng của thư viện | Dễ: nằm sau giao diện Model Adapter của ONE, đổi provider hoặc thư viện không đụng dữ liệu |
 | Điểm mạnh riêng | Luồng dài, rẽ nhánh, resume bền vững, human-in-the-loop sẵn có | Structured output, retry theo schema, tool cần duyệt, fake/test model tốt |
 
-Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 201 dòng. Cả hai dùng chung lớp ONE 263 dòng.
+Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 228 dòng. Cả hai dùng chung lớp ONE 263 dòng.
 
 ## 6. Giới hạn của spike (chưa chứng minh)
 
@@ -135,3 +136,6 @@ Mã prototype: LangGraph 264 dòng (graph + bọc checkpoint), Pydantic AI 201 d
   - F3 (Medium), streaming đi vòng qua guard: từ chối streaming, batch, compaction và count_tokens. Thêm test kiểm tra mọi đường async của `WrapperModel`. Đã sửa câu "mọi request".
   - F4 (Medium), giả định tenant context: thêm mục 4b và một test ghi nhận giới hạn.
   - F5 (Low), đối chứng âm bắt mọi lỗi: giờ chỉ chấp nhận đúng loại lỗi và đúng assertion.
+- Vòng 2, Codex review tại `c06772e`: CHANGES_REQUIRED.
+  - High: usage do `FunctionModel` tự ước lượng vẫn được settle. Đã sửa: fake provider là `FakeProviderModel` (không ước lượng, thiếu usage thì trả 0). `GuardedModel` chỉ nhận `ProviderUsageModel`, từ chối FunctionModel/TestModel. Thêm 2 test.
+  - Low: báo cáo còn ghi "mọi request". Đã sửa ở mục 1 và mục 2.

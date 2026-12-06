@@ -10,7 +10,8 @@ ONE cần một lớp gọi model và chạy agent cho 11 vai trò, nhưng phả
 
 ## Quyết định đề xuất
 1. **Model Adapter dùng `pydantic-ai-slim`** (ghim phiên bản chính xác), luôn bọc trong `GuardedModel` của ONE:
-   - reserve trước mọi request qua `request()`, kể cả retry do framework tự làm;
+   - chỉ bọc adapter đánh dấu `ProviderUsageModel` (usage do provider báo, không bao giờ ước lượng); từ chối FunctionModel/TestModel và mọi adapter tự ước lượng;
+   - reserve trước mỗi request qua `request()`, kể cả retry do framework tự làm;
    - từ chối mọi đường đi thẳng tới provider chưa có guard (streaming, batch, compaction, count_tokens). Có test đỏ khi bản thư viện mới thêm đường như vậy. Muốn bật streaming phải có ticket riêng với guard riêng;
    - timeout do ONE đặt;
    - settle bằng usage provider báo. Cả input và output tokens phải có và > 0; thiếu một trường, hoặc usage chỉ là ước lượng, thì đánh dấu `usage_unknown`, giữ reservation và dừng run;

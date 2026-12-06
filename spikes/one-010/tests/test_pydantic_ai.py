@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from conftest import run_cli
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 import one_controls as one
 import pa_research as pa
@@ -61,7 +62,8 @@ def test_timeout_holds_reservation_and_does_not_retry(org, run_id):
     assert one.LEDGER.account(org)[1] == 2_000
 
 
-def test_missing_usage_stops_run_even_though_function_model_would_estimate(org, run_id):
+def test_missing_usage_stops_run(org, run_id):
+    # Fake không ước lượng: provider không báo usage -> RequestUsage() rỗng, không có cờ unmeasured.
     p = FakeProvider({"plan": ["no_usage"]})
     with pytest.raises(one.UsageUnknown):
         _run(pa.start(p, org, run_id, 1))
@@ -139,3 +141,31 @@ def test_every_provider_path_of_wrapper_is_guarded_or_refused():
         if (is_async or is_stream) and name not in vars(pa.GuardedModel):
             missing.append(name)
     assert missing == [], missing
+
+
+def test_guard_refuses_models_that_estimate_usage(org, run_id):
+    """Tái hiện phát hiện vòng 2: FunctionModel trả response không usage thì thư viện tự
+    ước lượng cả hai số -> guard không phân biệt được. Guard phải từ chối bọc loại model này."""
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from pydantic_ai.models.test import TestModel
+
+    def no_usage(messages, info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, '{"questions": ["q"]}')])
+
+    for estimating in (FunctionModel(no_usage), TestModel()):
+        with pytest.raises(TypeError, match="ước lượng"):
+            pa.GuardedModel(estimating, org, run_id, 1, "plan")
+    assert one.LEDGER.calls(org) == []
+
+
+def test_function_model_really_estimates_usage():
+    """Chứng minh lý do từ chối: FunctionModel biến 'không có usage' thành số dương."""
+    from pydantic_ai import Agent
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+    def no_usage(messages, info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, '{"questions": ["q"]}')])
+
+    r = Agent(output_type=one.ResearchPlan).run_sync("x", model=FunctionModel(no_usage))
+    u = r.usage
+    assert u.input_tokens > 0 and u.output_tokens > 0  # số ước lượng trông như số thật
