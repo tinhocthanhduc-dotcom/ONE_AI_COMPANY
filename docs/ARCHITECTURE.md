@@ -1,0 +1,6 @@
+# Architecture v0.1 — đề xuất cần duyệt
+Monorepo modular: apps/api (FastAPI), apps/web (Next.js/TypeScript), worker, packages/contracts, migrations, infra, tests, docs. PostgreSQL là nguồn dữ liệu chính; Alembic cho schema. Docker Compose local/staging; chưa cần Kubernetes, Redis, pgvector, Temporal hoặc n8n ở Sprint 0. Đánh giá Temporal khi có workflow dài, cần resume/retry bền vững; n8n chỉ cho tích hợp có điều kiện cấp phép phù hợp.
+
+Bảng lõi: organizations, business_units, memberships, agents, tasks, task_runs, approvals, policy_versions, budget_accounts, usage_ledger, audit_events, artifacts. Mỗi record nghiệp vụ có organization_id; business_unit_id khi phù hợp. Enforce isolation tại API + database, kiểm thử cross-tenant. Task state transition hợp lệ, idempotency key unique theo organization, retry và lease có giới hạn. Audit append-only theo quyền ứng dụng; dữ liệu nhạy cảm được redact. Backup và restore test bắt buộc trước production.
+
+Hai mặt phẳng độc lập: Dev Control (GitHub + runner Codex/Claude) xây dựng hệ thống; Business Control (ONE OS) điều phối Agent kinh doanh. Không để Agent kinh doanh có quyền ghi mã nguồn hoặc production credentials. Model adapter có timeout, structured output, usage metering, reservation, rate limiting và fake provider cho test. Không đặt dữ liệu thật vào prompt nếu chưa có quyền/chính sách.
