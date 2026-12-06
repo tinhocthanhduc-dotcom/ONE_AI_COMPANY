@@ -17,7 +17,9 @@ Lấy từ PostgreSQL của bản chạy thử ngày 06/12/2026 (giờ UTC). ID 
 | 13:24:55 | 13:25:01 | writer | cancelled | cancelled | issue_assigned | ONE-4 |
 | 13:25:51 | 13:25:51 | reviewer | succeeded | | leak test | — |
 
-Ghi chú: 2 ticket ONE-2/ONE-3 gán cùng lúc cho writer có `maxConcurrentRuns: 1` → các run xen kẽ, không chồng thời gian. Sau 7 run mỗi ticket, hệ thống tạo recovery action `active_run_watchdog` (owner = board) và dừng. Reviewer lần đầu không tìm thấy việc do fixture dùng `inbox-lite`; đã sửa fixture sang lọc theo `assigneeAgentId`.
+Ghi chú: các run ONE-1..4 dùng phiên bản fixture đầu (ghi phản hồi API thô vào file log cục bộ, không commit). Fixture trong thư mục này đã sửa để chỉ ghi trường đã lọc; S2 và S7 chạy lại bằng fixture mới.
+
+2 ticket ONE-2/ONE-3 gán cùng lúc cho writer có `maxConcurrentRuns: 1` → các run xen kẽ, không chồng thời gian. Sau 7 run mỗi ticket, hệ thống tạo recovery action `active_run_watchdog` (owner = board) và dừng. Reviewer lần đầu không tìm thấy việc do fixture dùng `inbox-lite`; đã sửa fixture sang lọc theo `assigneeAgentId`.
 
 ## 2. Ngân sách
 - Policy: company, 100¢/tháng, `reservationCents` 40, `hardStopEnabled` true, `unpricedUsagePolicy` block.
@@ -37,7 +39,27 @@ Ghi chú: 2 ticket ONE-2/ONE-3 gán cùng lúc cho writer có `maxConcurrentRuns
 - Cancel: `{"status":"cancelled","error":"Cancelled by a board operator"}`; không còn tiến trình `sleep 60`; ticket chuyển `blocked`, không có run mới trong 20 giây sau.
 
 ## 5. Che log
-Dòng run-log (stdout): `token ***REDACTED*** and key=***REDACTED***`. Quét thư mục logs/run-logs: không có chuỗi JWT hay `PRIVATE KEY`. Chỉ thử stdout của adapter `process`; chưa thử stderr, comment ticket, artifact.
+- Lần 1 (fixture cũ): stdout `token ***REDACTED*** and key=***REDACTED***`.
+- Lần 2 (fixture mới, chuỗi mồi tổng hợp, 13:36:55):
+  - stdout: `token ***REDACTED*** jwt ***REDACTED***`
+  - stderr: `stderr token ***REDACTED***`
+- Quét logs/run-logs: không có chuỗi JWT hay `PRIVATE KEY`. Chưa thử comment ticket, artifact; không bao gồm file log do chính fixture ghi.
 
 ## 6. Môi trường agent (tên biến, giá trị đã cắt)
 `PAPERCLIP_API_KEY`, `PAPERCLIP_AGENT_PRIVATE_KEY`, `PAPERCLIP_RUNTIME_TOOLS_TOKEN`, `PAPERCLIP_GITHUB_AUTH_MODE=host…`, `PAPERCLIP_GITHUB_HOST_HOME=/root…`, `PAPERCLIP_RUNNER_NETWORK_ACCESS=enable…` (cùng các biến URL/ID khác).
+
+## 7. Ticket trên repo nháp (S2, S4) — 13:36 UTC
+Repo nháp: git bare cục bộ, `main` = `759aabb`, hook `pre-receive` từ chối mọi push vào `main` (giả lập branch protection).
+
+Log fixture (đã lọc):
+```
+13:36:19 writer ONE-5 push one-fake/ONE-5 ok 5b58d52
+13:36:19 writer ONE-5 push main rejected (đúng)
+13:36:22 reviewer ONE-5 review one-fake/ONE-5@5b58d52 files=[README.md ] -> PASS
+13:36:22 reviewer ONE-5 patch status=in_review stage=approval error=None
+```
+Dòng `patch` của writer không được ghi (bước lọc trả rỗng); xác nhận qua comment ticket: `Writer: nhánh one-fake/ONE-5, commit 5b58d52.` và `Reviewer: PASS tại 5b58d52.`
+
+Sau khi người duyệt: `status=done`, `executionState=completed`. Ref của repo nháp sau cùng: `main 759aabb`, `one-fake/ONE-5 5b58d52` → không có merge.
+
+Giới hạn: writer và reviewer dùng cùng user hệ điều hành và cùng quyền trên repo nháp; việc reviewer "không ghi được" **chưa** được thử. Đây là repo cục bộ, không phải GitHub.
