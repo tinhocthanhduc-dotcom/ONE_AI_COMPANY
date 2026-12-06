@@ -9,4 +9,4 @@ Output:
 - Tests run / not run, lý do
 - Residual risks
 
-Critical/high chưa xử lý => không PASS. PASS không thay thế CI hay phê duyệt Founder. Review hết hiệu lực khi head SHA đổi.
+Critical/high chưa xử lý => không PASS. PASS không thay thế CI; phê duyệt Founder chỉ cần với các ngoại lệ trong mục "Ủy quyền merge" của docs/GOVERNANCE.md. Review hết hiệu lực khi head SHA đổi.
