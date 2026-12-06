@@ -86,9 +86,11 @@ def upgrade():
       -- decided_by is always a human member: the FK targets memberships, never agents.
       FOREIGN KEY (organization_id, decided_by) REFERENCES memberships(organization_id, user_id),
       CHECK (decided_by IS NULL OR decided_by <> requested_by),
-      -- A decided approval must carry the full decision: who, what and when.
+      -- A decided approval must carry the full decision: who, what and when. Every operand is
+      -- NOT NULL-guarded so the CHECK always evaluates to TRUE or FALSE, never NULL.
       CHECK ((status = 'pending' AND decision IS NULL AND decided_by IS NULL AND decided_at IS NULL)
-          OR (status <> 'pending' AND decision = status AND decided_by IS NOT NULL AND decided_at IS NOT NULL)),
+          OR (status <> 'pending' AND decision IS NOT NULL AND decision = status
+              AND decided_by IS NOT NULL AND decided_at IS NOT NULL)),
       CHECK (expires_at > created_at)
     );
     CREATE FUNCTION check_approval_change() RETURNS trigger LANGUAGE plpgsql AS $$

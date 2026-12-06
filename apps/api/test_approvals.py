@@ -256,7 +256,10 @@ def test_decided_approval_requires_full_decision(actx):
     for sql in ("UPDATE approvals SET status='approved',decision='approved' WHERE id=:id",
                 "UPDATE approvals SET status='approved',decision='approved',decided_by=:u WHERE id=:id",
                 "UPDATE approvals SET status='approved',decision='approved',decided_at=now() WHERE id=:id",
-                "UPDATE approvals SET status='approved' WHERE id=:id"):
+                "UPDATE approvals SET status='approved' WHERE id=:id",
+                "UPDATE approvals SET status='approved',decision=NULL,decided_by=:u,decided_at=now() WHERE id=:id",
+                "UPDATE approvals SET status='rejected',decision=NULL,decided_by=:u,decided_at=now() WHERE id=:id",
+                "UPDATE approvals SET status='approved',decision='rejected',decided_by=:u,decided_at=now() WHERE id=:id"):
         assert sqlstate(actx["a"], sql, {"id": approval["id"], "u": actx["viewer"]}) == "23514", sql
     assert sqlstate(actx["a"], "INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:i,:o,:a,:k,'email')",
                     {"i": uuid4(), "o": actx["a"], "a": approval["id"], "k": uuid4()}) == "23514"
@@ -295,3 +298,13 @@ def test_audit_failure_rolls_back_business_change(actx, monkeypatch):
     assert client.post(f"/org/tasks/{actx['task']}/transition", json={"to": "ready", "expected_version": 1}).status_code == 500
     with actx["admin"].connect() as c:
         assert c.execute(text("SELECT state, version FROM tasks WHERE id=:id"), {"id": actx["task"]}).one() == ("draft", 1)
+
+
+def test_is_valid_rejects_incomplete_decision_row(actx):
+    from approvals import action_hash, is_valid
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        policy = c.execute(text("SELECT id FROM policy_versions ORDER BY version DESC LIMIT 1")).scalar()
+        row = {"status": "approved", "decision": None, "decided_by": actx["viewer"], "decided_at": None,
+               "action_type": "outbound.email", "action_hash": action_hash("outbound.email", PAYLOAD),
+               "expires_at": None, "policy_version_id": policy}
+        assert is_valid(c, row, "outbound.email", PAYLOAD) is False

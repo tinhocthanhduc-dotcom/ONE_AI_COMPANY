@@ -37,6 +37,9 @@ def is_valid(conn, approval, action_type, payload):
     """True only if approved, unexpired, content unchanged and policy still current."""
     if approval is None or approval["status"] != "approved" or approval["action_type"] != action_type:
         return False
+    # Defence in depth: never trust a row that lacks a complete decision.
+    if approval["decision"] != "approved" or approval["decided_by"] is None or approval["decided_at"] is None:
+        return False
     if approval["action_hash"] != action_hash(action_type, payload):
         return False
     if not conn.scalar(text("SELECT :expires > now()"), {"expires": approval["expires_at"]}):
