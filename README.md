@@ -63,3 +63,20 @@ curl -X POST http://localhost:8000/org/tasks/TASK_ID/claim -H "Authorization: Be
 ```
 
 Thay `TASK_ID` bằng ID vừa tạo. Viewer có thể `GET /org/tasks` (tham số `state`, `limit`, `offset`) và `GET /org/tasks/TASK_ID`. Key trùng cùng tổ chức trả task cũ nếu nội dung giống, hoặc 409 nếu khác. ID agent chưa hỗ trợ; chuyển `running → ready` chờ ONE-007. Không dùng dữ liệu thật trong môi trường thử.
+
+## Audit và phê duyệt (ONE-005)
+
+Mọi đăng nhập, đăng xuất, từ chối quyền, đổi membership, tạo/chuyển/claim task và phê duyệt đều ghi `audit_events` trong cùng transaction. Bảng chỉ thêm được, không sửa/xóa bằng role ứng dụng hay owner. Admin xem bằng `GET /org/audit-events`.
+
+```sh
+# Owner tạo phiên bản chính sách (bắt buộc trước khi tạo approval)
+curl -X POST http://localhost:8000/org/policy-versions -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"document":{"outbound":"approval_required"}}'
+# Operator yêu cầu duyệt một hành động cụ thể
+curl -X POST http://localhost:8000/org/approvals -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"task_id":"TASK_ID","action_type":"outbound.email","action_payload":{"subject":"thử","body":"dữ liệu thử"}}'
+# Admin khác người yêu cầu quyết định
+curl -X POST http://localhost:8000/org/approvals/APPROVAL_ID/decide -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' -d '{"decision":"approved"}'
+# Kiểm tra approval còn hiệu lực với đúng nội dung
+curl -X POST http://localhost:8000/org/approvals/APPROVAL_ID/check -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"action_type":"outbound.email","action_payload":{"subject":"thử","body":"dữ liệu thử"}}'
+```
+
+Người yêu cầu không tự duyệt được. Approval vô hiệu khi hết hạn, nội dung đổi hoặc có phiên bản chính sách mới. Duyệt hành động `outbound.*` tạo đúng một bản ghi `outbound_actions` ở `pending`; chưa có worker gửi.

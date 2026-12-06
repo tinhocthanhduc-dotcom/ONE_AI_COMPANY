@@ -21,6 +21,7 @@ services:
     build: ./apps/api
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate:
