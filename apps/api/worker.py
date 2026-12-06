@@ -6,6 +6,8 @@ import time
 from uuid import UUID, uuid4
 
 import audit
+import outbound
+from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from sqlalchemy import create_engine, text
 from tenant import TenantContext, tenant_transaction
 
@@ -129,7 +131,9 @@ def recover(conn):
     return recovered
 
 
-def _run_handler(handler, run, result):
+def _run_handler(engine, handler, run, result):
+    # Replace the inherited pool without closing parent-owned connections.
+    engine.dispose(close=False)
     try:
         handler(run)
     except Exception:  # noqa: BLE001
@@ -158,7 +162,7 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
     # Separate process lets the worker stop a non-cooperative synthetic handler.
     context = multiprocessing.get_context("fork")
     reader, writer = context.Pipe(duplex=False)
-    process = context.Process(target=_run_handler, args=(handler, run, writer), daemon=True)
+    process = context.Process(target=_run_handler, args=(engine, handler, run, writer), daemon=True)
     try:
         process.start()
         writer.close()
@@ -199,6 +203,8 @@ def main():
     lease = _duration(int(os.environ.get("WORKER_LEASE_SECONDS", "300")), 1800)
     timeout = _duration(int(os.environ.get("RUN_TIMEOUT", "1800")), 1800)
     enabled = os.environ.get("WORKER_FAKE_HANDLER", "0") == "1"
+    outbound_enabled = os.environ.get("OUTBOUND_FAKE_HANDLER", "0") == "1"
+    channels = {"email": FakeIdempotent("email"), "zalo": FakeNoLookup("zalo"), "post": FakeLookupOnly("post")}
     while True:
         try:
             with engine.connect() as conn:
@@ -209,6 +215,14 @@ def main():
                 else:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
                         recover(conn)
+            with engine.connect() as conn:
+                outbound_orgs = conn.execute(text("SELECT organization_id FROM outbound_due_organizations()")).scalars().all()
+            for org in outbound_orgs:
+                if outbound_enabled:
+                    outbound.process_next(engine, org, worker_id, channels, lease_seconds=lease)
+                else:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        outbound.recover_expired(conn)
         except Exception:  # noqa: BLE001
             LOGGER.error("worker polling failed")
         time.sleep(interval)
