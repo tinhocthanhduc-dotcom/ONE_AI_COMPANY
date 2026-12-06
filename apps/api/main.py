@@ -16,11 +16,13 @@ from approvals import OUTBOUND_CHANNELS, create_approval, current_policy, is_val
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 from task_states import TRANSITIONS
 from tenant import TenantContext, tenant_transaction
@@ -88,22 +90,40 @@ def digest(value):
     return hashlib.sha256(value.encode("utf-8")).digest()
 
 
-def deny(request, session, reason):
+def audit_denial(request, session, reason):
+    """Record a 403 in its own transaction; any business transaction has already rolled back."""
     logger.info("authorization_denied")
+    # Route template, never the raw path: path segments can carry user-supplied secrets.
     with tenant_transaction(engine(), TenantContext(session["organization_id"])) as c:
         audit.record(c, session["organization_id"], "authz.denied", actor_id=session["user_id"],
-                     request=request, metadata={"method": request.method, "path": request.url.path, "reason": reason})
+                     request=request, metadata={"method": request.method, "route": getattr(request.state, "route", None), "reason": reason})
+
+
+def deny(request, session, reason):
+    audit_denial(request, session, reason)
     return JSONResponse({"detail": "Forbidden"}, status_code=403)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    # 403s raised inside endpoints (self-approval, membership rules, org switch) are audited
+    # here, after the endpoint's tenant transaction has rolled back.
+    session = getattr(request.state, "session", None)
+    if exc.status_code == 403 and session is not None:
+        audit_denial(request, session, str(exc.detail)[:100])
+    return await http_exception_handler(request, exc)
 
 
 @app.middleware("http")
 async def security(request: Request, call_next):
     request.state.request_id = str(uuid4())
     endpoint = None
+    request.state.route = None
     for route in app.router.routes:
         match, _ = route.matches(request.scope)
         if match == Match.FULL:
             endpoint = getattr(route, "endpoint", None)
+            request.state.route = getattr(route, "path", None)
             break
     required = getattr(endpoint, "required_role", None)
     if required is None:

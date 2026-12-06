@@ -86,8 +86,9 @@ def upgrade():
       -- decided_by is always a human member: the FK targets memberships, never agents.
       FOREIGN KEY (organization_id, decided_by) REFERENCES memberships(organization_id, user_id),
       CHECK (decided_by IS NULL OR decided_by <> requested_by),
-      CHECK ((status = 'pending') = (decision IS NULL AND decided_by IS NULL AND decided_at IS NULL)),
-      CHECK (status = 'pending' OR status = decision),
+      -- A decided approval must carry the full decision: who, what and when.
+      CHECK ((status = 'pending' AND decision IS NULL AND decided_by IS NULL AND decided_at IS NULL)
+          OR (status <> 'pending' AND decision = status AND decided_by IS NOT NULL AND decided_at IS NOT NULL)),
       CHECK (expires_at > created_at)
     );
     CREATE FUNCTION check_approval_change() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -138,7 +139,9 @@ def upgrade():
           RAISE EXCEPTION 'outbound action must start pending' USING ERRCODE = '23514';
         END IF;
         PERFORM 1 FROM approvals WHERE id = NEW.approval_id
-          AND organization_id = NEW.organization_id AND status = 'approved';
+          AND organization_id = NEW.organization_id AND status = 'approved'
+          AND decision = 'approved' AND decided_by IS NOT NULL AND decided_at IS NOT NULL
+          AND expires_at > now();
         IF NOT FOUND THEN
           RAISE EXCEPTION 'approval is not approved' USING ERRCODE = '23514';
         END IF;

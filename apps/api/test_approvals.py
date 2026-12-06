@@ -129,15 +129,17 @@ def test_nc_005_06_audit_metadata_is_redacted(actx):
     with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
         record(c, actx["a"], "test.redaction", actor_type="system", metadata={
             "email": "owner@example.invalid", "note": "liên hệ khach@example.invalid", "password": "p",
-            "nested": {"api_key": "k", "items": [secret, "Bearer abc"]}, "task_id": str(actx["task"]), "count": 3})
+            "nested": {"api_key": "k", "items": [secret, "Bearer abc"]}, "task_id": str(actx["task"]), "count": 3,
+            "debug": f"debug token={secret} done", "url": "https://x.invalid/cb?code=abc123&state=ok", "auth": "lỗi Bearer eyJhbGciOi.xyz"})
     with actx["admin"].connect() as c:
         stored = c.scalar(text("SELECT metadata FROM audit_events WHERE organization_id=:o AND action='test.redaction'"), {"o": actx["a"]})
         login_meta = c.execute(text("SELECT metadata::text FROM audit_events WHERE organization_id=:o AND action='auth.login'"), {"o": actx["a"]}).scalars().all()
     raw = json.dumps(stored)
-    for leaked in ("owner@example.invalid", "khach@example.invalid", secret, "Bearer abc"):
+    for leaked in ("owner@example.invalid", "khach@example.invalid", secret, "Bearer abc", "abc123", "eyJhbGciOi"):
         assert leaked not in raw
     assert stored["email"] == stored["password"] == stored["nested"]["api_key"] == "[REDACTED]"
     assert stored["task_id"] == str(actx["task"]) and stored["count"] == 3
+    assert stored["debug"].startswith("debug token=[REDACTED]") and "state=ok" in stored["url"]
     assert login_meta and all(actx["email_owner"] not in m for m in login_meta)
 
 
@@ -175,7 +177,7 @@ def test_nc_003_02_denial_is_audited(context):
     assert viewer.post("/org/business-units", json={"name": "denied"}).status_code == 403
     with context["admin"].connect() as c:
         row = c.execute(text("SELECT actor_id, metadata FROM audit_events WHERE organization_id=:o AND action='authz.denied'"), {"o": context["a"]}).one()
-    assert row[0] == context["viewer"] and row[1]["path"] == "/org/business-units"
+    assert row[0] == context["viewer"] and row[1]["route"] == "/org/business-units"
 
 
 def test_task_transition_audit_is_atomic(actx):
@@ -235,3 +237,61 @@ def test_viewer_cannot_request_or_decide(actx):
     approval = request(actx["owner_client"], actx).json()
     assert viewer.post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 403
     assert viewer.get("/org/audit-events").status_code == 403
+
+
+def test_nc_005_06_secret_in_path_is_not_audited(actx):
+    viewer = login(actx, actx["email_viewer"])
+    secret = "ghp_" + "y" * 36
+    assert viewer.post(f"/org/approvals/{secret}/decide", json={"decision": "approved"}).status_code == 403
+    with actx["admin"].connect() as c:
+        rows = c.execute(text("SELECT metadata::text FROM audit_events WHERE organization_id=:o AND action='authz.denied'"), {"o": actx["a"]}).scalars().all()
+    assert rows and all(secret not in r for r in rows)
+    assert any("/org/approvals/{approval_id}/decide" in r for r in rows)
+
+
+def test_decided_approval_requires_full_decision(actx):
+    approval = request(actx["owner_client"], actx).json()
+    admin2 = make_second_admin(actx)
+    assert admin2 is not None
+    for sql in ("UPDATE approvals SET status='approved',decision='approved' WHERE id=:id",
+                "UPDATE approvals SET status='approved',decision='approved',decided_by=:u WHERE id=:id",
+                "UPDATE approvals SET status='approved',decision='approved',decided_at=now() WHERE id=:id",
+                "UPDATE approvals SET status='approved' WHERE id=:id"):
+        assert sqlstate(actx["a"], sql, {"id": approval["id"], "u": actx["viewer"]}) == "23514", sql
+    assert sqlstate(actx["a"], "INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:i,:o,:a,:k,'email')",
+                    {"i": uuid4(), "o": actx["a"], "a": approval["id"], "k": uuid4()}) == "23514"
+    with actx["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM approvals WHERE id=:id"), {"id": approval["id"]}) == "pending"
+
+
+def test_endpoint_403s_are_audited(actx):
+    def denials():
+        with actx["admin"].connect() as c:
+            return c.execute(text("SELECT metadata->>'reason' FROM audit_events WHERE organization_id=:o AND action='authz.denied' ORDER BY created_at,id"), {"o": actx["a"]}).scalars().all()
+    approval = request(actx["owner_client"], actx).json()
+    assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 403
+    assert denials()[-1] == "Cannot decide own request"
+    assert actx["owner_client"].post("/auth/switch-org", json={"organization_id": str(actx["b"])}).status_code == 403
+    assert len(denials()) == 2
+    with actx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE id=:id"), {"id": actx["member_viewer"]})
+    admin2 = login(actx, actx["email_viewer"])
+    assert admin2.patch(f"/org/memberships/{actx['member_owner']}", json={"role": "viewer"}).status_code == 403
+    assert len(denials()) == 3
+    with actx["admin"].connect() as c:
+        assert c.scalar(text("SELECT role FROM memberships WHERE id=:id"), {"id": actx["member_owner"]}) == "owner"
+
+
+def test_audit_failure_rolls_back_business_change(actx, monkeypatch):
+    import audit as audit_module
+    original = audit_module.record
+    def failing(conn, org, action, **kwargs):
+        if action == "task.transition":
+            raise RuntimeError("audit store unavailable")
+        return original(conn, org, action, **kwargs)
+    monkeypatch.setattr(audit_module, "record", failing)
+    client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    assert client.post("/auth/login", json={"email": actx["email_owner"], "password": actx["password"]}).status_code == 200
+    assert client.post(f"/org/tasks/{actx['task']}/transition", json={"to": "ready", "expected_version": 1}).status_code == 500
+    with actx["admin"].connect() as c:
+        assert c.execute(text("SELECT state, version FROM tasks WHERE id=:id"), {"id": actx["task"]}).one() == ("draft", 1)

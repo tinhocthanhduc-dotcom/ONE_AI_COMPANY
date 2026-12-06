@@ -10,11 +10,24 @@ from sqlalchemy import text
 
 SENSITIVE_KEY = re.compile(r"pass|secret|token|authorization|cookie|api[_-]?key|credential|email|session", re.IGNORECASE)
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-# Long opaque strings (bearer tokens, keys) and common key prefixes.
-SECRET_VALUE = re.compile(r"^(?:sk-|ghp_|github_pat_|xox[bp]-|Bearer\s)|^[A-Za-z0-9_\-+/=.]{32,}$")
+# Secrets anywhere inside a string: known key prefixes, bearer/basic credentials,
+# key=value pairs with sensitive names, and long opaque runs (no hyphen, so UUIDs survive).
+SECRET_PATTERNS = (
+    re.compile(r"(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA)[A-Za-z0-9_\-]{6,}"),
+    re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
+    re.compile(r"((?:pass(?:word)?|secret|token|access_token|refresh_token|api[_-]?key|session|auth|code|key)\s*[=:]\s*)[^\s&;,'\"]+", re.IGNORECASE),
+    re.compile(r"[A-Za-z0-9_+/=]{32,}"),
+)
 UUID_VALUE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 REDACTED = "[REDACTED]"
 MAX_METADATA = 8192
+
+
+def redact_text(value):
+    value = EMAIL.sub(REDACTED, value)
+    for pattern in SECRET_PATTERNS:
+        value = pattern.sub(lambda m: (m.group(1) if m.lastindex else "") + REDACTED, value)
+    return value
 
 
 def redact(value, key=""):
@@ -27,9 +40,7 @@ def redact(value, key=""):
     if isinstance(value, str):
         if UUID_VALUE.match(value):
             return value
-        if SECRET_VALUE.search(value):
-            return REDACTED
-        return EMAIL.sub(REDACTED, value)
+        return redact_text(value)
     if value is None or isinstance(value, (bool, int, float)):
         return value
     return redact(str(value))
