@@ -91,11 +91,17 @@ def build_adapter(model_key, *, env=None, http_client=None):
 
 
 def _inner_model(spec, key, http_client):
+    # max_retries=0: the SDKs retry up to twice by default, and every attempt can be billed,
+    # while GuardedModel reserves budget for exactly one request. Retries belong to the task.
     if spec.provider == "anthropic":
+        from anthropic import AsyncAnthropic
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
-        return AnthropicModel(spec.model, provider=AnthropicProvider(api_key=key, http_client=http_client))
+        sdk = AsyncAnthropic(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
+        return AnthropicModel(spec.model, provider=AnthropicProvider(anthropic_client=sdk))
     # Responses API: Chat Completions rejects tools (our structured output) on reasoning models.
+    from openai import AsyncOpenAI
     from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.providers.openai import OpenAIProvider
-    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(api_key=key, http_client=http_client))
+    sdk = AsyncOpenAI(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
+    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(openai_client=sdk))

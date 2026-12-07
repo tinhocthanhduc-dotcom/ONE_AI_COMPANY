@@ -134,6 +134,7 @@ def estimate_input_tokens(messages, parameters):
     """
     total = model_catalog.INPUT_OVERHEAD_TOKENS
     for message in messages or []:
+        total += _text_bytes(getattr(message, "instructions", None))
         for part in getattr(message, "parts", []) or []:
             total += _text_bytes(getattr(part, "content", None))
             total += _text_bytes(getattr(part, "args", None))
@@ -141,6 +142,9 @@ def estimate_input_tokens(messages, parameters):
         total += _text_bytes(tool.name) + _text_bytes(getattr(tool, "description", None) or "")
         total += _text_bytes(getattr(tool, "parameters_json_schema", None) or {})
     return total
+
+
+ALLOWED_SETTINGS = frozenset({"temperature"})
 
 
 class RealProviderModel(WrapperModel, ProviderUsageModel):
@@ -174,10 +178,10 @@ class RealProviderModel(WrapperModel, ProviderUsageModel):
         return self.spec.cost_minor(usage.input_tokens, usage.output_tokens)
 
     async def request(self, messages, model_settings, model_request_parameters):
-        settings = dict(model_settings or {})
+        # Allowlist: any other setting (service tier, extra_body/query/headers, ...) can change
+        # price or request shape past review, so it is dropped.
+        settings = {k: v for k, v in (model_settings or {}).items() if k in ALLOWED_SETTINGS}
         settings["max_tokens"] = model_catalog.MAX_OUTPUT_TOKENS  # never more than reserved for
-        for key in ("extra_body", "extra_headers"):
-            settings.pop(key, None)  # no request smuggling past the reviewed shape
         return await self.wrapped.request(messages, settings, model_request_parameters)
 
     def request_stream(self, *args, **kwargs):

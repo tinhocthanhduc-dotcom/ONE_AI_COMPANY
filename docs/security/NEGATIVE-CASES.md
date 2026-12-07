@@ -232,7 +232,8 @@
 | NC-025-07 | viewer/operator/admin đổi model; owner gửi model lạ/trường thừa/agent không tồn tại | 403; 422; 422; 404; đổi hợp lệ có audit `{from,to}`, gửi lại cùng model không audit thêm |
 | NC-025-08 | Owner đổi model agent của tổ chức khác | 404, không đổi |
 | NC-025-09 | `one_app` ghi `model_key` ngoài danh mục | CHECK từ chối |
-| NC-025-10 | Caller truyền `max_tokens` lớn, `extra_body`, `extra_headers`; gọi streaming | Bị ghi đè/bỏ; streaming `NotImplementedError` |
+| NC-025-10 | Caller truyền `max_tokens` lớn, `extra_body`, `extra_headers`, `extra_query`, service tier; gọi streaming | Chỉ giữ setting trong danh sách cho phép (`temperature`), `max_tokens` bị ghi đè; streaming `NotImplementedError` |
 | NC-025-11 | Web gửi model ngoài danh mục, agent_id sai dạng, Origin lạ | Không gọi API (`?error=input` / 403) |
 | NC-025-12 | API trả 403 cho người không phải owner | Web hiện `?error=forbidden` |
-
+| NC-025-13 | Lần gọi đầu tới nhà cung cấp lỗi 500 hoặc đứt kết nối | SDK không tự thử lại (`max_retries=0`): đúng 1 request cho 1 lần giữ ngân sách |
+| NC-025-14 | Biến khóa API / `ONE_REAL_MODELS` trong compose | Chỉ service `worker` khai báo; không service nào dùng `env_file` |

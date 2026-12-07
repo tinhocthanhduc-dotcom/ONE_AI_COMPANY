@@ -154,11 +154,13 @@ def test_nc_025_10_adapter_overrides_caller_settings(key):
     provider = Provider(payload={"ok": True})
     adapter = model_catalog.build_adapter(key, env=ENABLED, http_client=client(provider))
     settings = {"max_tokens": 999_999, "extra_body": {"max_tokens": 999_999, "max_output_tokens": 999_999},
-                "extra_headers": {"x-smuggled": "1"}}
+                "extra_headers": {"x-smuggled": "1"}, "extra_query": {"smuggled": "1"},
+                "openai_service_tier": "priority", "anthropic_service_tier": "auto"}
     asyncio.run(adapter.request([ModelRequest(parts=[UserPromptPart(content="hi")])], settings, ModelRequestParameters()))
     [(_host, _path, headers, body)] = provider.requests
     assert body.get("max_tokens", body.get("max_output_tokens")) == model_catalog.MAX_OUTPUT_TOKENS
     assert "x-smuggled" not in headers and 999_999 not in body.values()
+    assert "service_tier" not in body and "smuggled" not in str(provider.requests[0])
 
     async def stream():
         async with adapter.request_stream([], settings, ModelRequestParameters()):
@@ -167,6 +169,54 @@ def test_nc_025_10_adapter_overrides_caller_settings(key):
     with pytest.raises(NotImplementedError):
         asyncio.run(stream())
     assert len(provider.requests) == 1
+
+
+class Flaky(Provider):
+    """First attempt fails the way a billed-but-lost request can; later attempts succeed."""
+
+    def __init__(self, failure):
+        super().__init__(payload={"ok": True})
+        self.failure = failure
+
+    def __call__(self, request):
+        if not self.requests:
+            self.requests.append((request.url.host, request.url.path, request.headers, json.loads(request.content)))
+            if self.failure == "connect":
+                raise httpx2.ConnectError("connection reset", request=request)
+            return httpx2.Response(500, json={"error": {"type": "api_error", "message": "boom"}})
+        return super().__call__(request)
+
+
+@pytest.mark.parametrize("key", [HAIKU, LUNA])
+@pytest.mark.parametrize("failure", ["status_500", "connect"])
+def test_nc_025_13_sdk_never_retries_one_reservation(key, failure):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+
+    provider = Flaky(failure)
+    adapter = model_catalog.build_adapter(key, env=ENABLED, http_client=client(provider))
+    with pytest.raises(Exception):  # noqa: B017 - provider error type differs per SDK
+        asyncio.run(adapter.request([ModelRequest(parts=[UserPromptPart(content="hi")])], {}, ModelRequestParameters()))
+    assert len(provider.requests) == 1
+
+
+def test_nc_025_14_api_keys_reach_only_the_worker_container():
+    import pathlib
+    import re
+
+    compose = (pathlib.Path(__file__).resolve().parents[2] / "compose.yaml").read_text(encoding="utf-8")
+    assert "env_file" not in compose  # .env holds every secret; services get only what they declare
+    services = re.split(r"\n  (?=[a-z]+:\n)", compose.split("services:\n", 1)[1].split("\nvolumes:", 1)[0])
+    holders = {block.split(":", 1)[0].strip() for block in services
+               if "ANTHROPIC_API_KEY" in block or "OPENAI_API_KEY" in block or "ONE_REAL_MODELS" in block}
+    assert holders == {"worker"}
+
+
+def test_instructions_are_counted_in_the_estimate():
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    message = ModelRequest(parts=[UserPromptPart(content="a")], instructions="b" * 5000)
+    assert estimate_input_tokens([message], None) == model_catalog.INPUT_OVERHEAD_TOKENS + 1 + 5000
 
 
 # --- worker end to end with mocked provider HTTP ---------------------------------------
