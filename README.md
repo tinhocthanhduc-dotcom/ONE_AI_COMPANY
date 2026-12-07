@@ -125,3 +125,11 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 ## Worker model giả (ONE-012 PR 2)
 
 `WORKER_MODEL_FAKE_HANDLER=1` bật handler model giả trong worker, mặc định tắt. Worker chỉ claim task agent khi bật handler này; agent và worker ID lấy từ snapshot run trong DB, không lấy từ input task hay output model. Handler chạy trong tiến trình con với pool DB được thay sau fork; response giả chỉ tạo approval pending, không gửi ra ngoài. Nếu usage không rõ, reservation được giữ và run `failed/usage_unknown`, task `blocked`; worker không ghi đè trạng thái đó. Nếu handler hết thời gian, recovery hoạt động theo lease/deadline ONE-007. Không dùng dữ liệu thật hoặc provider thật.
+
+## Dev dispatcher chạy thử (ONE-008 PR 1)
+`apps/api/dev_dispatch.py` đăng ký issue GitHub thành task ONE và claim từng ticket một. Chưa có runner, chưa gọi GitHub thật (chỉ `FakeIssueSource`).
+- `register()`: issue phải mở, có nhãn `state:ready`, repo nằm trong allowlist (mặc định rỗng). Tạo task (`max_retries=2`, tức tối đa 2 lần sửa lại) và approval `dev.dispatch` với payload `{repo, issue_number, body_sha256, labels}`. Không lưu tiêu đề/nội dung issue, chỉ lưu hash.
+- Nhãn chỉ là điều kiện cần: Founder, Codex, Claude dùng chung một tài khoản GitHub. `claim_ticket()` chỉ nhận khi approval do **owner đang hoạt động** duyệt, còn hạn, đúng policy hiện tại, và hash nội dung/nhãn khớp issue lúc claim. Sửa issue hay đổi nhãn sau khi duyệt thì gọi lại `register()` để tạo approval mới.
+- Mỗi tổ chức chỉ một dev run tại một thời điểm (advisory lock theo tổ chức). Worker thường không bao giờ claim task của dev ticket.
+- `explain(conn, repo, number, source, allowlist)` trả lý do ticket chưa chạy được (`None` = đủ điều kiện).
+- Downgrade `009_dev_tickets` từ chối khi bảng còn dữ liệu.
