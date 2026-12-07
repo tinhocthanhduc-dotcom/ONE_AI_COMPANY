@@ -15,6 +15,7 @@ import worker
 from main import engine
 from model_gateway import ClaimedRun, FakeProviderModel
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
 
@@ -257,13 +258,33 @@ def test_nc_018_07_facts_are_tenant_scoped(actx):
     assert facts_b["audit.auth.login_failed"] == 25 and "repeated_login_failures" in flags_b
 
 
-def test_nc_018_08_build_facts_is_read_only(actx):
+def test_nc_018_08_build_facts_is_read_only(actx, monkeypatch):
     ctx = actx
-    with ctx["admin"].connect() as c:
-        before = c.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:a"), ctx)
-    facts_for(ctx, ctx["a"])
-    with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:a"), ctx) == before
+    attempts = []
+
+    def writing_check(conn, org):
+        # Runs inside build_facts' transaction: any write there must be refused.
+        try:
+            conn.execute(text("UPDATE tasks SET priority=priority WHERE id=:id"), {"id": ctx["worker_task"]})
+        except DBAPIError as exc:
+            attempts.append(exc.orig.sqlstate)
+            raise
+        return []
+
+    monkeypatch.setattr(auditor_agent, "check_consistency", writing_check)
+    with pytest.raises(DBAPIError):
+        facts_for(ctx, ctx["a"])
+    assert attempts == ["25006"]  # read_only_sql_transaction
+
+
+def test_nc_018_14_flag_metrics_survive_truncation(actx):
+    ctx = actx
+    for index in range(auditor_agent.MAX_ACTIONS + 5):
+        add_events(ctx, ctx["a"], f"noise.kind_{chr(97 + index // 26)}{chr(97 + index % 26)}", 3)
+    add_events(ctx, ctx["a"], "model.tool_denied", 1)
+    facts, flags, truncated = facts_for(ctx, ctx["a"])
+    assert truncated is True
+    assert facts["audit.model.tool_denied"] == 1 and flags["tool_denied"] == {"metric": "audit.model.tool_denied", "value": 1}
 
 
 def test_nc_018_09_prompt_injection_stays_data(actx, monkeypatch):

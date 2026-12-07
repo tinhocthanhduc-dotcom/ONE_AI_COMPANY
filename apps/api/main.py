@@ -449,13 +449,14 @@ def get_task(task_id: UUID, request: Request):
 @app.get("/org/tasks/{task_id}/reports")
 @access("viewer")
 def list_task_reports(task_id: UUID, request: Request):
-    # Finance and audit reports carry cost and control data: same audience as
-    # GET /org/cost-report and GET /org/audit-events (admin+).
+    # Finance and audit reports, and the cost of every report, carry cost and control data:
+    # same audience as GET /org/cost-report and GET /org/audit-events (admin+).
     hide_restricted = ROLES[request.state.session["role"]] < ROLES["admin"]
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
         if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": task_id}):
             raise HTTPException(404, "Not found")
-        return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,actual_minor,created_at
+        return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,
+            CASE WHEN :hide THEN NULL ELSE actual_minor END AS actual_minor,created_at
           FROM agent_reports WHERE task_id=:id AND NOT (:hide AND kind IN ('finance','audit'))
           ORDER BY created_at,id LIMIT 100"""), {"id": task_id, "hide": hide_restricted}).mappings()]
 

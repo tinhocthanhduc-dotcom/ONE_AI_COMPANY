@@ -59,6 +59,11 @@ FLAG_RULES = {
 }
 
 
+# Actions behind flags are counted exactly, outside the top-N list, so truncation cannot hide a flag.
+FLAG_ACTIONS = tuple(sorted(metric.removeprefix("audit.") for metric, _rule in FLAG_RULES.values()
+                            if metric.startswith("audit.")))
+
+
 class Finding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     severity: Literal["info", "low", "medium", "high"]
@@ -109,6 +114,9 @@ def build_facts(engine, context: ClaimedRun, start, end):
         conn.execute(text("SET LOCAL transaction_read_only = on"))
         actions = conn.execute(text(f"""SELECT action, count(*)::bigint AS n FROM audit_events
           WHERE {window} GROUP BY action ORDER BY n DESC, action LIMIT :limit"""), params).all()
+        flagged = conn.execute(text(f"""SELECT action, count(*)::bigint AS n FROM audit_events
+          WHERE {window} AND action = ANY(:flag_actions) GROUP BY action"""),
+          params | {"flag_actions": list(FLAG_ACTIONS)}).all()
         approvals = conn.execute(text(f"""SELECT status, count(*)::bigint AS n FROM approvals
           WHERE {window} GROUP BY status"""), params).all()
         expired = conn.scalar(text("SELECT count(*) FROM approvals WHERE status='pending' AND expires_at <= now()"))
@@ -122,6 +130,10 @@ def build_facts(engine, context: ClaimedRun, start, end):
         else:
             other += int(count)
     facts["audit.other"] = other
+    for action in FLAG_ACTIONS:
+        facts[f"audit.{action}"] = 0
+    for action, count in flagged:
+        facts[f"audit.{action}"] = int(count)
     for status in ("pending", "approved", "rejected"):
         facts[f"approvals.{status}"] = 0
     for status, count in approvals:

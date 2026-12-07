@@ -183,12 +183,14 @@ def test_nc_015_11_tenant_isolation_and_rbac(rctx, monkeypatch):
     viewer = sign_in(ctx, "viewer")
     body = viewer.get(path).json()
     assert len(body) == 1 and body[0]["report"]["question"] == VALID["question"]
+    assert body[0]["actual_minor"] is None  # cost figures are for admins only
     assert viewer.get(f"/org/tasks/{uuid4()}/reports").status_code == 404
     ctx["client"].cookies.clear()
     owner = sign_in(ctx)
     with ctx["admin"].begin() as c:
         c.execute(text("INSERT INTO memberships(id,organization_id,user_id,role,status) VALUES (:id,:o,:u,'owner','active')"),
                   {"id": uuid4(), "o": ctx["b"], "u": ctx["owner"]})
+    assert owner.get(path).json()[0]["actual_minor"] == 40
     assert owner.post("/auth/switch-org", json={"organization_id": str(ctx["b"])}).status_code == 200
     assert owner.get(path).status_code == 404
     with tenant_transaction(engine(), TenantContext(ctx["b"])) as c:

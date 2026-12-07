@@ -180,16 +180,20 @@ def create_subtask(conn, organization_id, approval, decided_by):
       ORDER BY created_at,id LIMIT 1"""), {"role": payload["role_key"]})
     if agent_id is None:
         raise NoAgentForRole(payload["role_key"])
-    key = f"ceo-subtask:{approval['id']}"
+    # One task per plan position: a second approval for the same subtask can never create a duplicate.
+    key = f"ceo-subtask:{payload['plan_report_id']}:{payload['index']}"
     task_input = {"kind": "ceo_subtask", "parent_task_id": payload["parent_task_id"],
                   "approval_id": str(approval["id"]), "question": payload["brief"]}
     task_id = uuid4()
-    conn.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,agent_id,created_by,
+    created = conn.scalar(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,agent_id,created_by,
         idempotency_key,request_hash,priority)
-      VALUES (:id,:org,:title,CAST(:input AS jsonb),'ready','agent',:agent,:user,:key,:hash,:priority)"""),
+      VALUES (:id,:org,:title,CAST(:input AS jsonb),'ready','agent',:agent,:user,:key,:hash,:priority)
+      ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING id"""),
       {"id": task_id, "org": organization_id, "title": payload["title"],
        "input": json.dumps(task_input, ensure_ascii=False), "agent": agent_id, "user": decided_by, "key": key,
        "hash": hashlib.sha256(key.encode()).hexdigest(), "priority": payload["priority"]})
+    if created is None:
+        raise ValueError("subtask already created for this plan position")
     audit.record(conn, organization_id, "task.create", actor_id=decided_by, target_type="task", target_id=task_id,
                  metadata={"source": ACTION_TYPE, "approval_id": str(approval["id"]),
                            "parent_task_id": payload["parent_task_id"], "agent_id": str(agent_id)})
