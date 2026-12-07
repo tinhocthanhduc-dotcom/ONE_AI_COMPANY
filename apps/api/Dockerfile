@@ -2,6 +2,6 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py tenant.py task_states.py audit.py approvals.py budget.py model_gateway.py worker.py outbound.py channels.py bootstrap.py dev_dispatch.py alembic.ini ./
+COPY main.py tenant.py task_states.py audit.py approvals.py budget.py model_gateway.py worker.py outbound.py channels.py bootstrap.py dev_dispatch.py dev_runner.py dev_fake_runner.py dev_github.py alembic.ini ./
 COPY migrations ./migrations
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

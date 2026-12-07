@@ -312,7 +312,7 @@ def test_downgrade_refuses_to_drop_registered_tickets(dctx):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "dev ticket bindings would be lost" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "009_dev_tickets"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "010_dev_cancel"
         assert c.scalar(text("SELECT count(*) FROM dev_tickets WHERE organization_id=:a"), {"a": ctx["a"]}) == 1
 
 
