@@ -206,6 +206,9 @@ def explain(conn, repo, number, source, allowlist):
 def request_cancel(conn, repo, number, user_id):
     """Owner/admin asks to stop a ticket. Final: the ticket is never claimed again. The DB re-checks the role."""
     org = _tenant(conn)
+    # Lock order is always tasks -> dev_tickets (same as finish_ticket and the ticket trigger).
+    conn.execute(text("""SELECT t.id FROM tasks t JOIN dev_tickets d ON d.organization_id=t.organization_id AND d.task_id=t.id
+      WHERE d.repo=:repo AND d.issue_number=:n FOR UPDATE OF t"""), {"repo": normalize_repo(repo), "n": number})
     ticket = conn.execute(text("""UPDATE dev_tickets SET cancel_requested_at=now(), cancel_requested_by=:user
       WHERE repo=:repo AND issue_number=:n AND cancel_requested_at IS NULL RETURNING *"""),
       {"user": user_id, "repo": normalize_repo(repo), "n": number}).mappings().first()

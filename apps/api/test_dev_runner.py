@@ -212,6 +212,34 @@ def test_cancel_arriving_after_last_poll_wins_over_done(dctx):
     assert runs(ctx, ticket["task_id"]) == [(1, "cancelled", "cancelled")]
 
 
+def test_concurrent_cancel_and_finish_do_not_deadlock(dctx):
+    from concurrent.futures import ThreadPoolExecutor
+
+    ctx = dctx
+    ticket = approved_ticket(ctx)
+    worker_id = uuid4()
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as conn:
+        run_row = dev_dispatch.claim_ticket(conn, ctx["source"], worker_id, allowlist=ALLOW, lease_seconds=60, run_timeout=120)
+
+    def finish():
+        with tenant_transaction(engine(), TenantContext(ctx["a"])) as conn:
+            conn.execute(text("SELECT id FROM tasks WHERE id=:t FOR UPDATE"), {"t": ticket["task_id"]})
+            time.sleep(1)
+            return dev_dispatch.finish_ticket(conn, run_row["id"], worker_id, "done")
+
+    def cancel():
+        time.sleep(0.3)
+        return tx(ctx, dev_dispatch.request_cancel, REPO, 1, ctx["owner"])
+
+    with ThreadPoolExecutor(2) as pool:
+        finished, cancelled = pool.submit(finish), pool.submit(cancel)
+        # Neither side may fail; the cancel waits for the task lock and is recorded after the finish.
+        assert finished.result(timeout=20) == "review"
+        assert cancelled.result(timeout=20) is True
+    assert runs(ctx, ticket["task_id"]) == [(1, "done", None)]
+    assert dispatch(ctx) is None
+
+
 def test_requeue_rechecks_approval(dctx, script):
     ctx = dctx
     ticket = approved_ticket(ctx)
@@ -277,6 +305,17 @@ def test_github_source_is_get_only_and_hides_token():
     assert source.get("bad", 1) is None and source.get("a/b/c", 1) is None and source.get("a/b", 0) is None
     pr = dev_github.GitHubIssueSource(opener=lambda r, timeout: FakeResponse(b'{"pull_request": {}, "state": "open"}'))
     assert pr.get("a/b", 1) is None
+
+
+def test_github_source_refuses_redirects():
+    import urllib.error
+    import urllib.request
+
+    handler = dev_github._NoRedirect()
+    request = urllib.request.Request("https://api.github.com/repos/a/b/issues/1", headers={"Authorization": "Bearer t"})
+    with pytest.raises(urllib.error.HTTPError):
+        handler.redirect_request(request, None, 301, "Moved", {}, "https://evil.example/steal")
+    assert dev_github.GitHubIssueSource()._opener == dev_github._OPENER.open
 
 
 def test_nc_008_03_no_write_path_in_runner_or_github_source():
