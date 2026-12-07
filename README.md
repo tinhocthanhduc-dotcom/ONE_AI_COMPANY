@@ -114,3 +114,9 @@ Streaming, batch và các đường chưa có guard bị từ chối. `ModelGate
 ONE-011 PR 2 thêm `run_with_approval`: tool `send_email` khai báo cần duyệt và chỉ tạo bản ghi `approvals` trạng thái `pending`. Theo hợp đồng ONE-005, `outbound_actions` chỉ được tạo sau khi người có quyền duyệt; không gửi email trong agent. Sự kiện `model.call_started`, `model.call_completed` và `model.call_unknown` được ghi cùng transaction ledger tương ứng, chỉ chứa ID call, không chứa prompt hay output. Trước khi dùng adapter thật vẫn cần ticket, review và test hợp đồng riêng.
 
 Đề xuất email từ model bị giới hạn tối đa 3 approval mỗi lần chạy; nếu vượt hoặc có đề xuất không hợp lệ thì không tạo approval nào. Địa chỉ phải là một mailbox ASCII có domain, dài tối đa 254 ký tự; body tối đa 32.768 ký tự và toàn bộ payload JSON không vượt 32 KiB UTF-8 (cùng giới hạn với API). Nếu ghi reconcile hoặc audit hoàn tất thất bại, hệ thống giữ reservation và cố chặn run bằng `mark_usage_unknown` trong transaction mới. Nếu DB/audit không khả dụng hoặc lease đã hết nên không chặn được, lỗi vẫn được trả về và reservation cần đối soát thủ công.
+
+## Gắn agent cho task (ONE-012 PR 1)
+
+Task có `assignee_type=agent` phải chỉ rõ `agent_id` thuộc cùng tổ chức và đang active. Khi claim, `task_runs.agent_id` ghi snapshot bất biến; task người dùng có snapshot null. Task agent cũ chưa có agent không được claim; cần xử lý có chủ đích trước khi tiếp tục. Migration 008 từ chối nâng cấp nếu còn task agent cũ đang running vì không thể xác định agent an toàn.
+
+Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tránh mất thông tin. Sao lưu và lập kế hoạch xử lý dữ liệu trước rollback; không tự xóa snapshot. Việc nối gateway/worker và handler model giả thuộc PR 2.

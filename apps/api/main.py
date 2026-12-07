@@ -352,11 +352,13 @@ def update_membership(membership_id: UUID, data: MembershipUpdate, request: Requ
 
 
 class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=500)
     input: Any
     business_unit_id: UUID | None = None
     assignee_type: str = "user"
     assignee_id: UUID | None = None
+    agent_id: UUID | None = None
     priority: int = 0
     due_at: AwareDatetime | None = None
 
@@ -381,11 +383,15 @@ def task_log(request, task_id, old, new):
 @access("operator")
 def create_task(data: TaskCreate, request: Request, response: Response,
                 idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
-    if data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None):
+    if (data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None)
+        or (data.assignee_type == "agent") != (data.agent_id is not None)):
         raise HTTPException(422, "Invalid assignee type")
     if data.due_at is not None:
         data = data.model_copy(update={"due_at": data.due_at.astimezone(UTC)})
     payload = data.model_dump(mode="json")
+    # Preserve idempotency hashes for pre-008 requests without an agent.
+    if payload["agent_id"] is None:
+        payload.pop("agent_id")
     try:
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError):
@@ -394,15 +400,17 @@ def create_task(data: TaskCreate, request: Request, response: Response,
     if len(json.dumps(payload["input"], ensure_ascii=False).encode()) > 32768:
         raise HTTPException(413, "Input too large")
     s = request.state.session
-    params = {**payload, "id": uuid4(), "org": s["organization_id"], "user": s["user_id"],
+    params = {**payload, "agent_id": payload.get("agent_id"), "id": uuid4(), "org": s["organization_id"], "user": s["user_id"],
               "key": idempotency_key, "request_hash": request_hash, "input": json.dumps(payload["input"], ensure_ascii=False)}
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         if data.business_unit_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM business_units WHERE id=:id AND deleted_at IS NULL)"), {"id": data.business_unit_id}):
             raise HTTPException(422, "Invalid business unit")
+        if data.agent_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM agents WHERE id=:id AND status='active')"), {"id": data.agent_id}):
+            raise HTTPException(422, "Invalid agent")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
             raise HTTPException(422, "Invalid assignee")
-        row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,created_by,idempotency_key,request_hash,priority,due_at)
-          VALUES (:id,:org,:business_unit_id,:title,CAST(:input AS jsonb),:assignee_type,:assignee_id,:user,:key,:request_hash,:priority,:due_at)
+        row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,agent_id,created_by,idempotency_key,request_hash,priority,due_at)
+          VALUES (:id,:org,:business_unit_id,:title,CAST(:input AS jsonb),:assignee_type,:assignee_id,:agent_id,:user,:key,:request_hash,:priority,:due_at)
           ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING *"""), params).mappings().first()
         if row is None:
             row = c.execute(text("SELECT * FROM tasks WHERE organization_id=:org AND idempotency_key=:key"), params).mappings().one()
@@ -451,14 +459,16 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
         if row["version"] != data.expected_version or data.to not in TRANSITIONS[old] or (old == "running" and data.to == "ready"):
             raise HTTPException(409, "Invalid transition or version")
         if old == "ready" and data.to == "running":
+            if row["assignee_type"] == "agent" and not c.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE id=:id AND status='active')"), {"id": row["agent_id"]}):
+                raise HTTPException(409, "Agent unavailable")
             prior = c.scalar(text("SELECT coalesce(max(attempt),0) FROM task_runs WHERE task_id=:id"), {"id": task_id})
             if prior >= row["max_retries"] + 1:
                 raise HTTPException(409, "Retry limit reached")
         row = c.execute(text("UPDATE tasks SET state=:state,version=version+1,updated_at=now() WHERE id=:id RETURNING *"), {"state": data.to, "id": task_id}).mappings().one()
         if old == "ready" and data.to == "running":
-            c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,lease_expires_at,deadline_at)
-              SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
-              {"id": uuid4(), "org": request.state.session["organization_id"], "task": task_id, "worker": request.state.session["user_id"]})
+            c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,agent_id,lease_expires_at,deadline_at)
+              SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',:agent_id,now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
+              {"id": uuid4(), "org": request.state.session["organization_id"], "task": task_id, "worker": request.state.session["user_id"], "agent_id": row["agent_id"]})
         if old == "running":
             c.execute(text("UPDATE task_runs SET status=:status,finished_at=now() WHERE task_id=:id AND status='running'"), {"status": "failed" if data.to in ("failed", "blocked") else "done", "id": task_id})
         audit.record(c, request.state.session["organization_id"], "task.transition",
@@ -473,14 +483,14 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
 def claim_task(task_id: UUID, request: Request):
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
-        row = c.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=now() WHERE id=:id AND state='ready' AND (SELECT coalesce(max(attempt),0) FROM task_runs WHERE task_id=tasks.id)<max_retries+1 RETURNING *"), {"id": task_id}).mappings().first()
+        row = c.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=now() WHERE id=:id AND state='ready' AND (assignee_type='user' OR (agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM agents WHERE id=tasks.agent_id AND status='active'))) AND (SELECT coalesce(max(attempt),0) FROM task_runs WHERE task_id=tasks.id)<max_retries+1 RETURNING *"), {"id": task_id}).mappings().first()
         if row is None:
             if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": task_id}):
                 raise HTTPException(404, "Not found")
             raise HTTPException(409, "Task not ready")
-        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,lease_expires_at,deadline_at)
-          SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
-          {"id": uuid4(), "org": s["organization_id"], "task": task_id, "worker": s["user_id"]})
+        c.execute(text("""INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,agent_id,lease_expires_at,deadline_at)
+          SELECT :id,:org,:task,coalesce(max(attempt),0)+1,:worker,'user','running',:agent_id,now()+interval '30 minutes',now()+interval '30 minutes' FROM task_runs WHERE task_id=:task"""),
+          {"id": uuid4(), "org": s["organization_id"], "task": task_id, "worker": s["user_id"], "agent_id": row["agent_id"]})
         audit.record(c, s["organization_id"], "task.claim", actor_id=s["user_id"], target_type="task",
                      target_id=task_id, request=request, metadata={"from": "ready", "to": "running"})
     task_log(request, task_id, "ready", "running")
