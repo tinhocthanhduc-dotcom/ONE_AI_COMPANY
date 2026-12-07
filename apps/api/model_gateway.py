@@ -8,7 +8,10 @@ import asyncio
 from dataclasses import dataclass
 from uuid import UUID, uuid5
 
+import approvals
+import audit
 import budget
+from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import FunctionModel
@@ -68,7 +71,10 @@ class FakeProviderModel(ProviderUsageModel):
             await asyncio.sleep(self.delay)
         response = self.response[min(self.calls - 1, len(self.response) - 1)] if isinstance(self.response, list) else self.response
         tools = model_request_parameters.output_tools if model_request_parameters else []
-        part = ToolCallPart(tools[0].name, response) if tools else TextPart(response)
+        if isinstance(response, dict):
+            part = ToolCallPart("send_email", response, tool_call_id="fake-email")
+        else:
+            part = ToolCallPart(tools[0].name, response) if tools else TextPart(response)
         return ModelResponse(parts=[part], model_name=self.model_name,
                              usage=RequestUsage(input_tokens=self.tokens_in or 0,
                                                 output_tokens=self.tokens_out or 0))
@@ -122,6 +128,8 @@ class GuardedModel(WrapperModel):
             if not budget.reserve(conn, context.tenant.organization_id, context.agent_id, call_id,
                                   self.estimate_minor, context.run_id, "fake", model.model_name):
                 raise BudgetDenied("budget unavailable")
+            audit.record(conn, context.tenant.organization_id, "model.call_started", actor_type="system",
+                         target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
         try:
             response = await asyncio.wait_for(model.request(messages, model_settings, model_request_parameters),
                                               self.timeout)
@@ -133,6 +141,8 @@ class GuardedModel(WrapperModel):
             # Once a request was initiated, errors/cancellation can hide provider usage.
             with tenant_transaction(self.engine, context.tenant) as conn:
                 budget.mark_usage_unknown(conn, context.tenant.organization_id, call_id)
+                audit.record(conn, context.tenant.organization_id, "model.call_unknown", actor_type="system",
+                             target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
             raise
         # Even a run that lost its lease must be charged when measured usage is known.
         with tenant_transaction(self.engine, context.tenant) as conn:
@@ -140,6 +150,8 @@ class GuardedModel(WrapperModel):
                                     2 * (usage.input_tokens + usage.output_tokens),
                                     usage.input_tokens, usage.output_tokens):
                 raise RuntimeError("reservation already reconciled")
+            audit.record(conn, context.tenant.organization_id, "model.call_completed", actor_type="system",
+                         target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
         with tenant_transaction(self.engine, context.tenant) as conn:
             _active_run(conn, context)
         return response
@@ -180,3 +192,44 @@ class ModelGateway:
     def model(self, step, adapter, *, estimate_minor=2000, timeout=0.5):
         return GuardedModel(adapter, self.engine, self.context, step,
                             estimate_minor=estimate_minor, timeout=timeout)
+
+
+async def run_with_approval(gateway: ModelGateway, step: str, adapter: FakeProviderModel, prompt: str):
+    """Run a fake agent; model-proposed email becomes an approval, never a tool execution.
+
+    The approval record is pending; outbound_actions is only created by the existing
+    approval decision flow after a human approval. Prompt/output are not audited.
+    """
+    agent = Agent(output_type=[str, DeferredToolRequests], retries=0)
+
+    @agent.tool_plain(requires_approval=True)
+    def send_email(to: str, body: str) -> str:
+        raise RuntimeError("send_email must never run in the agent")
+
+    result = await agent.run(prompt, model=gateway.model(step, adapter))
+    if not isinstance(result.output, DeferredToolRequests):
+        return result.output
+    requests = result.output.approvals
+    if result.output.calls or any(item.tool_name != "send_email" for item in requests):
+        raise ValueError("unsupported deferred tool")
+    ids = []
+    context = gateway.context
+    with tenant_transaction(gateway.engine, context.tenant) as conn:
+        run = _active_run(conn, context)
+        if not conn.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE id=:id AND status='active')"),
+                           {"id": context.agent_id}):
+            raise RunUnavailable("agent is not active")
+        for item in requests:
+            args = item.args_as_dict()
+            if set(args) != {"to", "body"} or not all(isinstance(args[k], str) and args[k] for k in args):
+                raise ValueError("invalid email proposal")
+            approval = approvals.create_approval(conn, context.tenant.organization_id, run["task_id"],
+                                                 "outbound.email", args, requested_by_type="agent",
+                                                 requested_by=context.agent_id, ttl_hours=24)
+            if approval is None:
+                raise RunUnavailable("no policy for approval")
+            audit.record(conn, context.tenant.organization_id, "approval.requested", actor_type="agent",
+                         actor_id=context.agent_id, target_type="approval", target_id=approval["id"],
+                         metadata={"action_type": "outbound.email"})
+            ids.append(approval["id"])
+    return ids
