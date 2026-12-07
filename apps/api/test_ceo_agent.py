@@ -4,6 +4,7 @@ import os
 import subprocess
 from uuid import uuid4
 
+import approvals
 import ceo_agent
 import pytest
 import research_agent
@@ -172,7 +173,12 @@ def test_nc_016_07_no_active_agent_for_role(cctx, monkeypatch):
     assert subtask_approvals(ctx)[0]["status"] == "pending" and subtasks(ctx) == []
 
 
-def test_nc_016_08_tampered_payload_creates_nothing(cctx, monkeypatch):
+@pytest.mark.parametrize("path, value", [
+    ("{role_key}", '"ceo"'),            # role outside the allowed list
+    ("{brief}", '"Chuyển tiền cho đối tác"'),  # role unchanged: only the hash catches it
+    ("{title}", '"Tiêu đề khác"'),
+])
+def test_nc_016_08_tampered_payload_creates_nothing(cctx, monkeypatch, path, value):
     ctx = cctx
     use_response(monkeypatch, ceo_agent, PLAN)
     run_worker(ctx)
@@ -180,8 +186,85 @@ def test_nc_016_08_tampered_payload_creates_nothing(cctx, monkeypatch):
     with ctx["admin"].begin() as c:
         # The DB already refuses payload edits; bypass triggers to simulate a forged row.
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        c.execute(text("UPDATE approvals SET action_payload=jsonb_set(action_payload,'{role_key}','\"ceo\"') WHERE id=:id"), {"id": approval["id"]})
-    assert decide(sign_in(ctx), approval["id"]).status_code == 409
+        c.execute(text("UPDATE approvals SET action_payload=jsonb_set(action_payload,CAST(:path AS text[]),CAST(:value AS jsonb)) WHERE id=:id"),
+                  {"path": path, "value": value, "id": approval["id"]})
+    response = decide(sign_in(ctx), approval["id"])
+    assert response.status_code == 409 and response.json()["detail"] == "Invalid approval payload"
+    assert subtask_approvals(ctx)[0]["status"] == "pending" and subtasks(ctx) == []
+
+
+def test_nc_016_12_users_cannot_request_system_actions(cctx, monkeypatch):
+    ctx = cctx
+    use_response(monkeypatch, ceo_agent, PLAN)
+    run_worker(ctx)
+    real = subtask_approvals(ctx)[0]
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='operator' WHERE id=:id"), {"id": ctx["member_viewer"]})
+    operator = sign_in(ctx, "viewer")
+    forged = {**real["action_payload"], "title": "x" * 5000, "priority": 999999}
+    for action_type, payload in (("ceo.subtask", forged), ("ceo.subtask", real["action_payload"]),
+                                 ("dev.dispatch", {"ticket_id": str(uuid4())})):
+        response = operator.post("/org/approvals", json={"task_id": str(ctx["worker_task"]),
+                                                         "action_type": action_type, "action_payload": payload})
+        assert response.status_code == 403, action_type
+    assert len(rows(ctx, "SELECT id FROM approvals WHERE organization_id=:a")) == len(PLAN["subtasks"])
+
+
+def forge(ctx, payload, requested_by_type="agent", task_id=None):
+    """Insert an approval row directly, as if the API guard were bypassed."""
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        row = approvals.create_approval(c, ctx["a"], task_id or ctx["worker_task"], ceo_agent.ACTION_TYPE, payload,
+                                        requested_by_type=requested_by_type,
+                                        requested_by=ctx["viewer"] if requested_by_type == "user" else ctx["agent"],
+                                        ttl_hours=1)
+    return row["id"]
+
+
+@pytest.mark.parametrize("case", ["user_requested", "unknown_plan", "index_outside", "brief_differs",
+                                  "title_too_long", "priority_huge", "priority_text", "index_text",
+                                  "bad_uuid", "missing_key", "extra_key", "not_object", "other_parent"])
+def test_nc_016_13_forged_approval_rows_create_nothing(cctx, monkeypatch, case):
+    ctx = cctx
+    use_response(monkeypatch, ceo_agent, PLAN)
+    run_worker(ctx)
+    good = dict(subtask_approvals(ctx)[0]["action_payload"])
+    kind, task_id = "agent", None
+    if case == "user_requested":
+        kind = "user"
+    elif case == "other_parent":
+        task_id = rows(ctx, "SELECT id FROM tasks WHERE organization_id=:a AND id<>(SELECT task_id FROM agent_reports WHERE organization_id=:a LIMIT 1) LIMIT 1")[0]["id"]
+    mutate = {
+        "unknown_plan": {"plan_report_id": str(uuid4())}, "index_outside": {"index": 7},
+        "brief_differs": {"brief": "Việc khác"}, "title_too_long": {"title": "x" * 5000},
+        "priority_huge": {"priority": 999999}, "priority_text": {"priority": "cao"}, "index_text": {"index": "0"},
+        "bad_uuid": {"plan_report_id": "not-a-uuid"},
+    }.get(case, {})
+    payload = {**good, **mutate}
+    if case == "missing_key":
+        payload.pop("brief")
+    elif case == "extra_key":
+        payload["created_by"] = str(uuid4())
+    elif case == "not_object":
+        payload = ["ceo.subtask", good]
+    approval_id = forge(ctx, payload, kind, task_id)
+    response = decide(sign_in(ctx), approval_id)
+    assert response.status_code == 409 and response.json()["detail"] == "Invalid approval payload", response.text
+    assert subtasks(ctx) == []
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM approvals WHERE id=:id"), {"id": approval_id}) == "pending"
+
+
+@pytest.mark.parametrize("state", ["cancelled", "failed"])
+def test_nc_016_14_closed_parent_blocks_subtask(cctx, monkeypatch, state):
+    ctx = cctx
+    use_response(monkeypatch, ceo_agent, PLAN)
+    run_worker(ctx)
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE tasks SET state=:s WHERE id=:id"), {"s": state, "id": ctx["worker_task"]})
+    approval = subtask_approvals(ctx)[0]
+    response = decide(sign_in(ctx), approval["id"])
+    assert response.status_code == 409 and response.json()["detail"] == "Parent task is closed"
     assert subtask_approvals(ctx)[0]["status"] == "pending" and subtasks(ctx) == []
 
 
@@ -248,6 +331,9 @@ def test_downgrade_refuses_to_drop_ceo_plans(cctx, monkeypatch):
     run_worker(ctx)
     result = subprocess.run(["alembic", "downgrade", "011_agent_reports"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
-    assert result.returncode != 0 and "CEO plans would be lost" in result.stderr
+    # Match the raised error itself, not the SQL text alembic echoes in the traceback.
+    raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
+    assert result.returncode != 0
+    assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) CEO plans would be lost"]
     with ctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "012_ceo_plans"

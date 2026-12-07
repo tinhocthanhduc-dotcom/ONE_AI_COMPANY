@@ -519,6 +519,10 @@ class PolicyCreate(BaseModel):
     document: dict[str, Any]
 
 
+# Approvals only the system may request: a user-made payload must never reach their side effects.
+SYSTEM_ACTION_TYPES = frozenset({ceo_agent.ACTION_TYPE, dev_dispatch.ACTION_TYPE})
+
+
 class ApprovalCreate(BaseModel):
     # requested_by is never accepted from the client (NC-005-08).
     model_config = ConfigDict(extra="forbid")
@@ -570,6 +574,8 @@ def get_current_policy(request: Request):
 def request_approval(data: ApprovalCreate, request: Request):
     if not json_size_ok(data.action_payload):
         raise HTTPException(413, "Payload too large")
+    if data.action_type in SYSTEM_ACTION_TYPES:
+        raise HTTPException(403, "Action type is reserved for the system")
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": data.task_id}):
@@ -625,6 +631,8 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
         if data.decision == "approved" and row["action_type"] == ceo_agent.ACTION_TYPE:
             try:
                 ceo_agent.create_subtask(c, s["organization_id"], row, s["user_id"])
+            except ceo_agent.ParentClosed:
+                raise HTTPException(409, "Parent task is closed") from None
             except ceo_agent.NoAgentForRole:
                 raise HTTPException(409, "No active agent for this role") from None
             except ValueError:

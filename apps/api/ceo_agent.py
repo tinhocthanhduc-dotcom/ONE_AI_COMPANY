@@ -9,7 +9,7 @@ import asyncio
 import hashlib
 import json
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import approvals
 import audit
@@ -21,7 +21,7 @@ from model_gateway import (
     RunUnavailable,
     _active_run,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import Agent
 from sqlalchemy import text
 from tenant import tenant_transaction
@@ -123,6 +123,48 @@ def run_ceo(engine, context: ClaimedRun, clean_input, adapter=None):
     return store(engine, context, plan)
 
 
+class ParentClosed(RuntimeError):
+    """The parent CEO task was cancelled or failed; its plan no longer authorizes work."""
+
+
+SUBTASK_FIELDS = ("title", "role_key", "brief", "priority")
+PAYLOAD_KEYS = {"plan_report_id", "index", "parent_task_id", *SUBTASK_FIELDS}
+
+
+def check_subtask_approval(conn, approval):
+    """Return the payload only if it is exactly a subtask of a stored CEO plan; else raise ValueError.
+
+    An approval row alone is not trusted: it must be requested by the agent that wrote the plan,
+    for the plan's own task, and copy plan.subtasks[index] field for field.
+    """
+    payload = approval["action_payload"]
+    try:
+        if (approval["action_type"] != ACTION_TYPE or approval["requested_by_type"] != "agent"
+                or approvals.action_hash(ACTION_TYPE, payload) != approval["action_hash"]
+                or not isinstance(payload, dict) or set(payload) != PAYLOAD_KEYS
+                or type(payload["index"]) is not int or payload["index"] < 0
+                or payload["parent_task_id"] != str(approval["task_id"])):
+            raise ValueError("invalid ceo.subtask approval")
+        Subtask.model_validate({key: payload[key] for key in SUBTASK_FIELDS})
+        plan_id = UUID(payload["plan_report_id"])
+        plan = conn.execute(text("""SELECT r.report, r.agent_id, t.state FROM agent_reports r
+          JOIN tasks t ON t.organization_id=r.organization_id AND t.id=r.task_id
+          WHERE r.id=:id AND r.kind='ceo_plan' AND r.task_id=:task"""),
+          {"id": plan_id, "task": approval["task_id"]}).mappings().first()
+        if plan is None or plan["agent_id"] != approval["requested_by"]:
+            raise ValueError("ceo.subtask approval has no matching plan")
+        subtasks = plan["report"].get("subtasks")
+        if not isinstance(subtasks, list) or payload["index"] >= len(subtasks):
+            raise ValueError("ceo.subtask index outside the plan")
+        if any(subtasks[payload["index"]].get(key) != payload[key] for key in SUBTASK_FIELDS):
+            raise ValueError("ceo.subtask does not match the plan")
+    except (KeyError, TypeError, AttributeError, ValidationError) as exc:
+        raise ValueError("invalid ceo.subtask approval") from exc
+    if plan["state"] in ("cancelled", "failed"):
+        raise ParentClosed(plan["state"])
+    return payload
+
+
 class NoAgentForRole(RuntimeError):
     pass
 
@@ -133,9 +175,7 @@ def create_subtask(conn, organization_id, approval, decided_by):
     The payload comes from the approval row (bound by its hash), never from the request body.
     Raises NoAgentForRole when no active agent has the role; the caller must roll back.
     """
-    payload = approval["action_payload"]
-    if approvals.action_hash(ACTION_TYPE, payload) != approval["action_hash"] or payload.get("role_key") not in SUBTASK_ROLES:
-        raise ValueError("invalid ceo.subtask approval")
+    payload = check_subtask_approval(conn, approval)
     agent_id = conn.scalar(text("""SELECT id FROM agents WHERE role_key=:role AND status='active'
       ORDER BY created_at,id LIMIT 1"""), {"role": payload["role_key"]})
     if agent_id is None:

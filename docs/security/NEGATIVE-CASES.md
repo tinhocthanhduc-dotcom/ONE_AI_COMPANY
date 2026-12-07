@@ -127,7 +127,10 @@
 | NC-016-05 | 0 hoặc > 8 task con, ưu tiên ngoài 0–10, mô tả quá dài | Run thất bại, không lưu, không approval |
 | NC-016-06 | Trường lạ (vd. agent_id) | Run thất bại, không lưu |
 | NC-016-07 | Không có agent research đang hoạt động khi duyệt | 409, approval vẫn pending, không task |
-| NC-016-08 | Payload approval bị sửa ở DB | 409, không task |
+| NC-016-08 | Payload approval bị sửa ở DB (vai trò, mô tả, tiêu đề) | 409, không task |
 | NC-016-09 | Prompt injection, giá trị R trong input/output | Vẫn là dữ liệu, chỉ có approval pending; giá trị R bị che trong prompt, kế hoạch, payload |
 | NC-016-10 | Usage không đo được / hết ngân sách | Không lưu kế hoạch, không approval |
 | NC-016-11 | Viewer hoặc tổ chức khác duyệt | 403 / 404, không task |
+| NC-016-12 | Operator gọi `POST /org/approvals` với `ceo.subtask` hoặc `dev.dispatch` | 403, không tạo approval |
+| NC-016-13 | Approval `ceo.subtask` giả chèn thẳng DB: người đề xuất là user, kế hoạch không tồn tại, index ngoài kế hoạch, nội dung khác kế hoạch, tiêu đề 5000 ký tự, ưu tiên 999999/chuỗi, sai kiểu, thiếu/thừa khóa, task cha khác | 409 "Invalid approval payload", không task, approval vẫn pending |
+| NC-016-14 | Duyệt khi task cha CEO đã hủy hoặc thất bại | 409 "Parent task is closed", không task |
