@@ -254,6 +254,24 @@ def test_nc_016_13_forged_approval_rows_create_nothing(cctx, monkeypatch, case):
         assert c.scalar(text("SELECT status FROM approvals WHERE id=:id"), {"id": approval_id}) == "pending"
 
 
+def test_nc_016_15_one_task_per_plan_position(cctx, monkeypatch):
+    ctx = cctx
+    use_response(monkeypatch, ceo_agent, PLAN)
+    run_worker(ctx)
+    real = subtask_approvals(ctx)[0]
+    # A second, otherwise valid approval for the same plan position (e.g. a replayed or duplicated row).
+    duplicate = forge(ctx, dict(real["action_payload"]))
+    owner = sign_in(ctx)
+    assert decide(owner, real["id"]).status_code == 200
+    response = decide(owner, duplicate)
+    assert response.status_code == 409 and response.json()["detail"] == "Invalid approval payload"
+    [task] = subtasks(ctx)
+    payload = real["action_payload"]
+    assert task["idempotency_key"] == f"ceo-subtask:{payload['plan_report_id']}:{payload['index']}"
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM approvals WHERE id=:id"), {"id": duplicate}) == "pending"
+
+
 @pytest.mark.parametrize("state", ["cancelled", "failed"])
 def test_nc_016_14_closed_parent_blocks_subtask(cctx, monkeypatch, state):
     ctx = cctx

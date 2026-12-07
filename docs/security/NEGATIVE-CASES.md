@@ -168,3 +168,11 @@
 | NC-018-12 | Viewer/operator xem báo cáo audit; tổ chức khác | Không thấy; admin/owner thấy; tổ chức khác 404 |
 | NC-018-13 | Agent không còn vai trò auditor khi lưu | `RunUnavailable`, không lưu |
 
+## ONE-019 — Trả nợ sau Sprint 4
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-016-15 | Hai approval hợp lệ cho cùng một vị trí trong kế hoạch CEO | Duyệt cái thứ hai → 409, vẫn đúng 1 task (`ceo-subtask:<plan>:<index>`) |
+| NC-018-08 (sửa) | Lệnh ghi bên trong transaction tính facts của Auditor | Bị từ chối (SQLSTATE 25006 read-only) |
+| NC-018-14 | > 60 loại action trong kỳ cùng 1 sự kiện `model.tool_denied` | `truncated = true` nhưng metric và cờ `tool_denied` vẫn đúng |
+| NC-015-11 (bổ sung) | Viewer xem báo cáo Research | `actual_minor = null`; owner thấy chi phí |
+
