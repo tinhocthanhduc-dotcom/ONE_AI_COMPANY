@@ -92,12 +92,12 @@ class FinanceReport(BaseModel):
 def parse_input(clean_input):
     """Return (start, end, question) or raise ValueError before any model call."""
     if not isinstance(clean_input, dict):
-        raise ValueError("finance input must be an object")  # noqa: TRY004 - one error type for bad input
+        raise ValueError("task input must be an object")  # noqa: TRY004 - one error type for bad input
     try:
         start = date.fromisoformat(clean_input["from"])
         end = date.fromisoformat(clean_input["to"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("finance input needs from/to as YYYY-MM-DD") from exc
+        raise ValueError("task input needs from/to as YYYY-MM-DD") from exc
     cost_report.validate_range(start, end, "agent")
     question = clean_input.get("question", "")
     if not isinstance(question, str) or len(question) > 500:
