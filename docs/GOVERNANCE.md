@@ -51,18 +51,22 @@ Giới hạn hiện tại: repo private ở gói GitHub Free không bật đư�
 - Không kiểm được nguồn review hay CI, hoặc có lệnh dừng → mọi PR quay về Founder duyệt từng PR.
 
 **F. Ủy quyền mở rộng cho một phần ngoại lệ (Founder giao ngày 07/12/2026; có hiệu lực khi PR thêm mục này được Founder duyệt đúng head SHA và merge)**
-- Áp dụng **chỉ cho PR do Codex viết** (Claude không thuộc tập writer theo mục A) mà Claude review PASS. Claude được merge không cần Founder duyệt từng PR khi ngoại lệ của PR chỉ nằm trong các nhóm sau:
+- Phân công từ 07/12/2026: Claude viết code, Codex chỉ review. Mục này rút gọn bước duyệt cho các nhóm ngoại lệ dưới đây, **không** bỏ reviewer độc lập (mục A–B).
+- Nhóm ngoại lệ được ủy quyền:
   - Ranh giới bảo mật trong mã ứng dụng: xác thực, RBAC, cách ly tenant/RLS, quyền của agent hay runner trong DB.
   - Logic chi phí, ngân sách, hạn mức trong mã (ledger, reserve/reconcile, giới hạn), **không** đổi con số ngân sách hay hạn mức thật đã duyệt.
   - Migration bổ sung, có downgrade, không xóa hay làm mất dữ liệu.
   - Mã dispatcher/runner chạy với agent giả hoặc chế độ dry run, không cấp token hay quyền mới.
-- Vẫn cần Founder duyệt đúng PR + full head SHA theo mục E:
+- Cách duyệt rút gọn:
+  - PR do Claude viết, ngoại lệ chỉ thuộc các nhóm trên: tin nhắn Founder xác nhận kết quả **PASS** của Codex theo mục B (số PR + full head SHA + kết quả) đồng thời là duyệt merge; không cần tin duyệt thứ hai.
+  - PR do Codex viết, ngoại lệ chỉ thuộc các nhóm trên: Claude review PASS thì Claude được merge, không cần Founder duyệt từng PR.
+- Vẫn cần Founder duyệt riêng đúng PR + full head SHA theo mục E (tin xác nhận PASS không đủ):
   - Thay đổi quy chế, `AGENTS.md`, `CLAUDE.md`, `tasks/REVIEW.md`, workflow, danh sách check, CODEOWNERS (kể cả sửa chính mục F).
   - Credential, secret, cấp quyền truy cập; bật provider/kênh thật hoặc luồng dữ liệu ra ngoài hệ thống; đổi con số ngân sách/hạn mức thật.
   - Deploy, rollout, cấu hình production; migration xóa hay làm mất dữ liệu, thay đổi khó đảo ngược.
-  - PR do Claude viết hoặc cùng sửa; PR khó phân loại hoặc trộn với nhóm còn cần Founder.
+  - PR có cả Claude và Codex cùng sửa; PR khó phân loại hoặc trộn với nhóm còn cần Founder.
 - Điều kiện thêm trước khi merge theo mục F (ngoài mục A–D):
-  1. Báo cáo review ghi rõ nhóm ngoại lệ, lý do thuộc mục F và các negative test đã kiểm.
-  2. Claude tự chạy lại test tại đúng head SHA; PR có migration thì chạy `alembic downgrade base && alembic upgrade head` thành công.
+  1. Mô tả PR (PR Claude viết) hoặc báo cáo review (PR Codex viết) ghi rõ nhóm ngoại lệ, lý do thuộc mục F và các negative test.
+  2. Claude chạy lại test tại đúng head SHA; PR có migration thì chạy `alembic downgrade base && alembic upgrade head` thành công.
   3. Không còn finding Critical/High/Medium chưa xử lý.
 - Sau merge, Claude báo Founder như mục D, ghi rõ "merge theo mục F" và nhóm ngoại lệ. Founder thu hồi riêng mục F hoặc toàn bộ ủy quyền bằng một câu trong kênh dự án; thu hồi có hiệu lực ngay.
