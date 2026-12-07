@@ -1,0 +1,182 @@
+"""Fake-only model gateway with durable, tenant-scoped budget reservations.
+
+The caller supplies an authenticated tenant and the worker's claimed run identity;
+no model output or end-user prompt is used as tenant context. Real adapters and
+approval-capable tools require a separate reviewed change.
+"""
+import asyncio
+from dataclasses import dataclass
+from uuid import UUID, uuid5
+
+import budget
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.usage import RequestUsage
+from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
+
+
+class BudgetDenied(RuntimeError):
+    pass
+
+
+class RunUnavailable(RuntimeError):
+    pass
+
+
+class UsageUnknown(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class ClaimedRun:
+    """Trusted internal context from a worker claim; never construct from model output."""
+    tenant: TenantContext
+    run_id: UUID
+    worker_id: UUID
+    agent_id: UUID
+
+
+class ProviderUsageModel(Model):
+    """Marker only; each exact adapter class also requires an explicit review."""
+
+
+class FakeProviderModel(ProviderUsageModel):
+    """No network: a synthetic response and explicit synthetic token counts."""
+    def __init__(self, *, response='{"result":"ok"}', tokens_in=10, tokens_out=10, delay=0):
+        super().__init__()
+        self.response = response
+        self.tokens_in = tokens_in
+        self.tokens_out = tokens_out
+        self.delay = delay
+        self.calls = 0
+
+    @property
+    def model_name(self):
+        return "one-fake"
+
+    @property
+    def system(self):
+        return "fake"
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        response = self.response[min(self.calls - 1, len(self.response) - 1)] if isinstance(self.response, list) else self.response
+        tools = model_request_parameters.output_tools if model_request_parameters else []
+        part = ToolCallPart(tools[0].name, response) if tools else TextPart(response)
+        return ModelResponse(parts=[part], model_name=self.model_name,
+                             usage=RequestUsage(input_tokens=self.tokens_in or 0,
+                                                output_tokens=self.tokens_out or 0))
+
+
+REVIEWED_USAGE_ADAPTERS = frozenset({FakeProviderModel})
+
+
+def check_usage_adapter(model):
+    if isinstance(model, (FunctionModel, TestModel)) or not isinstance(model, ProviderUsageModel):
+        raise TypeError("model does not provide verified provider usage")
+    if type(model) not in REVIEWED_USAGE_ADAPTERS:
+        raise TypeError("adapter class has not been reviewed")
+
+
+def _active_run(conn, context):
+    # Lock task before run, matching worker's lock order. RLS binds all reads to tenant.
+    row = conn.execute(text("""SELECT t.id AS task_id, r.attempt FROM task_runs r
+        JOIN tasks t ON t.organization_id=r.organization_id AND t.id=r.task_id
+        JOIN organizations o ON o.id=r.organization_id
+        WHERE r.id=:run AND r.worker_id=:worker AND r.status='running' AND t.state='running'
+          AND o.status='active' AND r.lease_expires_at>clock_timestamp()
+          AND r.deadline_at>clock_timestamp() FOR UPDATE OF t, r"""),
+        {"run": context.run_id, "worker": context.worker_id}).mappings().first()
+    if row is None:
+        raise RunUnavailable("run is missing, belongs to another tenant/worker, or is no longer active")
+    return row
+
+
+class GuardedModel(WrapperModel):
+    def __init__(self, model, engine, context, step, *, estimate_minor=2000, timeout=0.5):
+        check_usage_adapter(model)
+        if not isinstance(step, str) or not step or len(step) > 128:
+            raise ValueError("invalid step")
+        if isinstance(estimate_minor, bool) or not isinstance(estimate_minor, int) or estimate_minor <= 0 or timeout <= 0:
+            raise ValueError("invalid cost estimate or timeout")
+        super().__init__(model)
+        self.engine, self.context, self.step = engine, context, step
+        self.estimate_minor, self.timeout = estimate_minor, timeout
+        self.sequence = 0
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        # Capture and revalidate: replacing wrapped after construction must not bypass the guard.
+        model = self.wrapped
+        check_usage_adapter(model)
+        context = self.context
+        with tenant_transaction(self.engine, context.tenant) as conn:
+            run = _active_run(conn, context)
+            call_id = uuid5(context.run_id, f"{run['attempt']}:{self.step}:{self.sequence}")
+            self.sequence += 1
+            if not budget.reserve(conn, context.tenant.organization_id, context.agent_id, call_id,
+                                  self.estimate_minor, context.run_id, "fake", model.model_name):
+                raise BudgetDenied("budget unavailable")
+        try:
+            response = await asyncio.wait_for(model.request(messages, model_settings, model_request_parameters),
+                                              self.timeout)
+            usage = response.usage
+            if (usage.unmeasured_requests or not isinstance(usage.input_tokens, int)
+                or not isinstance(usage.output_tokens, int) or usage.input_tokens <= 0 or usage.output_tokens <= 0):
+                raise UsageUnknown("provider usage unavailable")
+        except BaseException:
+            # Once a request was initiated, errors/cancellation can hide provider usage.
+            with tenant_transaction(self.engine, context.tenant) as conn:
+                budget.mark_usage_unknown(conn, context.tenant.organization_id, call_id)
+            raise
+        # Even a run that lost its lease must be charged when measured usage is known.
+        with tenant_transaction(self.engine, context.tenant) as conn:
+            if not budget.reconcile(conn, context.tenant.organization_id, call_id,
+                                    2 * (usage.input_tokens + usage.output_tokens),
+                                    usage.input_tokens, usage.output_tokens):
+                raise RuntimeError("reservation already reconciled")
+        with tenant_transaction(self.engine, context.tenant) as conn:
+            _active_run(conn, context)
+        return response
+
+    def request_stream(self, *args, **kwargs):
+        raise NotImplementedError("streaming is not supported")
+
+    async def count_tokens(self, *args, **kwargs):
+        raise NotImplementedError("count_tokens is not supported")
+
+    async def compact_messages(self, *args, **kwargs):
+        raise NotImplementedError("compaction is not supported")
+
+    async def batch_encode(self, *args, **kwargs):
+        raise NotImplementedError("batch is not supported")
+
+    async def batch_create(self, *args, **kwargs):
+        raise NotImplementedError("batch is not supported")
+
+    async def batch_status(self, *args, **kwargs):
+        raise NotImplementedError("batch is not supported")
+
+    async def batch_results(self, *args, **kwargs):
+        raise NotImplementedError("batch is not supported")
+
+    async def batch_cancel(self, *args, **kwargs):
+        raise NotImplementedError("batch is not supported")
+
+    async def cancel_suspended_response(self, *args, **kwargs):
+        raise NotImplementedError("suspended responses are not supported")
+
+
+class ModelGateway:
+    """Build a guarded model for an internally claimed run and an approved fake adapter."""
+    def __init__(self, engine, context: ClaimedRun):
+        self.engine, self.context = engine, context
+
+    def model(self, step, adapter, *, estimate_minor=2000, timeout=0.5):
+        return GuardedModel(adapter, self.engine, self.context, step,
+                            estimate_minor=estimate_minor, timeout=timeout)
