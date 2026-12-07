@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import unicodedata
 from uuid import uuid4
 
 import model_input
@@ -283,6 +284,14 @@ JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl"
     ("my password is s3cret!", "s3cret!"),
     ("pass=xyz789", "xyz789"),
     ("pwd: qwe456", "qwe456"),
+    ("pass là 123456", "123456"),
+    ("mật khẩu là: Abc123!", "Abc123!"),
+    ("password is: hunter2", "hunter2"),
+    ("mk: 654321", "654321"),
+    ("mk là 654321", "654321"),
+    (unicodedata.normalize("NFD", "mật khẩu là Abc123!"), "Abc123!"),
+    (unicodedata.normalize("NFD", "Mật Khẩu: Zz9876"), "Zz9876"),
+    ("jwt eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0. hết", "eyJzdWIiOiIxIn0"),
 ])
 def test_one_014_jwt_and_sentence_passwords_are_redacted(sentence, secret):
     import audit
@@ -291,7 +300,8 @@ def test_one_014_jwt_and_sentence_passwords_are_redacted(sentence, secret):
     assert secret not in audit.redact_text(sentence)
 
 
-@pytest.mark.parametrize("sentence", ["mat khau lan truoc da doi", "pass is required", "password policy updated"])
+@pytest.mark.parametrize("sentence", ["mat khau lan truoc da doi", "password policy updated", "compass là hướng",
+                                      "passport: chờ cấp", "Bmk: x", "mkt là phòng marketing"])
 def test_one_014_sentence_password_rule_keeps_ordinary_text(sentence):
     import audit
     assert model_input.build_model_input({"note": sentence})[0] == {"note": sentence}

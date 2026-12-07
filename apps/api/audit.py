@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import unicodedata
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -16,8 +17,10 @@ SECRET_PATTERNS = (
     re.compile(r"(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA)[A-Za-z0-9_\-]{6,}"),
     re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
     re.compile(r"((?:pass(?:word)?|secret|token|access_token|refresh_token|api[_-]?key|session|auth|code|key)\s*[=:]\s*)[^\s&;,'\"]+", re.IGNORECASE),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
-    re.compile(r"((?:mật\s*khẩu|mat\s*khau|password|passwd|pwd)(?:\s+(?:là|la|is)\s+|\s*[=:]\s*))\S+", re.IGNORECASE),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"),
+    # Same label/separator as model_input.PASSWORD_LABEL; kept here so audit has no model imports.
+    re.compile(r"((?<!\w)(?:mật\s*khẩu|mat\s*khau|password|passwd|pwd|pass|mk)(?!\w)"
+               r"(?:\s+(?:là|la|is)(?!\w)\s*[=:]?\s*|\s*[=:]\s*))\S+", re.IGNORECASE),
     re.compile(r"[A-Za-z0-9_+/=]{32,}"),
 )
 UUID_VALUE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -26,6 +29,7 @@ MAX_METADATA = 8192
 
 
 def redact_text(value):
+    value = unicodedata.normalize("NFC", value)
     value = EMAIL.sub(REDACTED, value)
     for pattern in SECRET_PATTERNS:
         value = pattern.sub(lambda m: (m.group(1) if m.lastindex else "") + REDACTED, value)
