@@ -1,0 +1,73 @@
+// Validation of web form input before anything reaches the API. Every function returns
+// a plain value or null; route handlers turn null into ?error=input.
+import { isUuid } from "./api.mjs";
+
+export const AGENT_ROLES = ["research", "ceo", "finance", "auditor"];
+export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor" };
+
+// The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
+export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };
+
+// Upper bound for one monthly budget entered on the web, in đồng; guards typos.
+export const MAX_BUDGET = 1_000_000_000;
+
+export function field(form, name, max = 500) {
+  const value = form.get(name);
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= max ? trimmed : null;
+}
+
+export function oneOf(form, name, allowed) {
+  const value = form.get(name);
+  return typeof value === "string" && allowed.includes(value) ? value : null;
+}
+
+export function uuid(form, name) {
+  const value = form.get(name);
+  return isUuid(value) ? value : null;
+}
+
+export function positiveInt(form, name, max = Number.MAX_SAFE_INTEGER) {
+  const value = form.get(name);
+  if (typeof value !== "string" || !/^\d{1,16}$/.test(value.trim())) return null;
+  const n = Number(value.trim());
+  return n >= 1 && n <= max ? n : null;
+}
+
+export function isoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value ? null : value;
+}
+
+// Budget periods follow Vietnam time (ONE-006): first day of the current month there.
+export function vnMonthStart(now = new Date()) {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+  return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
+export function vnToday(now = new Date()) {
+  return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+// Task input by agent role (see each agent's parse step in apps/api).
+export function taskInput(role, form) {
+  if (role === "research") {
+    const question = field(form, "question");
+    return question ? { question } : null;
+  }
+  if (role === "ceo") {
+    const goal = field(form, "goal");
+    return goal ? { goal } : null;
+  }
+  if (role === "finance" || role === "auditor") {
+    const from = isoDate(form.get("from"));
+    const to = isoDate(form.get("to"));
+    if (!from || !to || from > to) return null;
+    const question = form.get("question");
+    if (question !== null && (typeof question !== "string" || question.length > 500)) return null;
+    return question && question.trim() ? { from, to, question: question.trim() } : { from, to };
+  }
+  return null;
+}

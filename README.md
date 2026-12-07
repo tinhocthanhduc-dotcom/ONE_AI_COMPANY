@@ -146,3 +146,14 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 - Hủy: `dev_dispatch.request_cancel(conn, repo, số issue, user_id)`, chỉ owner/admin đang hoạt động (DB kiểm tra lại). Hủy là vĩnh viễn: runner bị kill, run `cancelled`, task `blocked`, không claim lại. Yêu cầu hủy đến sát lúc runner xong vẫn thắng (kiểm tra dưới khóa ticket khi đóng run).
 - `apps/api/dev_github.py`: đọc issue qua GitHub REST, **chỉ GET**, token đọc từ `DEV_DISPATCH_GITHUB_TOKEN` (fine-grained, chỉ quyền đọc Issues), không ghi log, không đưa vào runner.
 - Mặc định tắt. Bật thử: `DEV_DISPATCH_DRY_RUN=1 DEV_DISPATCH_REPOS=owner/repo python dev_runner.py` (trong `apps/api`). Không có đường merge, push hay ghi GitHub.
+
+## Chạy thử trọn vòng trên web (ONE-023, model giả)
+
+1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo owner bằng `bootstrap.py` (mục ONE-003, trong container: `docker compose run --rm -e ONE_LOCAL_BOOTSTRAP=yes -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local api python bootstrap.py`).
+2. Mở `http://localhost:3000/login`, đăng nhập owner.
+3. **Agent**: thêm agent Research và CEO (Finance, Auditor nếu cần).
+4. **Thiết lập** (chỉ owner): tạo chính sách mặc định; tạo ngân sách tháng này cho tổ chức và cho từng agent (thiếu một trong hai → agent không chạy).
+5. **Giao task**: chọn agent, điền tiêu đề và nội dung (Research: câu hỏi; CEO: mục tiêu; Finance/Auditor: khoảng ngày). Task vào hàng đợi, worker chạy trong vài giây; tải lại trang task để xem báo cáo.
+6. **Chờ duyệt**: task CEO tạo đề xuất task con; admin/owner duyệt → task con tự vào hàng đợi.
+
+Model giả không tốn tiền; chi phí hiển thị là số giả lập. Nối model thật cần Founder duyệt riêng.

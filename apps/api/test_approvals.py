@@ -228,7 +228,10 @@ def test_db_guards_for_approvals_policies_and_outbound(actx):
     assert sqlstate(org, "UPDATE outbound_actions SET status='sending' WHERE id=:id", {"id": outbound}) == "23514"
     assert sqlstate(org, "UPDATE outbound_actions SET execution_key=:k WHERE id=:id", {"k": uuid4(), "id": outbound}) == "42501"
     assert sqlstate(org, "DELETE FROM outbound_actions WHERE id=:id", {"id": outbound}) == "42501"
-    assert sqlstate(org, "INSERT INTO agents(id,organization_id,role_key,status) VALUES (:i,:o,'ceo','active')", {"i": uuid4(), "o": org}) == "42501"
+    # ONE-023: the app role may create agents in its own tenant and change only their status.
+    assert sqlstate(org, "INSERT INTO agents(id,organization_id,role_key,status) VALUES (:i,:o,'ceo','active')", {"i": uuid4(), "o": actx["b"]}) == "42501"
+    assert sqlstate(org, "UPDATE agents SET role_key='finance' WHERE id=:id", {"id": actx["agent"]}) == "42501"
+    assert sqlstate(org, "DELETE FROM agents WHERE id=:id", {"id": actx["agent"]}) == "42501"
 
 
 def test_viewer_cannot_request_or_decide(actx):

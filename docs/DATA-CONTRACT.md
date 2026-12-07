@@ -206,3 +206,12 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - **`WEB_TRUSTED_PROXIES`:** danh sách IP hoặc CIDR (IPv4/IPv6), phân tách dấu phẩy; mục sai dạng bị bỏ qua.
 - **CSP:** đặt trong `proxy.js` mỗi request: `script-src 'self' 'nonce-<ngẫu nhiên>' 'strict-dynamic'` (dev thêm `'unsafe-eval'`); Next.js gắn nonce vào script của nó. Mọi trang render động (`connection()` trong layout). `style-src` vẫn `'unsafe-inline'`. Các header khác giữ trong `next.config.mjs`.
 - **Quyền giao task:** `POST /org/tasks` với agent vai trò `finance` hoặc `auditor` cần admin/owner (403 với operator), vì các agent này đọc dữ liệu chi phí và kiểm soát (mục 17–19).
+
+## 22. Thao tác trên web ONE-023 — ngoại lệ E2
+
+- **API agent:** `GET /org/agents` (viewer+), `POST /org/agents` `{role_key}` (admin+; `research|ceo|finance|auditor`; audit `agent.create`), `POST /org/agents/{id}/status` `{status: active|suspended}` (admin+; audit `agent.status` khi đổi). Migration `015_agent_admin`: `one_app` được INSERT agents và UPDATE riêng cột `status` (role_key, organization_id không đổi được); RLS tenant như mục cũ. Downgrade chỉ thu hồi quyền.
+- **Web:** form POST tới `/actions/*` (route handler chung `formAction`: kiểm Origin, cookie phiên dạng hợp lệ, parse form) → API qua `apiPost` (danh sách đường dẫn cố định, Bearer, `redirect: "error"`, timeout 5 giây, chuyển IP client như mục 20–21) → 303 tương đối `?ok=1` hoặc `?error=<mã>` (không hiện văn bản lỗi của API).
+  - `/setup` (owner): chính sách mặc định (nội dung cố định), ngân sách tháng hiện tại theo giờ VN cho tổ chức/agent (1 đ – 1 tỷ đ mỗi lần nhập).
+  - `/agents`, `/tasks/new` (tạo task + chuyển `ready`, Idempotency-Key từ form dùng một lần), `/tasks/[id]` (đưa vào hàng đợi, hủy), `/approvals` (duyệt/từ chối; nội dung approval render text).
+  - Input task theo vai trò agent lấy từ API (không tin vai trò từ form): Research `{question}`, CEO `{goal}`, Finance/Auditor `{from,to,question?}`.
+- Quyền do API quyết định; web chỉ ẩn nút theo vai trò từ `/me`.

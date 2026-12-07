@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
+import { Nav, Notice } from "../../lib/messages.js";
 import { load } from "../../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -30,18 +31,45 @@ function Report({ view }) {
   );
 }
 
-export default async function TaskReports({ params }) {
+const QUEUEABLE = ["draft", "failed", "blocked", "changes"];
+const CANCELLABLE = ["draft", "ready", "failed", "blocked", "changes"];
+
+function Transition({ id, version, to, label }) {
+  return (
+    <form method="post" action="/actions/task-transition" style={{ display: "inline", marginRight: "1em" }}>
+      <input type="hidden" name="task_id" value={id} />
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="to" value={to} />
+      <button type="submit">{label}</button>
+    </form>
+  );
+}
+
+export default async function TaskReports({ params, searchParams }) {
   const { id } = await params;
+  const { ok, error } = await searchParams;
   if (!isUuid(id)) notFound();
   const task = await load(`/org/tasks/${id}`);
   if (task.status === 404) notFound();
   const reports = await load(`/org/tasks/${id}/reports`);
+  const me = await load("/me");
+  const state = task.body?.state;
+  const version = Number.isSafeInteger(task.body?.version) ? task.body.version : null;
+  const operator = ["operator", "admin", "owner"].includes(me.body?.role);
   const rows = reports.status === 200 && Array.isArray(reports.body) ? reports.body : [];
   return (
     <main>
+      <Nav role={me.body?.role} />
       <p><Link href="/tasks">← Danh sách task</Link></p>
       <h1>{text(task.body?.title)}</h1>
-      <p>Trạng thái: {text(task.body?.state)}</p>
+      <Notice ok={ok} error={error} />
+      <p>Trạng thái: {text(state)}{state === "ready" || state === "running" ? " (worker đang xử lý, tải lại trang sau vài giây)" : ""}</p>
+      {operator && version ? (
+        <div>
+          {QUEUEABLE.includes(state) ? <Transition id={id} version={version} to="ready" label="Đưa vào hàng đợi" /> : null}
+          {CANCELLABLE.includes(state) ? <Transition id={id} version={version} to="cancelled" label="Hủy task" /> : null}
+        </div>
+      ) : null}
       {reports.status !== 200 ? <p role="alert">Không tải được báo cáo (mã {reports.status}).</p> : null}
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => { const view = reportView(row); return <Report key={view.id} view={view} />; })}

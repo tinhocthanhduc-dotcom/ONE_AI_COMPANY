@@ -23,5 +23,7 @@
 | ONE-019 | Trả nợ sau Sprint 4: idempotency task con CEO, cờ Auditor khi bị cắt, read-only, ẩn chi phí với viewer (#50) | Claude | Claude độc lập | 016–018 | NC-016-15, NC-018-08/14, NC-015-11; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-020 | Giao diện web tối thiểu xem báo cáo agent, escape HTML (#52) | Claude | Claude độc lập | 015–019 | NC-020-01..08; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-021 | Trả nợ sau ONE-020: chống giả IP khi chạy sai lệnh, proxy CIDR, CSP nonce, chỉ admin giao task Finance/Auditor (#54) | Claude | Claude độc lập | 020 | NC-021-01..04; không migration; ngoại lệ GOVERNANCE E2 |
+| ONE-022 | Sửa GET /org/tasks không lọc state trả 500 (PR #56) | Claude | Claude độc lập | 020 | NC-022-01; done |
+| ONE-023 | Thao tác tối thiểu trên web: agent, chính sách, ngân sách, giao task, duyệt (#57) | Claude | Claude độc lập | 020–022 | NC-023-01..09; migration 015; ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.
