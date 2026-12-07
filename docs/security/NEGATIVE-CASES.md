@@ -99,3 +99,20 @@
 | NC-013-05 | from > to, quá 92 ngày, group_by lạ, sai định dạng ngày | 422, không chạy SQL tự do |
 | NC-013-06 | Hạn mức gần trần, vượt trần, sổ lệch | Trạng thái warning/exceeded/overrun và số tài khoản lệch đúng |
 | NC-013-07 | Gọi báo cáo | Không ghi sổ, hạn mức, audit nghiệp vụ; transaction chỉ đọc |
+
+## ONE-015 — Agent Research (model giả)
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-015-01 | Model trả báo cáo hợp lệ | Lưu 1 báo cáo cho run, kèm chi phí thực, nguồn gắn `unverified`, audit không chứa nội dung |
+| NC-015-02 | Phát hiện trích nguồn không có trong danh sách | Run thất bại, không lưu |
+| NC-015-03 | Phát hiện không trích nguồn | Run thất bại, không lưu |
+| NC-015-04 | URL `javascript:` hoặc có user:pass | Run thất bại, không lưu |
+| NC-015-05 | Vượt giới hạn số phát hiện/độ dài | Run thất bại, không lưu |
+| NC-015-06 | Trường lạ, id nguồn trùng, confidence lạ | Run thất bại, không lưu |
+| NC-015-07 | Prompt injection trong input | Vẫn là dữ liệu: không approval, không outbound; giá trị R không vào prompt |
+| NC-015-08 | Output chứa email, SĐT, mật khẩu, JWT | Bị che trước khi lưu |
+| NC-015-09 | Usage không đo được | Không lưu báo cáo, run `usage_unknown`, giữ reservation |
+| NC-015-10 | Hết ngân sách | Không gọi model, không lưu |
+| NC-015-11 | Tổ chức khác / không đăng nhập xem báo cáo | 404 / 401; viewer cùng tổ chức xem được |
+| NC-015-12 | Sửa/xóa báo cáo, ghi báo cáo cho run khác/đã xong/khác agent/khác tổ chức, ghi 2 lần | Bị DB từ chối |
+| NC-015-13 | Agent không phải `research` | Giữ handler cũ, không tạo báo cáo |

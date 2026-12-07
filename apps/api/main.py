@@ -445,6 +445,16 @@ def get_task(task_id: UUID, request: Request):
         return task_view(row)
 
 
+@app.get("/org/tasks/{task_id}/reports")
+@access("viewer")
+def list_task_reports(task_id: UUID, request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": task_id}):
+            raise HTTPException(404, "Not found")
+        return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,actual_minor,created_at
+          FROM agent_reports WHERE task_id=:id ORDER BY created_at,id LIMIT 100"""), {"id": task_id}).mappings()]
+
+
 @app.post("/org/tasks/{task_id}/transition")
 @access("operator")
 def transition_task(task_id: UUID, data: TaskTransition, request: Request):
