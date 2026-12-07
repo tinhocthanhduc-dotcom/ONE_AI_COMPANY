@@ -293,16 +293,6 @@ def test_nc_008_03_no_write_path_in_runner_or_github_source():
                 assert "merge" not in node.name.lower() and "push" not in node.name.lower()
 
 
-def test_runtime_image_contains_every_api_module():
-    here = pathlib.Path(dev_runner.__file__).parent
-    copied = set()
-    for line in (here / "Dockerfile").read_text().splitlines():
-        if line.startswith("COPY ") and line.rstrip().endswith("./"):
-            copied |= set(line.split()[1:-1])
-    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_")}
-    assert modules <= copied, modules - copied
-
-
 def test_dispatcher_disabled_by_default(monkeypatch):
     monkeypatch.delenv("DEV_DISPATCH_DRY_RUN", raising=False)
     assert dev_runner.main() is None

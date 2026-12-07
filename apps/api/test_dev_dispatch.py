@@ -314,3 +314,13 @@ def test_downgrade_refuses_to_drop_registered_tickets(dctx):
     with ctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "010_dev_cancel"
         assert c.scalar(text("SELECT count(*) FROM dev_tickets WHERE organization_id=:a"), {"a": ctx["a"]}) == 1
+
+
+def test_runtime_image_contains_every_api_module():
+    here = pathlib.Path(dev_dispatch.__file__).parent
+    copied = set()
+    for line in (here / "Dockerfile").read_text().splitlines():
+        if line.startswith("COPY ") and line.rstrip().endswith("./"):
+            copied |= set(line.split()[1:-1])
+    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_")}
+    assert modules <= copied, modules - copied
