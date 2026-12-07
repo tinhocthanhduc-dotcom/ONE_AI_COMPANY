@@ -1,7 +1,13 @@
 services:
   db:
     image: postgres:17-alpine
-    env_file: .env
+    # Only what postgres and infra/init-roles.sh read; .env also holds secrets for other services.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ONE_OWNER_PASSWORD: ${ONE_OWNER_PASSWORD}
+      ONE_APP_PASSWORD: ${ONE_APP_PASSWORD}
     volumes:
       - one_pgdata:/var/lib/postgresql/data
       - ./infra/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
@@ -12,7 +18,8 @@ services:
       retries: 10
   migrate:
     build: ./apps/api
-    env_file: .env
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL}
     command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
@@ -40,6 +47,10 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       WORKER_FAKE_HANDLER: ${WORKER_FAKE_HANDLER:-0}
       WORKER_MODEL_FAKE_HANDLER: ${WORKER_MODEL_FAKE_HANDLER:-0}
+      # ONE-025: real models only on the worker; keys never reach api or web.
+      ONE_REAL_MODELS: ${ONE_REAL_MODELS:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OUTBOUND_FAKE_HANDLER: ${OUTBOUND_FAKE_HANDLER:-0}
     depends_on:
       migrate:

@@ -221,3 +221,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Web chỉ gửi quyết định cho approval loại `ceo.subtask` (danh sách `WEB_DECIDABLE`); route đọc lại approval từ API để lấy loại, không tin form. Loại khác (outbound, dev dispatch) chỉ xem trên `/approvals`, không có nút.
 - `GET /org/agents?limit=1..200&offset=0..100000` (sai → 422).
 - Tối đa 50 agent mỗi tổ chức (`MAX_AGENTS_PER_ORG`); tạo khi đủ → 409. Khóa advisory theo tổ chức trong transaction để hai request song song không vượt.
+
+## 24. Model thật Claude và OpenAI (ONE-025) — ngoại lệ E2
+
+- **Danh mục đã duyệt** (`apps/api/model_catalog.py`, đổi là thay đổi code có review): `fake` (mặc định), `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `openai:gpt-6-luna`, `openai:gpt-6.2-sol`. Giá USD cent / 1 triệu token theo trang giá chính thức ngày 07/12/2026, mức chuẩn (không cache, không batch); quy đổi 27.000 đ/USD, luôn làm tròn lên, tối thiểu 1 đ mỗi lần gọi.
+- **Giới hạn mỗi lần gọi:** output tối đa 4.096 token (ép trong adapter; setting của caller chỉ giữ danh sách cho phép `temperature`); input ước tính tối đa 60.000 token (dưới ngưỡng giá ngữ cảnh dài của nhà cung cấp), vượt → `InputTooLarge` trước khi giữ ngân sách; không streaming, không tool native; timeout 120 giây; SDK `max_retries=0` (mỗi lần giữ ngân sách đúng một request, thử lại ở tầng task).
+- **Ngân sách:** giữ trước = giá(input ước tính theo byte UTF-8 + 2.000 token overhead, 4.096 output) ≥ chi phí thật; đối soát = token thật × giá danh mục. Thiếu usage → `usage_unknown`, task `blocked`, giữ nguyên khoản giữ (như model giả). Ledger ghi `provider` (`anthropic`/`openai`) và `model` thật.
+- **Chọn model:** migration `016_agent_model` thêm `agents.model_key varchar(100) NOT NULL DEFAULT 'fake'` có CHECK theo danh mục; `one_app` UPDATE riêng cột này. `POST /org/agents/{id}/model` `{model_key}` chỉ **owner** (audit `agent.model` `{from,to}`); `GET /org/model-catalog` (viewer+) trả nhãn và giá đ/1 triệu token, không trả trạng thái bật hay khóa. Downgrade từ chối khi còn agent dùng model thật (kiểm qua mọi tenant).
+- **Bật/tắt (chỉ worker):** gọi model thật khi `ONE_REAL_MODELS=1` **và** có `ANTHROPIC_API_KEY`/`OPENAI_API_KEY` trong env worker. Thiếu → run `failed`, audit `model.provider_disabled` `{model_key, reason}`, không request mạng, không giữ ngân sách. OpenAI dùng Responses API.
+- Khóa API không vào repo, DB, audit hay API/web; Founder đặt trong `.env` trên máy chạy. compose không dùng `env_file`: mỗi service chỉ nhận biến khai báo riêng, khóa API chỉ vào `worker`.
+

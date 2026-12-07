@@ -35,7 +35,7 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
 
 // POST targets the web may call; anything else is refused before a request is made.
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions)$`);
+const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions)$`);
 
 export function allowedPost(path) {
   return typeof path === "string" && POST_PATH.test(path);

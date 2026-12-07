@@ -218,3 +218,22 @@
 | NC-024-02 | Trang `/approvals` với loại khác | Không có nút duyệt/từ chối, chỉ xem |
 | NC-024-03 | `GET /org/agents` limit/offset | Phân trang đúng thứ tự; limit 0/201, offset âm/quá lớn, không phải số → 422 |
 | NC-024-04 | Tạo agent khi tổ chức đã đủ giới hạn | 409, không ghi |
+
+## ONE-025 — Model thật Claude và OpenAI
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-025-01 | Model lạ, `ONE_REAL_MODELS` khác 1/thiếu, thiếu khóa, khóa rỗng | `ProviderDisabled`, không request HTTP |
+| NC-025-02 | Agent chọn model thật nhưng worker chưa bật | Run `failed`, audit `model.provider_disabled`, 0 request, không giữ ngân sách |
+| NC-025-03 | HTTP giả Anthropic/OpenAI trả usage | 1 request, `max_tokens`/`max_output_tokens` = 4096, ledger `actual` = token × giá danh mục, khoản giữ ≥ chi phí thật, khóa không xuất hiện trong audit |
+| NC-025-04 | Nhà cung cấp trả usage 0/thiếu | `usage_unknown`, task `blocked`, khoản giữ còn nguyên, không báo cáo |
+| NC-025-05 | Prompt ước tính vượt 60.000 token | `InputTooLarge` trước khi giữ ngân sách, 0 request |
+| NC-025-06 | Ngân sách agent nhỏ hơn mức giữ tối đa | Không gọi nhà cung cấp, không ledger |
+| NC-025-07 | viewer/operator/admin đổi model; owner gửi model lạ/trường thừa/agent không tồn tại | 403; 422; 422; 404; đổi hợp lệ có audit `{from,to}`, gửi lại cùng model không audit thêm |
+| NC-025-08 | Owner đổi model agent của tổ chức khác | 404, không đổi |
+| NC-025-09 | `one_app` ghi `model_key` ngoài danh mục | CHECK từ chối |
+| NC-025-10 | Caller truyền `max_tokens` lớn, `extra_body`, `extra_headers`, `extra_query`, service tier; gọi streaming | Chỉ giữ setting trong danh sách cho phép (`temperature`), `max_tokens` bị ghi đè; streaming `NotImplementedError` |
+| NC-025-11 | Web gửi model ngoài danh mục, agent_id sai dạng, Origin lạ | Không gọi API (`?error=input` / 403) |
+| NC-025-12 | API trả 403 cho người không phải owner | Web hiện `?error=forbidden` |
+| NC-025-13 | Lần gọi đầu tới nhà cung cấp lỗi 500 hoặc đứt kết nối | SDK không tự thử lại (`max_retries=0`): đúng 1 request cho 1 lần giữ ngân sách |
+| NC-025-14 | Biến khóa API / `ONE_REAL_MODELS` trong compose | Chỉ service `worker` khai báo; không service nào dùng `env_file` |
