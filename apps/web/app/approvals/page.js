@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
-import { ROLE_LABELS } from "../lib/forms.mjs";
+import { ROLE_LABELS, WEB_DECIDABLE } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -36,7 +36,7 @@ export default async function Approvals({ searchParams }) {
               </ul>
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
             <p><small>Hết hạn: {text(r.expires_at)} · {isUuid(r.task_id) ? <Link href={`/tasks/${r.task_id}`}>task gốc</Link> : null}</small></p>
-            {admin ? ["approved", "rejected"].map((d) => (
+            {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : admin ? ["approved", "rejected"].map((d) => (
               <form key={d} method="post" action="/actions/approval-decide" style={{ display: "inline", marginRight: "1em" }}>
                 <input type="hidden" name="approval_id" value={r.id} />
                 <input type="hidden" name="decision" value={d} />

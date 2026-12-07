@@ -215,3 +215,9 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - `/agents`, `/tasks/new` (tạo task + chuyển `ready`, Idempotency-Key từ form dùng một lần), `/tasks/[id]` (đưa vào hàng đợi, hủy), `/approvals` (duyệt/từ chối; nội dung approval render text).
   - Input task theo vai trò agent lấy từ API (không tin vai trò từ form): Research `{question}`, CEO `{goal}`, Finance/Auditor `{from,to,question?}`.
 - Quyền do API quyết định; web chỉ ẩn nút theo vai trò từ `/me`.
+
+## 23. Trả nợ sau ONE-023 (ONE-024) — ngoại lệ E2
+
+- Web chỉ gửi quyết định cho approval loại `ceo.subtask` (danh sách `WEB_DECIDABLE`); route đọc lại approval từ API để lấy loại, không tin form. Loại khác (outbound, dev dispatch) chỉ xem trên `/approvals`, không có nút.
+- `GET /org/agents?limit=1..200&offset=0..100000` (sai → 422).
+- Tối đa 50 agent mỗi tổ chức (`MAX_AGENTS_PER_ORG`); tạo khi đủ → 409. Khóa advisory theo tổ chức trong transaction để hai request song song không vượt.
