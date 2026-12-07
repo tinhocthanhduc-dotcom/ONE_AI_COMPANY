@@ -311,7 +311,7 @@ def test_migration_refuses_to_discard_unfinished_delivery_mode(octx):
     result = subprocess.run(["alembic", "downgrade", "006_worker"], cwd=os.path.dirname(__file__), check=False, capture_output=True, text=True)
     assert result.returncode != 0 and "reconcile unfinished outbound actions" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "010_dev_cancel"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "011_agent_reports"
 
 
 def test_audit_failure_after_send_preserves_unknown_for_reconciliation(octx, monkeypatch):

@@ -15,6 +15,7 @@
 | ONE-010 | Spike Agent Engine/Model Adapter (#8) | Claude | Codex | 004 | done: ADR-0002 đã duyệt (Pydantic AI + GuardedModel, ONE giữ luồng) |
 | ONE-011 | Model Adapter trong apps/api (#24) | Codex | Claude | 006, 010 | reserve trước mọi request(), stop on unknown/estimated usage, refuse unguarded paths; ngoại lệ GOVERNANCE E |
 | ONE-013 | Báo cáo chi phí AI, API chỉ đọc (#37) | Claude | Claude độc lập | 006, 011 | done: PR #38 (NC-013-01..07) |
-| ONE-014 | Trả nợ Low không migration (#39) | Claude | Claude độc lập | 008, 009, 013 | lỗi Low ONE-013 L1–L4, JWT/mật khẩu trong câu, thứ tự khóa register; ngoại lệ GOVERNANCE E |
+| ONE-014 | Trả nợ Low không migration (#39) | Claude | Claude độc lập | 008, 009, 013 | done: PR #40 |
+| ONE-015 | Agent Research đầu tiên, báo cáo bằng chứng, model giả (#41) | Claude | Claude độc lập | 011, 012, 014 | NC-015-01..13; migration 011 agent_reports; ngoại lệ GOVERNANCE E |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.
