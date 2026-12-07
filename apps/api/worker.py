@@ -38,6 +38,7 @@ def claim(conn, worker_id, lease_seconds=300, run_timeout=1800):
     _duration(lease_seconds, 1800)
     _duration(run_timeout, 1800)
     task = conn.execute(text("""SELECT t.* FROM tasks t WHERE t.state='ready'
+      AND (t.assignee_type='user' OR (t.agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM agents a WHERE a.id=t.agent_id AND a.organization_id=t.organization_id AND a.status='active')))
       AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
       ORDER BY t.priority DESC,t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1""")).mappings().first()
     if task is None:
@@ -45,11 +46,11 @@ def claim(conn, worker_id, lease_seconds=300, run_timeout=1800):
     attempt = conn.scalar(text("SELECT coalesce(max(attempt),0)+1 FROM task_runs WHERE task_id=:task"), {"task": task["id"]})
     conn.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"id": task["id"]})
     run = conn.execute(text("""WITH instant AS (SELECT clock_timestamp() AS ts)
-      INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,started_at,heartbeat_at,lease_expires_at,deadline_at)
-      SELECT :id,:org,:task,:attempt,:worker,'service','running',ts,ts,
+      INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,worker_kind,status,agent_id,started_at,heartbeat_at,lease_expires_at,deadline_at)
+      SELECT :id,:org,:task,:attempt,:worker,'service','running',:agent_id,ts,ts,
       ts+(:lease * interval '1 second'),ts+(:timeout * interval '1 second') FROM instant RETURNING *"""),
       {"id": uuid4(), "org": org, "task": task["id"], "attempt": attempt, "worker": worker_id,
-       "lease": min(lease_seconds, run_timeout), "timeout": run_timeout}).mappings().one()
+       "lease": min(lease_seconds, run_timeout), "timeout": run_timeout, "agent_id": task["agent_id"]}).mappings().one()
     audit.record(conn, org, "task.claim", actor_type="system", target_type="task", target_id=task["id"],
                  metadata={"from": "ready", "to": "running", "run_id": str(run["id"])})
     return dict(run)
