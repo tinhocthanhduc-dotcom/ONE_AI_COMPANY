@@ -4,4 +4,4 @@ COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
-CMD ["npm", "start", "--", "-H", "0.0.0.0"]
+CMD ["npm", "start"]

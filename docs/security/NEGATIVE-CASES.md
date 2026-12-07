@@ -176,3 +176,17 @@
 | NC-018-14 | > 60 loại action trong kỳ cùng 1 sự kiện `model.tool_denied` | `truncated = true` nhưng metric và cờ `tool_denied` vẫn đúng |
 | NC-015-11 (bổ sung) | Viewer xem báo cáo Research | `actual_minor = null`; owner thấy chi phí |
 
+## ONE-020 — Giao diện web xem báo cáo agent
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-020-01 | Báo cáo chứa `<img onerror>`, `<script>` | Hiển thị dạng chữ (React escape), không tạo thẻ, không chạy script |
+| NC-020-02 | Link nguồn `javascript:`, `data:`, `//host`, tương đối, có user:pass, khoảng trắng | Không thành link bấm được; hiện chữ "(link không hợp lệ)" |
+| NC-020-03 | Mọi loại báo cáo, báo cáo sai dạng, loại lạ | Chỉ ra chuỗi/số; không lỗi trang |
+| NC-020-04 | Mã nguồn giao diện | Không có `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function` |
+| NC-020-05 | POST đăng nhập/đăng xuất từ origin khác, thiếu Origin, Origin `null` | 403 |
+| NC-020-06 | Gọi API ngoài danh sách đường dẫn, không có/sai token, API lỗi | Từ chối trước khi gọi / 401 không gọi / 502 |
+| NC-020-07 | Id task không phải UUID; cookie phiên sai dạng | 404, không gọi API / không gửi token |
+| NC-020-08 | Header bảo mật | CSP (`frame-ancestors 'none'`, `object-src 'none'`, `form-action 'self'`), X-Frame-Options DENY, nosniff, Referrer-Policy same-origin |
+| NC-020-09 | Một IP spam đăng nhập sai qua web (vượt giới hạn) | IP đó bị 429; người dùng ở IP khác vẫn đăng nhập được; audit ghi hash IP thật (web: `clientIp` bỏ header giả, chỉ tin XFF từ `WEB_TRUSTED_PROXIES`) |
+| NC-020-10 | Client gửi `x-one-client-ip` giả thẳng tới API (peer không trong `ONE_TRUSTED_PROXIES`); route web dựng redirect | API bỏ qua header, vẫn 429 theo IP peer; route không dùng `request.url`/`NextResponse.redirect`, Location tương đối |
+

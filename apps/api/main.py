@@ -24,6 +24,7 @@ from approvals import (
 )
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from client_ip import client_ip
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -239,7 +240,7 @@ def ready():
 @app.post("/auth/login")
 @access("public")
 def login(data: Login, request: Request, response: Response):
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request) or "unknown"
     email_key = digest(data.email.strip().lower()).hex()
     if not allowed(("login-ip", ip), 30) or not allowed(("login-email", email_key), 10):
         raise HTTPException(429, "Too many requests")

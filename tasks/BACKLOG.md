@@ -21,5 +21,6 @@
 | ONE-017 | Agent Finance phân tích chi phí AI, model giả (#45) | Claude | Claude độc lập | 013, 015 | NC-017-01..12; migration 013; ngoại lệ GOVERNANCE E |
 | ONE-018 | Agent Auditor kiểm soát nội bộ, model giả (#48) | Claude | Claude độc lập | 017 | NC-018-01..13; migration 014; ngoại lệ GOVERNANCE E2 |
 | ONE-019 | Trả nợ sau Sprint 4: idempotency task con CEO, cờ Auditor khi bị cắt, read-only, ẩn chi phí với viewer (#50) | Claude | Claude độc lập | 016–018 | NC-016-15, NC-018-08/14, NC-015-11; không migration; ngoại lệ GOVERNANCE E2 |
+| ONE-020 | Giao diện web tối thiểu xem báo cáo agent, escape HTML (#52) | Claude | Claude độc lập | 015–019 | NC-020-01..08; không migration; ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.
