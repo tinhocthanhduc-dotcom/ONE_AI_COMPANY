@@ -102,3 +102,9 @@ Run do người claim qua API có lease bằng deadline 30 phút; service worker
 ## Outbound worker giả (ONE-007 PR 2)
 
 Worker mặc định không gửi. `OUTBOUND_FAKE_HANDLER=1` bật riêng bộ kênh giả trong bộ nhớ cho dữ liệu thử: email có idempotency, Zalo không có idempotency/tra cứu, và post chỉ có tra cứu. Đây không phải kênh thật; không bật với dữ liệu thật. Trạng thái và bộ đếm kênh giả chỉ tồn tại trong bộ nhớ từng process, không mô phỏng độ bền idempotency của nhà cung cấp qua khởi động lại. `execution_key` giữ nguyên khi retry an toàn. Khi kết quả không rõ ở kênh không idempotency, hoặc lease gửi hết hạn, action vào `needs_reconciliation`; chỉ trường hợp lease hết trên kênh đã xác nhận idempotency mới được retry tự động. Chưa có giao diện đối soát thủ công hoặc adapter thực tế.
+
+## Model gateway giả (ONE-011 PR 1)
+
+`apps/api/model_gateway.py` cung cấp gateway nội bộ cho một `ClaimedRun` do worker tin cậy tạo; không có endpoint hay provider thật. Gateway xác minh tenant, worker, trạng thái và lease của run trước khi reserve theo ledger ONE-006, dùng adapter giả duy nhất và đối soát usage giả. Thiếu usage hoặc timeout giữ reservation và dừng run; lease hết sau phản hồi vẫn phải hạch toán usage đã biết trước khi từ chối kết quả. Giá giả chỉ để kiểm thử, không dùng tính giá provider thật. Tenant, worker, agent và step phải do mã nội bộ tin cậy cung cấp; schema hiện chưa liên kết task run với agent nên chưa tự chứng minh agent thuộc run.
+
+Streaming, batch và các đường chưa có guard bị từ chối. `ModelGateway` chưa tích hợp vào worker hay API và chưa cung cấp tool gửi ra ngoài; tool approval và audit riêng cho model call thuộc PR 2. Adapter thật chỉ được thêm sau ticket, review và test hợp đồng riêng. Rollback PR 1 bằng cách revert commit và cài lại requirements trước đó; giữ nguyên dữ liệu ledger đã ghi và đối soát reservation còn treo, không tự xóa hoặc release.
