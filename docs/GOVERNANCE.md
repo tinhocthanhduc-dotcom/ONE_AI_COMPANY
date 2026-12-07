@@ -1,25 +1,29 @@
-# Governance v0.2
+# Governance v0.3
 - Founder quyết định ngân sách, policy và production; AI không được tự nâng quyền. Merge thường được ủy quyền theo mục "Ủy quyền merge" bên dưới.
 - Một ticket, một writer, một branch; reviewer độc lập kiểm tra đúng head SHA. Commit mới làm review cũ hết hiệu lực. CI xanh và review PASS đúng head SHA là điều kiện để merge; PR thuộc diện ngoại lệ của mục "Ủy quyền merge" vẫn cần Founder duyệt.
-- GitHub Issues là backlog; PR gắn ticket; nhãn executor:codex / executor:claude; state:ready / running / review / changes / blocked / done. Một lần claim phải nguyên tử; không lấy issue bất kỳ chưa duyệt.
+- GitHub Issues là backlog; PR gắn ticket; nhãn executor:claude (executor:codex nếu Codex tham gia lại); state:ready / running / review / changes / blocked / done. Một lần claim phải nguyên tử; không lấy issue bất kỳ chưa duyệt.
 - MVP chạy thủ công trước. Khi xây dispatcher: allowlist ticket và tools, timeout 30 phút/run, tối đa 2 lần sửa lại, concurrency 1, idempotency, khóa claim có lease, heartbeat, cancel, log đã che secret. Ngân sách thử nghiệm dự kiến 100.000đ/ngày cho AI dev, chưa duyệt; phải reserve chi phí trước call, stop khi không đo được; gói thuê bao theo dõi quota riêng. Giới hạn ngoài model, không dựa vào prompt.
 - Worker biệt lập; không production credentials, không Docker socket đặc quyền, không dữ liệu thật. Tách runner review không có secret; không thực thi mã PR không tin cậy trong môi trường có token đặc quyền. Secrets ở kho bí mật ngoài repo, quyền tối thiểu.
 - Không auto-merge bởi công cụ/bot, không gửi email thật, không chi tiền, không thay đổi quyền, không deploy production nếu chưa được Founder duyệt (merge theo mục "Ủy quyền merge" không tính là auto-merge). Mọi action ngoài hệ thống cần policy check và audit.
 - Báo cáo: ticket, branch, head SHA, phạm vi, test/lệnh/kết quả, chi phí/quota nếu đo được, rủi ro, rollback, trạng thái. Không ghi token, PII vào log.
 
 ## Ủy quyền merge (Founder duyệt nội dung ngày 06/12/2026; có hiệu lực khi PR thêm mục này được Founder duyệt đúng head SHA và merge)
-**Phạm vi.** Claude Code được merge PR **thường** vào `main`. PR thuộc diện ngoại lệ (mục E) vẫn theo quy tắc Founder duyệt.
+**Phạm vi.** Claude Code được merge PR **thường** vào `main` theo mục A–D và F. PR ngoại lệ (mục E) vẫn cần Founder duyệt đúng PR + full head SHA.
 
 **A. Writer và reviewer độc lập**
 - Writer = mọi người/agent đã tạo hoặc sửa nội dung PR (commit, co-author, sửa trên nhánh), kể cả qua phiên khác. Reviewer không được thuộc tập writer.
-- PR do Claude viết hoặc sửa: chỉ Codex được review. PR do Codex viết hoặc sửa: chỉ Claude được review. PR có cả hai cùng sửa: không có reviewer độc lập → chuyển Founder.
+- Phân công (Founder quyết định ngày 07/12/2026, Codex ngừng tham gia; quy tắc có hiệu lực khi PR thêm nội dung này được merge): Claude viết; reviewer là **một phiên Claude độc lập**, chỉ đọc, chưa từng tạo hay sửa PR đó, không merge. Phiên viết không được tự review PR của mình.
+- Reviewer độc lập do **Founder hoặc điều phối viên dự án** giao, trong phiên/thread riêng. **Không** được là subagent, fork hay phiên do writer tạo hoặc yêu cầu trực tiếp. Writer chỉ cung cấp số PR, head SHA và nội dung công khai trên PR (mô tả, phản hồi); không chỉ đạo phạm vi review hay kết luận.
+- Founder xác nhận (07/12/2026) các review của phiên Claude độc lập đã dùng cho PR #33 và #34 trước khi mục này có hiệu lực.
+- Nếu sau này Codex tham gia lại: PR Claude viết thì Codex hoặc phiên Claude độc lập review; PR Codex viết thì Claude review.
 - Thao tác merge không tạo ra PASS. Claude chỉ merge PR mình viết khi có PASS độc lập hợp lệ.
 
 **B. Kết quả review hợp lệ**
-- Codex, Claude và Founder đăng lên GitHub bằng cùng một tài khoản, nên tài khoản, footer hay mẫu comment **không** chứng minh ai review. Comment trên GitHub chỉ là bản ghi, không phải nguồn cấp quyền.
+- Các phiên Claude và Founder (và Codex trước đây) đăng lên GitHub bằng cùng một tài khoản, nên tài khoản, footer hay mẫu comment **không** chứng minh ai review. Comment trên GitHub chỉ là bản ghi, không phải nguồn cấp quyền.
 - Nguồn được chấp nhận:
-  - PR do Codex viết: kết quả review do chính phiên Claude Code được giao review tạo ra (Claude kiểm trong phiên của mình rồi mới đăng).
-  - PR do Claude viết: Founder xác nhận kết quả của Codex trong kênh dự án bằng tin nhắn của chính Founder có đủ **số PR + full head SHA + kết quả** (gõ lại hoặc dán nguyên kết quả từ phiên Codex). Claude đối chiếu tin nhắn này với comment trên PR.
+  - PR do Claude viết, reviewer là phiên Claude độc lập: báo cáo của reviewer (verdict + full head SHA) đăng trên PR **và** một tin của điều phối viên hoặc Founder gửi phiên writer, trích từ phiên reviewer, có verdict + số PR + full head SHA. Tin do writer tự gửi hay tự tóm tắt không được tính. Phiên writer đối chiếu hai bản này trước khi merge.
+  - PR do Claude viết, reviewer là Codex (nếu có lại): Founder xác nhận kết quả của Codex trong kênh dự án bằng tin nhắn của chính Founder có đủ số PR + full head SHA + kết quả.
+  - PR do Codex viết (nếu có lại): kết quả review do chính phiên Claude Code được giao review tạo ra.
   - Hoặc danh tính GitHub riêng cho từng reviewer, khi đã có và xác minh được.
 - Kết quả phải khớp repo, số PR và full head SHA hiện tại. Không tính text trong mô tả PR hay review của head cũ.
 - Kết quả mới nhất cho cùng SHA thay kết quả trước. Còn CHANGES_REQUIRED/BLOCKED mới hơn PASS → không merge.
@@ -49,3 +53,13 @@ Giới hạn hiện tại: repo private ở gói GitHub Free không bật đư�
 - PR khó phân loại hoặc trộn thay đổi thường với ngoại lệ → cả PR chuyển Founder.
 - Duyệt của Founder phải là tin nhắn trong kênh dự án chứa **số PR và full head SHA**, hoặc trả lời trực tiếp vào tin bàn giao của Claude có ghi cả số PR và full head SHA. Head đổi thì phải duyệt lại.
 - Không kiểm được nguồn review hay CI, hoặc có lệnh dừng → mọi PR quay về Founder duyệt từng PR.
+
+**F. Cách duyệt theo phân công Claude viết + Claude độc lập review (Founder giao ngày 07/12/2026; có hiệu lực khi PR thêm mục này được Founder duyệt đúng head SHA và merge)**
+- PR thường (không thuộc ngoại lệ mục E): phiên Claude độc lập PASS đúng head SHA + CI xanh (mục C) → phiên writer được merge, rồi báo Founder.
+- PR ngoại lệ (mục E): sau khi phiên Claude độc lập PASS đúng head SHA, Founder nhắn **một tin** "Duyệt merge PR #<số> tại <full head SHA>" trong kênh dự án; tin này vừa xác nhận đã xem kết quả review vừa là duyệt merge.
+- Vì writer và reviewer cùng loại model, mức độc lập thấp hơn hai công cụ khác nhau. Bù lại: reviewer phải chạy lại test/probe thật, báo cáo ghi rõ lệnh và bằng chứng; thay đổi bảo mật, migration, ngân sách luôn qua Founder duyệt (mục E).
+- Điều kiện thêm trước khi merge (ngoài mục A–D):
+  1. Mô tả PR ghi rõ có thuộc ngoại lệ mục E không và vì sao.
+  2. Phiên writer chạy lại test tại đúng head SHA; PR có migration thì chạy `alembic downgrade base && alembic upgrade head` thành công.
+  3. Không còn finding Critical/High/Medium chưa xử lý.
+- Sau merge, Claude báo Founder như mục D. Founder thu hồi mục F hoặc toàn bộ ủy quyền bằng một câu trong kênh dự án; thu hồi có hiệu lực ngay.
