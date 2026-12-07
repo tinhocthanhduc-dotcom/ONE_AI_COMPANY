@@ -134,3 +134,20 @@
 | NC-016-12 | Operator gọi `POST /org/approvals` với `ceo.subtask` hoặc `dev.dispatch` | 403, không tạo approval |
 | NC-016-13 | Approval `ceo.subtask` giả chèn thẳng DB: người đề xuất là user, kế hoạch không tồn tại, index ngoài kế hoạch, nội dung khác kế hoạch, tiêu đề 5000 ký tự, ưu tiên 999999/chuỗi, sai kiểu, thiếu/thừa khóa, task cha khác | 409 "Invalid approval payload", không task, approval vẫn pending |
 | NC-016-14 | Duyệt khi task cha CEO đã hủy hoặc thất bại | 409 "Parent task is closed", không task |
+
+## ONE-017 — Agent Finance (model giả)
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-017-01 | Báo cáo hợp lệ | Lưu kind `finance`; `facts` = số liệu cost report tính trước khi gọi model; `value` mỗi observation lấy từ facts; không approval/outbound |
+| NC-017-02 | Observation tham chiếu metric không có trong facts | Run thất bại "unknown metric", không lưu |
+| NC-017-03 | Chữ số trong summary/comment/risks/recommendations (kể cả chữ số Unicode) | Run thất bại, không lưu |
+| NC-017-04 | Metric trùng, 0 observation, trường lạ, model tự gửi `value`, confidence sai | Run thất bại, không lưu |
+| NC-017-05 | Input thiếu/sai ngày, from > to, > 92 ngày, ngoài 2000–2100, question sai kiểu/quá dài | Run thất bại trước khi gọi model, không ghi usage_ledger |
+| NC-017-06 | Facts của tổ chức khác | Chỉ thấy số liệu tổ chức của run (RLS) |
+| NC-017-07 | Prompt injection trong question | Vẫn là dữ liệu sau facts; giá trị lưu vẫn từ facts; không approval |
+| NC-017-08 | Giá trị R trong output | Bị che trước khi lưu và trong audit |
+| NC-017-09 | Usage không đo được | Không lưu, run `usage_unknown` |
+| NC-017-10 | Hết ngân sách | Không gọi model, không lưu |
+| NC-017-11 | Viewer/operator xem báo cáo finance; tổ chức khác | Không thấy (danh sách rỗng); admin/owner thấy; tổ chức khác 404 |
+| NC-017-12 | Agent không còn vai trò finance khi lưu | `RunUnavailable`, không lưu |
+
