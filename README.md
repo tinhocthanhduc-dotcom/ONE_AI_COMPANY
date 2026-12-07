@@ -105,11 +105,11 @@ Worker mặc định không gửi. `OUTBOUND_FAKE_HANDLER=1` bật riêng bộ k
 
 ## Model gateway giả (ONE-011 PR 1)
 
-`apps/api/model_gateway.py` cung cấp gateway nội bộ cho một `ClaimedRun` do worker tin cậy tạo; không có endpoint hay provider thật. Gateway xác minh tenant, worker, trạng thái và lease của run trước khi reserve theo ledger ONE-006, dùng adapter giả duy nhất và đối soát usage giả. Thiếu usage hoặc timeout giữ reservation và dừng run; lease hết sau phản hồi vẫn phải hạch toán usage đã biết trước khi từ chối kết quả. Giá giả chỉ để kiểm thử, không dùng tính giá provider thật. Tenant, worker, agent và step phải do mã nội bộ tin cậy cung cấp; schema hiện chưa liên kết task run với agent nên chưa tự chứng minh agent thuộc run.
+`apps/api/model_gateway.py` cung cấp gateway nội bộ cho một `ClaimedRun` do worker tin cậy tạo; không có endpoint hay provider thật. Gateway xác minh tenant, worker, trạng thái và lease của run trước khi reserve theo ledger ONE-006, dùng adapter giả duy nhất và đối soát usage giả. Thiếu usage hoặc timeout giữ reservation và dừng run; lease hết sau phản hồi vẫn phải hạch toán usage đã biết trước khi từ chối kết quả. Giá giả chỉ để kiểm thử, không dùng tính giá provider thật. Tenant, worker, agent và step phải do mã nội bộ tin cậy cung cấp; gateway kiểm tra agent khớp snapshot bất biến của run.
 
 Mỗi `step` chỉ được dùng một lần trong mỗi attempt của task run. Tạo model mới và gọi lại cùng `step` sẽ bị từ chối với `call already reserved` trước khi gọi provider; các lần retry trong cùng model dùng call ID riêng.
 
-Streaming, batch và các đường chưa có guard bị từ chối. `ModelGateway` chưa tích hợp vào worker hay API; tool giả chỉ được đề xuất để chờ duyệt như mô tả bên dưới. Adapter thật chỉ được thêm sau ticket, review và test hợp đồng riêng. Rollback PR 1 bằng cách revert commit và cài lại requirements trước đó; giữ nguyên dữ liệu ledger đã ghi và đối soát reservation còn treo, không tự xóa hoặc release.
+Streaming, batch và các đường chưa có guard bị từ chối. Worker có thể gọi gateway qua handler giả; tool giả chỉ được đề xuất để chờ duyệt như mô tả bên dưới. Adapter thật chỉ được thêm sau ticket, review và test hợp đồng riêng. Rollback PR 1 bằng cách revert commit và cài lại requirements trước đó; giữ nguyên dữ liệu ledger đã ghi và đối soát reservation còn treo, không tự xóa hoặc release.
 
 ONE-011 PR 2 thêm `run_with_approval`: tool `send_email` khai báo cần duyệt và chỉ tạo bản ghi `approvals` trạng thái `pending`. Theo hợp đồng ONE-005, `outbound_actions` chỉ được tạo sau khi người có quyền duyệt; không gửi email trong agent. Sự kiện `model.call_started`, `model.call_completed` và `model.call_unknown` được ghi cùng transaction ledger tương ứng, chỉ chứa ID call, không chứa prompt hay output. Trước khi dùng adapter thật vẫn cần ticket, review và test hợp đồng riêng.
 
@@ -119,4 +119,9 @@ ONE-011 PR 2 thêm `run_with_approval`: tool `send_email` khai báo cần duyệ
 
 Task có `assignee_type=agent` phải chỉ rõ `agent_id` thuộc cùng tổ chức và đang active. Khi claim, `task_runs.agent_id` ghi snapshot bất biến; task người dùng có snapshot null. Task agent cũ chưa có agent không được claim; cần xử lý có chủ đích trước khi tiếp tục. Migration 008 từ chối nâng cấp nếu còn task agent cũ đang running vì không thể xác định agent an toàn.
 
-Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tránh mất thông tin. Sao lưu và lập kế hoạch xử lý dữ liệu trước rollback; không tự xóa snapshot. Việc nối gateway/worker và handler model giả thuộc PR 2.
+Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tránh mất thông tin. Sao lưu và lập kế hoạch xử lý dữ liệu trước rollback; không tự xóa snapshot. Worker dựng context từ run đã claim và kiểm tra snapshot tại gateway.
+
+
+## Worker model giả (ONE-012 PR 2)
+
+`WORKER_MODEL_FAKE_HANDLER=1` bật handler model giả trong worker, mặc định tắt. Worker chỉ claim task agent khi bật handler này; agent và worker ID lấy từ snapshot run trong DB, không lấy từ input task hay output model. Handler chạy trong tiến trình con với pool DB được thay sau fork; response giả chỉ tạo approval pending, không gửi ra ngoài. Nếu usage không rõ, reservation được giữ và run `failed/usage_unknown`, task `blocked`; worker không ghi đè trạng thái đó. Nếu handler hết thời gian, recovery hoạt động theo lease/deadline ONE-007. Không dùng dữ liệu thật hoặc provider thật.
