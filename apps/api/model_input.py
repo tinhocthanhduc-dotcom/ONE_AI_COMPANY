@@ -5,6 +5,7 @@ policy explicitly allows that field name. Detection is by key name and by value 
 it is a guard against accidental disclosure, not a classifier for adversarial input.
 """
 import re
+import unicodedata
 
 from approvals import current_policy
 from sqlalchemy import text
@@ -15,6 +16,9 @@ R_KEY = re.compile(
     r"credential|cookie|session|authorization|cccd|cmnd|can_?cuoc|passport|ho_?chieu|id_?card|national_?id|"
     r"card_?number|cvv|iban|bank_?account|so_?tai_?khoan|account_?number|dob|date_?of_?birth|ngay_?sinh|address|dia_?chi",
     re.IGNORECASE)
+# Label + separator for passwords written in a sentence; shared with audit.redact_text.
+PASSWORD_LABEL = (r"(?<!\w)(?:mật\s*khẩu|mat\s*khau|password|passwd|pwd|pass|mk)(?!\w)"
+                  r"(?:\s+(?:là|la|is)(?!\w)\s*[=:]?\s*|\s*[=:]\s*)")
 R_VALUE = (
     re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+"),
     re.compile(r"(?<!\d)(?:\+?84|0)(?:[\s.-]?\d){9,10}(?!\d)"),
@@ -22,6 +26,10 @@ R_VALUE = (
     re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
     re.compile(r"[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@", re.IGNORECASE),
     re.compile(r"(?<!\d)\d{12}(?!\d)"),
+    # JSON Web Tokens: three base64url segments, header starting with '{"' -> eyJ.
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"),
+    # Passwords written in a sentence: "mật khẩu: x", "pass là x", "mk là: x", "password is x".
+    re.compile(PASSWORD_LABEL + r"\S+", re.IGNORECASE),
 )
 MAX_DEPTH = 8
 
@@ -36,7 +44,13 @@ def allowed_r_fields(conn):
     return frozenset(n for n in names if isinstance(n, str) and n)
 
 
+def _nfc(value):
+    # Vietnamese typed in combining form (NFD) must match the same patterns as NFC.
+    return unicodedata.normalize("NFC", value)
+
+
 def _clean_text(value):
+    value = _nfc(value)
     hits = 0
     for pattern in R_VALUE:
         value, n = pattern.subn(REDACTED, value)
@@ -45,6 +59,7 @@ def _clean_text(value):
 
 
 def _is_r_value(text):
+    text = _nfc(text)
     return any(pattern.search(text) for pattern in R_VALUE)
 
 

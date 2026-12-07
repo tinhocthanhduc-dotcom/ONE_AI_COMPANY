@@ -88,9 +88,18 @@ def register(conn, issue, *, registrar, dispatcher_agent, allowlist, ttl_hours=7
     if reason:
         return None, reason
     repo, data = normalize_repo(issue.repo), payload(issue)
-    ticket = conn.execute(text("""SELECT d.*, t.state AS task_state FROM dev_tickets d JOIN tasks t
-      ON t.organization_id=d.organization_id AND t.id=d.task_id
-      WHERE d.repo=:repo AND d.issue_number=:n FOR UPDATE OF d, t"""), {"repo": repo, "n": issue.number}).mappings().first()
+    # Lock order is tasks -> dev_tickets everywhere (claim, cancel, finish) to avoid deadlocks.
+    task_id = conn.scalar(text("SELECT task_id FROM dev_tickets WHERE repo=:repo AND issue_number=:n"),
+                          {"repo": repo, "n": issue.number})
+    ticket = None
+    if task_id is not None:
+        conn.execute(text("SELECT 1 FROM tasks WHERE id=:id FOR UPDATE"), {"id": task_id})
+        ticket = conn.execute(text("""SELECT d.*, t.state AS task_state FROM dev_tickets d JOIN tasks t
+          ON t.organization_id=d.organization_id AND t.id=d.task_id
+          WHERE d.repo=:repo AND d.issue_number=:n AND d.task_id=:task FOR UPDATE OF d"""),
+          {"repo": repo, "n": issue.number, "task": task_id}).mappings().first()
+        if ticket is None:
+            raise RuntimeError("dev ticket changed during registration")
     if ticket is not None:
         current = conn.execute(text("SELECT action_hash FROM approvals WHERE id=:id"), {"id": ticket["approval_id"]}).scalar()
         if current == approvals.action_hash(ACTION_TYPE, data) or ticket["task_state"] == "running":

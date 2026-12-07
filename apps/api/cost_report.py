@@ -8,6 +8,8 @@ TIMEZONE = "Asia/Ho_Chi_Minh"
 MAX_DAYS = 92
 MAX_ROWS = 500
 WARNING_PERCENT = 80
+MIN_DATE = date(2000, 1, 1)
+MAX_DATE = date(2100, 12, 31)
 
 # Fixed SQL fragments; the client only picks a key, never SQL text.
 GROUPS = {
@@ -45,6 +47,8 @@ def validate_range(start, end, group_by):
         raise ValueError("invalid group_by")
     if not isinstance(start, date) or not isinstance(end, date) or start > end:
         raise ValueError("invalid range")
+    if start < MIN_DATE or end > MAX_DATE:
+        raise ValueError("date out of range")
     if (end - start).days + 1 > MAX_DAYS:
         raise ValueError("range too long")
 
@@ -86,11 +90,22 @@ def build_report(conn, org, start, end, group_by="day"):
     # Defense in depth: the report must never write ledger, budget or audit rows.
     conn.execute(text("SET LOCAL transaction_read_only = on"))
     key, label, order = GROUPS[group_by]
-    params = {"start": start, "stop": end + timedelta(days=1)}
-    totals = dict(conn.execute(text(f"{_CALLS} SELECT {_METRICS} FROM calls c"), params).mappings().one())
-    rows = [dict(r) for r in conn.execute(text(f"""{_CALLS}
-      SELECT {key} AS key,{label} AS label,{_METRICS} FROM calls c
-      GROUP BY 1 ORDER BY {order} LIMIT :limit"""), {**params, "limit": MAX_ROWS + 1}).mappings()]
+    params = {"start": start, "stop": end + timedelta(days=1), "limit": MAX_ROWS + 1}
+    # One statement, one snapshot: totals are the sum of the same groups the rows come from.
+    result = conn.execute(text(f"""{_CALLS},
+      grouped AS (SELECT {key} AS key,{label} AS label,{_METRICS} FROM calls c GROUP BY 1),
+      ranked AS (SELECT *,row_number() OVER (ORDER BY {order}) AS n FROM grouped)
+      SELECT 0::bigint AS n,'total' AS part,NULL::text AS key,NULL::text AS label,
+        coalesce(sum(actual_minor),0)::bigint AS actual_minor,coalesce(sum(open_reserved_minor),0)::bigint AS open_reserved_minor,
+        coalesce(sum(calls),0)::bigint AS calls,coalesce(sum(tokens_in),0)::bigint AS tokens_in,
+        coalesce(sum(tokens_out),0)::bigint AS tokens_out,coalesce(sum(unknown_usage_calls),0)::bigint AS unknown_usage_calls
+      FROM grouped
+      UNION ALL
+      SELECT n,'row',key,label,actual_minor,open_reserved_minor,calls,tokens_in,tokens_out,unknown_usage_calls
+      FROM ranked WHERE n <= :limit
+      ORDER BY n"""), params).mappings().all()
+    totals = next({k: v for k, v in r.items() if k not in ("n", "part", "key", "label")} for r in result if r["part"] == "total")
+    rows = [{k: v for k, v in r.items() if k not in ("n", "part")} for r in result if r["part"] == "row"]
     return {
         "currency": "VND",
         "timezone": TIMEZONE,
