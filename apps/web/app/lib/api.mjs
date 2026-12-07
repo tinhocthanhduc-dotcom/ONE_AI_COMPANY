@@ -33,6 +33,39 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
   }
 }
 
+// POST targets the web may call; anything else is refused before a request is made.
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions)$`);
+
+export function allowedPost(path) {
+  return typeof path === "string" && POST_PATH.test(path);
+}
+
+export async function apiPost(path, token, body, { idempotencyKey, headers = {} } = {}, fetcher = fetch, base = apiUrl()) {
+  if (!allowedPost(path)) throw new Error("path not allowed");
+  if (!validToken(token)) return { status: 401, body: null };
+  try {
+    const response = await fetcher(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        authorization: `Bearer ${token}`,
+        accept: "application/json",
+        "content-type": "application/json",
+        ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    const parsed = response.ok ? await response.json() : null;
+    return { status: response.status, body: parsed };
+  } catch {
+    return { status: 502, body: null };
+  }
+}
+
 // Pull the session token out of the API's Set-Cookie headers.
 export function sessionFromSetCookie(headers) {
   for (const header of headers) {

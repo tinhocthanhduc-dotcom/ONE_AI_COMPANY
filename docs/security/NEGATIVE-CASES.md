@@ -197,3 +197,16 @@
 | NC-021-02 | `WEB_TRUSTED_PROXIES` có CIDR IPv4/IPv6, IP đơn, mục sai dạng | Peer trong CIDR/IP → dùng mục cuối X-Forwarded-For; ngoài danh sách hoặc mục sai dạng → dùng IP socket |
 | NC-021-03 | CSP | `script-src 'self' 'nonce-…' 'strict-dynamic'`, không `unsafe-inline`/`unsafe-eval` cho script; nonce mới mỗi request; script chèn không có nonce và `onerror` bị chặn (Playwright) |
 | NC-021-04 | Viewer/operator tạo task giao agent `finance`/`auditor` | 403, không tạo task; admin/owner → 201; operator vẫn giao được `research`/`ceo`; agent tạm dừng → 422 |
+
+## ONE-023 — Thao tác trên web
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-023-01 | Viewer/operator tạo agent | 403; admin → 201, có audit `agent.create`; viewer xem được danh sách |
+| NC-023-02 | role_key lạ/hoa, thiếu, thêm trường `status`/`organization_id` | 422 |
+| NC-023-03 | Xem/đổi trạng thái agent tổ chức khác | Không thấy; 404; trạng thái không đổi |
+| NC-023-04 | Operator đổi trạng thái agent; trạng thái lạ; đổi lặp | 403; 422; đổi lặp không ghi audit thêm |
+| NC-023-05 | `one_app` UPDATE `role_key` | permission denied (chỉ cột `status`) |
+| NC-023-06 | Web POST tới đường dẫn API ngoài danh sách; header của caller cố thay token; token sai dạng; API lỗi | Từ chối trước khi gọi; token luôn là của phiên; 401 không gọi; 502 |
+| NC-023-07 | Form thiếu/sai: câu hỏi rỗng/quá dài, ngày sai/đảo, số tiền 0/âm/thập phân/quá lớn, vai trò lạ | null → `?error=input`, không gọi API; tháng ngân sách theo giờ VN |
+| NC-023-08 | Mọi route `/actions/*` | Dùng `formAction`, chỉ POST, không `request.url`/`NextResponse.redirect`/`fetch` trực tiếp |
+| NC-023-09 | POST cross-origin / thiếu Origin; không có phiên; API 401 | 403; 303 `/login` không chạy handler; 303 `/login` |

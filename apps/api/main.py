@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, date
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import audit
@@ -319,6 +319,60 @@ def create_unit(data: Unit, request: Request):
         audit.record(c, org, "business_unit.create", actor_id=request.state.session["user_id"],
                      target_type="business_unit", target_id=unit, request=request)
     return {"id": str(unit), "name": data.name, "status": "active"}
+
+
+AGENT_ROLES = ("research", "ceo", "finance", "auditor")
+
+
+class AgentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role_key: Literal[AGENT_ROLES]
+
+
+class AgentStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["active", "suspended"]
+
+
+def agent_view(row):
+    return {"id": str(row["id"]), "role_key": row["role_key"], "status": row["status"],
+            "business_unit_id": str(row["business_unit_id"]) if row["business_unit_id"] else None,
+            "created_at": row["created_at"].isoformat()}
+
+
+@app.get("/org/agents")
+@access("viewer")
+def list_agents(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return [agent_view(r) for r in c.execute(text("SELECT * FROM agents ORDER BY created_at,id LIMIT 200")).mappings()]
+
+
+@app.post("/org/agents", status_code=201)
+@access("admin")
+def create_agent(data: AgentCreate, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("INSERT INTO agents(id,organization_id,role_key,status) VALUES (:id,:org,:role,'active') RETURNING *"),
+                        {"id": uuid4(), "org": s["organization_id"], "role": data.role_key}).mappings().one()
+        audit.record(c, s["organization_id"], "agent.create", actor_id=s["user_id"], target_type="agent",
+                     target_id=row["id"], request=request, metadata={"role_key": data.role_key})
+    return agent_view(row)
+
+
+@app.post("/org/agents/{agent_id}/status")
+@access("admin")
+def set_agent_status(agent_id: UUID, data: AgentStatus, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("SELECT * FROM agents WHERE id=:id FOR UPDATE"), {"id": agent_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        if row["status"] != data.status:
+            row = c.execute(text("UPDATE agents SET status=:status WHERE id=:id RETURNING *"),
+                            {"status": data.status, "id": agent_id}).mappings().one()
+            audit.record(c, s["organization_id"], "agent.status", actor_id=s["user_id"], target_type="agent",
+                         target_id=agent_id, request=request, metadata={"status": data.status})
+    return agent_view(row)
 
 
 @app.patch("/org/memberships/{membership_id}")

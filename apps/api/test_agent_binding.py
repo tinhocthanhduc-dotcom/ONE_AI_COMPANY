@@ -46,7 +46,8 @@ def test_agent_snapshot_and_db_guards(agents):
     with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(ctx['a'])) as c:
         c.execute(text('UPDATE task_runs SET agent_id=NULL WHERE id=:id'), {'id': run['id']})
     with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(ctx['a'])) as c:
-        c.execute(text('UPDATE agents SET status=\'suspended\' WHERE id=:id'), {'id': ctx['agent']})
+        # ONE-023: status may change (admin API); role_key and tenant may not.
+        c.execute(text('UPDATE agents SET role_key=\'finance\' WHERE id=:id'), {'id': ctx['agent']})
 
 
 def test_suspended_agent_cannot_be_claimed(agents):
