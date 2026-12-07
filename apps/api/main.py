@@ -12,7 +12,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import audit
-from approvals import OUTBOUND_CHANNELS, create_approval, current_policy, is_valid
+from approvals import (
+    OUTBOUND_CHANNELS,
+    create_approval,
+    current_policy,
+    is_valid,
+    json_size_ok,
+)
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Header, HTTPException, Request, Response
@@ -504,13 +510,6 @@ class ApprovalCheck(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action_type: str = Field(min_length=1, max_length=100)
     action_payload: dict[str, Any]
-
-
-def json_size_ok(value, limit=32768):
-    try:
-        return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode()) <= limit
-    except (TypeError, ValueError):
-        return False
 
 
 @app.post("/org/policy-versions", status_code=201)
