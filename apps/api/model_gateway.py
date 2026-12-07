@@ -216,6 +216,12 @@ class ModelGateway:
         self.engine, self.context = engine, context
 
     def model(self, step, adapter, *, estimate_minor=2000, timeout=0.5):
+        """Use each step once per task-run attempt.
+
+        A request from a new model for a previously used step is rejected with
+        "call already reserved" before calling the provider. Retries within one model use
+        separate call IDs.
+        """
         return GuardedModel(adapter, self.engine, self.context, step,
                             estimate_minor=estimate_minor, timeout=timeout)
 
