@@ -133,3 +133,10 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 - Mỗi tổ chức chỉ một dev run tại một thời điểm (advisory lock theo tổ chức). Worker thường không bao giờ claim task của dev ticket.
 - `explain(conn, repo, number, source, allowlist)` trả lý do ticket chưa chạy được (`None` = đủ điều kiện).
 - Downgrade `009_dev_tickets` từ chối khi bảng còn dữ liệu.
+
+## Dev dispatcher chạy thử (ONE-008 PR 2)
+- `apps/api/dev_runner.py`: runner giả chạy trong process riêng. Môi trường chỉ gồm `PATH`, `LANG`, `LC_ALL`, `TZ`, `HOME`/`TMPDIR` trỏ vào thư mục tạm riêng, không token, không `DATABASE_URL`. Session riêng; timeout hoặc cancel thì kill cả process group. Output phải là JSON `dry_run: true`, tối đa 64 KiB.
+- Kết quả: thành công → task `review` (người xem kế hoạch); lỗi/timeout → `failed` rồi tự xếp lại `ready` (approval kiểm lại lúc claim); lần thứ 3 vẫn lỗi (tức đã sửa lại 2 lần) → `blocked`.
+- Hủy: `dev_dispatch.request_cancel(conn, repo, số issue, user_id)`, chỉ owner/admin đang hoạt động (DB kiểm tra lại). Hủy là vĩnh viễn: runner bị kill, run `cancelled`, task `blocked`, không claim lại.
+- `apps/api/dev_github.py`: đọc issue qua GitHub REST, **chỉ GET**, token đọc từ `DEV_DISPATCH_GITHUB_TOKEN` (fine-grained, chỉ quyền đọc Issues), không ghi log, không đưa vào runner.
+- Mặc định tắt. Bật thử: `DEV_DISPATCH_DRY_RUN=1 DEV_DISPATCH_REPOS=owner/repo python dev_runner.py` (trong `apps/api`). Không có đường merge, push hay ghi GitHub.

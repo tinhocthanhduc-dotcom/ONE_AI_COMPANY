@@ -165,7 +165,7 @@ def claim_ticket(conn, source, worker_id, *, allowlist, lease_seconds=300, run_t
         return None
     tickets = conn.execute(text("""SELECT d.*, t.agent_id, t.id AS tid FROM dev_tickets d JOIN tasks t
       ON t.organization_id=d.organization_id AND t.id=d.task_id
-      WHERE t.state='ready' AND t.agent_id IS NOT NULL AND t.max_retries <= 2
+      WHERE t.state='ready' AND t.agent_id IS NOT NULL AND t.max_retries <= 2 AND d.cancel_requested_at IS NULL
         AND EXISTS(SELECT 1 FROM agents a WHERE a.organization_id=t.organization_id AND a.id=t.agent_id AND a.status='active')
         AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
       ORDER BY t.priority DESC, t.created_at, t.id FOR UPDATE OF t SKIP LOCKED""")).mappings().all()
@@ -193,3 +193,78 @@ def explain(conn, repo, number, source, allowlist):
     if ticket is None:
         return "not_registered"
     return eligibility(conn, ticket, source.get(repo, number), allowlist)
+
+
+def request_cancel(conn, repo, number, user_id):
+    """Owner/admin asks to stop a ticket. Final: the ticket is never claimed again. The DB re-checks the role."""
+    org = _tenant(conn)
+    ticket = conn.execute(text("""UPDATE dev_tickets SET cancel_requested_at=now(), cancel_requested_by=:user
+      WHERE repo=:repo AND issue_number=:n AND cancel_requested_at IS NULL RETURNING *"""),
+      {"user": user_id, "repo": normalize_repo(repo), "n": number}).mappings().first()
+    if ticket is None:
+        return False
+    audit.record(conn, org, "dev.cancel_requested", actor_id=user_id, target_type="task", target_id=ticket["task_id"],
+                 metadata={"repo": ticket["repo"], "issue_number": ticket["issue_number"]})
+    return True
+
+
+def cancel_requested(conn, run_id):
+    return bool(conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM dev_tickets d JOIN task_runs r
+      ON r.organization_id=d.organization_id AND r.task_id=d.task_id
+      WHERE r.id=:run AND d.cancel_requested_at IS NOT NULL)"""), {"run": run_id}))
+
+
+OUTCOMES = {"done", "failed", "timeout", "cancelled"}
+
+
+def finish_ticket(conn, run_id, worker_id, outcome):
+    """Close a dev run while its lease is valid.
+
+    done -> task review (a person reviews the dry-run plan); failed/timeout -> task failed while revisions
+    remain, else blocked; cancelled -> task blocked, run cancelled. Returns the task state or None.
+    """
+    if outcome not in OUTCOMES:
+        raise ValueError("invalid outcome")
+    org = _tenant(conn)
+    row = conn.execute(text("""SELECT r.task_id, r.attempt, t.max_retries, t.state FROM task_runs r
+      JOIN tasks t ON t.organization_id=r.organization_id AND t.id=r.task_id
+      JOIN dev_tickets d ON d.organization_id=t.organization_id AND d.task_id=t.id
+      WHERE r.id=:run FOR UPDATE OF t"""), {"run": run_id}).mappings().first()
+    if row is None or row["state"] != "running":
+        return None
+    valid = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM task_runs WHERE id=:id AND worker_id=:worker AND status='running'
+      AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp())"""), {"id": run_id, "worker": worker_id})
+    if not valid:
+        return None
+    exhausted = row["attempt"] >= row["max_retries"] + 1
+    if outcome == "done":
+        task_state, run_status, error = "review", "done", None
+    elif outcome == "cancelled":
+        task_state, run_status, error = "blocked", "cancelled", "cancelled"
+    else:
+        task_state, run_status, error = ("blocked" if exhausted else "failed"), "failed", outcome
+    conn.execute(text("UPDATE tasks SET state=:s,version=version+1,updated_at=clock_timestamp() WHERE id=:id"),
+                 {"s": task_state, "id": row["task_id"]})
+    conn.execute(text("UPDATE task_runs SET status=:s,finished_at=clock_timestamp(),error_code=:e WHERE id=:id"),
+                 {"s": run_status, "e": error, "id": run_id})
+    action = {"done": "dev.completed", "cancelled": "dev.cancelled"}.get(outcome, "dev.failed")
+    audit.record(conn, org, action, actor_type="system", target_type="task", target_id=row["task_id"],
+                 metadata={"run_id": str(run_id), "attempt": row["attempt"], "to": task_state, "reason": outcome})
+    if task_state == "blocked" and outcome != "cancelled":
+        audit.record(conn, org, "dev.revision_limit", actor_type="system", target_type="task", target_id=row["task_id"],
+                     metadata={"run_id": str(run_id), "attempts": row["attempt"]})
+    return task_state
+
+
+def requeue_failed(conn):
+    """Return failed dev tickets with revisions left to ready. Approval is re-checked at claim."""
+    org = _tenant(conn)
+    tasks = conn.execute(text("""SELECT t.id FROM tasks t JOIN dev_tickets d ON d.organization_id=t.organization_id AND d.task_id=t.id
+      WHERE t.state='failed' AND d.cancel_requested_at IS NULL AND t.max_retries <= 2
+        AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
+      ORDER BY t.id FOR UPDATE OF t SKIP LOCKED""")).scalars().all()
+    for task_id in tasks:
+        conn.execute(text("UPDATE tasks SET state='ready',version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"id": task_id})
+        audit.record(conn, org, "dev.requeued", actor_type="system", target_type="task", target_id=task_id,
+                     metadata={"from": "failed", "to": "ready"})
+    return len(tasks)
