@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import audit
+import dev_dispatch
 from approvals import (
     OUTBOUND_CHANNELS,
     create_approval,
@@ -450,6 +451,8 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
         row = c.execute(text("SELECT * FROM tasks WHERE id=:id FOR UPDATE"), {"id": task_id}).mappings().first()
         if row is None:
             raise HTTPException(404, "Not found")
+        if dev_dispatch.is_dev_task(c, task_id):
+            raise HTTPException(409, "Dev tickets are managed by the dispatcher")
         old = row["state"]
         if old == "running":
             active = c.execute(text("""SELECT worker_kind,lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp() AS valid
@@ -483,6 +486,8 @@ def transition_task(task_id: UUID, data: TaskTransition, request: Request):
 def claim_task(task_id: UUID, request: Request):
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        if dev_dispatch.is_dev_task(c, task_id):
+            raise HTTPException(409, "Dev tickets are managed by the dispatcher")
         row = c.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=now() WHERE id=:id AND state='ready' AND (assignee_type='user' OR (agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM agents WHERE id=tasks.agent_id AND status='active'))) AND (SELECT coalesce(max(attempt),0) FROM task_runs WHERE task_id=tasks.id)<max_retries+1 RETURNING *"), {"id": task_id}).mappings().first()
         if row is None:
             if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": task_id}):
@@ -595,6 +600,8 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
             raise HTTPException(404, "Not found")
         if row["requested_by"] == s["user_id"]:
             raise HTTPException(403, "Cannot decide own request")
+        if row["action_type"] == dev_dispatch.ACTION_TYPE and s["role"] != "owner":
+            raise HTTPException(403, "Only an owner may decide dev.dispatch")
         if row["status"] != "pending":
             raise HTTPException(409, "Already decided")
         policy = current_policy(c)

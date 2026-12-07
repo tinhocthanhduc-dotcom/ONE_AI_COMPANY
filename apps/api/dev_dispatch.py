@@ -127,6 +127,10 @@ def register(conn, issue, *, registrar, dispatcher_agent, allowlist, ttl_hours=7
     return dict(ticket), None
 
 
+def is_dev_task(conn, task_id):
+    return bool(conn.scalar(text("SELECT EXISTS(SELECT 1 FROM dev_tickets WHERE task_id=:t)"), {"t": task_id}))
+
+
 def eligibility(conn, ticket, issue, allowlist):
     """Return None when the ticket may run now, otherwise the first failing reason. Fail closed."""
     reason = _tracker_reason(issue, allowlist)
@@ -141,6 +145,9 @@ def eligibility(conn, ticket, issue, allowlist):
     if approval is None or approval["task_id"] != ticket["task_id"]:
         return "approval_missing"
     if not approvals.is_valid(conn, approval, ACTION_TYPE, data):
+        return "approval_invalid"
+    # is_valid compares with transaction start time; tracker reads can take a while.
+    if not conn.scalar(text("SELECT :expires > clock_timestamp()"), {"expires": approval["expires_at"]}):
         return "approval_invalid"
     owner = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM memberships WHERE user_id=:user AND role='owner'
       AND status='active' AND deleted_at IS NULL)"""), {"user": approval["decided_by"]})
@@ -178,6 +185,7 @@ def claim_ticket(conn, source, worker_id, *, allowlist, lease_seconds=300, run_t
             continue
         if eligibility(conn, ticket, issue, allowlist) is not None:
             continue
+        conn.execute(text("SELECT set_config('one.dev_dispatch_claim', :task, true)"), {"task": str(ticket["task_id"])})
         run = worker.start_run(conn, org, {"id": ticket["task_id"], "agent_id": ticket["agent_id"]},
                                worker_id, lease_seconds, run_timeout)
         audit.record(conn, org, "dev.claimed", actor_type="system", target_type="task", target_id=ticket["task_id"],

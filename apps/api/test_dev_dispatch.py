@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import context as auth_context
+from test_auth import sign_in
 
 context = auth_context
 REPO = "Acme/Scratch"
@@ -107,9 +108,84 @@ def test_nc_008_02_label_without_owner_approval(dctx):
     ticket, _ = register(ctx, issue())
     assert explain(ctx) == "approval_invalid"  # pending
     assert claim(ctx) is None
+    # Non-owners cannot decide dev.dispatch at all, even as admin (checked at decision time).
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE organization_id=:a AND user_id=:v"), {"a": ctx["a"], "v": ctx["viewer"]})
+    with pytest.raises(DBAPIError):
+        decide(ctx, ticket["approval_id"], user=ctx["viewer"])
+    client = sign_in(ctx, "viewer")
+    response = client.post(f"/org/approvals/{ticket['approval_id']}/decide", json={"decision": "approved"})
+    assert response.status_code == 403
+    # Promoting the admin afterwards does not legitimise anything: the approval is still pending.
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='owner' WHERE organization_id=:a AND user_id=:v"), {"a": ctx["a"], "v": ctx["viewer"]})
+    assert explain(ctx) == "approval_invalid"
+    assert claim(ctx) is None
+
+
+def test_owner_demoted_after_approval_cannot_dispatch(dctx):
+    ctx = dctx
+    ticket, _ = register(ctx, issue())
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='owner' WHERE organization_id=:a AND user_id=:v"), {"a": ctx["a"], "v": ctx["viewer"]})
     decide(ctx, ticket["approval_id"], user=ctx["viewer"])
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE organization_id=:a AND user_id=:v"), {"a": ctx["a"], "v": ctx["viewer"]})
     assert explain(ctx) == "approver_not_owner"
     assert claim(ctx) is None
+
+
+def test_ordinary_task_api_cannot_claim_or_move_dev_ticket(dctx):
+    ctx = dctx
+    ticket, _ = register(ctx, issue())  # approval still pending
+    client = sign_in(ctx)
+    assert client.post(f"/org/tasks/{ticket['task_id']}/claim").status_code == 409
+    for target in ("running", "cancelled"):
+        response = client.post(f"/org/tasks/{ticket['task_id']}/transition", json={"to": target, "expected_version": 1})
+        assert response.status_code == 409
+    decide(ctx, ticket["approval_id"])
+    assert client.post(f"/org/tasks/{ticket['task_id']}/claim").status_code == 409
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT state FROM tasks WHERE id=:t"), {"t": ticket["task_id"]}) == "ready"
+        assert c.scalar(text("SELECT count(*) FROM task_runs WHERE task_id=:t"), {"t": ticket["task_id"]}) == 0
+
+
+def test_db_rejects_dev_run_outside_dispatcher_claim(dctx):
+    ctx = dctx
+    ticket = approved_ticket(ctx)
+
+    def bypass(c):
+        task = c.execute(text("SELECT * FROM tasks WHERE id=:t FOR UPDATE"), {"t": ticket["task_id"]}).mappings().one()
+        return worker.start_run(c, ctx["a"], task, uuid4(), 60, 120)
+
+    with pytest.raises(DBAPIError):
+        tx(ctx, bypass)
+
+    def other_task_marker(c):
+        c.execute(text("SELECT set_config('one.dev_dispatch_claim', :t, true)"), {"t": str(uuid4())})
+        return bypass(c)
+
+    with pytest.raises(DBAPIError):
+        tx(ctx, other_task_marker)
+
+
+def test_approval_expiring_during_tracker_read_is_rejected(dctx):
+    import time
+
+    ctx = dctx
+    ticket = approved_ticket(ctx)
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE approvals SET created_at=now()-interval '1 hour', expires_at=clock_timestamp()+interval '400 milliseconds' WHERE id=:id"),
+                  {"id": ticket["approval_id"]})
+
+    class Slow:
+        def get(self, repo, number):
+            time.sleep(0.8)
+            return ctx["source"].get(repo, number)
+
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as conn:
+        assert dev_dispatch.claim_ticket(conn, Slow(), uuid4(), allowlist=ALLOW) is None
 
 
 def test_nc_008_02_rejected_or_expired_approval(dctx):
