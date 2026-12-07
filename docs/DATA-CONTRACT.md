@@ -182,3 +182,13 @@ Output `FinanceReport` (summary ≤ 2000, 1–20 observations `{metric, comment 
 
 `GET /org/tasks/{task_id}/reports`: báo cáo `finance` chỉ trả cho admin/owner (cùng đối tượng với `GET /org/cost-report`); viewer/operator không thấy chúng, các loại báo cáo khác giữ nguyên. Hạn chế: model vẫn có thể viết số bằng chữ ("mười triệu"); giá trị đáng tin là `value`/`facts`.
 
+## 19. Agent Auditor ONE-018 — ngoại lệ E2
+
+Migration `014_audit_reports` cho phép `agent_reports.kind = 'audit'`; downgrade từ chối nếu đã có báo cáo audit. Worker: `role_key = 'auditor'` → `auditor_agent.run_audit`. Input như agent Finance (mục 18: `from`, `to`, `question` tùy chọn; sai → thất bại trước khi gọi model).
+
+Facts do code tính trong transaction read-only của tổ chức đang chạy run: số sự kiện `audit_events` theo `action` trong kỳ (chỉ **đếm**, không đọc `metadata`; tối đa 60 action, action không đúng dạng `a.b_c` dồn vào `audit.other`), `approvals.<status>` tạo trong kỳ, `approvals.pending_expired` (hiện tại), `outbound.<status>` (hiện tại), `budget.consistency_issues`. Cờ do quy tắc cố định trong code (`FLAG_RULES`): ngân sách lệch, outbound cần đối soát / thất bại, vượt ngân sách, usage không đo được, approval pending đã hết hạn, đăng nhập lỗi ≥ 10 lần trong kỳ, model gọi tool bị chặn.
+
+Output `AuditReport` (summary ≤ 2000; 1–20 findings `{severity info|low|medium|high, title ≤ 200, evidence 1–5 metric key, detail ≤ 500}`; recommendations ≤ 10; overall `ok|attention|action_required`; cấm trường lạ; văn bản cấm chữ số). Kiểm thêm: mọi evidence phải là key có trong facts; **mỗi cờ bật phải được ít nhất một finding mức medium/high dẫn chứng đúng metric của cờ**; có cờ thì overall không được `ok`. Bản lưu: period, facts, flags, findings với `value` lấy từ facts, văn bản đã che giá trị R. Không approval, task hay outbound. Audit `agent.report_created` (kind, period, số finding, tên cờ, overall, số giá trị bị che, chi phí).
+
+`GET /org/tasks/{task_id}/reports`: báo cáo `audit` (như `finance`) chỉ trả cho admin/owner (cùng đối tượng với `GET /org/audit-events`).
+

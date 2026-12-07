@@ -8,6 +8,7 @@ import time
 from uuid import UUID, uuid4
 
 import audit
+import auditor_agent
 import ceo_agent
 import finance_agent
 import model_input
@@ -231,6 +232,12 @@ def model_fake_handler(engine, run):
     if role == ceo_agent.ROLE_KEY:
         try:
             ceo_agent.run_ceo(engine, context, clean)
+        except UsageUnknown:
+            pass  # Gateway already blocked the task and preserved the reservation.
+        return
+    if role == auditor_agent.ROLE_KEY:
+        try:
+            auditor_agent.run_audit(engine, context, clean)
         except UsageUnknown:
             pass  # Gateway already blocked the task and preserved the reservation.
         return
