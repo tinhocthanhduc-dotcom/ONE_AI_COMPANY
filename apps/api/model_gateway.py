@@ -63,9 +63,11 @@ class ProviderUsageModel(Model):
 
 class FakeProviderModel(ProviderUsageModel):
     """No network: a synthetic response and explicit synthetic token counts."""
-    def __init__(self, *, response='{"result":"ok"}', tokens_in=10, tokens_out=10, delay=0):
+    def __init__(self, *, response='{"result":"ok"}', tokens_in=10, tokens_out=10, delay=0, tool_name="send_email"):
         super().__init__()
         self.response = response
+        self.tool_name = tool_name
+        self.prompts = []  # synthetic adapter only: lets tests assert what would reach a provider
         self.tokens_in = tokens_in
         self.tokens_out = tokens_out
         self.delay = delay
@@ -81,12 +83,13 @@ class FakeProviderModel(ProviderUsageModel):
 
     async def request(self, messages, model_settings, model_request_parameters):
         self.calls += 1
+        self.prompts.append(_prompt_text(messages))
         if self.delay:
             await asyncio.sleep(self.delay)
         response = self.response[min(self.calls - 1, len(self.response) - 1)] if isinstance(self.response, list) else self.response
         tools = model_request_parameters.output_tools if model_request_parameters else []
         if isinstance(response, dict):
-            part = ToolCallPart("send_email", response, tool_call_id="fake-email")
+            part = ToolCallPart(self.tool_name, response, tool_call_id="fake-tool")
         else:
             part = ToolCallPart(tools[0].name, response) if tools else TextPart(response)
         return ModelResponse(parts=[part], model_name=self.model_name,
@@ -94,7 +97,29 @@ class FakeProviderModel(ProviderUsageModel):
                                                 output_tokens=self.tokens_out or 0))
 
 
+def _prompt_text(messages):
+    parts = []
+    for message in messages or []:
+        for part in getattr(message, "parts", []):
+            content = getattr(part, "content", None)
+            if isinstance(content, str):
+                parts.append(content)
+    return "\n".join(parts)
+
+
 REVIEWED_USAGE_ADAPTERS = frozenset({FakeProviderModel})
+TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+class ToolDenied(RuntimeError):
+    """The model asked for a tool that was not offered for this request."""
+
+
+def _offered_tools(parameters):
+    if parameters is None:
+        return frozenset()
+    tools = list(getattr(parameters, "function_tools", []) or []) + list(getattr(parameters, "output_tools", []) or [])
+    return frozenset(tool.name for tool in tools)
 
 
 def check_usage_adapter(model):
@@ -178,6 +203,16 @@ class GuardedModel(WrapperModel):
                 # never hide the original error or release a reservation here.
                 logger.error("unable to mark model call usage unknown")
             raise
+        # Tool allowlist is enforced outside the model: only tools offered in this request may be called.
+        offered = _offered_tools(model_request_parameters)
+        denied = [p.tool_name for p in response.parts if isinstance(p, ToolCallPart) and p.tool_name not in offered]
+        if denied:
+            names = [name if TOOL_NAME.match(name) else "invalid" for name in denied][:5]
+            with tenant_transaction(self.engine, context.tenant) as conn:
+                audit.record(conn, context.tenant.organization_id, "model.tool_denied", actor_type="system",
+                             target_type="task_run", target_id=context.run_id,
+                             metadata={"call_id": str(call_id), "tools": names})
+            raise ToolDenied("model requested a tool outside the allowlist")
         with tenant_transaction(self.engine, context.tenant) as conn:
             _active_run(conn, context)
         return response

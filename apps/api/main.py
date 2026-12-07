@@ -718,5 +718,21 @@ def clear_budget_overrun(budget_id: UUID, data: OverrunClear, request: Request):
     return dict(row)
 
 
+@app.middleware("http")
+async def contain_errors(request: Request, call_next):
+    """Outermost app middleware: unexpected errors never reach the client or server logs with their message.
+
+    Exception text from DB drivers or providers can contain DSNs, passwords or tokens, so only
+    the exception type and request id are logged, and the client gets a generic 500.
+    """
+    try:
+        return await call_next(request)
+    except Exception as exc:  # noqa: BLE001
+        request_id = getattr(request.state, "request_id", None) or str(uuid4())
+        logger.error("unhandled_error type=%s request_id=%s", type(exc).__name__, request_id)
+        return JSONResponse({"detail": "Internal error", "request_id": request_id}, status_code=500,
+                            headers={"X-Request-ID": request_id})
+
+
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

@@ -1,0 +1,78 @@
+"""Build the data sent to a model from task input, dropping restricted (R) fields.
+
+DATA-CONTRACT: level R (PII, secrets, tokens) is never sent to a model unless the current
+policy explicitly allows that field name. Detection is by key name and by value pattern;
+it is a guard against accidental disclosure, not a classifier for adversarial input.
+"""
+import re
+
+from approvals import current_policy
+from sqlalchemy import text
+
+REDACTED = "[REDACTED]"
+R_KEY = re.compile(
+    r"e-?mail|phone|mobile|tel(?:ephone)?\b|sdt|so_?dien_?thoai|pass(?:word|wd)?\b|secret|token|api[_-]?key|"
+    r"credential|cookie|session|authorization|cccd|cmnd|can_?cuoc|passport|ho_?chieu|id_?card|national_?id|"
+    r"card_?number|cvv|iban|bank_?account|so_?tai_?khoan|account_?number|dob|date_?of_?birth|ngay_?sinh|address|dia_?chi",
+    re.IGNORECASE)
+R_VALUE = (
+    re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+"),
+    re.compile(r"(?<!\d)(?:\+?84|0)(?:[\s.-]?\d){9,10}(?!\d)"),
+    re.compile(r"(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA)[A-Za-z0-9_\-]{6,}"),
+    re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
+    re.compile(r"[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@", re.IGNORECASE),
+    re.compile(r"(?<!\d)\d{12}(?!\d)"),
+)
+MAX_DEPTH = 8
+
+
+def allowed_r_fields(conn):
+    """Field names the current policy explicitly allows to reach a model (default: none)."""
+    policy = current_policy(conn)
+    if policy is None:
+        return frozenset()
+    document = conn.scalar(text("SELECT document FROM policy_versions WHERE id=:id"), {"id": policy["id"]})
+    names = (document or {}).get("model_allowed_r_fields", []) if isinstance(document, dict) else []
+    return frozenset(n for n in names if isinstance(n, str) and n)
+
+
+def _clean_text(value):
+    hits = 0
+    for pattern in R_VALUE:
+        value, n = pattern.subn(REDACTED, value)
+        hits += n
+    return value, hits
+
+
+def build_model_input(task_input, allowed=frozenset()):
+    """Return (clean copy, dropped field paths, redacted value count). Never mutates task_input."""
+    dropped, counter = [], [0]
+
+    def walk(value, path, depth):
+        if depth > MAX_DEPTH:
+            dropped.append(path or "$")
+            return None
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                key = str(key)
+                child = f"{path}.{key}" if path else key
+                if R_KEY.search(key) and key not in allowed:
+                    dropped.append(child)
+                    continue
+                if key in allowed:
+                    out[key] = item
+                    continue
+                cleaned = walk(item, child, depth + 1)
+                if cleaned is not None or item is None:
+                    out[key] = cleaned
+            return out
+        if isinstance(value, list):
+            return [walk(item, f"{path}[{i}]", depth + 1) for i, item in enumerate(value)]
+        if isinstance(value, str):
+            text, hits = _clean_text(value)
+            counter[0] += hits
+            return text
+        return value
+
+    return walk(task_input, "", 0), dropped, counter[0]

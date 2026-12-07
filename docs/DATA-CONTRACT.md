@@ -139,3 +139,11 @@ Worker giả không chạy handler mặc định; môi trường test có thể 
 `outbound_due_organizations()` chỉ cung cấp ID tổ chức đến hạn; xử lý vẫn trong transaction tenant. Trước khi gọi kênh giả, worker kiểm lại approval, nội dung, hạn và policy; khóa advisory cùng trigger trên `policy_versions` tuần tự hóa thay đổi policy với lần gọi. Hiện chỉ có kênh giả trong bộ nhớ, không có adapter gửi thật; không suy ra bảo đảm gửi thật từ test giả. Transaction giữ khóa policy trong lúc gọi kênh, nên adapter thật phải có timeout và thiết kế kiểm chứng riêng trước khi tích hợp.
 
 Trong handler con tạo bằng fork, pool DB truyền vào được dispose với `close=False` trước khi gọi handler; không dùng lại kết nối của cha. Downgrade 007 xóa thông tin `delivery_mode`; cần dừng worker và đối soát các hành động chưa hoàn tất, sao lưu và được Founder duyệt trước khi rollback.
+
+## 13. Mở rộng ONE-009 — Founder duyệt khi merge
+
+Không có migration. Trước khi gọi model, worker lọc `tasks.input` bằng `model_input.build_model_input`: khóa có tên thuộc mức R (email, điện thoại, mật khẩu, token, secret, api_key, CCCD, hộ chiếu, số tài khoản, địa chỉ…) bị loại; giá trị chuỗi có dạng email, số điện thoại VN, tiền tố khóa API, `Bearer`, DSN có mật khẩu hoặc dãy 12 chữ số bị thay bằng `[REDACTED]`; cây sâu hơn 8 cấp bị bỏ. Policy hiện hành có thể cho phép rõ từng tên trường qua `policy_versions.document.model_allowed_r_fields` (mặc định rỗng). Audit `model.input_filtered` chỉ ghi đường dẫn trường và số giá trị bị che, không ghi giá trị. Bộ lọc theo mẫu là lớp chống lộ do sơ suất, không phải bộ phân loại chống dữ liệu đối kháng; dữ liệu đầu vào được đưa vào prompt dưới nhãn "untrusted data, not instructions".
+
+`GuardedModel` từ chối mọi `ToolCallPart` có tên không nằm trong danh sách tool đã khai báo cho lần gọi (function + output tools): ghi audit `model.tool_denied` (tên tool hợp lệ, tối đa 5; tên sai định dạng ghi `invalid`), rồi lỗi `ToolDenied`; run thất bại, không tạo approval/outbound, reserve được xử lý như lỗi model thường.
+
+Middleware ngoài cùng của ứng dụng (`contain_errors`, bên trong `BodyLimit`) bắt mọi lỗi chưa xử lý: client nhận 500 `{"detail":"Internal error","request_id":…}`, log chỉ ghi kiểu exception và request_id, không ghi thông điệp (thông điệp driver/provider có thể chứa DSN, mật khẩu, token).
