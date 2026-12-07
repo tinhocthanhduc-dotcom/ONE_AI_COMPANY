@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { apiGet, isUuid, sessionFromSetCookie, validToken } from "./app/lib/api.mjs";
+import { clientIp, forwardIpHeader } from "./app/lib/clientip.mjs";
 import { sameOrigin } from "./app/lib/origin.mjs";
 import { formatVnd, reportView, safeHttpUrl } from "./app/lib/report.mjs";
 import { securityHeaders } from "./next.config.mjs";
@@ -111,4 +112,23 @@ test("NC-020-08 security headers are set", () => {
   assert.equal(headers["X-Frame-Options"], "DENY");
   assert.equal(headers["X-Content-Type-Options"], "nosniff");
   assert.equal(headers["Referrer-Policy"], "same-origin"); // keeps Origin on same-origin posts
+});
+
+test("NC-020-09 client address comes from the socket unless the peer is a trusted proxy", () => {
+  assert.equal(clientIp("203.0.113.5", "6.6.6.6", ""), "203.0.113.5"); // spoofed X-Forwarded-For ignored
+  assert.equal(clientIp("::ffff:203.0.113.5", undefined, ""), "203.0.113.5");
+  assert.equal(clientIp("10.0.0.2", "6.6.6.6, 203.0.113.9", "10.0.0.2"), "203.0.113.9"); // last hop from the proxy
+  assert.equal(clientIp("10.0.0.2", "garbage", "10.0.0.2"), "10.0.0.2");
+  assert.equal(clientIp("10.0.0.3", "203.0.113.9", "10.0.0.2"), "10.0.0.3");
+  assert.equal(clientIp("not-an-ip", "203.0.113.9", "not-an-ip"), null);
+  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "203.0.113.5" })), { "x-one-client-ip": "203.0.113.5" });
+  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "1.2.3.4, 5.6.7.8" })), {});
+  assert.deepEqual(forwardIpHeader(new Headers()), {});
+});
+
+test("NC-020-10 login/logout redirect with relative locations", () => {
+  for (const file of ["app/auth/login/route.js", "app/auth/logout/route.js"]) {
+    const source = readFileSync(file, "utf8");
+    assert.equal(/request\.url|NextResponse\.redirect/.test(source), false, file);
+  }
 });

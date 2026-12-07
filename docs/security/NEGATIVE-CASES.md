@@ -187,4 +187,6 @@
 | NC-020-06 | Gọi API ngoài danh sách đường dẫn, không có/sai token, API lỗi | Từ chối trước khi gọi / 401 không gọi / 502 |
 | NC-020-07 | Id task không phải UUID; cookie phiên sai dạng | 404, không gọi API / không gửi token |
 | NC-020-08 | Header bảo mật | CSP (`frame-ancestors 'none'`, `object-src 'none'`, `form-action 'self'`), X-Frame-Options DENY, nosniff, Referrer-Policy same-origin |
+| NC-020-09 | Một IP spam đăng nhập sai qua web (vượt giới hạn) | IP đó bị 429; người dùng ở IP khác vẫn đăng nhập được; audit ghi hash IP thật (web: `clientIp` bỏ header giả, chỉ tin XFF từ `WEB_TRUSTED_PROXIES`) |
+| NC-020-10 | Client gửi `x-one-client-ip` giả thẳng tới API (peer không trong `ONE_TRUSTED_PROXIES`); route web dựng redirect | API bỏ qua header, vẫn 429 theo IP peer; route không dùng `request.url`/`NextResponse.redirect`, Location tương đối |
 

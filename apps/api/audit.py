@@ -7,6 +7,7 @@ import re
 import unicodedata
 from uuid import uuid4
 
+from client_ip import client_ip
 from sqlalchemy import text
 
 SENSITIVE_KEY = re.compile(r"pass|secret|token|authorization|cookie|api[_-]?key|credential|email|session", re.IGNORECASE)
@@ -67,7 +68,7 @@ def record(conn, organization_id, action, *, actor_type="user", actor_id=None,
     if len(body.encode()) > MAX_METADATA:
         body = json.dumps({"truncated": True})
     request_id = getattr(getattr(request, "state", None), "request_id", None) if request else None
-    client = request.client.host if request is not None and request.client else None
+    client = client_ip(request) if request is not None else None
     conn.execute(text("""INSERT INTO audit_events(id,organization_id,actor_type,actor_id,action,target_type,target_id,request_id,ip_hash,metadata)
         VALUES (:id,:org,:actor_type,:actor_id,:action,:target_type,:target_id,:request_id,:ip_hash,CAST(:metadata AS jsonb))"""),
         {"id": uuid4(), "org": organization_id, "actor_type": actor_type, "actor_id": actor_id,
