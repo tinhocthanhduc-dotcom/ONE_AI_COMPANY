@@ -1,0 +1,50 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { isUuid } from "../../lib/api.mjs";
+import { reportView, text } from "../../lib/report.mjs";
+import { load } from "../../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+function Report({ view }) {
+  return (
+    <article>
+      <h2>{view.kind}: {view.title}</h2>
+      <p><small>{view.badge} · chi phí: {view.cost} · {view.createdAt}</small></p>
+      <p>{view.summary}</p>
+      <ul>{view.items.map((item, i) => <li key={i}><strong>{item.label}</strong> — {item.detail}</li>)}</ul>
+      {view.sources.length ? (
+        <>
+          <h3>Nguồn</h3>
+          <ol>
+            {view.sources.map((s, i) => (
+              <li key={i}>
+                [{s.id}] {s.title} — {s.href ? <a href={s.href} rel="noopener noreferrer nofollow" target="_blank">{s.url}</a> : <span>{s.url} (link không hợp lệ)</span>}
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+      {view.notes.length ? <ul>{view.notes.map((n, i) => <li key={i}>{n}</li>)}</ul> : null}
+    </article>
+  );
+}
+
+export default async function TaskReports({ params }) {
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const task = await load(`/org/tasks/${id}`);
+  if (task.status === 404) notFound();
+  const reports = await load(`/org/tasks/${id}/reports`);
+  const rows = reports.status === 200 && Array.isArray(reports.body) ? reports.body : [];
+  return (
+    <main>
+      <p><Link href="/tasks">← Danh sách task</Link></p>
+      <h1>{text(task.body?.title)}</h1>
+      <p>Trạng thái: {text(task.body?.state)}</p>
+      {reports.status !== 200 ? <p role="alert">Không tải được báo cáo (mã {reports.status}).</p> : null}
+      {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
+      {rows.map((row) => { const view = reportView(row); return <Report key={view.id} view={view} />; })}
+    </main>
+  );
+}

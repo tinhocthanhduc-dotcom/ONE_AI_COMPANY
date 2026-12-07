@@ -192,3 +192,11 @@ Output `AuditReport` (summary ≤ 2000; 1–20 findings `{severity info|low|medi
 
 `GET /org/tasks/{task_id}/reports`: báo cáo `audit` (như `finance`) chỉ trả cho admin/owner (cùng đối tượng với `GET /org/audit-events`). Từ ONE-019: với viewer/operator, `actual_minor` của mọi báo cáo trả `null` (chi phí chỉ admin/owner xem). Số sự kiện của các action đứng sau cờ (`FLAG_RULES`) được đếm bằng truy vấn riêng, không bị giới hạn 60 action cắt mất.
 
+## 20. Giao diện web xem báo cáo ONE-020 — ngoại lệ E2
+
+`apps/web` (Next.js): `/login`, `/tasks`, `/tasks/[id]`. Route handler `POST /auth/login` gọi API `/auth/login` phía server, lấy token `one_session` từ `Set-Cookie` của API và đặt lại cookie cùng tên cho web (httpOnly, Secure, SameSite=Lax, 12 giờ); `POST /auth/logout` gọi API `/auth/logout` rồi xóa cookie. Cả hai kiểm Origin trùng host (chống CSRF). Trang gọi API phía server bằng `Authorization: Bearer`, chỉ các đường dẫn `/me`, `/org/...` (danh sách cố định theo dạng), không theo redirect, timeout 5 giây; token không bao giờ tới JavaScript phía trình duyệt. Quyền xem do API quyết định (mục 17–19: viewer/operator không thấy báo cáo finance/audit và chi phí).
+
+Nội dung báo cáo là dữ liệu không tin cậy: chuẩn hóa thành chuỗi/số (`app/lib/report.mjs`, cắt 5000 ký tự mỗi trường, 50 mục mỗi danh sách) và React render dạng text; link nguồn chỉ bấm được khi là URL http/https tuyệt đối, không có user/password (`rel="noopener noreferrer nofollow"`). Header: CSP (`script-src 'self' 'unsafe-inline'` vì Next.js chèn script khởi động inline — chưa có nonce), X-Frame-Options DENY, nosniff, Referrer-Policy same-origin, Cache-Control no-store.
+
+Hạn chế: mọi lần đăng nhập qua web đi từ IP của máy chủ web, nên giới hạn tần suất theo IP của API áp cho cả web (giới hạn theo email vẫn riêng); audit `auth.login` ghi IP của máy chủ web.
+
