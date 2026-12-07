@@ -9,4 +9,4 @@ Output:
 - Tests run / not run, lý do
 - Residual risks
 
-Critical/high chưa xử lý => không PASS. PASS không thay thế CI. Kết quả phải ghi full head SHA; kết quả mới nhất của reviewer cho cùng SHA thay kết quả cũ. Hiệu lực, reviewer độc lập, ngoại lệ (mục E) và lệnh dừng theo mục "Ủy quyền merge" của docs/GOVERNANCE.md. Review hết hiệu lực khi head SHA đổi.
+Critical/high chưa xử lý => không PASS. PASS không thay thế CI. Kết quả phải ghi full head SHA; kết quả mới nhất của reviewer cho cùng SHA thay kết quả cũ. Hiệu lực, reviewer độc lập, ngoại lệ (mục E: E1 sửa luật cần Founder duyệt, E2 tự merge) và lệnh dừng theo mục "Ủy quyền merge" của docs/GOVERNANCE.md. Review hết hiệu lực khi head SHA đổi.
