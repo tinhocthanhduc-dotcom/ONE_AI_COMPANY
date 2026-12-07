@@ -105,3 +105,21 @@ def build_model_input(task_input, allowed=frozenset()):
         return value
 
     return walk(task_input, "", 0), dropped, counter[0]
+
+
+def redact_output(value):
+    """Redact R values in every string of model output; returns (copy, redacted count)."""
+    hits = [0]
+
+    def clean(item):
+        if isinstance(item, str):
+            item, n = _clean_text(item)
+            hits[0] += n
+            return item
+        if isinstance(item, list):
+            return [clean(x) for x in item]
+        if isinstance(item, dict):
+            return {key: clean(x) for key, x in item.items()}
+        return item
+
+    return clean(value), hits[0]

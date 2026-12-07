@@ -87,22 +87,9 @@ class EvidenceReport(BaseModel):
 
 def redact_report(report: EvidenceReport):
     """Return (stored dict, redacted value count); restricted values never reach the database."""
-    hits = [0]
-
-    def clean(value):
-        if isinstance(value, str):
-            value, n = model_input._clean_text(value)
-            hits[0] += n
-            return value
-        if isinstance(value, list):
-            return [clean(item) for item in value]
-        if isinstance(value, dict):
-            return {key: clean(item) for key, item in value.items()}
-        return value
-
-    data = clean(report.model_dump())
+    data, hits = model_input.redact_output(report.model_dump())
     data["source_status"] = "unverified"
-    return data, hits[0]
+    return data, hits
 
 
 def build_prompt(clean_input):

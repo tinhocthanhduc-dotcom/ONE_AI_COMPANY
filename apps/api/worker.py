@@ -8,6 +8,7 @@ import time
 from uuid import UUID, uuid4
 
 import audit
+import ceo_agent
 import model_input
 import outbound
 import research_agent
@@ -226,6 +227,12 @@ def model_fake_handler(engine, run):
             audit.record(conn, context.tenant.organization_id, "model.input_filtered", actor_type="system",
                          target_type="task_run", target_id=run["id"],
                          metadata={"dropped_fields": dropped[:50], "redacted_values": redacted})
+    if role == ceo_agent.ROLE_KEY:
+        try:
+            ceo_agent.run_ceo(engine, context, clean)
+        except UsageUnknown:
+            pass  # Gateway already blocked the task and preserved the reservation.
+        return
     if role == research_agent.ROLE_KEY:
         try:
             research_agent.run_research(engine, context, clean)

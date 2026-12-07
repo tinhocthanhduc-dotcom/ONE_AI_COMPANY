@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 import audit
+import ceo_agent
 import cost_report
 import dev_dispatch
 from approvals import (
@@ -518,6 +519,10 @@ class PolicyCreate(BaseModel):
     document: dict[str, Any]
 
 
+# Approvals only the system may request: a user-made payload must never reach their side effects.
+SYSTEM_ACTION_TYPES = frozenset({ceo_agent.ACTION_TYPE, dev_dispatch.ACTION_TYPE})
+
+
 class ApprovalCreate(BaseModel):
     # requested_by is never accepted from the client (NC-005-08).
     model_config = ConfigDict(extra="forbid")
@@ -569,6 +574,8 @@ def get_current_policy(request: Request):
 def request_approval(data: ApprovalCreate, request: Request):
     if not json_size_ok(data.action_payload):
         raise HTTPException(413, "Payload too large")
+    if data.action_type in SYSTEM_ACTION_TYPES:
+        raise HTTPException(403, "Action type is reserved for the system")
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         if not c.scalar(text("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=:id)"), {"id": data.task_id}):
@@ -621,6 +628,15 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
             raise HTTPException(409, "Approval is stale")
         row = c.execute(text("UPDATE approvals SET status=:d,decision=:d,decided_by=:user,decided_at=now() WHERE id=:id RETURNING *"),
                         {"d": data.decision, "user": s["user_id"], "id": approval_id}).mappings().one()
+        if data.decision == "approved" and row["action_type"] == ceo_agent.ACTION_TYPE:
+            try:
+                ceo_agent.create_subtask(c, s["organization_id"], row, s["user_id"])
+            except ceo_agent.ParentClosed:
+                raise HTTPException(409, "Parent task is closed") from None
+            except ceo_agent.NoAgentForRole:
+                raise HTTPException(409, "No active agent for this role") from None
+            except ValueError:
+                raise HTTPException(409, "Invalid approval payload") from None
         if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
             c.execute(text("INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:id,:org,:approval,:key,:channel)"),
                       {"id": uuid4(), "org": s["organization_id"], "approval": approval_id, "key": uuid4(), "channel": OUTBOUND_CHANNELS[row["action_type"]]})
