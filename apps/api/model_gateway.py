@@ -109,10 +109,10 @@ def _active_run(conn, context):
     row = conn.execute(text("""SELECT t.id AS task_id, r.attempt FROM task_runs r
         JOIN tasks t ON t.organization_id=r.organization_id AND t.id=r.task_id
         JOIN organizations o ON o.id=r.organization_id
-        WHERE r.id=:run AND r.worker_id=:worker AND r.status='running' AND t.state='running'
+        WHERE r.id=:run AND r.worker_id=:worker AND r.agent_id=:agent AND r.status='running' AND t.state='running'
           AND o.status='active' AND r.lease_expires_at>clock_timestamp()
           AND r.deadline_at>clock_timestamp() FOR UPDATE OF t, r"""),
-        {"run": context.run_id, "worker": context.worker_id}).mappings().first()
+        {"run": context.run_id, "worker": context.worker_id, "agent": context.agent_id}).mappings().first()
     if row is None:
         raise RunUnavailable("run is missing, belongs to another tenant/worker, or is no longer active")
     return row

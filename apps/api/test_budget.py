@@ -35,10 +35,10 @@ def budget_context(context):
         c.execute(text("INSERT INTO business_units(id,organization_id,name,status) VALUES (:id,:o,'unit','active')"), {"id": ctx["unit"], "o": ctx["a"]})
         for agent in (ctx["agent"], ctx["agent2"]):
             c.execute(text("INSERT INTO agents(id,organization_id,role_key,status,business_unit_id) VALUES (:id,:o,'test','active',:unit)"), {"id": agent, "o": ctx["a"], "unit": ctx["unit"]})
-        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,created_by,idempotency_key,request_hash)
-          VALUES (:id,:o,'fake','{}','ready','user',:u,:key,:hash)"""), {"id": ctx["task"], "o": ctx["a"], "u": ctx["owner"], "key": str(uuid4()), "hash": "0" * 64})
+        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,agent_id,created_by,idempotency_key,request_hash)
+          VALUES (:id,:o,'fake','{}','ready','agent',:agent,:u,:key,:hash)"""), {"id": ctx["task"], "o": ctx["a"], "u": ctx["owner"], "agent": ctx["agent"], "key": str(uuid4()), "hash": "0" * 64})
         c.execute(text("UPDATE tasks SET state='running' WHERE id=:id"), {"id": ctx["task"]})
-        c.execute(text("INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status) VALUES (:id,:o,:task,1,:u,'running')"), {"id": ctx["run"], "o": ctx["a"], "task": ctx["task"], "u": ctx["owner"]})
+        c.execute(text("INSERT INTO task_runs(id,organization_id,task_id,attempt,worker_id,status,agent_id) VALUES (:id,:o,:task,1,:u,'running',:agent)"), {"id": ctx["run"], "o": ctx["a"], "task": ctx["task"], "u": ctx["owner"], "agent": ctx["agent"]})
         for key, scope, sid in (("org", "org", ctx["a"]), ("unit", "business_unit", ctx["unit"]), ("agent", "agent", ctx["agent"]), ("agent2", "agent", ctx["agent2"])):
             c.execute(text("""INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor)
               VALUES (:id,:o,:scope,:sid,'month',date_trunc('month',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,2000000)"""),

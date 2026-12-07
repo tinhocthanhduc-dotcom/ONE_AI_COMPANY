@@ -1,4 +1,5 @@
-"""Tenant-scoped task worker; handlers are synthetic until ONE-010."""
+"""Tenant-scoped task worker with opt-in synthetic handlers."""
+import asyncio
 import logging
 import multiprocessing
 import os
@@ -8,6 +9,13 @@ from uuid import UUID, uuid4
 import audit
 import outbound
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
+from model_gateway import (
+    ClaimedRun,
+    FakeProviderModel,
+    ModelGateway,
+    UsageUnknown,
+    run_with_approval,
+)
 from sqlalchemy import create_engine, text
 from tenant import TenantContext, tenant_transaction
 
@@ -31,16 +39,16 @@ def _duration(value, maximum):
     return value
 
 
-def claim(conn, worker_id, lease_seconds=300, run_timeout=1800):
+def claim(conn, worker_id, lease_seconds=300, run_timeout=1800, *, agent_only=False):
     org = _tenant(conn)
     if not _active(conn, org):
         return None
     _duration(lease_seconds, 1800)
     _duration(run_timeout, 1800)
-    task = conn.execute(text("""SELECT t.* FROM tasks t WHERE t.state='ready'
+    task = conn.execute(text("""SELECT t.* FROM tasks t WHERE t.state='ready' AND (NOT :agent_only OR t.assignee_type='agent')
       AND (t.assignee_type='user' OR (t.agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM agents a WHERE a.id=t.agent_id AND a.organization_id=t.organization_id AND a.status='active')))
       AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
-      ORDER BY t.priority DESC,t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1""")).mappings().first()
+      ORDER BY t.priority DESC,t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1"""), {"agent_only": agent_only}).mappings().first()
     if task is None:
         return None
     attempt = conn.scalar(text("SELECT coalesce(max(attempt),0)+1 FROM task_runs WHERE task_id=:task"), {"task": task["id"]})
@@ -154,10 +162,10 @@ def _stop_handler(process):
             process.join()
 
 
-def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout=1800):
+def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout=1800, *, agent_only=False):
     with tenant_transaction(engine, TenantContext(org)) as conn:
         recover(conn)
-        run = claim(conn, worker_id, lease_seconds, run_timeout)
+        run = claim(conn, worker_id, lease_seconds, run_timeout, agent_only=agent_only)
     if run is None:
         return False
     # Separate process lets the worker stop a non-cooperative synthetic handler.
@@ -197,6 +205,18 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
     return True
 
 
+def model_fake_handler(engine, run):
+    """The run and snapshot are obtained from claim, not task input or model output."""
+    context = ClaimedRun(TenantContext(run["organization_id"]), run["id"], run["worker_id"], run["agent_id"])
+    gateway = ModelGateway(engine, context)
+    fake = FakeProviderModel(response={"to": "synthetic@example.invalid", "body": "synthetic"})
+    try:
+        asyncio.run(run_with_approval(gateway, "worker-model", fake, "synthetic research"))
+    except UsageUnknown:
+        # Gateway already blocked the task and preserved the reservation.
+        return
+
+
 def main():
     engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
     worker_id = uuid4()
@@ -204,6 +224,7 @@ def main():
     lease = _duration(int(os.environ.get("WORKER_LEASE_SECONDS", "300")), 1800)
     timeout = _duration(int(os.environ.get("RUN_TIMEOUT", "1800")), 1800)
     enabled = os.environ.get("WORKER_FAKE_HANDLER", "0") == "1"
+    model_enabled = os.environ.get("WORKER_MODEL_FAKE_HANDLER", "0") == "1"
     outbound_enabled = os.environ.get("OUTBOUND_FAKE_HANDLER", "0") == "1"
     channels = {"email": FakeIdempotent("email"), "zalo": FakeNoLookup("zalo"), "post": FakeLookupOnly("post")}
     while True:
@@ -211,7 +232,9 @@ def main():
             with engine.connect() as conn:
                 orgs = conn.execute(text("SELECT organization_id FROM worker_due_organizations()" )).scalars().all()
             for org in orgs:
-                if enabled:
+                if model_enabled:
+                    process_once(engine, org, worker_id, lambda run: model_fake_handler(engine, run), lease, timeout, agent_only=True)
+                elif enabled:
                     process_once(engine, org, worker_id, lambda _run: None, lease, timeout)
                 else:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
