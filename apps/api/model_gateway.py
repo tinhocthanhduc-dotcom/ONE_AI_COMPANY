@@ -14,7 +14,7 @@ import approvals
 import audit
 import budget
 from pydantic_ai import Agent, DeferredToolRequests
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import BaseToolCallPart, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -159,6 +159,9 @@ class GuardedModel(WrapperModel):
         # Capture and revalidate: replacing wrapped after construction must not bypass the guard.
         model = self.wrapped
         check_usage_adapter(model)
+        if model_request_parameters is not None and getattr(model_request_parameters, "native_tools", None):
+            # Provider-executed tools bypass ONE's allowlist and approval flow.
+            raise ToolDenied("native tools are not supported")
         context = self.context
         with tenant_transaction(self.engine, context.tenant) as conn:
             run = _active_run(conn, context)
@@ -205,9 +208,11 @@ class GuardedModel(WrapperModel):
             raise
         # Tool allowlist is enforced outside the model: only tools offered in this request may be called.
         offered = _offered_tools(model_request_parameters)
-        denied = [p.tool_name for p in response.parts if isinstance(p, ToolCallPart) and p.tool_name not in offered]
+        # Any non-function tool call (e.g. provider-native) is denied even if its name matches.
+        denied = [p.tool_name for p in response.parts if isinstance(p, BaseToolCallPart)
+                  and (type(p) is not ToolCallPart or p.tool_name not in offered)]
         if denied:
-            names = [name if TOOL_NAME.match(name) else "invalid" for name in denied][:5]
+            names = [name if isinstance(name, str) and TOOL_NAME.match(name) else "invalid" for name in denied][:5]
             with tenant_transaction(self.engine, context.tenant) as conn:
                 audit.record(conn, context.tenant.organization_id, "model.tool_denied", actor_type="system",
                              target_type="task_run", target_id=context.run_id,

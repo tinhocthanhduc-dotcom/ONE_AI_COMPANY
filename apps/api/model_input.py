@@ -44,8 +44,18 @@ def _clean_text(value):
     return value, hits
 
 
+def _is_r_value(text):
+    return any(pattern.search(text) for pattern in R_VALUE)
+
+
 def build_model_input(task_input, allowed=frozenset()):
-    """Return (clean copy, dropped field paths, redacted value count). Never mutates task_input."""
+    """Return (clean copy, dropped field paths, redacted value count). Never mutates task_input.
+
+    Keys that look like R values (an email or phone number used as a map key) are dropped with
+    their value, counted as redacted, and appear as [REDACTED] in paths, so audit never holds them.
+    A policy-allowed field name only skips the key-name check: a scalar value passes as is, while
+    a dict or list value is still filtered like any other subtree.
+    """
     dropped, counter = [], [0]
 
     def walk(value, path, depth):
@@ -56,12 +66,16 @@ def build_model_input(task_input, allowed=frozenset()):
             out = {}
             for key, item in value.items():
                 key = str(key)
+                if _is_r_value(key):
+                    counter[0] += 1
+                    dropped.append(f"{path}.{REDACTED}" if path else REDACTED)
+                    continue
                 child = f"{path}.{key}" if path else key
+                if key in allowed and not isinstance(item, (dict, list)):
+                    out[key] = item
+                    continue
                 if R_KEY.search(key) and key not in allowed:
                     dropped.append(child)
-                    continue
-                if key in allowed:
-                    out[key] = item
                     continue
                 cleaned = walk(item, child, depth + 1)
                 if cleaned is not None or item is None:

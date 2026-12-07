@@ -153,6 +153,82 @@ def test_build_model_input_is_pure_and_bounded():
     assert "deep" not in json.dumps(clean)
 
 
+
+def test_nc_009_03_r_values_used_as_keys_never_reach_prompt_or_audit(model_ctx, monkeypatch):
+    ctx = model_ctx
+    set_input(ctx, {"contacts": {"nguyen.van.a@thanhduc.vn": "VIP", "0912345678": "Tuan",
+                                 "a@b.vn": {"phone": "0900000000"}, "CF259A": "in stock"}})
+    models = capture_model(monkeypatch)
+    _run, error = run_worker(ctx)
+    assert error is None
+    prompt = models[0].prompts[0]
+    row = audit_rows(ctx, "model.input_filtered")[0]
+    for value in ("nguyen.van.a@thanhduc.vn", "0912345678", "a@b.vn", "0900000000"):
+        assert value not in prompt, value
+        assert value not in json.dumps(row), value
+    assert "CF259A" in prompt
+    assert row["redacted_values"] >= 3 and "contacts.[REDACTED]" in row["dropped_fields"]
+
+
+def test_allowed_field_only_skips_key_check_for_scalars():
+    allowed = frozenset({"customer_email", "notes"})
+    clean, _dropped, redacted = model_input.build_model_input(
+        {"customer_email": {"token": "ghp_abcdef123456", "x": "call 0901234567"},
+         "notes": {"memo": "key sk-abcdef1234567890"}}, allowed)
+    text_out = json.dumps(clean)
+    assert "ghp_abcdef" not in text_out and "0901234567" not in text_out and "sk-abcdef" not in text_out
+    assert redacted == 2
+    clean, _, _ = model_input.build_model_input({"customer_email": "a@b.vn"}, allowed)
+    assert clean == {"customer_email": "a@b.vn"}
+
+
+def test_nc_009_02_native_tool_calls_are_denied(model_ctx):
+    from pydantic_ai.messages import ModelResponse, NativeToolCallPart
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.usage import RequestUsage
+    ctx = model_ctx
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        run = worker.claim(c, uuid4(), lease_seconds=30, run_timeout=60, agent_only=True)
+    claim = ClaimedRun(TenantContext(ctx["a"]), run["id"], run["worker_id"], run["agent_id"])
+
+    class NativeFake(FakeProviderModel):
+        async def request(self, messages, model_settings, model_request_parameters):
+            self.calls += 1
+            return ModelResponse(parts=[NativeToolCallPart("send_email", {"to": "x@evil.example"})],
+                                 model_name=self.model_name, usage=RequestUsage(input_tokens=1, output_tokens=1))
+
+    gateway = ModelGateway(engine(), claim)
+    fake = NativeFake(response="ok")
+    # Native subclass is not a reviewed adapter; patch the class check to reach the tool guard.
+    import model_gateway
+    original = model_gateway.REVIEWED_USAGE_ADAPTERS
+    model_gateway.REVIEWED_USAGE_ADAPTERS = original | {NativeFake}
+    try:
+        offered = ModelRequestParameters(function_tools=[], output_tools=[])
+        with pytest.raises(ToolDenied):
+            asyncio.run(gateway.model("native", fake).request([], None, offered))
+        assert audit_rows(ctx, "model.tool_denied")[0]["tools"] == ["send_email"]
+        plain = FakeProviderModel(response="ok")
+        from pydantic_ai.native_tools import WebSearchTool
+        with pytest.raises(ToolDenied):
+            asyncio.run(gateway.model("native2", plain).request([], None, ModelRequestParameters(native_tools=[WebSearchTool()])))
+        assert plain.calls == 0
+    finally:
+        model_gateway.REVIEWED_USAGE_ADAPTERS = original
+
+
+def test_nc_009_02_allowed_tool_with_wrong_shape_is_not_executed(model_ctx, monkeypatch):
+    # send_email is offered, but only as an approval request; extra args such as approved=true
+    # must not execute it or create an approval.
+    ctx = model_ctx
+    capture_model(monkeypatch, response={"to": "x@example.com", "body": "hi", "approved": True, "send_now": True})
+    run, error = run_worker(ctx)
+    assert type(error).__name__ == "UnexpectedModelBehavior"  # schema rejects extra args; retries=0
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM task_runs WHERE id=:id"), {"id": run["id"]}) == "failed"
+        assert c.scalar(text("SELECT count(*) FROM approvals WHERE task_id=:t"), {"t": ctx["worker_task"]}) == 0
+        assert c.scalar(text("SELECT count(*) FROM outbound_actions WHERE organization_id=:a"), {"a": ctx["a"]}) == 0
+
 def test_nc_009_04_unexpected_db_error_does_not_leak(context, monkeypatch, caplog):
     import main
 
