@@ -16,6 +16,7 @@
 | ONE-011 | Model Adapter trong apps/api (#24) | Codex | Claude | 006, 010 | reserve trước mọi request(), stop on unknown/estimated usage, refuse unguarded paths; ngoại lệ GOVERNANCE E |
 | ONE-013 | Báo cáo chi phí AI, API chỉ đọc (#37) | Claude | Claude độc lập | 006, 011 | done: PR #38 (NC-013-01..07) |
 | ONE-014 | Trả nợ Low không migration (#39) | Claude | Claude độc lập | 008, 009, 013 | done: PR #40 |
-| ONE-015 | Agent Research đầu tiên, báo cáo bằng chứng, model giả (#41) | Claude | Claude độc lập | 011, 012, 014 | NC-015-01..13; migration 011 agent_reports; ngoại lệ GOVERNANCE E |
+| ONE-015 | Agent Research đầu tiên, báo cáo bằng chứng, model giả (#41) | Claude | Claude độc lập | 011, 012, 014 | done: PR #42 |
+| ONE-016 | Agent CEO chia mục tiêu thành task con chờ duyệt, model giả (#43) | Claude | Claude độc lập | 015 | NC-016-01..11; migration 012; ngoại lệ GOVERNANCE E |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.

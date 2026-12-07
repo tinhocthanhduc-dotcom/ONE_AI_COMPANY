@@ -116,3 +116,18 @@
 | NC-015-11 | Tổ chức khác / không đăng nhập xem báo cáo | 404 / 401; viewer cùng tổ chức xem được |
 | NC-015-12 | Sửa/xóa báo cáo, ghi báo cáo cho run khác/đã xong/khác agent/khác tổ chức, ghi 2 lần | Bị DB từ chối |
 | NC-015-13 | Agent không phải `research` | Giữ handler cũ, không tạo báo cáo |
+
+## ONE-016 — Agent CEO (model giả)
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-016-01 | Kế hoạch hợp lệ | 1 kế hoạch + N approval `ceo.subtask` pending, 0 task con |
+| NC-016-02 | Duyệt một task con, duyệt lại, từ chối task khác | Đúng 1 task `ready` giao agent research; duyệt lại 409; từ chối không tạo task |
+| NC-016-03 | Task con được worker chạy | Agent Research tạo báo cáo cho câu hỏi của task con |
+| NC-016-04 | Task con giao vai trò ngoài danh sách (finance, ceo) | Run thất bại, không lưu, không approval |
+| NC-016-05 | 0 hoặc > 8 task con, ưu tiên ngoài 0–10, mô tả quá dài | Run thất bại, không lưu, không approval |
+| NC-016-06 | Trường lạ (vd. agent_id) | Run thất bại, không lưu |
+| NC-016-07 | Không có agent research đang hoạt động khi duyệt | 409, approval vẫn pending, không task |
+| NC-016-08 | Payload approval bị sửa ở DB | 409, không task |
+| NC-016-09 | Prompt injection, giá trị R trong input/output | Vẫn là dữ liệu, chỉ có approval pending; giá trị R bị che trong prompt, kế hoạch, payload |
+| NC-016-10 | Usage không đo được / hết ngân sách | Không lưu kế hoạch, không approval |
+| NC-016-11 | Viewer hoặc tổ chức khác duyệt | 403 / 404, không task |

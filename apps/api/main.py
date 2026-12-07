@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 import audit
+import ceo_agent
 import cost_report
 import dev_dispatch
 from approvals import (
@@ -621,6 +622,13 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
             raise HTTPException(409, "Approval is stale")
         row = c.execute(text("UPDATE approvals SET status=:d,decision=:d,decided_by=:user,decided_at=now() WHERE id=:id RETURNING *"),
                         {"d": data.decision, "user": s["user_id"], "id": approval_id}).mappings().one()
+        if data.decision == "approved" and row["action_type"] == ceo_agent.ACTION_TYPE:
+            try:
+                ceo_agent.create_subtask(c, s["organization_id"], row, s["user_id"])
+            except ceo_agent.NoAgentForRole:
+                raise HTTPException(409, "No active agent for this role") from None
+            except ValueError:
+                raise HTTPException(409, "Invalid approval payload") from None
         if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
             c.execute(text("INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:id,:org,:approval,:key,:channel)"),
                       {"id": uuid4(), "org": s["organization_id"], "approval": approval_id, "key": uuid4(), "channel": OUTBOUND_CHANNELS[row["action_type"]]})
