@@ -10,9 +10,10 @@
 | ONE-006 | Budget ledger | Codex | Claude | 005 | atomic reservation and reconciliation, stop on unknown usage |
 | ONE-007 | Worker & recovery | Codex | Claude | 006 | timeout, retry cap, lease, no duplicate effects |
 | ONE-008 | Dev dispatcher dry run (#31) | Claude | Claude độc lập | 007 | done: PR #33, #34 (hết lượt = failed + dev.revision_limit) |
-| ONE-009 | Independent integration/security tests | Claude | Codex | 008 | attack/negative cases and evidence |
+| ONE-009 | Independent integration/security tests (#35) | Claude | Claude độc lập | 008 | done: PR #36 (NC-009-01..04) |
 | ONE-008a | Spike Paperclip làm Dev Control (#7) | Claude | Codex | 007 | done: chỉ pilot trên repo giả (docs/research/ONE-008a-paperclip-spike.md) |
 | ONE-010 | Spike Agent Engine/Model Adapter (#8) | Claude | Codex | 004 | done: ADR-0002 đã duyệt (Pydantic AI + GuardedModel, ONE giữ luồng) |
 | ONE-011 | Model Adapter trong apps/api (#24) | Codex | Claude | 006, 010 | reserve trước mọi request(), stop on unknown/estimated usage, refuse unguarded paths; ngoại lệ GOVERNANCE E |
+| ONE-013 | Báo cáo chi phí AI, API chỉ đọc (#37) | Claude | Claude độc lập | 006, 011 | NC-013-01..07; ngoại lệ GOVERNANCE E (chi phí/ngân sách, phân quyền xem) |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.

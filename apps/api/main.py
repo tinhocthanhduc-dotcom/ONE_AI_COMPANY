@@ -8,10 +8,11 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, date
 from functools import lru_cache
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 import audit
+import cost_report
 import dev_dispatch
 from approvals import (
     OUTBOUND_CHANNELS,
@@ -22,7 +23,7 @@ from approvals import (
 )
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -688,6 +689,18 @@ def create_budget(data: BudgetCreate, request: Request):
 def list_budgets(request: Request):
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
         return [dict(row) for row in c.execute(text("SELECT * FROM budget_accounts ORDER BY scope,scope_id,period,period_start")).mappings()]
+
+
+@app.get("/org/cost-report")
+@access("admin")
+def get_cost_report(request: Request, start: Annotated[date, Query(alias="from")], end: Annotated[date, Query(alias="to")], group_by: str = "day"):
+    try:
+        cost_report.validate_range(start, end, group_by)
+    except ValueError:
+        raise HTTPException(422, "Invalid filter") from None
+    org = request.state.session["organization_id"]
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        return cost_report.build_report(c, org, start, end, group_by)
 
 
 @app.patch("/org/budgets/{budget_id}")
