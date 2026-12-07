@@ -1,5 +1,6 @@
 """ONE-008 dev dispatcher (dry run): claim gates against isolated PostgreSQL with a fake tracker."""
 import ast
+import os
 import pathlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -10,7 +11,7 @@ import pytest
 import worker
 from dev_dispatch import FakeIssueSource, Issue
 from main import engine
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import context as auth_context
@@ -286,6 +287,39 @@ def test_db_guards_on_dev_tickets(dctx):
         tx(ctx, lambda c: c.execute(text("UPDATE dev_tickets SET body_sha256=:h WHERE id=:id"), {"h": "f" * 64, "id": running["id"]}))
     with pytest.raises(DBAPIError):
         tx(ctx, lambda c: c.execute(text("UPDATE tasks SET max_retries=5 WHERE id=:id"), {"id": ticket["task_id"]}))
+
+
+def test_one_014_register_locks_task_before_ticket(dctx):
+    """While another transaction holds the task row, register must not hold dev_tickets yet."""
+    ctx = dctx
+    ticket, _ = register(ctx, issue())
+    holder_engine = create_engine(os.environ["DATABASE_URL"])
+    holder = holder_engine.connect()
+    holder_tx = holder.begin()
+    holder.execute(text("SELECT set_config('app.organization_id', :o, true)"), {"o": str(ctx["a"])})
+    holder.execute(text("SELECT 1 FROM tasks WHERE id=:id FOR UPDATE"), {"id": ticket["task_id"]})
+    edited = replace(issue(), body="Edited body")
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(register, ctx, edited)
+        try:
+            with ctx["admin"].begin() as c:
+                waiting = False
+                for _ in range(100):
+                    waiting = c.scalar(text("""SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                      WHERE datname=current_database() AND wait_event_type='Lock')"""))
+                    if waiting:
+                        break
+                    c.execute(text("SELECT pg_sleep(0.05)"))
+                assert waiting
+            with ctx["admin"].begin() as c:
+                c.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                c.execute(text("SELECT 1 FROM dev_tickets WHERE id=:id FOR UPDATE"), {"id": ticket["id"]})
+        finally:
+            holder_tx.rollback()
+            holder.close()
+            holder_engine.dispose()
+        refreshed, reason = pending.result(timeout=10)
+    assert reason is None and refreshed["approval_id"] != ticket["approval_id"]
 
 
 def test_nc_008_03_dispatcher_has_no_write_or_merge_path():

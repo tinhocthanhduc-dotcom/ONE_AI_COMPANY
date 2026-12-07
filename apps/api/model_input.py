@@ -22,6 +22,10 @@ R_VALUE = (
     re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
     re.compile(r"[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@", re.IGNORECASE),
     re.compile(r"(?<!\d)\d{12}(?!\d)"),
+    # JSON Web Tokens: three base64url segments, header starting with '{"' -> eyJ.
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
+    # Passwords written in a sentence: "mật khẩu: x", "password is x", "pass=x".
+    re.compile(r"(?:mật\s*khẩu|mat\s*khau|password|passwd|pwd)(?:\s+(?:là|la|is)\s+|\s*[=:]\s*)\S+|\bpass\s*[=:]\s*\S+", re.IGNORECASE),
 )
 MAX_DEPTH = 8
 

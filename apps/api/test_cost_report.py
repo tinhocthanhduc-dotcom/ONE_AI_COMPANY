@@ -62,6 +62,10 @@ def test_nc_013_03_totals_and_groups(budget_context):
     assert [r["key"] for r in report(client, group_by="task").json()["rows"]] == [str(ctx["task"])]
     assert [r["key"] for r in report(client, group_by="model").json()["rows"]] == ["fake/fake"]
     assert report(client, today() - timedelta(days=3), today() - timedelta(days=1)).json()["totals"]["calls"] == 0
+    for group in cost_report.GROUPS:
+        body = report(client, group_by=group).json()
+        for metric, total in body["totals"].items():
+            assert sum(r[metric] for r in body["rows"]) == total, (group, metric)
 
 
 def test_nc_013_04_vietnam_day_boundary(budget_context):
@@ -105,6 +109,12 @@ def test_nc_013_02_rbac(budget_context):
     assert report(sign_in(ctx, "viewer")).status_code == 403
     ctx["client"].cookies.clear()
     assert report(sign_in(ctx)).status_code == 200
+    ctx["client"].cookies.clear()
+    viewer = sign_in(ctx, "viewer")
+    for role, status in (("operator", 403), ("admin", 200), ("viewer", 403)):
+        with ctx["admin"].begin() as c:
+            c.execute(text("UPDATE memberships SET role=:r WHERE id=:id"), {"r": role, "id": ctx["member_viewer"]})
+        assert report(viewer).status_code == status, role
 
 
 @pytest.mark.parametrize("params", [
@@ -113,6 +123,9 @@ def test_nc_013_02_rbac(budget_context):
     {"from": "2026-01-01", "to": "2026-01-02", "group_by": "provider; DROP TABLE tasks"},
     {"from": "01/01/2026", "to": "2026-01-02"},
     {"to": "2026-01-02"},
+    {"from": "9999-12-31", "to": "9999-12-31"},
+    {"from": "1999-12-31", "to": "2000-01-01"},
+    {"from": "2100-12-31", "to": "2101-01-01"},
 ])
 def test_nc_013_05_invalid_filters(budget_context, params):
     assert sign_in(budget_context).get("/org/cost-report", params=params).status_code == 422
@@ -120,7 +133,22 @@ def test_nc_013_05_invalid_filters(budget_context, params):
 
 def test_nc_013_05_max_range_allowed(budget_context):
     start = date(2026, 1, 1)
-    assert report(sign_in(budget_context), start, start + timedelta(days=cost_report.MAX_DAYS - 1)).status_code == 200
+    client = sign_in(budget_context)
+    assert report(client, start, start + timedelta(days=cost_report.MAX_DAYS - 1)).status_code == 200
+    assert report(client, date(2100, 12, 31)).status_code == 200
+    assert report(client, date(2000, 1, 1)).status_code == 200
+
+
+def test_one_014_totals_and_rows_share_one_statement(budget_context, monkeypatch):
+    ctx = budget_context
+    spend(ctx, ctx["agent"], 100, 50)
+    statements = []
+    original = cost_report.text
+    monkeypatch.setattr(cost_report, "text", lambda sql: statements.append(sql) or original(sql))
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        body = cost_report.build_report(c, ctx["a"], today(), today(), "agent")
+    assert body["totals"]["actual_minor"] == 50 == body["rows"][0]["actual_minor"]
+    assert sum("FROM usage_ledger r" in sql for sql in statements) == 1
 
 
 def test_nc_013_06_budget_status_and_consistency(budget_context):

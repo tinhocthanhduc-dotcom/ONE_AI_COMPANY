@@ -271,3 +271,28 @@ def test_nc_009_04_model_error_with_secret_is_not_recorded(model_ctx, monkeypatc
     assert events and not any(SECRET in e for e in events)
     assert SECRET not in caplog.text
     assert audit_rows(ctx, "model.call_unknown")
+
+
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl"
+
+
+@pytest.mark.parametrize("sentence, secret", [
+    (f"token cũ {JWT} hết hạn", JWT),
+    ("mật khẩu: Abc@123 nhé", "Abc@123"),
+    ("Mat khau la hunter2", "hunter2"),
+    ("my password is s3cret!", "s3cret!"),
+    ("pass=xyz789", "xyz789"),
+    ("pwd: qwe456", "qwe456"),
+])
+def test_one_014_jwt_and_sentence_passwords_are_redacted(sentence, secret):
+    import audit
+    clean, _, hits = model_input.build_model_input({"note": sentence})
+    assert secret not in json.dumps(clean, ensure_ascii=False) and hits >= 1
+    assert secret not in audit.redact_text(sentence)
+
+
+@pytest.mark.parametrize("sentence", ["mat khau lan truoc da doi", "pass is required", "password policy updated"])
+def test_one_014_sentence_password_rule_keeps_ordinary_text(sentence):
+    import audit
+    assert model_input.build_model_input({"note": sentence})[0] == {"note": sentence}
+    assert audit.redact_text(sentence) == sentence

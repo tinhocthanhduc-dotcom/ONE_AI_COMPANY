@@ -16,6 +16,8 @@ SECRET_PATTERNS = (
     re.compile(r"(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA)[A-Za-z0-9_\-]{6,}"),
     re.compile(r"\b(?:Bearer|Basic)\s+[A-Za-z0-9_\-.~+/=]+", re.IGNORECASE),
     re.compile(r"((?:pass(?:word)?|secret|token|access_token|refresh_token|api[_-]?key|session|auth|code|key)\s*[=:]\s*)[^\s&;,'\"]+", re.IGNORECASE),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
+    re.compile(r"((?:mật\s*khẩu|mat\s*khau|password|passwd|pwd)(?:\s+(?:là|la|is)\s+|\s*[=:]\s*))\S+", re.IGNORECASE),
     re.compile(r"[A-Za-z0-9_+/=]{32,}"),
 )
 UUID_VALUE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
