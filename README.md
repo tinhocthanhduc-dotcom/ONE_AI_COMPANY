@@ -125,3 +125,24 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 ## Worker model giả (ONE-012 PR 2)
 
 `WORKER_MODEL_FAKE_HANDLER=1` bật handler model giả trong worker, mặc định tắt. Worker chỉ claim task agent khi bật handler này; agent và worker ID lấy từ snapshot run trong DB, không lấy từ input task hay output model. Handler chạy trong tiến trình con với pool DB được thay sau fork; response giả chỉ tạo approval pending, không gửi ra ngoài. Nếu usage không rõ, reservation được giữ và run `failed/usage_unknown`, task `blocked`; worker không ghi đè trạng thái đó. Nếu handler hết thời gian, recovery hoạt động theo lease/deadline ONE-007. Không dùng dữ liệu thật hoặc provider thật.
+
+## Dev dispatcher chạy thử (ONE-008 PR 1)
+`apps/api/dev_dispatch.py` đăng ký issue GitHub thành task ONE và claim từng ticket một. Chưa có runner, chưa gọi GitHub thật (chỉ `FakeIssueSource`).
+- `register()`: issue phải mở, có nhãn `state:ready`, repo nằm trong allowlist (mặc định rỗng). Tạo task (`max_retries=2`, tức tối đa 2 lần sửa lại) và approval `dev.dispatch` với payload `{repo, issue_number, body_sha256, labels}`. Không lưu tiêu đề/nội dung issue, chỉ lưu hash.
+- Nhãn chỉ là điều kiện cần: Founder, Codex, Claude dùng chung một tài khoản GitHub. `claim_ticket()` chỉ nhận khi approval do **owner đang hoạt động** duyệt, còn hạn, đúng policy hiện tại, và hash nội dung/nhãn khớp issue lúc claim. Sửa issue hay đổi nhãn sau khi duyệt thì gọi lại `register()` để tạo approval mới.
+- Mỗi tổ chức chỉ một dev run tại một thời điểm (advisory lock theo tổ chức). Worker thường không bao giờ claim task của dev ticket.
+- `explain(conn, repo, number, source, allowlist)` trả lý do ticket chưa chạy được (`None` = đủ điều kiện).
+- Downgrade `009_dev_tickets` từ chối khi bảng còn dữ liệu.
+
+## Dev dispatcher chạy thử (ONE-008 PR 2)
+- `apps/api/dev_runner.py`: runner giả chạy trong process riêng. Môi trường chỉ gồm `PATH`, `LANG`, `LC_ALL`, `TZ`, `HOME`/`TMPDIR` trỏ vào thư mục tạm riêng, không token, không `DATABASE_URL`. Session riêng; timeout hoặc cancel thì kill cả process group. Output phải là JSON `dry_run: true`, tối đa 64 KiB.
+- Kết quả: thành công → task `review` (người xem kế hoạch); lỗi/timeout/mất lease → `failed` rồi tự xếp lại `ready` (approval kiểm lại lúc claim); lần thứ 3 vẫn lỗi (đã sửa lại 2 lần) → giữ `failed`, ghi audit `dev.revision_limit`, không xếp lại nữa. Audit: `dev.registered`, `dev.claimed`, `dev.started`, `dev.completed`/`dev.failed`/`dev.cancelled`.
+- Gia cố tiến trình (Linux): dispatcher đặt non-dumpable (runner cùng user không đọc được `/proc/<dispatcher>/environ`) và child subreaper; khi xong, hủy hay quá giờ thì SIGKILL cả process group và mọi tiến trình con cháu, kể cả tiến trình đã tách session. Runner là script cố định, không có tham số lệnh tùy ý.
+- Giới hạn còn lại: chưa có ranh giới user/container/VM (mạng, filesystem cùng user); image API chạy root. Đủ cho runner giả. **Bắt buộc trước khi chạy runner thật** (Codex/Claude hay mã từ issue): container/VM riêng, user không đặc quyền, không mạng ra ngoài trừ allowlist, filesystem riêng.
+- Lệch so với acceptance issue #31: hết lượt là `failed` + audit `dev.revision_limit` thay vì `blocked` (DB không cho `failed→blocked`/`running→blocked` khi lease đã hết); hành vi chặn chạy lại giữ nguyên.
+- Vòng đời chưa xử lý (ticket sau): ticket bị hủy khi đang `ready` vẫn ở `ready` (không bao giờ claim); ticket `review` chưa có đường đóng qua API.
+- Thứ tự khóa luôn là `tasks` → `dev_tickets` để hủy và đóng run đồng thời không deadlock.
+- `dev_github.py` từ chối mọi redirect (urllib sẽ chuyển header `Authorization` sang host mới).
+- Hủy: `dev_dispatch.request_cancel(conn, repo, số issue, user_id)`, chỉ owner/admin đang hoạt động (DB kiểm tra lại). Hủy là vĩnh viễn: runner bị kill, run `cancelled`, task `blocked`, không claim lại. Yêu cầu hủy đến sát lúc runner xong vẫn thắng (kiểm tra dưới khóa ticket khi đóng run).
+- `apps/api/dev_github.py`: đọc issue qua GitHub REST, **chỉ GET**, token đọc từ `DEV_DISPATCH_GITHUB_TOKEN` (fine-grained, chỉ quyền đọc Issues), không ghi log, không đưa vào runner.
+- Mặc định tắt. Bật thử: `DEV_DISPATCH_DRY_RUN=1 DEV_DISPATCH_REPOS=owner/repo python dev_runner.py` (trong `apps/api`). Không có đường merge, push hay ghi GitHub.

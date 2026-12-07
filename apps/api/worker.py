@@ -48,9 +48,15 @@ def claim(conn, worker_id, lease_seconds=300, run_timeout=1800, *, agent_only=Fa
     task = conn.execute(text("""SELECT t.* FROM tasks t WHERE t.state='ready' AND (NOT :agent_only OR t.assignee_type='agent')
       AND (t.assignee_type='user' OR (t.agent_id IS NOT NULL AND EXISTS(SELECT 1 FROM agents a WHERE a.id=t.agent_id AND a.organization_id=t.organization_id AND a.status='active')))
       AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) < t.max_retries+1
+      AND NOT EXISTS(SELECT 1 FROM dev_tickets d WHERE d.organization_id=t.organization_id AND d.task_id=t.id)
       ORDER BY t.priority DESC,t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1"""), {"agent_only": agent_only}).mappings().first()
     if task is None:
         return None
+    return start_run(conn, org, task, worker_id, lease_seconds, run_timeout)
+
+
+def start_run(conn, org, task, worker_id, lease_seconds, run_timeout):
+    """Move a locked ready task to running and create its run. Callers must lock the task row."""
     attempt = conn.scalar(text("SELECT coalesce(max(attempt),0)+1 FROM task_runs WHERE task_id=:task"), {"task": task["id"]})
     conn.execute(text("UPDATE tasks SET state='running',version=version+1,updated_at=clock_timestamp() WHERE id=:id"), {"id": task["id"]})
     run = conn.execute(text("""WITH instant AS (SELECT clock_timestamp() AS ts)
