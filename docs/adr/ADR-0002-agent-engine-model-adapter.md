@@ -1,7 +1,7 @@
 # ADR-0002: Agent Engine và Model Adapter
 
-- Trạng thái: **Nháp, chờ Founder duyệt** (không có hiệu lực cho tới khi Founder duyệt)
-- Ngày: 06/12/2026 · Ticket: ONE-010 (#8)
+- Trạng thái: **Đã duyệt**. Founder duyệt trong kênh dự án ngày 07/12/2026, sau khi PR #23 merge (squash 906b896, Codex PASS tại 7fbbc8d).
+- Ngày: 06/12/2026 (đề xuất) · 07/12/2026 (duyệt) · Ticket: ONE-010 (#8) · Triển khai: ONE-011 (#24)
 - Bằng chứng: `docs/research/ONE-010-agent-engine-spike.md`, `spikes/one-010/`
 - Liên quan: ADR-0001 (D1 cách ly tenant, D5 output model là dữ liệu không tin cậy), ONE-004/005/006/007
 

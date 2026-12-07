@@ -11,3 +11,6 @@
 | ONE-007 | Worker & recovery | Codex | Claude | 006 | timeout, retry cap, lease, no duplicate effects |
 | ONE-008 | Dev dispatcher dry run | Codex | Claude | 007 | approved issue only, isolated runner, cancel, no merge |
 | ONE-009 | Independent integration/security tests | Claude | Codex | 008 | attack/negative cases and evidence |
+| ONE-008a | Spike Paperclip làm Dev Control (#7) | Claude | Codex | 007 | done: chỉ pilot trên repo giả (docs/research/ONE-008a-paperclip-spike.md) |
+| ONE-010 | Spike Agent Engine/Model Adapter (#8) | Claude | Codex | 004 | done: ADR-0002 đã duyệt (Pydantic AI + GuardedModel, ONE giữ luồng) |
+| ONE-011 | Model Adapter trong apps/api (#24) | Codex | Claude | 006, 010 | reserve trước mọi request(), stop on unknown/estimated usage, refuse unguarded paths; ngoại lệ GOVERNANCE E |
