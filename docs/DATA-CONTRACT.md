@@ -200,3 +200,9 @@ Nội dung báo cáo là dữ liệu không tin cậy: chuẩn hóa thành chu�
 
 IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTTP riêng bọc Next.js), luôn xóa header `x-one-client-ip` do client gửi và đặt lại từ địa chỉ socket TCP; nếu socket là proxy nằm trong `WEB_TRUSTED_PROXIES` thì lấy mục cuối của `X-Forwarded-For` (do proxy đó thêm) nếu hợp lệ. Route `/auth/login`, `/auth/logout` chuyển header này sang API. API (`client_ip.py`) chỉ tin `x-one-client-ip` khi peer nằm trong `ONE_TRUSTED_PROXIES` (IP, CIDR hoặc tên máy; compose đặt `web`) và giá trị là IP hợp lệ; ngược lại dùng IP peer. Nhờ vậy giới hạn đăng nhập theo IP và audit `auth.login` dùng IP thật của người dùng; client gửi thẳng tới API không giả được IP. Redirect 303 của route handler dùng `Location` tương đối, không dựng từ `request.url`. Cookie `Secure` nên web phải chạy sau HTTPS (trừ localhost).
 
+## 21. Trả nợ sau ONE-020 (ONE-021) — ngoại lệ E2
+
+- **Chống giả IP khi chạy sai lệnh:** `server.mjs` tạo token ngẫu nhiên 32 byte mỗi tiến trình (`ONE_WEB_CLIENT_IP_TOKEN` trong env của tiến trình), luôn xóa `x-one-client-ip` và `x-one-client-ip-token` client gửi rồi đặt lại. Route handler chỉ chuyển IP sang API khi token khớp. Chạy bằng `next start`/`next dev` → không chuyển IP, API dùng IP máy chủ web (giới hạn đăng nhập dùng chung, nhưng không giả được). Lệnh đúng: `npm start`.
+- **`WEB_TRUSTED_PROXIES`:** danh sách IP hoặc CIDR (IPv4/IPv6), phân tách dấu phẩy; mục sai dạng bị bỏ qua.
+- **CSP:** đặt trong `proxy.js` mỗi request: `script-src 'self' 'nonce-<ngẫu nhiên>' 'strict-dynamic'` (dev thêm `'unsafe-eval'`); Next.js gắn nonce vào script của nó. Mọi trang render động (`connection()` trong layout). `style-src` vẫn `'unsafe-inline'`. Các header khác giữ trong `next.config.mjs`.
+- **Quyền giao task:** `POST /org/tasks` với agent vai trò `finance` hoặc `auditor` cần admin/owner (403 với operator), vì các agent này đọc dữ liệu chi phí và kiểm soát (mục 17–19).

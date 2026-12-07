@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { apiGet, isUuid, sessionFromSetCookie, validToken } from "./app/lib/api.mjs";
 import { clientIp, forwardIpHeader } from "./app/lib/clientip.mjs";
+import { cspFor, newNonce } from "./app/lib/csp.mjs";
 import { sameOrigin } from "./app/lib/origin.mjs";
 import { formatVnd, reportView, safeHttpUrl } from "./app/lib/report.mjs";
 import { securityHeaders } from "./next.config.mjs";
@@ -106,9 +107,10 @@ test("NC-020-07 task ids and session tokens are validated", () => {
 
 test("NC-020-08 security headers are set", () => {
   const headers = Object.fromEntries(securityHeaders.map((h) => [h.key, h.value]));
-  assert.match(headers["Content-Security-Policy"], /frame-ancestors 'none'/);
-  assert.match(headers["Content-Security-Policy"], /object-src 'none'/);
-  assert.match(headers["Content-Security-Policy"], /form-action 'self'/);
+  const csp = cspFor("abc");
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /form-action 'self'/);
   assert.equal(headers["X-Frame-Options"], "DENY");
   assert.equal(headers["X-Content-Type-Options"], "nosniff");
   assert.equal(headers["Referrer-Policy"], "same-origin"); // keeps Origin on same-origin posts
@@ -121,9 +123,10 @@ test("NC-020-09 client address comes from the socket unless the peer is a truste
   assert.equal(clientIp("10.0.0.2", "garbage", "10.0.0.2"), "10.0.0.2");
   assert.equal(clientIp("10.0.0.3", "203.0.113.9", "10.0.0.2"), "10.0.0.3");
   assert.equal(clientIp("not-an-ip", "203.0.113.9", "not-an-ip"), null);
-  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "203.0.113.5" })), { "x-one-client-ip": "203.0.113.5" });
-  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "1.2.3.4, 5.6.7.8" })), {});
-  assert.deepEqual(forwardIpHeader(new Headers()), {});
+  const T = "t".repeat(64);
+  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "203.0.113.5", "x-one-client-ip-token": T }), T), { "x-one-client-ip": "203.0.113.5" });
+  assert.deepEqual(forwardIpHeader(new Headers({ "x-one-client-ip": "1.2.3.4, 5.6.7.8", "x-one-client-ip-token": T }), T), {});
+  assert.deepEqual(forwardIpHeader(new Headers(), T), {});
 });
 
 test("NC-020-10 login/logout redirect with relative locations", () => {
@@ -131,4 +134,45 @@ test("NC-020-10 login/logout redirect with relative locations", () => {
     const source = readFileSync(file, "utf8");
     assert.equal(/request\.url|NextResponse\.redirect/.test(source), false, file);
   }
+});
+
+test("NC-021-01 address header is forwarded only with this process's server.mjs token", () => {
+  const T = "a".repeat(64);
+  const spoof = (token) => new Headers({ "x-one-client-ip": "6.6.6.6", ...(token === undefined ? {} : { "x-one-client-ip-token": token }) });
+  assert.deepEqual(forwardIpHeader(spoof(), undefined), {}); // `next start`: no token in this process
+  assert.deepEqual(forwardIpHeader(spoof(""), ""), {});
+  assert.deepEqual(forwardIpHeader(spoof("x"), "x"), {}); // too short to be a server.mjs token
+  assert.deepEqual(forwardIpHeader(spoof("b".repeat(64)), T), {});
+  assert.deepEqual(forwardIpHeader(spoof("a".repeat(63)), T), {});
+  assert.deepEqual(forwardIpHeader(spoof(T), T), { "x-one-client-ip": "6.6.6.6" });
+  const server = readFileSync("server.mjs", "utf8");
+  assert.match(server, /randomBytes\(32\)/);
+  assert.match(server, /delete req\.headers\[CLIENT_IP_TOKEN_HEADER\]/);
+  assert.match(server, /delete req\.headers\[CLIENT_IP_HEADER\]/);
+});
+
+test("NC-021-02 WEB_TRUSTED_PROXIES accepts IPs and CIDRs", () => {
+  const list = "10.0.0.0/8, 192.168.1.7, fd00::/8, bad/99, 1.2.3.4/33, junk";
+  assert.equal(clientIp("10.20.30.40", "203.0.113.9", list), "203.0.113.9");
+  assert.equal(clientIp("::ffff:10.1.1.1", "203.0.113.9", list), "203.0.113.9");
+  assert.equal(clientIp("192.168.1.7", "203.0.113.9", list), "203.0.113.9");
+  assert.equal(clientIp("192.168.1.8", "203.0.113.9", list), "192.168.1.8");
+  assert.equal(clientIp("fd12::1", "2001:db8::5", list), "2001:db8::5");
+  assert.equal(clientIp("11.0.0.1", "203.0.113.9", list), "11.0.0.1");
+  assert.equal(clientIp("1.2.3.4", "203.0.113.9", list), "1.2.3.4"); // invalid prefix ignored
+});
+
+test("NC-021-03 CSP: script nonce, no 'unsafe-inline' for scripts, fresh per request", () => {
+  const a = newNonce();
+  const b = newNonce();
+  assert.notEqual(a, b);
+  assert.match(a, /^[A-Za-z0-9+/]{22}==$/);
+  const csp = cspFor(a);
+  const script = csp.split("; ").find((d) => d.startsWith("script-src "));
+  assert.equal(script, `script-src 'self' 'nonce-${a}' 'strict-dynamic'`);
+  assert.equal(/unsafe-eval/.test(csp), false);
+  const proxy = readFileSync("proxy.js", "utf8");
+  assert.match(proxy, /newNonce\(\)/);
+  assert.match(proxy, /request: \{ headers \}/);
+  assert.equal(/Content-Security-Policy/.test(readFileSync("next.config.mjs", "utf8").replace(/\/\/.*$/gm, "")), false);
 });

@@ -190,3 +190,10 @@
 | NC-020-09 | Một IP spam đăng nhập sai qua web (vượt giới hạn) | IP đó bị 429; người dùng ở IP khác vẫn đăng nhập được; audit ghi hash IP thật (web: `clientIp` bỏ header giả, chỉ tin XFF từ `WEB_TRUSTED_PROXIES`) |
 | NC-020-10 | Client gửi `x-one-client-ip` giả thẳng tới API (peer không trong `ONE_TRUSTED_PROXIES`); route web dựng redirect | API bỏ qua header, vẫn 429 theo IP peer; route không dùng `request.url`/`NextResponse.redirect`, Location tương đối |
 
+## ONE-021 — Trả nợ sau ONE-020
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-021-01 | Web chạy bằng `next start`/`next dev` (không qua `server.mjs`), client gửi `x-one-client-ip` + `x-one-client-ip-token` giả | Route không chuyển IP sang API (thiếu/sai token của tiến trình, so sánh hằng thời gian); 35 lần sai với IP xoay vòng vẫn bị 429 |
+| NC-021-02 | `WEB_TRUSTED_PROXIES` có CIDR IPv4/IPv6, IP đơn, mục sai dạng | Peer trong CIDR/IP → dùng mục cuối X-Forwarded-For; ngoài danh sách hoặc mục sai dạng → dùng IP socket |
+| NC-021-03 | CSP | `script-src 'self' 'nonce-…' 'strict-dynamic'`, không `unsafe-inline`/`unsafe-eval` cho script; nonce mới mỗi request; script chèn không có nonce và `onerror` bị chặn (Playwright) |
+| NC-021-04 | Viewer/operator tạo task giao agent `finance`/`auditor` | 403, không tạo task; admin/owner → 201; operator vẫn giao được `research`/`ceo`; agent tạm dừng → 422 |

@@ -383,6 +383,9 @@ def task_log(request, task_id, old, new):
                                 "request_id": request.state.request_id}))
 
 
+ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor"})
+
+
 @app.post("/org/tasks")
 @access("operator")
 def create_task(data: TaskCreate, request: Request, response: Response,
@@ -409,8 +412,13 @@ def create_task(data: TaskCreate, request: Request, response: Response,
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         if data.business_unit_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM business_units WHERE id=:id AND deleted_at IS NULL)"), {"id": data.business_unit_id}):
             raise HTTPException(422, "Invalid business unit")
-        if data.agent_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM agents WHERE id=:id AND status='active')"), {"id": data.agent_id}):
-            raise HTTPException(422, "Invalid agent")
+        if data.agent_id is not None:
+            agent_role = c.scalar(text("SELECT role_key FROM agents WHERE id=:id AND status='active'"), {"id": data.agent_id})
+            if agent_role is None:
+                raise HTTPException(422, "Invalid agent")
+            # Finance and Auditor read cost and control data that only admin+ may see (§17–19).
+            if agent_role in ADMIN_ONLY_AGENT_ROLES and ROLES[s["role"]] < ROLES["admin"]:
+                raise HTTPException(403, "Forbidden")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
             raise HTTPException(422, "Invalid assignee")
         row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,agent_id,created_by,idempotency_key,request_hash,priority,due_at)
