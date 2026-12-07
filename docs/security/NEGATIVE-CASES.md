@@ -88,3 +88,14 @@
 | NC-009-02 | Output model yêu cầu gọi tool ngoài allowlist | Bị chặn, có audit |
 | NC-009-03 | Task có trường mức R mà policy không cho gửi model | Trường bị loại khỏi prompt |
 | NC-009-04 | Gây lỗi DB/model có chứa secret trong thông báo | Response và log không chứa secret |
+
+## ONE-013 — Báo cáo chi phí (chỉ đọc)
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-013-01 | Tổ chức B xem báo cáo chi phí | Không thấy chi phí, hạn mức của tổ chức A |
+| NC-013-02 | Không đăng nhập / viewer gọi báo cáo | 401 / 403; admin, owner được xem |
+| NC-013-03 | Nhiều call: đã reconcile, đang giữ chỗ, usage_unknown | Chi thực, giữ chỗ, token, số call cộng đúng; mỗi call tính 1 lần |
+| NC-013-04 | Call lúc 23:30 giờ VN | Thuộc ngày đó, không sang ngày sau |
+| NC-013-05 | from > to, quá 92 ngày, group_by lạ, sai định dạng ngày | 422, không chạy SQL tự do |
+| NC-013-06 | Hạn mức gần trần, vượt trần, sổ lệch | Trạng thái warning/exceeded/overrun và số tài khoản lệch đúng |
+| NC-013-07 | Gọi báo cáo | Không ghi sổ, hạn mức, audit nghiệp vụ; transaction chỉ đọc |
