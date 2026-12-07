@@ -228,8 +228,9 @@ OUTCOMES = {"done", "failed", "timeout", "cancelled"}
 def finish_ticket(conn, run_id, worker_id, outcome):
     """Close a dev run while its lease is valid.
 
-    done -> task review (a person reviews the dry-run plan); failed/timeout -> task failed while revisions
-    remain, else blocked; cancelled -> task blocked, run cancelled. Returns the task state or None.
+    done -> task review (a person reviews the dry-run plan); failed/timeout -> task failed (requeued while
+    revisions remain, otherwise final with a dev.revision_limit audit); cancelled, or a cancel request seen
+    under the ticket lock -> task blocked, run cancelled. Returns the task state or None.
     """
     if outcome not in OUTCOMES:
         raise ValueError("invalid outcome")
@@ -244,13 +245,19 @@ def finish_ticket(conn, run_id, worker_id, outcome):
       AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp())"""), {"id": run_id, "worker": worker_id})
     if not valid:
         return None
+    # Lock the ticket so a concurrent cancel is either seen here or applied after the finish.
+    cancelled = conn.scalar(text("SELECT cancel_requested_at IS NOT NULL FROM dev_tickets WHERE task_id=:t FOR UPDATE"),
+                            {"t": row["task_id"]})
+    if cancelled:
+        outcome = "cancelled"
     exhausted = row["attempt"] >= row["max_retries"] + 1
     if outcome == "done":
         task_state, run_status, error = "review", "done", None
     elif outcome == "cancelled":
         task_state, run_status, error = "blocked", "cancelled", "cancelled"
     else:
-        task_state, run_status, error = ("blocked" if exhausted else "failed"), "failed", outcome
+        # Exhausted tickets stay failed (never requeued); same end state as lease recovery.
+        task_state, run_status, error = "failed", "failed", outcome
     conn.execute(text("UPDATE tasks SET state=:s,version=version+1,updated_at=clock_timestamp() WHERE id=:id"),
                  {"s": task_state, "id": row["task_id"]})
     conn.execute(text("UPDATE task_runs SET status=:s,finished_at=clock_timestamp(),error_code=:e WHERE id=:id"),
@@ -258,10 +265,31 @@ def finish_ticket(conn, run_id, worker_id, outcome):
     action = {"done": "dev.completed", "cancelled": "dev.cancelled"}.get(outcome, "dev.failed")
     audit.record(conn, org, action, actor_type="system", target_type="task", target_id=row["task_id"],
                  metadata={"run_id": str(run_id), "attempt": row["attempt"], "to": task_state, "reason": outcome})
-    if task_state == "blocked" and outcome != "cancelled":
+    if outcome in ("failed", "timeout") and exhausted:
         audit.record(conn, org, "dev.revision_limit", actor_type="system", target_type="task", target_id=row["task_id"],
                      metadata={"run_id": str(run_id), "attempts": row["attempt"]})
     return task_state
+
+
+def record_started(conn, run_id):
+    org = _tenant(conn)
+    task_id = conn.scalar(text("SELECT task_id FROM task_runs WHERE id=:id"), {"id": run_id})
+    audit.record(conn, org, "dev.started", actor_type="system", target_type="task", target_id=task_id,
+                 metadata={"run_id": str(run_id)})
+
+
+def audit_exhausted(conn):
+    """Record the revision limit once for dev tickets that lease recovery left failed on the last attempt."""
+    org = _tenant(conn)
+    tasks = conn.execute(text("""SELECT t.id, (SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id) AS attempts
+      FROM tasks t JOIN dev_tickets d ON d.organization_id=t.organization_id AND d.task_id=t.id
+      WHERE t.state='failed' AND coalesce((SELECT max(r.attempt) FROM task_runs r WHERE r.task_id=t.id),0) >= t.max_retries+1
+        AND NOT EXISTS(SELECT 1 FROM audit_events e WHERE e.target_id=t.id AND e.action='dev.revision_limit')
+      ORDER BY t.id FOR UPDATE OF t SKIP LOCKED""")).mappings().all()
+    for task in tasks:
+        audit.record(conn, org, "dev.revision_limit", actor_type="system", target_type="task", target_id=task["id"],
+                     metadata={"attempts": task["attempts"], "reason": "lease_recovery"})
+    return len(tasks)
 
 
 def requeue_failed(conn):

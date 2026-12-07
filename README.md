@@ -136,7 +136,9 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 
 ## Dev dispatcher chạy thử (ONE-008 PR 2)
 - `apps/api/dev_runner.py`: runner giả chạy trong process riêng. Môi trường chỉ gồm `PATH`, `LANG`, `LC_ALL`, `TZ`, `HOME`/`TMPDIR` trỏ vào thư mục tạm riêng, không token, không `DATABASE_URL`. Session riêng; timeout hoặc cancel thì kill cả process group. Output phải là JSON `dry_run: true`, tối đa 64 KiB.
-- Kết quả: thành công → task `review` (người xem kế hoạch); lỗi/timeout → `failed` rồi tự xếp lại `ready` (approval kiểm lại lúc claim); lần thứ 3 vẫn lỗi (tức đã sửa lại 2 lần) → `blocked`.
-- Hủy: `dev_dispatch.request_cancel(conn, repo, số issue, user_id)`, chỉ owner/admin đang hoạt động (DB kiểm tra lại). Hủy là vĩnh viễn: runner bị kill, run `cancelled`, task `blocked`, không claim lại.
+- Kết quả: thành công → task `review` (người xem kế hoạch); lỗi/timeout/mất lease → `failed` rồi tự xếp lại `ready` (approval kiểm lại lúc claim); lần thứ 3 vẫn lỗi (đã sửa lại 2 lần) → giữ `failed`, ghi audit `dev.revision_limit`, không xếp lại nữa. Audit: `dev.registered`, `dev.claimed`, `dev.started`, `dev.completed`/`dev.failed`/`dev.cancelled`.
+- Gia cố tiến trình (Linux): dispatcher đặt non-dumpable (runner cùng user không đọc được `/proc/<dispatcher>/environ`) và child subreaper; khi xong, hủy hay quá giờ thì SIGKILL cả process group và mọi tiến trình con cháu, kể cả tiến trình đã tách session. Runner là script cố định, không có tham số lệnh tùy ý.
+- Giới hạn còn lại: chưa có ranh giới user/container/VM (mạng, filesystem cùng user). Đủ cho runner giả; runner thật (Codex/Claude) bắt buộc chạy trong container/VM riêng ở ticket sau.
+- Hủy: `dev_dispatch.request_cancel(conn, repo, số issue, user_id)`, chỉ owner/admin đang hoạt động (DB kiểm tra lại). Hủy là vĩnh viễn: runner bị kill, run `cancelled`, task `blocked`, không claim lại. Yêu cầu hủy đến sát lúc runner xong vẫn thắng (kiểm tra dưới khóa ticket khi đóng run).
 - `apps/api/dev_github.py`: đọc issue qua GitHub REST, **chỉ GET**, token đọc từ `DEV_DISPATCH_GITHUB_TOKEN` (fine-grained, chỉ quyền đọc Issues), không ghi log, không đưa vào runner.
 - Mặc định tắt. Bật thử: `DEV_DISPATCH_DRY_RUN=1 DEV_DISPATCH_REPOS=owner/repo python dev_runner.py` (trong `apps/api`). Không có đường merge, push hay ghi GitHub.

@@ -3,6 +3,7 @@
 The runner is a separate process with an allowlisted environment (no tokens, no DATABASE_URL),
 its own temporary directory and session; timeout and cancel kill the whole process group.
 """
+import ctypes
 import json
 import logging
 import os
@@ -39,47 +40,119 @@ def runner_env(workdir):
     return env
 
 
-def _kill_group(process):
+_PR_SET_DUMPABLE = 4
+_PR_SET_CHILD_SUBREAPER = 36
+
+
+def _prctl(option, value):
     try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        process.wait(timeout=1)
-    except subprocess.TimeoutExpired:
+        libc = ctypes.CDLL(None, use_errno=True)
+    except OSError:
+        return False
+    return libc.prctl(option, value, 0, 0, 0) == 0
+
+
+def harden_dispatcher():
+    """Linux only, idempotent.
+
+    Non-dumpable: /proc/<dispatcher>/environ and memory become unreadable to same-UID
+    runners, so secrets in the dispatcher's environment cannot be read through /proc.
+    Child subreaper: orphans of the runner (even after setsid) are re-parented to the
+    dispatcher, so they can still be found and killed.
+    """
+    return _prctl(_PR_SET_DUMPABLE, 0) and _prctl(_PR_SET_CHILD_SUBREAPER, 1)
+
+
+def _process_table():
+    parents = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text()
+        except OSError:
+            continue
+        # Field 4 (ppid) follows the parenthesised command, which may contain spaces.
+        fields = stat[stat.rindex(")") + 2:].split()
+        parents[int(entry.name)] = (int(fields[1]), fields[0])
+    return parents
+
+
+def _tree(roots):
+    table = _process_table()
+    found, frontier = set(), [r for r in roots if r in table]
+    while frontier:
+        pid = frontier.pop()
+        if pid in found:
+            continue
+        found.add(pid)
+        frontier.extend(child for child, (ppid, _state) in table.items() if ppid == pid)
+    return found
+
+
+def _kill_tree(process, known_children):
+    """SIGKILL the runner, its process group and every descendant, including adopted orphans."""
+    me = os.getpid()
+    for _ in range(50):
+        adopted = {pid for pid, (ppid, _s) in _process_table().items() if ppid == me and pid not in known_children}
+        roots = adopted | ({process.pid} if process.poll() is None else set())
+        targets = _tree(roots)
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
-        process.wait()
+        for pid in targets:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        process.poll()
+        for pid in adopted:
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+        if not targets and process.poll() is not None:
+            return
+        time.sleep(0.05)
+    LOGGER.error("runner processes survived kill")
 
 
-def run_isolated(ticket, *, timeout, should_stop=lambda: False, poll=0.2, command=None):
+def _runner_argv():
+    """The only runner this dry run executes. Not configurable by callers or environment."""
+    return [sys.executable, "-I", str(FAKE_RUNNER)]
+
+
+def run_isolated(ticket, *, timeout, should_stop=lambda: False, poll=0.2, on_start=lambda: None):
     """Run the synthetic runner for one ticket. should_stop() is polled for cancel/lease loss."""
+    harden_dispatcher()
+    me = os.getpid()
+    known_children = {pid for pid, (ppid, _s) in _process_table().items() if ppid == me}
     with tempfile.TemporaryDirectory(prefix="one-dev-") as tmp:
         workdir = Path(tmp)
         ticket_file = workdir / "ticket.json"
         ticket_file.write_text(json.dumps({"repo": ticket["repo"], "issue_number": ticket["issue_number"]}))
-        argv = command or [sys.executable, "-I", str(FAKE_RUNNER)]
         with open(workdir / "stdout", "w+b") as out:
-            process = subprocess.Popen([*argv, str(ticket_file)], cwd=workdir, env=runner_env(workdir),
+            process = subprocess.Popen([*_runner_argv(), str(ticket_file)], cwd=workdir, env=runner_env(workdir),
                                        stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL,
                                        close_fds=True, start_new_session=True)
-            stop_at = time.monotonic() + timeout
+            outcome = None
             try:
+                on_start()
+                stop_at = time.monotonic() + timeout
                 while process.poll() is None:
                     if should_stop():
-                        _kill_group(process)
-                        return RunnerResult("cancelled")
+                        outcome = "cancelled"
+                        break
                     if time.monotonic() >= stop_at:
-                        _kill_group(process)
-                        return RunnerResult("timeout")
+                        outcome = "timeout"
+                        break
                     time.sleep(poll)
             finally:
-                if process.poll() is None:
-                    _kill_group(process)
-            # Children left in the group (e.g. backgrounded) are killed too.
-            _kill_group(process)
+                # Always sweep: also kills descendants left behind by a runner that exited.
+                _kill_tree(process, known_children)
+            if outcome:
+                return RunnerResult(outcome)
             if process.returncode != 0:
                 return RunnerResult("failed")
             out.seek(0)
@@ -95,10 +168,11 @@ def run_isolated(ticket, *, timeout, should_stop=lambda: False, poll=0.2, comman
         return RunnerResult("done", plan)
 
 
-def dispatch_once(engine, org, source, worker_id, *, allowlist, lease_seconds=300, run_timeout=1800, command=None):
+def dispatch_once(engine, org, source, worker_id, *, allowlist, lease_seconds=300, run_timeout=1800):
     """Claim one eligible ticket for org, run it isolated, and close the run. Returns the task state or None."""
     with tenant_transaction(engine, TenantContext(org)) as conn:
         worker.recover(conn)
+        dev_dispatch.audit_exhausted(conn)
         dev_dispatch.requeue_failed(conn)
         run = dev_dispatch.claim_ticket(conn, source, worker_id, allowlist=allowlist,
                                         lease_seconds=lease_seconds, run_timeout=run_timeout)
@@ -122,10 +196,15 @@ def dispatch_once(engine, org, source, worker_id, *, allowlist, lease_seconds=30
 
     # Stop before the DB deadline so the run is closed by this worker with a valid lease.
     budget = max(1, run_timeout - max(1, min(30, run_timeout // 10)))
-    result = run_isolated(ticket, timeout=budget, should_stop=should_stop, command=command)
+    def started():
+        with lock, tenant_transaction(engine, TenantContext(org)) as conn:
+            dev_dispatch.record_started(conn, run["id"])
+
+    result = run_isolated(ticket, timeout=budget, should_stop=should_stop, on_start=started)
     if state["lost"]:
         with tenant_transaction(engine, TenantContext(org)) as conn:
             worker.recover(conn)
+            dev_dispatch.audit_exhausted(conn)
         return None
     with tenant_transaction(engine, TenantContext(org)) as conn:
         return dev_dispatch.finish_ticket(conn, run["id"], worker_id, result.outcome)
@@ -135,6 +214,9 @@ def main():
     """Disabled unless DEV_DISPATCH_DRY_RUN=1. GitHub access is read-only and also opt-in."""
     if os.environ.get("DEV_DISPATCH_DRY_RUN", "0") != "1":
         LOGGER.info("dev dispatcher disabled")
+        return
+    if not harden_dispatcher():
+        LOGGER.error("dev dispatcher requires Linux prctl hardening")
         return
     import dev_github
 
