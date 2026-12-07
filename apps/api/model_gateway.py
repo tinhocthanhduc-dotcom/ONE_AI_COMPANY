@@ -1,10 +1,12 @@
-"""Fake-only model gateway with durable, tenant-scoped budget reservations.
+"""Model gateway with durable, tenant-scoped budget reservations.
 
 The caller supplies an authenticated tenant and the worker's claimed run identity;
-no model output or end-user prompt is used as tenant context. Real adapters and
-approval-capable tools require a separate reviewed change.
+no model output or end-user prompt is used as tenant context. Adapters: the fake model
+and, since ONE-025, RealProviderModel for the reviewed catalog in model_catalog.py.
+Approval-capable tools still require a separate reviewed change.
 """
 import asyncio
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ from uuid import UUID, uuid5
 import approvals
 import audit
 import budget
+import model_catalog
 from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai.messages import BaseToolCallPart, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
@@ -77,6 +80,9 @@ class FakeProviderModel(ProviderUsageModel):
     def model_name(self):
         return "one-fake"
 
+    def cost_minor(self, usage):
+        return 2 * (usage.input_tokens + usage.output_tokens)
+
     @property
     def system(self):
         return "fake"
@@ -107,7 +113,78 @@ def _prompt_text(messages):
     return "\n".join(parts)
 
 
-REVIEWED_USAGE_ADAPTERS = frozenset({FakeProviderModel})
+class InputTooLarge(RuntimeError):
+    """The estimated prompt is above the catalog cap; refused before any reservation."""
+
+
+def _text_bytes(value):
+    if isinstance(value, str):
+        return len(value.encode("utf-8"))
+    if isinstance(value, (dict, list, tuple)):
+        return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+    return 0
+
+
+def estimate_input_tokens(messages, parameters):
+    """Upper bound on prompt tokens without a provider call.
+
+    Byte-level tokenizers never emit more text tokens than UTF-8 bytes, so bytes of every
+    message part (text, tool arguments and returns) plus the offered tool schemas, plus a
+    fixed overhead for provider tool-use prompts, bounds the billed input from above.
+    """
+    total = model_catalog.INPUT_OVERHEAD_TOKENS
+    for message in messages or []:
+        for part in getattr(message, "parts", []) or []:
+            total += _text_bytes(getattr(part, "content", None))
+            total += _text_bytes(getattr(part, "args", None))
+    for tool in list(getattr(parameters, "function_tools", []) or []) + list(getattr(parameters, "output_tools", []) or []):
+        total += _text_bytes(tool.name) + _text_bytes(getattr(tool, "description", None) or "")
+        total += _text_bytes(getattr(tool, "parameters_json_schema", None) or {})
+    return total
+
+
+class RealProviderModel(WrapperModel, ProviderUsageModel):
+    """A reviewed provider model from model_catalog. Only used through GuardedModel.
+
+    Output length is capped on every request, so the reservation (estimated input plus
+    maximum output at catalog prices) is an upper bound on the measured cost.
+    """
+    def __init__(self, spec, inner):
+        if spec.key not in model_catalog.CATALOG or model_catalog.CATALOG[spec.key] is not spec:
+            raise TypeError("model spec is not in the reviewed catalog")
+        super().__init__(inner)
+        self.spec = spec
+        self.timeout = model_catalog.TIMEOUT_SECONDS
+
+    @property
+    def model_name(self):
+        return self.spec.model
+
+    @property
+    def system(self):
+        return self.spec.provider
+
+    def estimate_minor(self, messages, parameters):
+        tokens = estimate_input_tokens(messages, parameters)
+        if tokens > model_catalog.MAX_INPUT_TOKENS:
+            raise InputTooLarge("estimated prompt exceeds the reviewed cap")
+        return self.spec.cost_minor(tokens, model_catalog.MAX_OUTPUT_TOKENS)
+
+    def cost_minor(self, usage):
+        return self.spec.cost_minor(usage.input_tokens, usage.output_tokens)
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        settings = dict(model_settings or {})
+        settings["max_tokens"] = model_catalog.MAX_OUTPUT_TOKENS  # never more than reserved for
+        for key in ("extra_body", "extra_headers"):
+            settings.pop(key, None)  # no request smuggling past the reviewed shape
+        return await self.wrapped.request(messages, settings, model_request_parameters)
+
+    def request_stream(self, *args, **kwargs):
+        raise NotImplementedError("streaming is not supported")
+
+
+REVIEWED_USAGE_ADAPTERS = frozenset({FakeProviderModel, RealProviderModel})
 TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
@@ -163,18 +240,22 @@ class GuardedModel(WrapperModel):
             # Provider-executed tools bypass ONE's allowlist and approval flow.
             raise ToolDenied("native tools are not supported")
         context = self.context
+        real = isinstance(model, RealProviderModel)
+        # Real adapters: reserve the worst case for this exact request (refused if too large).
+        estimate = model.estimate_minor(messages, model_request_parameters) if real else self.estimate_minor
+        timeout = model.timeout if real else self.timeout
         with tenant_transaction(self.engine, context.tenant) as conn:
             run = _active_run(conn, context)
             call_id = uuid5(context.run_id, f"{run['attempt']}:{self.step}:{self.sequence}")
             self.sequence += 1
             if not budget.reserve(conn, context.tenant.organization_id, context.agent_id, call_id,
-                                  self.estimate_minor, context.run_id, "fake", model.model_name):
+                                  estimate, context.run_id, model.system, model.model_name):
                 raise BudgetDenied("budget unavailable")
             audit.record(conn, context.tenant.organization_id, "model.call_started", actor_type="system",
                          target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
         try:
             response = await asyncio.wait_for(model.request(messages, model_settings, model_request_parameters),
-                                              self.timeout)
+                                              timeout)
             usage = response.usage
             if (usage.unmeasured_requests or not isinstance(usage.input_tokens, int)
                 or not isinstance(usage.output_tokens, int) or usage.input_tokens <= 0 or usage.output_tokens <= 0):
@@ -190,7 +271,7 @@ class GuardedModel(WrapperModel):
         try:
             with tenant_transaction(self.engine, context.tenant) as conn:
                 if not budget.reconcile(conn, context.tenant.organization_id, call_id,
-                                        2 * (usage.input_tokens + usage.output_tokens),
+                                        model.cost_minor(usage),
                                         usage.input_tokens, usage.output_tokens):
                     raise RuntimeError("reservation already reconciled")
                 audit.record(conn, context.tenant.organization_id, "model.call_completed", actor_type="system",

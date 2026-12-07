@@ -15,6 +15,7 @@ import audit
 import ceo_agent
 import cost_report
 import dev_dispatch
+import model_catalog
 from approvals import (
     OUTBOUND_CHANNELS,
     create_approval,
@@ -335,8 +336,14 @@ class AgentStatus(BaseModel):
     status: Literal["active", "suspended"]
 
 
+class AgentModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_key: Literal[model_catalog.MODEL_KEYS]
+
+
 def agent_view(row):
     return {"id": str(row["id"]), "role_key": row["role_key"], "status": row["status"],
+            "model_key": row["model_key"],
             "business_unit_id": str(row["business_unit_id"]) if row["business_unit_id"] else None,
             "created_at": row["created_at"].isoformat()}
 
@@ -380,6 +387,31 @@ def set_agent_status(agent_id: UUID, data: AgentStatus, request: Request):
                             {"status": data.status, "id": agent_id}).mappings().one()
             audit.record(c, s["organization_id"], "agent.status", actor_id=s["user_id"], target_type="agent",
                          target_id=agent_id, request=request, metadata={"status": data.status})
+    return agent_view(row)
+
+
+@app.get("/org/model-catalog")
+@access("viewer")
+def model_catalog_list(request: Request):
+    # Prices only; whether real models are switched on is worker configuration and is not exposed.
+    return model_catalog.public_catalog()
+
+
+@app.post("/org/agents/{agent_id}/model")
+@access("owner")
+def set_agent_model(agent_id: UUID, data: AgentModel, request: Request):
+    # Owner only: choosing a real model spends money once the worker has keys and a budget.
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        row = c.execute(text("SELECT * FROM agents WHERE id=:id FOR UPDATE"), {"id": agent_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        if row["model_key"] != data.model_key:
+            previous = row["model_key"]
+            row = c.execute(text("UPDATE agents SET model_key=:key WHERE id=:id RETURNING *"),
+                            {"key": data.model_key, "id": agent_id}).mappings().one()
+            audit.record(c, s["organization_id"], "agent.model", actor_id=s["user_id"], target_type="agent",
+                         target_id=agent_id, request=request, metadata={"from": previous, "to": data.model_key})
     return agent_view(row)
 
 

@@ -40,6 +40,10 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       WORKER_FAKE_HANDLER: ${WORKER_FAKE_HANDLER:-0}
       WORKER_MODEL_FAKE_HANDLER: ${WORKER_MODEL_FAKE_HANDLER:-0}
+      # ONE-025: real models only on the worker; keys never reach api or web.
+      ONE_REAL_MODELS: ${ONE_REAL_MODELS:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OUTBOUND_FAKE_HANDLER: ${OUTBOUND_FAKE_HANDLER:-0}
     depends_on:
       migrate:

@@ -11,6 +11,7 @@ import audit
 import auditor_agent
 import ceo_agent
 import finance_agent
+import model_catalog
 import model_input
 import outbound
 import research_agent
@@ -217,39 +218,50 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
     return True
 
 
-def model_fake_handler(engine, run):
-    """The run and snapshot are obtained from claim, not task input or model output."""
+AGENT_RUNNERS = {
+    ceo_agent.ROLE_KEY: (ceo_agent, "run_ceo"),
+    auditor_agent.ROLE_KEY: (auditor_agent, "run_audit"),
+    finance_agent.ROLE_KEY: (finance_agent, "run_finance"),
+    research_agent.ROLE_KEY: (research_agent, "run_research"),
+}
+
+
+def model_fake_handler(engine, run, *, env=None, http_client=None):
+    """The run and snapshot are obtained from claim, not task input or model output.
+
+    The agent's model_key (owner-chosen) selects the adapter. A real model is only built
+    when this worker has ONE_REAL_MODELS=1 and the provider key; otherwise the run fails
+    closed before any network use and the reason code is audited.
+    """
     context = ClaimedRun(TenantContext(run["organization_id"]), run["id"], run["worker_id"], run["agent_id"])
     with tenant_transaction(engine, context.tenant) as conn:
         task_input = conn.scalar(text("SELECT input FROM tasks WHERE id=:id"), {"id": run["task_id"]}) or {}
-        role = conn.scalar(text("SELECT role_key FROM agents WHERE id=:id"), {"id": context.agent_id})
+        agent = conn.execute(text("SELECT role_key, model_key FROM agents WHERE id=:id"),
+                             {"id": context.agent_id}).mappings().one()
         clean, dropped, redacted = model_input.build_model_input(task_input, model_input.allowed_r_fields(conn))
         if dropped or redacted:
             # Field paths only; values never reach audit.
             audit.record(conn, context.tenant.organization_id, "model.input_filtered", actor_type="system",
                          target_type="task_run", target_id=run["id"],
                          metadata={"dropped_fields": dropped[:50], "redacted_values": redacted})
-    if role == ceo_agent.ROLE_KEY:
+    role, model_key = agent["role_key"], agent["model_key"]
+    module, name = AGENT_RUNNERS.get(role, (None, None))
+    runner = getattr(module, name) if module else None
+    adapter = None
+    if model_key != model_catalog.FAKE:
         try:
-            ceo_agent.run_ceo(engine, context, clean)
-        except UsageUnknown:
-            pass  # Gateway already blocked the task and preserved the reservation.
-        return
-    if role == auditor_agent.ROLE_KEY:
+            if runner is None:
+                raise model_catalog.ProviderDisabled("this agent role has no reviewed real-model runner")
+            adapter = model_catalog.build_adapter(model_key, env=env, http_client=http_client)
+        except model_catalog.ProviderDisabled as exc:
+            with tenant_transaction(engine, context.tenant) as conn:
+                audit.record(conn, context.tenant.organization_id, "model.provider_disabled", actor_type="system",
+                             target_type="task_run", target_id=run["id"],
+                             metadata={"model_key": model_key, "reason": str(exc)})
+            raise
+    if runner is not None:
         try:
-            auditor_agent.run_audit(engine, context, clean)
-        except UsageUnknown:
-            pass  # Gateway already blocked the task and preserved the reservation.
-        return
-    if role == finance_agent.ROLE_KEY:
-        try:
-            finance_agent.run_finance(engine, context, clean)
-        except UsageUnknown:
-            pass  # Gateway already blocked the task and preserved the reservation.
-        return
-    if role == research_agent.ROLE_KEY:
-        try:
-            research_agent.run_research(engine, context, clean)
+            runner(engine, context, clean, adapter)
         except UsageUnknown:
             pass  # Gateway already blocked the task and preserved the reservation.
         return

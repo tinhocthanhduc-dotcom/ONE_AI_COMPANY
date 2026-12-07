@@ -156,4 +156,15 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 5. **Giao task**: chọn agent, điền tiêu đề và nội dung (Research: câu hỏi; CEO: mục tiêu; Finance/Auditor: khoảng ngày). Task vào hàng đợi, worker chạy trong vài giây; tải lại trang task để xem báo cáo.
 6. **Chờ duyệt**: task CEO tạo đề xuất task con; admin/owner duyệt → task con tự vào hàng đợi.
 
-Model giả không tốn tiền; chi phí hiển thị là số giả lập. Nối model thật cần Founder duyệt riêng.
+Model giả không tốn tiền; chi phí hiển thị là số giả lập.
+
+## Bật model thật Claude/OpenAI (ONE-025)
+
+Mặc định mọi agent dùng model giả. Muốn dùng model thật (tốn tiền thật):
+
+1. Trong `.env` trên máy chạy: `WORKER_MODEL_FAKE_HANDLER=1`, `ONE_REAL_MODELS=1`, và khóa của nhà cung cấp cần dùng: `ANTHROPIC_API_KEY=...` và/hoặc `OPENAI_API_KEY=...`. Không commit `.env`.
+2. `docker compose up -d --build --wait`.
+3. Trên web, **Thiết lập**: đặt ngân sách tháng cho tổ chức và cho agent (đây là trần chi tiêu thật).
+4. **Agent** (chỉ owner): chọn model cho từng agent, bấm "Đổi model".
+
+Tắt lại: đặt `ONE_REAL_MODELS=0` rồi `docker compose up -d`; task của agent đang chọn model thật sẽ báo lỗi, không gọi nhà cung cấp. Giá và giới hạn: DATA-CONTRACT mục 24.
