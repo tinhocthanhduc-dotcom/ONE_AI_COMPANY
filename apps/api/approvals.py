@@ -8,6 +8,14 @@ from sqlalchemy import text
 OUTBOUND_CHANNELS = {"outbound.email": "email", "outbound.zalo": "zalo", "outbound.post": "post"}
 
 
+def json_size_ok(value, limit=32768):
+    """Use the same UTF-8 JSON limit for API and model-proposed payloads."""
+    try:
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode()) <= limit
+    except (TypeError, ValueError):
+        return False
+
+
 def action_hash(action_type, payload):
     canonical = json.dumps({"action_type": action_type, "payload": payload}, sort_keys=True,
                            separators=(",", ":"), ensure_ascii=False, allow_nan=False)

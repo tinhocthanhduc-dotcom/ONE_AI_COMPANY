@@ -5,6 +5,8 @@ no model output or end-user prompt is used as tenant context. Real adapters and
 approval-capable tools require a separate reviewed change.
 """
 import asyncio
+import logging
+import re
 from dataclasses import dataclass
 from uuid import UUID, uuid5
 
@@ -20,6 +22,18 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
+
+logger = logging.getLogger("one.model_gateway")
+MAX_PROPOSALS = 3
+MAX_EMAIL_LENGTH = 254
+MAX_EMAIL_BODY_LENGTH = 32768
+# ASCII dot-atom mailbox with a DNS domain, no display names or address lists.
+EMAIL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", re.ASCII)
+
+
+def valid_email(value):
+    return (len(value) <= MAX_EMAIL_LENGTH and EMAIL.fullmatch(value) is not None
+            and len(value.split("@", 1)[0]) <= 64)
 
 
 class BudgetDenied(RuntimeError):
@@ -145,13 +159,25 @@ class GuardedModel(WrapperModel):
                              target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
             raise
         # Even a run that lost its lease must be charged when measured usage is known.
-        with tenant_transaction(self.engine, context.tenant) as conn:
-            if not budget.reconcile(conn, context.tenant.organization_id, call_id,
-                                    2 * (usage.input_tokens + usage.output_tokens),
-                                    usage.input_tokens, usage.output_tokens):
-                raise RuntimeError("reservation already reconciled")
-            audit.record(conn, context.tenant.organization_id, "model.call_completed", actor_type="system",
-                         target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
+        try:
+            with tenant_transaction(self.engine, context.tenant) as conn:
+                if not budget.reconcile(conn, context.tenant.organization_id, call_id,
+                                        2 * (usage.input_tokens + usage.output_tokens),
+                                        usage.input_tokens, usage.output_tokens):
+                    raise RuntimeError("reservation already reconciled")
+                audit.record(conn, context.tenant.organization_id, "model.call_completed", actor_type="system",
+                             target_type="task_run", target_id=context.run_id, metadata={"call_id": str(call_id)})
+        except Exception:
+            # Reconciliation and its audit rolled back. Preserve the hold and stop
+            # the run in a fresh transaction if its lease is still valid.
+            try:
+                with tenant_transaction(self.engine, context.tenant) as conn:
+                    budget.mark_usage_unknown(conn, context.tenant.organization_id, call_id)
+            except Exception:  # noqa: BLE001 - preserve the original reconciliation failure
+                # DB/audit failures or an already-settled call can prevent this;
+                # never hide the original error or release a reservation here.
+                logger.error("unable to mark model call usage unknown")
+            raise
         with tenant_transaction(self.engine, context.tenant) as conn:
             _active_run(conn, context)
         return response
@@ -212,6 +238,16 @@ async def run_with_approval(gateway: ModelGateway, step: str, adapter: FakeProvi
     requests = result.output.approvals
     if result.output.calls or any(item.tool_name != "send_email" for item in requests):
         raise ValueError("unsupported deferred tool")
+    if len(requests) > MAX_PROPOSALS:
+        raise ValueError("too many email proposals")
+    payloads = []
+    for item in requests:
+        args = item.args_as_dict()
+        if (set(args) != {"to", "body"} or not all(isinstance(args[k], str) and args[k] for k in args)
+            or len(args["body"]) > MAX_EMAIL_BODY_LENGTH or not valid_email(args["to"])
+            or not approvals.json_size_ok(args)):
+            raise ValueError("invalid email proposal")
+        payloads.append(args)
     ids = []
     context = gateway.context
     with tenant_transaction(gateway.engine, context.tenant) as conn:
@@ -219,16 +255,13 @@ async def run_with_approval(gateway: ModelGateway, step: str, adapter: FakeProvi
         if not conn.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE id=:id AND status='active')"),
                            {"id": context.agent_id}):
             raise RunUnavailable("agent is not active")
-        for item in requests:
-            args = item.args_as_dict()
-            if set(args) != {"to", "body"} or not all(isinstance(args[k], str) and args[k] for k in args):
-                raise ValueError("invalid email proposal")
+        for args in payloads:
             approval = approvals.create_approval(conn, context.tenant.organization_id, run["task_id"],
                                                  "outbound.email", args, requested_by_type="agent",
                                                  requested_by=context.agent_id, ttl_hours=24)
             if approval is None:
                 raise RunUnavailable("no policy for approval")
-            audit.record(conn, context.tenant.organization_id, "approval.requested", actor_type="agent",
+            audit.record(conn, context.tenant.organization_id, "approval.request", actor_type="agent",
                          actor_id=context.agent_id, target_type="approval", target_id=approval["id"],
                          metadata={"action_type": "outbound.email"})
             ids.append(approval["id"])
