@@ -61,6 +61,31 @@ def upgrade():
     END $$;
     CREATE TRIGGER dev_task_revisions BEFORE UPDATE OF max_retries ON tasks
       FOR EACH ROW EXECUTE FUNCTION check_dev_task_revisions();
+    -- Defence in depth: a dev ticket run may only be created by the dispatcher claim path,
+    -- which marks the task in a transaction-local setting after re-checking the approval.
+    CREATE FUNCTION check_dev_run_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM dev_tickets WHERE organization_id = NEW.organization_id AND task_id = NEW.task_id)
+         AND (NEW.worker_kind <> 'service'
+              OR coalesce(current_setting('one.dev_dispatch_claim', true), '') <> NEW.task_id::text) THEN
+        RAISE EXCEPTION 'dev ticket runs are created only by the dispatcher' USING ERRCODE = '42501';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER dev_run_claim BEFORE INSERT ON task_runs
+      FOR EACH ROW EXECUTE FUNCTION check_dev_run_claim();
+    -- Only an active owner may decide a dev.dispatch approval; checked at decision time.
+    CREATE FUNCTION check_dev_dispatch_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.action_type = 'dev.dispatch' AND NEW.decided_by IS NOT NULL AND OLD.decided_by IS NULL
+         AND NOT EXISTS (SELECT 1 FROM memberships WHERE organization_id = NEW.organization_id
+           AND user_id = NEW.decided_by AND role = 'owner' AND status = 'active' AND deleted_at IS NULL) THEN
+        RAISE EXCEPTION 'only an active owner may decide dev.dispatch' USING ERRCODE = '42501';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER dev_dispatch_decision BEFORE UPDATE ON approvals
+      FOR EACH ROW EXECUTE FUNCTION check_dev_dispatch_decision();
     REVOKE ALL ON dev_tickets FROM PUBLIC, one_app;
     GRANT SELECT, INSERT ON dev_tickets TO one_app;
     GRANT UPDATE (approval_id, body_sha256, updated_at) ON dev_tickets TO one_app;
@@ -81,6 +106,10 @@ def downgrade():
         RAISE EXCEPTION 'dev ticket bindings would be lost';
       END IF;
     END $$;
+    DROP TRIGGER dev_dispatch_decision ON approvals;
+    DROP FUNCTION check_dev_dispatch_decision();
+    DROP TRIGGER dev_run_claim ON task_runs;
+    DROP FUNCTION check_dev_run_claim();
     DROP TRIGGER dev_task_revisions ON tasks;
     DROP FUNCTION check_dev_task_revisions();
     DROP TABLE dev_tickets;
