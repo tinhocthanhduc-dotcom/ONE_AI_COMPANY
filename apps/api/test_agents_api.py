@@ -79,3 +79,30 @@ def test_nc_023_05_app_role_cannot_change_role_key(model_ctx):
     from tenant import TenantContext, tenant_transaction
     with pytest.raises(Exception, match="permission denied"), tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
         c.execute(text("UPDATE agents SET role_key='finance' WHERE id=:id"), {"id": ctx["agent"]})
+
+
+def test_nc_024_03_agents_pagination(model_ctx):
+    ctx = model_ctx
+    owner = sign_in(ctx)
+    for _ in range(3):
+        assert owner.post("/org/agents", json={"role_key": "research"}).status_code == 201
+    everything = [a["id"] for a in owner.get("/org/agents").json()]
+    assert len(everything) >= 4
+    assert [a["id"] for a in owner.get("/org/agents?limit=2").json()] == everything[:2]
+    assert [a["id"] for a in owner.get("/org/agents?limit=2&offset=2").json()] == everything[2:4]
+    for bad in ("limit=0", "limit=201", "offset=-1", "offset=100001", "limit=x"):
+        assert owner.get(f"/org/agents?{bad}").status_code == 422, bad
+
+
+def test_nc_024_04_agent_cap_per_org(model_ctx, monkeypatch):
+    import main
+    ctx = model_ctx
+    owner = sign_in(ctx)
+    with ctx["admin"].connect() as c:
+        existing = c.scalar(text("SELECT count(*) FROM agents WHERE organization_id=:a"), ctx)
+    monkeypatch.setattr(main, "MAX_AGENTS_PER_ORG", existing + 1)
+    assert owner.post("/org/agents", json={"role_key": "research"}).status_code == 201
+    assert owner.post("/org/agents", json={"role_key": "research"}).status_code == 409
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM agents WHERE organization_id=:a"), ctx) == existing + 1
+    assert __import__("main").MAX_AGENTS_PER_ORG == existing + 1  # patched value used by the endpoint

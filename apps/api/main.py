@@ -322,6 +322,7 @@ def create_unit(data: Unit, request: Request):
 
 
 AGENT_ROLES = ("research", "ceo", "finance", "auditor")
+MAX_AGENTS_PER_ORG = 50
 
 
 class AgentCreate(BaseModel):
@@ -342,9 +343,12 @@ def agent_view(row):
 
 @app.get("/org/agents")
 @access("viewer")
-def list_agents(request: Request):
+def list_agents(request: Request, limit: int = 200, offset: int = 0):
+    if not 1 <= limit <= 200 or not 0 <= offset <= 100000:
+        raise HTTPException(422, "Invalid filter")
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
-        return [agent_view(r) for r in c.execute(text("SELECT * FROM agents ORDER BY created_at,id LIMIT 200")).mappings()]
+        return [agent_view(r) for r in c.execute(text("SELECT * FROM agents ORDER BY created_at,id LIMIT :limit OFFSET :offset"),
+                                                 {"limit": limit, "offset": offset}).mappings()]
 
 
 @app.post("/org/agents", status_code=201)
@@ -352,6 +356,10 @@ def list_agents(request: Request):
 def create_agent(data: AgentCreate, request: Request):
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        # Serialize creations per tenant so concurrent requests cannot pass the cap together.
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('agents:' || :org, 0))"), {"org": str(s["organization_id"])})
+        if c.scalar(text("SELECT count(*) FROM agents")) >= MAX_AGENTS_PER_ORG:
+            raise HTTPException(409, "Agent limit reached")
         row = c.execute(text("INSERT INTO agents(id,organization_id,role_key,status) VALUES (:id,:org,:role,'active') RETURNING *"),
                         {"id": uuid4(), "org": s["organization_id"], "role": data.role_key}).mappings().one()
         audit.record(c, s["organization_id"], "agent.create", actor_id=s["user_id"], target_type="agent",

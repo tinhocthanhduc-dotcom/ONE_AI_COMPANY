@@ -3,6 +3,9 @@
 import { isUuid } from "./api.mjs";
 
 export const AGENT_ROLES = ["research", "ceo", "finance", "auditor"];
+// Approval types the web may decide: only those whose whole payload the page shows.
+export const WEB_DECIDABLE = ["ceo.subtask"];
+
 export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.

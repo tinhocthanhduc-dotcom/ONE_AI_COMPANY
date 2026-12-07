@@ -210,3 +210,11 @@
 | NC-023-07 | Form thiếu/sai: câu hỏi rỗng/quá dài, ngày sai/đảo, số tiền 0/âm/thập phân/quá lớn, vai trò lạ | null → `?error=input`, không gọi API; tháng ngân sách theo giờ VN |
 | NC-023-08 | Mọi route `/actions/*` | Dùng `formAction`, chỉ POST, không `request.url`/`NextResponse.redirect`/`fetch` trực tiếp |
 | NC-023-09 | POST cross-origin / thiếu Origin; không có phiên; API 401 | 403; 303 `/login` không chạy handler; 303 `/login` |
+
+## ONE-024 — Trả nợ sau ONE-023
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-024-01 | Web gửi duyệt approval loại khác `ceo.subtask` (form ghi loại giả `ceo.subtask`) | Route đọc loại từ API → `?error=forbidden`, không gọi decide |
+| NC-024-02 | Trang `/approvals` với loại khác | Không có nút duyệt/từ chối, chỉ xem |
+| NC-024-03 | `GET /org/agents` limit/offset | Phân trang đúng thứ tự; limit 0/201, offset âm/quá lớn, không phải số → 422 |
+| NC-024-04 | Tạo agent khi tổ chức đã đủ giới hạn | 409, không ghi |
