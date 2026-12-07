@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import audit
 import ceo_agent
+import finance_agent
 import model_input
 import outbound
 import research_agent
@@ -230,6 +231,12 @@ def model_fake_handler(engine, run):
     if role == ceo_agent.ROLE_KEY:
         try:
             ceo_agent.run_ceo(engine, context, clean)
+        except UsageUnknown:
+            pass  # Gateway already blocked the task and preserved the reservation.
+        return
+    if role == finance_agent.ROLE_KEY:
+        try:
+            finance_agent.run_finance(engine, context, clean)
         except UsageUnknown:
             pass  # Gateway already blocked the task and preserved the reservation.
         return
