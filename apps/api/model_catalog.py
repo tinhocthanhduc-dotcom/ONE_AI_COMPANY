@@ -17,6 +17,8 @@ MAX_OUTPUT_TOKENS = 4096
 MAX_INPUT_TOKENS = 60_000
 # Tool/output schema, system prompt and provider tool-use overhead not visible in message text.
 INPUT_OVERHEAD_TOKENS = 2_000
+# ONE-029: the framing announcement sent with every request (STABLE_PREFIX); bytes bound tokens.
+FRAMING_ANNOUNCEMENT_TOKENS = 1_200
 TIMEOUT_SECONDS = 120
 
 
@@ -92,6 +94,14 @@ def build_adapter(model_key, *, env=None, http_client=None):
     return RealProviderModel(spec, inner, sdk=sdk if http_client is None else None)
 
 
+# ONE-028 eval on Z2: pydantic-ai adds its framing announcement to the system prompt only once
+# the history needs it (the output-correction turn), so the request prefix changed between the
+# two attempts and Anthropic rejected the replayed thinking block (an extra HTTP request and a
+# lost prompt cache). Announcing from the first request keeps the prefix byte-stable; it costs
+# about 300 input tokens per call, already counted by the reservation estimate.
+STABLE_PREFIX = {"framing_announcement": "always"}
+
+
 def _inner_model(spec, key, http_client):
     # max_retries=0: the SDKs retry up to twice by default, and every attempt can be billed,
     # while GuardedModel reserves budget for exactly one request. Output corrections (ONE-028)
@@ -101,10 +111,10 @@ def _inner_model(spec, key, http_client):
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
         sdk = AsyncAnthropic(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
-        return AnthropicModel(spec.model, provider=AnthropicProvider(anthropic_client=sdk)), sdk
+        return AnthropicModel(spec.model, provider=AnthropicProvider(anthropic_client=sdk), settings=STABLE_PREFIX), sdk
     # Responses API: Chat Completions rejects tools (our structured output) on reasoning models.
     from openai import AsyncOpenAI
     from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.providers.openai import OpenAIProvider
     sdk = AsyncOpenAI(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
-    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(openai_client=sdk)), sdk
+    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(openai_client=sdk), settings=STABLE_PREFIX), sdk

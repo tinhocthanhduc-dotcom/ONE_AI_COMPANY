@@ -30,5 +30,6 @@
 | ONE-026 | Trang Chi phí trên web: ngân sách, chi tiêu theo model/agent/ngày, owner sửa hạn mức; test tạo agent đồng thời (#63) | Claude | Claude độc lập | 025 | NC-026-01..03; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-027 | Bộ đánh giá agent 12 tình huống, tổ chức thử riêng có trần chi phí, chạy được với model thật (#65) | Claude | Claude độc lập | 025, 026 | NC-027-01..05; không migration; ngoại lệ GOVERNANCE E2; gate Sprint 4 (≥10 case) |
 | ONE-028 | Sau lần chạy Haiku thật: agent sửa báo cáo sai tối đa 1 lần (giữ ngân sách), audit mã lý do từ chối, đóng kết nối model đúng event loop (#67) | Claude | Claude độc lập | 027 | NC-028-01..08; không migration; ngoại lệ GOVERNANCE E2 |
+| ONE-029 | Giữ phần đầu request ổn định giữa lần gọi và lần sửa (cảnh báo thinking block trên Z2) (#69) | Claude | Claude độc lập | 028 | NC-029-01..02; không migration; ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.

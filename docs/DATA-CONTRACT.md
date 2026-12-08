@@ -250,3 +250,8 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Sai cả 2 lần → task failed (`handler_failed`), không lưu báo cáo, ghi audit `agent.output_rejected` metadata `{step, max_attempts, reasons:[{type, loc}]}` (≤20 mục). `type` là mã lỗi pydantic hoặc `check_failed`; `loc` chỉ giữ tên trường **khai báo trong schema báo cáo** (kể cả model con) và chỉ số; tên khác (khóa model tự bịa, kể cả thuần chữ thường như `nguyen_van_a`) và phần tử cuối của `extra_forbidden` thành `?`. Không ghi nội dung model, giá trị input hay thông điệp lỗi.
 - SDK client do worker tạo (`build_adapter` không có `http_client`) được đóng trong cùng event loop sau mỗi lần chạy (`RealProviderModel.aclose`), kể cả khi lỗi; client do bên gọi truyền vào không bị đóng.
 
+## 28. Phần đầu request ổn định (ONE-029) — ngoại lệ E2
+
+- Model thật (Anthropic, OpenAI) đặt `framing_announcement="always"` (`model_catalog.STABLE_PREFIX`): đoạn thông báo khung của pydantic-ai nằm trong system prompt ngay từ request đầu, nên request sửa báo cáo (ONE-028) giữ nguyên system/tools/tin nhắn trước đó từng byte. Trước đây đoạn này chỉ chèn ở request sửa → Anthropic từ chối thinking block phát lại (thêm 1 HTTP request bị 400, mất prompt cache).
+- Ước lượng giữ ngân sách cộng thêm `FRAMING_ANNOUNCEMENT_TOKENS` (1.200, ≥ số byte đoạn thông báo dài nhất) để vẫn là cận trên.
+

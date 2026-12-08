@@ -130,9 +130,10 @@ def estimate_input_tokens(messages, parameters):
 
     Byte-level tokenizers never emit more text tokens than UTF-8 bytes, so bytes of every
     message part (text, tool arguments and returns) plus the offered tool schemas, plus a
-    fixed overhead for provider tool-use prompts, bounds the billed input from above.
+    fixed overhead for provider tool-use prompts and the framing announcement, bounds the
+    billed input from above.
     """
-    total = model_catalog.INPUT_OVERHEAD_TOKENS
+    total = model_catalog.INPUT_OVERHEAD_TOKENS + model_catalog.FRAMING_ANNOUNCEMENT_TOKENS
     for message in messages or []:
         total += _text_bytes(getattr(message, "instructions", None))
         for part in getattr(message, "parts", []) or []:
