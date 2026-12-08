@@ -54,6 +54,9 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
   assert.match(page, /const owner = role === "owner";/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.match(page, /Chỉ ghi sổ/);
+  // Outside the ONE organization the page discloses nothing about the feature (ADR-0004 D1).
+  assert.doesNotMatch(page, /ONE_HOUSE_ORG_ID/);
+  assert.match(page, /if \(r\.status === 404\) \{\n\s+return \(<main><Nav role=\{role\} ledger=\{me\.body\?\.ledger === true\} \/><h1>Không tìm thấy<\/h1>/);
   const route = readFileSync("app/actions/ledger/route.js", "utf8");
   assert.match(route, /Object\.hasOwn\(OPS, op\)/);
   const nav = readFileSync("app/lib/messages.js", "utf8");

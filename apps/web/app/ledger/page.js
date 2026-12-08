@@ -47,7 +47,7 @@ export default async function Ledger({ searchParams }) {
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const r = await load(`/org/ledger/summary?from=${range.from}&to=${range.to}`);
   if (r.status === 404) {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Sổ cái ONE</h1><p>Sổ cái chỉ có ở tổ chức của chính ONE (cấu hình ONE_HOUSE_ORG_ID khi triển khai).</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Không tìm thấy</h1><p>Không tìm thấy trang.</p></main>);
   }
   const m = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
   const [plans, customers, subs, invoices, payments, expenses, capital] = await Promise.all(
