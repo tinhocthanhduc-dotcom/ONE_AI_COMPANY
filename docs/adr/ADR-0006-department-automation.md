@@ -128,7 +128,7 @@ Founder (08/12/2026): tận dụng Codex CLI / Claude Code trên máy chủ cho 
 1. Z2 có 16 GB RAM và đang chạy app Thành Đức + Postgres + ONE; mỗi phiên CLI kèm chạy test có thể chiếm 1–2 GB → app chậm giờ cao điểm. Chỉ chạy ban đêm, một phiên một lúc, có trần RAM.
 2. Log và dữ liệu đưa cho CLI có thể chứa câu lừa (prompt injection) khiến CLI chạy lệnh lạ; chặn bằng chỉ-đọc, danh sách lệnh cho phép và container không mạng nội bộ.
 3. Lỗi cấu hình quyền (lỡ thêm vào nhóm docker, lỡ mount thư mục app) là mở toàn bộ máy production.
-*Đề xuất:* chạy thử trên Z2 theo đúng giới hạn trên cho 3 việc đầu (evals, tóm tắt log, kiểm sao lưu) trong 2 tuần; nếu thấy hữu ích thì chuyển sang **một máy chạy riêng** (mini PC hoặc VPS nhỏ 4–8 GB) để Z2 chỉ còn chạy ứng dụng.
+*Đã chốt (điểm 6):* chạy thử trên Z2 theo đúng giới hạn trên cho 3 việc đầu (evals, tóm tắt log, kiểm sao lưu) trong 2 tuần; nếu thấy hữu ích thì chuyển sang **một máy chạy riêng** (mini PC hoặc VPS nhỏ 4–8 GB) để Z2 chỉ còn chạy ứng dụng.
 
 **Lộ trình sang model chạy tại chỗ (máy chủ AI riêng):**
 - *Bước 1 – mở cửa trong code:* ModelGateway thêm nhà cung cấp kiểu "OpenAI-compatible" (Ollama, vLLM, llama.cpp server). Mọi guard hiện có giữ nguyên (ngân sách tính theo giờ máy thay vì token, lọc output, không tool ngoài).
