@@ -17,7 +17,7 @@ export default async function Agents({ searchParams }) {
   const owner = me.body?.role === "owner";
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Agent</h1>
       <Notice ok={ok} error={error} />
       {agents.status !== 200 ? <p role="alert">Không tải được agent (mã {agents.status}).</p> : null}

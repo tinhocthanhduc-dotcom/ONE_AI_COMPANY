@@ -59,7 +59,7 @@ export default async function TaskReports({ params, searchParams }) {
   const rows = reports.status === 200 && Array.isArray(reports.body) ? reports.body : [];
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <p><Link href="/tasks">← Danh sách task</Link></p>
       <h1>{text(task.body?.title)}</h1>
       <Notice ok={ok} error={error} />

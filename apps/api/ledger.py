@@ -275,3 +275,37 @@ def summary(conn, start, end):
             for r in customers[:TOP_CUSTOMERS]],
         "customers_truncated": len(customers) > TOP_CUSTOMERS,
     }
+
+
+def ai_cost_missing_sources(conn, house, month):
+    """Sources (ONE itself and linked customers) whose AI cost for `month` is not recorded yet."""
+    return int(conn.scalar(text("""SELECT count(*) FROM (
+        SELECT CAST(:house AS uuid) AS org UNION SELECT client_org_id FROM ledger_customers WHERE client_org_id IS NOT NULL) s
+      WHERE NOT EXISTS (SELECT 1 FROM ledger_expenses e WHERE e.source = 'cost_report' AND e.status = 'recorded'
+        AND e.period_month = :m AND e.source_org_id = s.org)"""), {"house": str(house), "m": month}))
+
+
+def load_agent_facts(engine, tenant, start, end, as_of=None):
+    """Numbers of ONE's own books for Finance/Auditor (ADR-0004 D6), or {} outside the ONE organization.
+
+    Numbers only: no customer names or descriptions reach the model.
+    """
+    house = house_org_id()
+    if house is None or tenant.organization_id != house:
+        return {}
+    as_of = as_of or today()
+    last_closed = (as_of.replace(day=1) - timedelta(days=1)).replace(day=1)
+    with tenant_transaction(engine, tenant) as conn:
+        data = summary(conn, start, end)
+        missing = ai_cost_missing_sources(conn, house, last_closed)
+        customers = int(conn.scalar(text("SELECT count(*) FROM ledger_customers")))
+    pnl, pos = data["pnl"], data["position"]
+    facts = {"ledger.revenue_minor": pnl["revenue_minor"], "ledger.expenses_total_minor": pnl["expenses_total_minor"],
+             "ledger.profit_minor": pnl["profit_minor"], "ledger.collected_minor": pnl["collected_minor"],
+             "ledger.invoices_issued": pnl["invoices_issued"], "ledger.customers": customers,
+             "ledger.ai_cost_missing_sources": missing}
+    for category, amount in pnl["expenses_minor"].items():
+        facts[f"ledger.expenses.{category}_minor"] = amount
+    for key, value in pos.items():
+        facts[f"ledger.{key}"] = value
+    return facts

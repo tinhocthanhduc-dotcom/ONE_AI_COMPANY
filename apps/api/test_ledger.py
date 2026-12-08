@@ -71,8 +71,10 @@ def summary(client, start="2026-11-01", end="2026-11-30"):
 def test_nc_038_03_ledger_only_for_the_one_organization(lctx, monkeypatch):
     client = sign_in(lctx)
     assert client.get("/org/ledger/plans").json() == []
+    assert client.get("/me").json()["ledger"] is True
     monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(lctx["b"]))
     assert client.get("/org/ledger/plans").status_code == 404
+    assert client.get("/me").json()["ledger"] is False
     assert client.post("/org/ledger/plans", json={"code": "X", "name": "x", "monthly_price_minor": 1}).status_code == 404
     for value in ("", "not-a-uuid"):
         monkeypatch.setenv("ONE_HOUSE_ORG_ID", value)

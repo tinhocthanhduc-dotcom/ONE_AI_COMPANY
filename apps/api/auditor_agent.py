@@ -19,6 +19,7 @@ import audit
 import biz_metrics
 import business_profile
 import cost_report
+import ledger
 import model_input
 from budget import check_consistency
 from finance_agent import _no_digits, parse_input
@@ -64,6 +65,14 @@ FLAG_RULES = {
     "inventory_negative": ("inventory.negative", lambda v: v > 0),
     "receivables_overpaid": ("receivables.overpaid_items", lambda v: v > 0),
 }
+# ONE's own books (ONE-038): only in the ONE organization, where ledger facts exist.
+LEDGER_FLAG_RULES = {
+    "ledger_invoices_overdue": ("ledger.overdue_invoices", lambda v: v > 0),
+    "ledger_cash_negative": ("ledger.cash_minor", lambda v: v < 0),
+    "ledger_ai_cost_not_imported": ("ledger.ai_cost_missing_sources", lambda v: v > 0),
+}
+LEDGER_FACTS = ("ledger.overdue_invoices", "ledger.overdue_minor", "ledger.cash_minor", "ledger.ai_cost_missing_sources",
+                "ledger.invoices_draft", "ledger.receivables_minor")
 BIZ_FACTS = ("data.sources_failed", "data.sources_stale", "inventory.negative", "receivables.overpaid_items")
 
 
@@ -158,7 +167,12 @@ def build_facts(engine, context: ClaimedRun, start, end):
         facts[key] = biz_facts.get(key, 0)
     for key, _rule in FLAG_RULES.values():
         facts.setdefault(key, 0)  # a missing action means zero events, not an unknown metric
-    flags = {flag: {"metric": key, "value": facts[key]} for flag, (key, rule) in FLAG_RULES.items() if rule(facts[key])}
+    rules = dict(FLAG_RULES)
+    ledger_facts = ledger.load_agent_facts(engine, context.tenant, start, end)
+    if ledger_facts:
+        facts.update({key: ledger_facts[key] for key in LEDGER_FACTS})
+        rules |= LEDGER_FLAG_RULES
+    flags = {flag: {"metric": key, "value": facts[key]} for flag, (key, rule) in rules.items() if rule(facts[key])}
     return facts, flags, len(actions) > MAX_ACTIONS
 
 
@@ -192,7 +206,8 @@ def assemble(report: AuditReport, facts, flags, truncated, start, end):
                  "evidence": [{"metric": key, "value": facts[key]} for key in f["evidence"]]}
                 for f in text_part["findings"]]
     data = {"period": {"from": start.isoformat(), "to": end.isoformat()}, "timezone": TZ,
-            "facts_source": "audit_events,approvals,outbound_actions,budget,biz_metrics", "facts": facts, "flags": flags,
+            "facts_source": "audit_events,approvals,outbound_actions,budget,biz_metrics"
+            + (",ledger" if any(k.startswith("ledger.") for k in facts) else ""), "facts": facts, "flags": flags,
             "truncated": truncated, "summary": text_part["summary"], "findings": findings,
             "recommendations": text_part["recommendations"], "overall": text_part["overall"]}
     return data, hits

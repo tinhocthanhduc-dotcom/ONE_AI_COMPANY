@@ -12,7 +12,7 @@ export default async function Tasks() {
   const tasks = status === 200 && Array.isArray(body) ? body : [];
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Task</h1>
       {status !== 200 ? <p role="alert">Không tải được danh sách task (mã {status}).</p> : null}
       <ul>

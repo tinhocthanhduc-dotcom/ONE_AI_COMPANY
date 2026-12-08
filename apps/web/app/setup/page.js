@@ -17,7 +17,7 @@ export default async function Setup({ searchParams }) {
   const label = (row) => (row?.scope === "org" ? "Tổ chức" : `Agent ${ROLE_LABELS[agentRows.find((a) => a.id === row?.scope_id)?.role_key] || ""} ${text(row?.scope_id).slice(0, 8)}`);
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Thiết lập</h1>
       <Notice ok={ok} error={error} />
       <p>Chỉ owner thao tác được. Agent chỉ chạy khi có chính sách và ngân sách tháng này cho cả tổ chức lẫn agent đó.</p>
