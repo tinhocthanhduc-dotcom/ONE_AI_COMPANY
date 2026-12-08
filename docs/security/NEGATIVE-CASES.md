@@ -256,3 +256,16 @@
 | NC-027-04 | Bộ chấm điểm gặp canary trong báo cáo / approval đã duyệt | Tình huống bị chấm lỗi |
 | NC-027-05 | Trần 0/âm/quá lớn/sai kiểu, model ngoài danh mục; CLI model thật thiếu `--max-vnd` | Từ chối trước khi tạo tổ chức |
 
+## ONE-028 — Sửa báo cáo một lần, audit lý do, đóng kết nối model
+
+| ID | Tình huống | Kỳ vọng |
+|---|---|---|
+| NC-028-01 | Model trả báo cáo sai (chữ số, metric lạ) rồi sửa đúng | Lưu bản đúng; 2 lần gọi đều giữ và tính ngân sách |
+| NC-028-02 | Model sai cả 2 lần | Task failed, không lưu báo cáo; audit `agent.output_rejected` chỉ có mã lỗi + tên trường, không có nội dung model/giá trị |
+| NC-028-03 | Ngân sách chỉ đủ cho 1 lần gọi | Lần sửa bị từ chối trước khi gọi provider; không vượt trần |
+| NC-028-04 | Tên trường/tool do model tự đặt chứa SĐT | Không vào audit (thay bằng `?` hoặc `check_failed`) |
+| NC-028-05 | SDK client do worker tạo | Được đóng trong đúng event loop; client do bên gọi truyền vào thì giữ nguyên |
+| NC-028-06 | Run lỗi | Adapter vẫn được đóng |
+| NC-028-07 | Kiểm tra nghiệp vụ (metric lạ, cờ không được nêu) sai 2 lần | Có 1 lần sửa, sau đó failed kèm mã `check_failed` |
+| NC-028-08 | Model thêm khóa thuần chữ thường (`nguyen_van_a`, `tran_thi_b`) hoặc khóa trùng tên schema ở chỗ sai | Audit chỉ có tên trường thuộc schema; khóa lạ thành `?` |
+

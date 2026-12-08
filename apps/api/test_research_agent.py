@@ -4,6 +4,7 @@ import os
 import subprocess
 from uuid import uuid4
 
+import agent_output
 import pytest
 import research_agent
 import test_budget
@@ -15,6 +16,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
+
+ATTEMPTS = agent_output.OUTPUT_RETRIES + 1  # one correction allowed (ONE-028)
 
 budget_context = test_budget.budget_context
 context = test_budget.context
@@ -116,8 +119,8 @@ def test_nc_015_invalid_output_is_rejected(rctx, monkeypatch, case, mutate):
     assert error is not None, case
     assert run_status(ctx, run).status == "failed" and reports(ctx) == []
     with ctx["admin"].connect() as c:
-        # Usage is still charged for the call that produced the invalid output.
-        assert c.scalar(text("SELECT spent_minor FROM budget_accounts WHERE id=:id"), {"id": ctx["accounts"]["agent"]}) == 40
+        # Usage is still charged for every call, including the one correction (ONE-028).
+        assert c.scalar(text("SELECT spent_minor FROM budget_accounts WHERE id=:id"), {"id": ctx["accounts"]["agent"]}) == 40 * ATTEMPTS
 
 
 def test_nc_015_07_prompt_injection_stays_data(rctx, monkeypatch):

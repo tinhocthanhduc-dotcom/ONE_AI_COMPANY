@@ -153,12 +153,19 @@ class RealProviderModel(WrapperModel, ProviderUsageModel):
     Output length is capped on every request, so the reservation (estimated input plus
     maximum output at catalog prices) is an upper bound on the measured cost.
     """
-    def __init__(self, spec, inner):
+    def __init__(self, spec, inner, *, sdk=None):
         if spec.key not in model_catalog.CATALOG or model_catalog.CATALOG[spec.key] is not spec:
             raise TypeError("model spec is not in the reviewed catalog")
         super().__init__(inner)
         self.spec = spec
         self.timeout = model_catalog.TIMEOUT_SECONDS
+        self._sdk = sdk  # set only when this worker created the SDK client and must close it
+
+    async def aclose(self):
+        """Close an SDK client this worker owns, inside the loop that used it (ONE-028)."""
+        sdk, self._sdk = self._sdk, None
+        if sdk is not None:
+            await sdk.close()
 
     @property
     def model_name(self):
