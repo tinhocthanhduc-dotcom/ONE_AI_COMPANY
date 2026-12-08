@@ -14,7 +14,7 @@ export default async function NewTask({ searchParams }) {
   const today = vnToday();
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Giao task cho agent</h1>
       <Notice ok={ok} error={error} />
       {rows.length === 0 ? <p>Chưa có agent đang hoạt động. Vào trang Agent để tạo.</p> : null}

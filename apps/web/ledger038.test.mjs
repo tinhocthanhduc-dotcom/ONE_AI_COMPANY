@@ -57,5 +57,9 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
   const route = readFileSync("app/actions/ledger/route.js", "utf8");
   assert.match(route, /Object\.hasOwn\(OPS, op\)/);
   const nav = readFileSync("app/lib/messages.js", "utf8");
-  assert.match(nav, /<Link href="\/ledger">Sổ cái ONE<\/Link>/);
+  // The menu entry shows only in the ONE organization (/me says ledger: true) and only to admin/owner.
+  assert.match(nav, /\{ledger \? <> · <Link href="\/ledger">Sổ cái ONE<\/Link><\/> : null\}/);
+  for (const file of ["app/ledger/page.js", "app/tasks/page.js", "app/costs/page.js"]) {
+    assert.match(readFileSync(file, "utf8"), /<Nav role=\{[^}]+\} ledger=\{me\.body\?\.ledger === true\} \/>/, file);
+  }
 });

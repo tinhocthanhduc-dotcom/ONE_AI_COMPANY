@@ -13,7 +13,7 @@ export default async function Profile({ searchParams }) {
   const owner = me.body?.role === "owner";
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Hồ sơ doanh nghiệp</h1>
       <Notice ok={ok} error={error} />
       <p>Agent đọc hồ sơ này để hiểu doanh nghiệp (ngành, sản phẩm, khách hàng, giọng văn). Đây là thông tin nền, không phải lệnh. Không ghi số điện thoại, email, mật khẩu: các giá trị đó bị lọc trước khi gửi cho model.</p>

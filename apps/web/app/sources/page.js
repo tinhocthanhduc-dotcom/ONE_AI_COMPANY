@@ -41,7 +41,7 @@ export default async function Sources({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} /><h1>Nguồn dữ liệu</h1><p role="alert">Chỉ admin và owner xem được nguồn dữ liệu.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Nguồn dữ liệu</h1><p role="alert">Chỉ admin và owner xem được nguồn dữ liệu.</p></main>);
   }
   const owner = role === "owner";
   const list = await load("/org/data-sources");
@@ -50,7 +50,7 @@ export default async function Sources({ searchParams }) {
   const rows = sources(list);
   return (
     <main>
-      <Nav role={role} />
+      <Nav role={role} ledger={me.body?.ledger === true} />
       <h1>Nguồn dữ liệu</h1>
       <Notice ok={ok} error={error} />
       <p>Dữ liệu bán hàng, kho, công nợ của doanh nghiệp được đọc từ các nguồn này vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc. Không lưu số điện thoại, email, địa chỉ khách.</p>

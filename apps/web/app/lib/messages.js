@@ -24,11 +24,11 @@ export function Notice({ ok, error }) {
   return null;
 }
 
-export function Nav({ role }) {
+export function Nav({ role, ledger = false }) {
   return (
     <nav>
       <Link href="/tasks">Task</Link> · <Link href="/tasks/new">Giao task</Link> · <Link href="/approvals">Chờ duyệt</Link> · <Link href="/agents">Agent</Link> · <Link href="/profile">Hồ sơ</Link>
-      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/ledger">Sổ cái ONE</Link></> : null}
+      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link></> : null}</> : null}
       {role === "owner" ? <> · <Link href="/setup">Thiết lập</Link></> : null}
       <form method="post" action="/auth/logout" style={{ display: "inline", marginLeft: "1em" }}><button type="submit">Đăng xuất</button></form>
     </nav>

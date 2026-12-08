@@ -17,7 +17,7 @@ export default async function Approvals({ searchParams }) {
   const admin = ["admin", "owner"].includes(me.body?.role);
   return (
     <main>
-      <Nav role={me.body?.role} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>Chờ duyệt</h1>
       <Notice ok={ok} error={error} />
       {pending.status !== 200 ? <p role="alert">Không tải được danh sách (mã {pending.status}).</p> : null}

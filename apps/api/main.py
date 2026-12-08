@@ -20,6 +20,7 @@ import cost_report
 import data_sources
 import dev_dispatch
 import file_reader
+import ledger
 import ledger_api
 import model_catalog
 import secret_box
@@ -312,7 +313,9 @@ def switch_org(data: Switch, request: Request):
 @access("viewer")
 def me(request: Request):
     s = request.state.session
-    return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"]}
+    # ledger: this organization is ONE itself (ONE-038), so the web shows the ledger menu.
+    return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"],
+            "ledger": s["organization_id"] == ledger.house_org_id()}
 
 
 @app.get("/org/business-units")

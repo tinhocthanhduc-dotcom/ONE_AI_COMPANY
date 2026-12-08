@@ -18,7 +18,7 @@ export default async function Metrics({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} /><h1>Số liệu kinh doanh</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Số liệu kinh doanh</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
   }
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const r = await load(`/org/business-metrics?from=${range.from}&to=${range.to}`);
@@ -30,7 +30,7 @@ export default async function Metrics({ searchParams }) {
   const entities = data.entities && typeof data.entities === "object" ? Object.entries(data.entities).slice(0, 10) : [];
   return (
     <main>
-      <Nav role={role} />
+      <Nav role={role} ledger={me.body?.ledger === true} />
       <h1>Số liệu kinh doanh</h1>
       <p>Số do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.</p>
       <form method="get" action="/metrics">
