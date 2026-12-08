@@ -1,4 +1,8 @@
-# ONE AI COMPANY — ONE-000
+# Office AI ONE
+
+Office AI ONE là công ty vận hành bằng agent AI: một người chủ cùng các phòng ban agent lo trọn vòng tìm khách, bán hàng, phục vụ khách và ghi sổ doanh thu, chi phí, vốn. Chủ duyệt mọi việc gửi ra ngoài, chi tiền và ký hợp đồng. Nền tảng phục vụ nhiều doanh nghiệp; Thành Đức là khách hàng thử đầu tiên. Mã nội bộ vẫn là ONE (repo, package, biến môi trường, tên DB, ticket ONE-0xx).
+
+## Khung chạy local (từ ONE-000)
 
 Khung thử nghiệm local: FastAPI, Next.js và PostgreSQL độc lập. Không dùng dữ liệu thật hoặc mật khẩu mẫu cho production. `/health` chỉ báo tiến trình API đang phản hồi, không kiểm tra PostgreSQL; trang web kiểm tra API lúc tải trang và cần tải lại để cập nhật.
 
