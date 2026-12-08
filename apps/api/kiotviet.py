@@ -14,6 +14,7 @@ types the shop name gets no token), so a successful read returns the source's ow
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import egress
 import httpx
@@ -26,6 +27,7 @@ CREDENTIALS = re.compile(r"^([A-Za-z0-9-]{8,100}):([A-Za-z0-9._~+/=-]{8,200})$")
 PAGE = 100
 MAX_ROWS = 50_000
 ORDER_DAYS = 90
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_RESPONSE_BYTES = 10_000_000
 # KiotViet allows 5,000 GET per hour per shop; one run reads at most MAX_ROWS / PAGE pages.
 ENTITIES = ("products", "inventory", "customers", "orders", "receivables")
@@ -136,11 +138,21 @@ def _number(value):
 
 
 def _timestamp(value):
-    """KiotViet local time '2026-12-01T10:20:30.123' -> '2026-12-01 10:20:30' (read as VN time)."""
+    """KiotViet time as VN local 'YYYY-MM-DD HH:MM:SS'. Without a zone it is already VN time; with Z
+    or an offset it is converted (#115 L4)."""
     if not isinstance(value, str):
         return None
-    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?", value)
-    return f"{match.group(1)} {match.group(2)}" if match else None
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?", value)
+    if match is None:
+        return None
+    if match.group(3) is None:
+        return f"{match.group(1)} {match.group(2)}"
+    zone = "+00:00" if match.group(3) == "Z" else match.group(3)
+    try:
+        moment = datetime.fromisoformat(f"{match.group(1)}T{match.group(2)}{zone}")
+    except ValueError:
+        return None
+    return moment.astimezone(VN).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def product_rows(items):

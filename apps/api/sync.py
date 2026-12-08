@@ -212,13 +212,23 @@ def map_row(entity, mapping, row):
 
 # ---------------------------------------------------------------- writing
 
+# Sources whose ids are only meaningful within the same provider (KiotViet ids are small numbers
+# that an Excel sheet may reuse): their references resolve only to rows of the same kind (#115 L2).
+SAME_KIND_LOOKUP = frozenset({"kiotviet"})
+
+
 def _lookup(conn, table, external_id, cache):
+    """Row id of a referenced product, customer or order. cache["kind"] is the writing source's kind:
+    rows of that kind come first, and for SAME_KIND_LOOKUP kinds only those."""
     if external_id is None:
         return None
     key = (table, external_id)
     if key not in cache:
-        cache[key] = conn.scalar(text(f"SELECT id FROM {table} WHERE external_id=:x ORDER BY synced_at DESC LIMIT 1"),
-                                 {"x": external_id})
+        kind = cache.get("kind")
+        only = "AND d.kind = :kind" if kind in SAME_KIND_LOOKUP else ""
+        cache[key] = conn.scalar(text(f"""SELECT t.id FROM {table} t JOIN data_sources d ON d.id = t.source_id
+          WHERE t.external_id=:x {only} ORDER BY (d.kind = :kind) DESC, t.synced_at DESC LIMIT 1"""),
+                                 {"x": external_id, "kind": kind})
     return cache[key]
 
 
@@ -412,7 +422,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         if live is not None:
             _finish(c, org, run_id, worker_id, "cancelled", "source_deleted")
             return "cancelled"
-        seen, cache = set(), {}
+        seen, cache = set(), {"kind": source["kind"]}
         for row in data.rows:
             code = None
             try:

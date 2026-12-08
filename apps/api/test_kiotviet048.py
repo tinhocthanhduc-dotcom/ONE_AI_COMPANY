@@ -201,6 +201,7 @@ def test_nc_048_07_paging_and_row_cap(monkeypatch):
 
 
 def test_nc_048_08_only_kiotviet_hosts_over_the_guard(monkeypatch):
+    assert frozenset({"id.kiotviet.vn", "public.kiotapi.com"}) == kiotviet.HOSTS
     for url in ("https://evil.invalid/x", "https://public.kiotapi.com:8443/x", "http://public.kiotapi.com/x"):
         with pytest.raises(egress.EgressError):
             egress.check_url(url, kiotviet.HOSTS)
@@ -218,3 +219,47 @@ def test_nc_048_09_reader_has_no_write_method():
     assert {n for n in vars(kiotviet.Reader) if not n.startswith("_")} == {"page", "all"}
     source = Path(kiotviet.__file__).read_text(encoding="utf-8")
     assert source.count('"POST"') == 1 and '"PUT"' not in source and '"DELETE"' not in source and '"PATCH"' not in source
+
+
+def test_nc_048_10_times_with_a_zone_become_vietnam_time():
+    assert kiotviet._timestamp("2026-12-01T10:20:30.1230000") == "2026-12-01 10:20:30"
+    assert kiotviet._timestamp("2026-12-01T10:20:30Z") == "2026-12-01 17:20:30"
+    assert kiotviet._timestamp("2026-12-01T10:20:30+07:00") == "2026-12-01 10:20:30"
+    assert kiotviet._timestamp("2026-12-01T23:00:00-01:00") == "2026-12-02 07:00:00"
+    for bad in ("01/12/2026", "2026-12-01", "2026-12-01T25:00:00Z", None, 5):
+        assert kiotviet._timestamp(bad) is None
+
+
+def test_nc_048_11_references_stay_within_kiotviet(yctx, keys):  # noqa: F811
+    """#115 L1/L2: another source with the same small ids is never linked to KiotViet rows."""
+    other_products = add(yctx, {"kind": "fake", "entity": "products", "name": "Excel SP",
+                                "mapping": {"external_id": "Mã", "name": "Tên"}})
+    other_orders = add(yctx, {"kind": "fake", "entity": "orders", "name": "Excel HĐ",
+                              "mapping": {"external_id": "Mã", "ordered_at": "Ngày", "total": "Tổng"}})
+    sync.FAKE_DATA[other_products["id"]] = sync.SourceData(other_products["verify_code"], [{"Mã": "101", "Tên": "Giấy A4"}])
+    sync.FAKE_DATA[other_orders["id"]] = sync.SourceData(other_orders["verify_code"],
+                                                         [{"Mã": "5001", "Ngày": "2026-12-01", "Tổng": "1"}])
+    for src in (other_products, other_orders):
+        assert yctx["client"].post(f"/org/data-sources/{src['id']}/sync").status_code == 201
+    assert sync.process_due(yctx["sync"], uuid4(), {"fake": sync.fake_connector}) == {"succeeded": 2}
+    shop = FakeShop()
+    stock, orders = add(yctx, body("inventory")), add(yctx, body("orders"))
+    # KiotViet products not read yet: the stock row must not link to the Excel product "101".
+    assert run(yctx, stock, shop, keys) == {"succeeded": 1}
+    assert run(yctx, orders, shop, keys) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM biz_inventory WHERE source_id=:s AND product_id IS NOT NULL"),
+                        {"s": stock["id"]}) == 0
+        # Lines of invoice 5001 hang on the KiotViet order, never on the Excel order with the same id.
+        owners = c.execute(text("""SELECT DISTINCT o.source_id FROM biz_order_lines l JOIN biz_orders o ON o.id=l.order_id
+          WHERE l.source_id=:s"""), {"s": orders["id"]}).scalars().all()
+        excel_lines = c.scalar(text("""SELECT count(*) FROM biz_order_lines l JOIN biz_orders o ON o.id=l.order_id
+          WHERE o.source_id=:s"""), {"s": other_orders["id"]})
+    assert [str(x) for x in owners] == [orders["id"]] and excel_lines == 0
+    products = add(yctx, body("products"))
+    assert run(yctx, products, shop, keys) == {"succeeded": 1}
+    assert run(yctx, stock, shop, keys) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        linked = c.execute(text("""SELECT DISTINCT p.source_id FROM biz_inventory i JOIN biz_products p ON p.id=i.product_id
+          WHERE i.source_id=:s"""), {"s": stock["id"]}).scalars().all()
+    assert [str(x) for x in linked] == [products["id"]]
