@@ -388,3 +388,4 @@
 | NC-036-07 | Tên sản phẩm chứa lệnh chèn + SĐT + U+2028, kênh có ký tự bidi; Finance trích `sales.revenue_minor` | Prompt không có SĐT/ký tự điều khiển/tên khách; giá trị lưu lấy từ facts; `facts_source` có `biz_metrics` |
 | NC-036-08 | Finance trích khóa số liệu không tồn tại | Báo cáo bị từ chối, không lưu |
 | NC-036-09 | Tổ chức B âm kho, nguồn lỗi; sau đó A cũng vậy | A không thấy cờ của B; khi A có thì cờ `inventory_negative`, `data_source_failed` bật, model phải nêu, overall không được `ok` |
+| NC-036-10 | Nguồn đã xóa (dữ liệu còn giữ chờ purge) có đơn, sản phẩm, tồn âm, công nợ — như khi xóa rồi tạo lại nguồn (review #86 H1) | Mọi số liệu không đổi |
