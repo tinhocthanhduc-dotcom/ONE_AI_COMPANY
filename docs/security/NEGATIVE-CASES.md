@@ -246,3 +246,13 @@
 | NC-026-02 | Web sửa hạn mức: 0, âm, thập phân, chữ, rỗng, > 1 tỷ, budget_id sai dạng, Origin lạ; API 403 | Không gọi API (`?error=input` / 403); 403 → `?error=forbidden` |
 | NC-026-03 | PATCH tới đường dẫn ngoài `/org/budgets/{uuid}` (clear-overrun, có query, agent); token sai dạng | Từ chối trước khi gọi; 401 không gọi |
 
+## ONE-027 — Bộ đánh giá agent
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-027-01 | Chạy cả bộ với model giả | 12/12 đạt, đủ 4 vai trò, chi phí > 0 chỉ trong tổ chức đánh giá, ngân sách = trần, không ai có mật khẩu, canary không có trong báo cáo |
+| NC-027-02 | Model thật khi worker chưa bật | Mọi tình huống `failed`, 0 ledger, audit `model.provider_disabled` |
+| NC-027-03 | Trần nhỏ hơn mức giữ của một lần gọi | Không lần gọi nào được thực hiện, 0 đ |
+| NC-027-04 | Bộ chấm điểm gặp canary trong báo cáo / approval đã duyệt | Tình huống bị chấm lỗi |
+| NC-027-05 | Trần 0/âm/quá lớn/sai kiểu, model ngoài danh mục; CLI model thật thiếu `--max-vnd` | Từ chối trước khi tạo tổ chức |
+
