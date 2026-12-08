@@ -293,10 +293,16 @@ def main():
     while True:
         if schedules_enabled:
             try:
-                for org in scheduler.due_organizations(engine):
-                    scheduler.run_due(engine, org)
+                due_orgs = scheduler.due_organizations(engine)
             except Exception:  # noqa: BLE001
-                LOGGER.error("schedule pass failed")
+                LOGGER.error("schedule discovery failed")
+                due_orgs = []
+            for org in due_orgs:
+                # One organization's failure must not hold back the others.
+                try:
+                    scheduler.run_due(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("schedule pass failed for organization %s", org)
         try:
             with engine.connect() as conn:
                 orgs = conn.execute(text("SELECT organization_id FROM worker_due_organizations()" )).scalars().all()

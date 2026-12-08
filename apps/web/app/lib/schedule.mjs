@@ -10,6 +10,7 @@ export const OUTCOMES = {
   created: "đã tạo task", missed: "bỏ qua: trễ quá 12 giờ", creator_inactive: "tạm dừng: người tạo không còn quyền admin",
   agent_inactive: "bỏ qua: agent đang tạm dừng", previous_open: "bỏ qua: task lần trước chưa xong",
   budget: "bỏ qua: chưa có hoặc hết ngân sách", invalid_input: "bỏ qua: đầu vào không hợp lệ",
+  conflict: "bỏ qua: mã task trùng với task không do lịch tạo",
 };
 export const PERIOD_ROLES = ["finance", "auditor"];
 // The reminder the ONE organization needs each month (ADR-0004): import last month's AI cost into the books.

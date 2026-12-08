@@ -23,6 +23,8 @@ from tenant import TenantContext, tenant_transaction
 MAX_SCHEDULES = 50  # per organization, not counting deleted ones
 MAX_PER_PASS = 20  # schedules handled for one organization in one worker pass
 LATE_LIMIT = timedelta(hours=12)  # a slot missed by more than this is skipped, not run late
+# Idempotency keys of scheduled tasks start with this; POST /org/tasks refuses it.
+KEY_PREFIX = "schedule:"
 OPEN_STATES = ("draft", "ready", "running", "blocked", "review", "changes")
 PERIOD_ROLES = frozenset({"finance", "auditor"})
 # Template keys each agent role takes from a schedule; dates are filled in when the schedule fires.
@@ -209,7 +211,7 @@ def fire(conn, org, row, now):
               "input": json.dumps(task_input, ensure_ascii=False), "agent": row["agent_id"],
               "assignee_type": "agent" if row["kind"] == "agent" else "user",
               "assignee": None if row["kind"] == "agent" else row["created_by"], "user": row["created_by"],
-              "key": f"schedule:{row['id']}:{slot.isoformat()}", "hash": request_hash}
+              "key": f"{KEY_PREFIX}{row['id']}:{slot.isoformat()}", "hash": request_hash}
     task = conn.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,assignee_id,agent_id,
         created_by,idempotency_key,request_hash)
       VALUES (:id,:org,:title,CAST(:input AS jsonb),'ready',:assignee_type,:assignee,:agent,:user,:key,:hash)
@@ -218,7 +220,13 @@ def fire(conn, org, row, now):
         audit.record(conn, org, "task.create", actor_type="system", target_type="task", target_id=task,
                      metadata={"schedule_id": str(row["id"]), "state": "ready"})
     else:
-        task = conn.scalar(text("SELECT id FROM tasks WHERE idempotency_key=:key"), params)
+        # Same slot already handled: only a task this schedule made counts. Anything else holding the key is
+        # not ours (the task API refuses the prefix; this is defence in depth) and must not pass as created.
+        existing = conn.execute(text("SELECT id, request_hash, agent_id, created_by FROM tasks WHERE idempotency_key=:key"),
+                                params).mappings().one()
+        if (existing["request_hash"], existing["agent_id"], existing["created_by"]) != (request_hash, row["agent_id"], row["created_by"]):
+            return _skip(conn, org, row, "conflict", next_at, now)
+        task = existing["id"]
     conn.execute(text("""UPDATE agent_schedules SET last_run_at=:now, last_outcome='created', last_task_id=:task,
       next_run_at=:next, version=version+1, updated_at=clock_timestamp() WHERE id=:id"""),
                  {"now": now, "task": task, "next": next_at, "id": row["id"]})

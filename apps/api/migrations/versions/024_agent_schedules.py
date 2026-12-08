@@ -33,7 +33,7 @@ def upgrade():
       next_run_at timestamptz,
       last_run_at timestamptz, last_task_id uuid,
       last_outcome text CHECK (last_outcome IN ('created', 'missed', 'creator_inactive', 'agent_inactive',
-        'previous_open', 'budget', 'invalid_input')),
+        'previous_open', 'budget', 'invalid_input', 'conflict')),
       created_by uuid NOT NULL,
       version integer NOT NULL DEFAULT 1 CHECK (version > 0),
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),

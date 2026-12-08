@@ -293,3 +293,27 @@ def test_due_organizations_and_downgrade_guard(sctx):
     assert down.returncode != 0 and "agent schedules would be lost" in down.stderr
     with sctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "024_agent_schedules"
+
+
+def test_nc_039_10_no_one_can_take_a_schedules_slot(sctx):
+    """Review #96 H1: a task made by someone else with the schedule's key must not count as the scheduled run."""
+    owner = sign_in(sctx)
+    sched = create(owner, sctx)
+    owner.post("/auth/logout")
+    key = f"schedule:{sched['id']}:{SLOT.isoformat()}"
+    operator = as_role(sctx, "operator")
+    squat = operator.post("/org/tasks", headers={"Idempotency-Key": key},
+                          json={"title": "x", "input": {}, "assignee_type": "user"})
+    assert squat.status_code == 422
+    # Defence in depth: even a row written straight with SQL under the key is not taken as the run.
+    with tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+        c.execute(text("""INSERT INTO tasks(id,organization_id,title,input,state,assignee_type,created_by,idempotency_key,request_hash)
+          VALUES (:id,:a,'x','{}','draft','user',:u,:key,:hash)"""),
+                  {"id": uuid4(), "a": sctx["a"], "u": sctx["viewer"], "key": key, "hash": "0" * 64})
+    due(sctx, sched["id"], SLOT)
+    assert scheduler.run_due(engine(), sctx["a"], SLOT) == ["conflict"]
+    row = schedule_row(sctx, sched["id"])
+    assert (row["last_outcome"], row["last_task_id"], row["next_run_at"]) == ("conflict", None, SLOT + timedelta(days=1))
+    # The next slot runs normally.
+    due(sctx, sched["id"], SLOT + timedelta(days=1))
+    assert scheduler.run_due(engine(), sctx["a"], SLOT + timedelta(days=1)) == ["created"]

@@ -38,7 +38,7 @@ export default async function Schedules({ searchParams }) {
           <p>
             Đến giờ, hệ thống tạo task cho agent (hoặc việc nhắc cho người tạo lịch). Lịch chỉ tạo việc và báo cáo nội bộ, không
             gửi gì ra ngoài, không chi tiền. Không tạo task khi agent tạm dừng, chưa có hoặc hết ngân sách, task lần trước chưa
-            xong, hoặc máy chủ trễ quá 12 giờ. Giờ theo múi giờ trong Hồ sơ doanh nghiệp{tz ? ` (${text(tz)})` : ""}.
+            xong, hoặc máy chủ trễ quá 12 giờ. Việc nhắc cũng vậy: đánh dấu xong task nhắc thì lần nhắc sau mới tạo. Giờ theo múi giờ trong Hồ sơ doanh nghiệp{tz ? ` (${text(tz)})` : ""}.
           </p>
           <table>
             <thead><tr><th>Tên</th><th>Agent</th><th>Khi nào</th><th>Kỳ dữ liệu</th><th>Lần tới</th><th>Lần trước</th><th>Trạng thái</th><th /></tr></thead>

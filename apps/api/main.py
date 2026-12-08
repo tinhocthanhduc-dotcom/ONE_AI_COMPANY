@@ -23,6 +23,7 @@ import file_reader
 import ledger
 import ledger_api
 import model_catalog
+import scheduler
 import schedules_api
 import secret_box
 from approvals import (
@@ -501,6 +502,9 @@ ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales"})
 @access("operator")
 def create_task(data: TaskCreate, request: Request, response: Response,
                 idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
+    # ONE-039: keys of scheduled tasks are the scheduler's alone, so no one can take a schedule's slot ahead of it.
+    if idempotency_key.startswith(scheduler.KEY_PREFIX):
+        raise HTTPException(422, "Invalid idempotency key")
     if (data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None)
         or (data.assignee_type == "agent") != (data.agent_id is not None)):
         raise HTTPException(422, "Invalid assignee type")
