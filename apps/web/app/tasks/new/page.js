@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Nav, Notice } from "../../lib/messages.js";
-import { MARKETING_FORMATS, ROLE_LABELS, vnToday } from "../../lib/forms.mjs";
+import { MARKETING_FORMATS, ROLE_LABELS, STRATEGY_HORIZONS, vnToday } from "../../lib/forms.mjs";
 import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
 
@@ -40,7 +40,7 @@ export default async function NewTask({ searchParams }) {
               <label key={value}><input type="checkbox" name="formats" value={value} defaultChecked /> {label}</label>))}{" "}
             <label>tối đa <input name="max_drafts" type="number" min={1} max={5} placeholder="2" /> bài</label></p>
           <p><label>Marketing: từ khóa SEO (cách nhau dấu phẩy, tối đa 10) <input name="keywords" maxLength={700} size={50} /></label>{" "}
-            <label>dựa vào sản phẩm bán chạy <select name="use_top_products" defaultValue="yes">
+            <label>dựa vào sản phẩm bán chạy (chỉ khi người giao là admin/chủ) <select name="use_top_products" defaultValue="yes">
               <option value="yes">Có</option><option value="no">Không</option></select></label></p>
           <p>Operations / kho (để trống = mặc định; dùng chung ô &quot;tính đến ngày&quot; ở trên): <label>xét bán trong <input name="sales_days" type="number" min={7} max={365} placeholder="30" /> ngày</label>{" "}
             <label>báo sắp hết khi đủ bán dưới <input name="cover_days" type="number" min={1} max={180} placeholder="14" /> ngày</label>{" "}
@@ -48,7 +48,14 @@ export default async function NewTask({ searchParams }) {
             <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label>{" "}
             <label>tối đa <input name="max_items" type="number" min={1} max={30} placeholder="20" /> mục</label></p>
           <p><label>Sales / Marketing / Operations: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
-          <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho. Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
+          <p>Strategy (dùng chung ô &quot;tính đến ngày&quot;): <label>mục tiêu cho <select name="horizon" defaultValue="month">
+            {Object.entries(STRATEGY_HORIZONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{" "}
+            <label>dựa trên <input name="lookback_months" type="number" min={1} max={12} placeholder="3" /> tháng gần nhất</label>{" "}
+            <label>tối đa <input name="max_goals" type="number" min={1} max={5} placeholder="3" /> mục tiêu</label></p>
+          <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày (Product từ 30)</label>{" "}
+            <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label></p>
+          <p><label>Strategy / Product / Engineering: trọng tâm <input name="focus" maxLength={500} size={60} /></label></p>
+          <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho; Strategy, Product, Engineering chỉ đề xuất (Engineering không sửa code, không deploy). Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
         </fieldset>
         <button type="submit">Giao và chạy</button>
       </form>

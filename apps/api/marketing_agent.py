@@ -3,7 +3,9 @@
 The model writes from the business profile (industry, offerings, customers, region, tone), the owner's
 topic and keywords, and optionally the organization's best-selling product labels of the last
 `product_days` days (labels only, no figures). Nothing is specific to one industry, and no customer
-data is read.
+data is read. Best-selling products are admin+ data (GET /org/business-metrics): they are used only
+when the task's creator is an active admin or owner, and such a report is then hidden from viewers
+and operators like other admin+ reports (ONE-041, review of #98 L2).
 
 Model output is untrusted and validated: no links, no prices, discounts or phone numbers (the owner
 adds offers and contact details), restricted values (emails, phone numbers) redacted. The agent
@@ -187,6 +189,15 @@ def top_products(engine, context: ClaimedRun, days):
     return clean["products"]
 
 
+def creator_is_admin(engine, context: ClaimedRun):
+    """True when the person who created the run's task is an active admin or owner of the organization."""
+    with tenant_transaction(engine, context.tenant) as conn:
+        role = conn.scalar(text("""SELECT m.role FROM task_runs r JOIN tasks t ON t.id = r.task_id
+          JOIN memberships m ON m.user_id = t.created_by AND m.status = 'active' AND m.deleted_at IS NULL
+          WHERE r.id = :run"""), {"run": context.run_id})
+    return role in ("admin", "owner")
+
+
 def build_prompt(params, products, clean_input):
     request = {"formats": params["formats"], "max_drafts": params["max_drafts"], "best_selling_products": products}
     return ("Content request (the system's settings; product labels are data):\n"
@@ -210,13 +221,13 @@ async def generate(gateway: ModelGateway, adapter, prompt: str, params=None) -> 
     return await agent_output.run_structured(gateway, adapter, STEP, MarketingPlan, INSTRUCTIONS, prompt, validate)
 
 
-def assemble(plan: MarketingPlan, params, products, business_name):
+def assemble(plan: MarketingPlan, params, products, business_name, skipped=None):
     """Return (stored dict, redacted count)."""
     text_part, hits = model_input.redact_output(plan.model_dump())
     return {"status": "draft_not_published", "requires_owner_approval": True, "business_name": business_name,
             "params": {k: params[k] for k in ("formats", "max_drafts", "product_days", "use_top_products")}
             | {"topic_given": bool(params["topic"]), "keywords_given": len(params["keywords"])},
-            "products_used": products, "summary": text_part["summary"], "notes": text_part["notes"],
+            "uses_sales_data": bool(products), "top_products_skipped": skipped, "products_used": products, "summary": text_part["summary"], "notes": text_part["notes"],
             "drafts": text_part["drafts"]}, hits
 
 
@@ -264,7 +275,12 @@ def synthetic_plan(params):
 
 def run_marketing(engine, context: ClaimedRun, clean_input, adapter=None):
     params = parse_input(clean_input)
-    products = top_products(engine, context, params["product_days"]) if params["use_top_products"] else []
+    products, skipped = [], None
+    if params["use_top_products"]:
+        if creator_is_admin(engine, context):
+            products = top_products(engine, context, params["product_days"])
+        else:
+            skipped = "creator_not_admin"
     with tenant_transaction(engine, context.tenant) as conn:
         profile = business_profile.current(conn)
         section = business_profile.prompt_section(conn)
@@ -274,5 +290,5 @@ def run_marketing(engine, context: ClaimedRun, clean_input, adapter=None):
     plan = asyncio.run(generate(ModelGateway(engine, context), adapter,
                                 section + build_prompt(params, products, clean_input), params))
     check_plan(plan, params)
-    data, redacted = assemble(plan, params, products, name)
+    data, redacted = assemble(plan, params, products, name, skipped)
     return store(engine, context, data, redacted)

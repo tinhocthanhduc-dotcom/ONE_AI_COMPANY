@@ -161,9 +161,81 @@ function operations(report) {
   };
 }
 
-const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations };
+// ONE-041: figures are computed by the system; amounts in minor units ending in _minor.
+function value(metric, v) {
+  return typeof metric === "string" && metric.endsWith("_minor") ? formatVnd(v) : qty(v);
+}
+
+const LEVELS = { high: "cao", medium: "vừa", low: "thấp" };
+
+function strategy(report) {
+  const items = list(report.goals).map((g) => {
+    const pct = number(g?.change_percent);
+    return {
+      label: `${text(g?.title)} · ${text(g?.metric)}`,
+      detail: [`Mức hiện tại (trung bình mỗi tháng): ${value(g?.metric, g?.baseline)} → mục tiêu: ${value(g?.metric, g?.target)}`
+        + (pct === null ? "" : ` (${pct > 0 ? "+" : ""}${pct}%)`),
+        text(g?.rationale), ...list(g?.actions).map((a) => `- ${text(a)}`)].filter(Boolean).join("\n"),
+    };
+  });
+  return {
+    title: `Mục tiêu ${report.horizon === "quarter" ? "quý" : "tháng"} ${text(report.target_period?.from)} → ${text(report.target_period?.to)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.observations).map((o) => `${text(o?.metric)} = ${value(o?.metric, o?.value)}: ${text(o?.comment)}`),
+      ...list(report.risks).map((r) => `Rủi ro: ${text(r)}`),
+      `Dựa trên ${qty(report.window?.months)} tháng: ${text(report.window?.from)} → ${text(report.window?.to)}`],
+    badge: "ĐỀ XUẤT · chủ quyết định mục tiêu",
+  };
+}
+
+const IDEA_KINDS = { improve: "Cải tiến", bundle: "Combo", new_offer: "Sản phẩm/dịch vụ mới", retire: "Ngừng/thay thế",
+  pricing_review: "Xem lại giá", packaging: "Cách đóng gói/bán" };
+
+function product(report) {
+  const items = list(report.ideas).map((i) => ({
+    label: `[${IDEA_KINDS[i?.kind] || text(i?.kind)}] ${text(i?.title)} · ưu tiên ${LEVELS[i?.priority] || text(i?.priority)} · công sức ${LEVELS[i?.effort] || text(i?.effort)}`,
+    detail: [list(i?.about).length ? `Liên quan: ${list(i.about).map(text).join(", ")}` : "", `Vấn đề: ${text(i?.problem)}`,
+      `Đề xuất: ${text(i?.proposal)}`].filter(Boolean).join("\n"),
+  }));
+  const products = list(report.products).slice(0, 10).map((p) =>
+    `${text(p?.label)}: ${formatVnd(p?.revenue_minor)} (kỳ trước ${formatVnd(p?.previous_revenue_minor)})`);
+  return {
+    title: `Đề xuất sản phẩm ngày ${text(report.as_of)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.notes).map(text), ...products],
+    badge: "ĐỀ XUẤT · không tự đổi giá hay sản phẩm",
+  };
+}
+
+const AREAS = { data_sources: "Nguồn dữ liệu", agents: "Agent", schedules: "Lịch chạy", models: "Model AI", budget: "Ngân sách",
+  security: "Bảo mật", reliability: "Độ ổn định", other: "Khác" };
+
+function engineering(report) {
+  const items = list(report.proposals).map((p) => {
+    const values = p?.values && typeof p.values === "object" ? Object.entries(p.values).slice(0, 5) : [];
+    return {
+      label: `[${AREAS[p?.area] || text(p?.area)}] ${text(p?.title)} · ưu tiên ${LEVELS[p?.priority] || text(p?.priority)}`,
+      detail: [`Vấn đề: ${text(p?.problem)}`, `Đề xuất: ${text(p?.proposal)}`, p?.verify ? `Kiểm chứng: ${text(p.verify)}` : "",
+        values.length ? `Số liệu: ${values.map(([k, v]) => `${text(k)} = ${value(k, v)}`).join(", ")}` : ""].filter(Boolean).join("\n"),
+    };
+  });
+  return {
+    title: `Đề xuất kỹ thuật ${text(report.window?.from).slice(0, 10)} → ${text(report.window?.to).slice(0, 10)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: list(report.notes).map(text),
+    badge: "ĐỀ XUẤT · không sửa code, không deploy, không tạo ticket",
+  };
+}
+
+const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering };
 const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH",
-  marketing: "Marketing", operations: "Operations" };
+  marketing: "Marketing", operations: "Operations", strategy: "Strategy", product: "Product", engineering: "Engineering" };
 
 export function reportView(row) {
   const report = row?.report && typeof row.report === "object" && !Array.isArray(row.report) ? row.report : {};

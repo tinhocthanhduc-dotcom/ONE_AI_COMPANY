@@ -7,34 +7,58 @@ suffix (abc.SHOP). Abbreviations and names written without a space stay allowed:
 (TP.HCM, Tp.HCM, Mr.Tuan, Q1.HCM) and the common lower-case ones (tp.hcm, mr.tuan, q.binh). An
 e-mail domain is left to the restricted-value redaction (model_input), as before.
 
+Names may hold Vietnamese letters (cửahàng.vn, Đẹp.com) and text is NFKC-normalised first, so a
+full-width or ideographic dot (abc．com, abc。vn) and a bracketed dot (abc[.]shop) count as a dot (ONE-041).
+
 PRICE finds money amounts and percentages, PHONE_LIKE long digit runs: agents that may write
-numbers (Marketing) must not invent a price, a discount or a phone number.
+numbers (Marketing) must not invent a price, a discount or a phone number. PRICE_WORDS finds the
+same written in words or shorthand (một triệu, năm trăm nghìn đồng, 1tr5, 2k5, phần trăm) (ONE-041).
 """
 import re
+import unicodedata
 
 # Suffixes common enough to block in any letter case.
 _KNOWN = ("com|vn|net|org|info|biz|io|me|ly|link|app|site|xyz|top|shop|store|online|tech|asia|co|tv|cc|pro|"
           "club|live|blog|news|space|website|page|dev|ai|gg|us|uk|edu|gov|mobi|digital")
 # Lower-case abbreviations people write with a dot and no space before a name (tp.hcm, mr.tuan, q.binh).
 _ABBREVIATIONS = "tp|tx|tt|q|p|h|x|mr|mrs|ms|dr|st|ts|ths|gs|pgs|ks|bs|cn|vp|cty|ct"
-LINK = re.compile(rf"(?i:[a-z][a-z0-9+.-]*://|www\.|\b[a-z0-9-]+\.(?:{_KNOWN})\b)"
-                  rf"|(?<![@\w.-])\b(?!(?i:{_ABBREVIATIONS})\.)[A-Za-z0-9-]+\.[a-z]{{2,63}}\b"
+LINK = re.compile(rf"(?i:[a-z][a-z0-9+.-]*://|www\.|\b[\w-]+\.(?:{_KNOWN})\b)"
+                  rf"|(?<![@\w.-])\b(?!(?i:{_ABBREVIATIONS})\.)[\w-]+\.[a-z]{{2,63}}\b"
                   r"|(?<![@\w.-])\b[a-z0-9-]*[a-z0-9][a-z0-9-]*\.[A-Z]{2,63}\b")
 _MONEY_UNITS = r"đ|₫|đồng|dong|vnđ|vnd|k|nghìn|nghin|ngàn|ngan|triệu|trieu|tr|tỷ|ty|usd"
-PRICE = re.compile(rf"\d[\d.,]*\s*(?:{_MONEY_UNITS})(?!\w)|[$₫]\s*\d|\d\s*%|%\s*\d", re.IGNORECASE)
+# A unit may be followed by a few digits: 1tr5 (1,5 triệu), 2k5.
+PRICE = re.compile(rf"\d[\d.,]*\s*(?:{_MONEY_UNITS})(?:\d{{1,3}})?(?!\w)|[$₫]\s*\d|\d\s*%|%\s*\d", re.IGNORECASE)
+_NUMBER_WORDS = ("một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|mười|mươi|trăm|chục|rưỡi|nửa|vài|mấy|"
+                 "mot|bon|sau|bay|tam|chin|muoi|tram|chuc")
+_LARGE_UNITS = "nghìn|ngàn|triệu|tỷ|tỉ|nghin|ngan|trieu|ty"
+PRICE_WORDS = re.compile(rf"(?<!\w)(?:{_NUMBER_WORDS})\s+(?:{_LARGE_UNITS})(?!\w)"
+                         rf"|(?<!\w)(?:{_LARGE_UNITS}|trăm|tram)\s+(?:đồng|dong|vnđ|vnd|đ)(?!\w)"
+                         r"|(?<!\w)(?:phần|phan)\s+(?:trăm|tram)(?!\w)", re.IGNORECASE)
 PHONE_LIKE = re.compile(r"\d(?:[\s.]?\d){8,}")
+_DOTS = str.maketrans({"\u3002": ".", "\uff61": "."})
+_BRACKETED_DOT = re.compile(r"[\[({]\s*(?:\.|dot|chấm)\s*[\])}]", re.IGNORECASE)
+
+
+def normalize(value):
+    """NFKC (full-width letters and dots become plain ones), ideographic and bracketed dots become '.'."""
+    return _BRACKETED_DOT.sub(".", unicodedata.normalize("NFKC", value).translate(_DOTS))
+
+
+def has_link(value):
+    return bool(LINK.search(normalize(value)))
 
 
 def no_link(value):
-    if LINK.search(value):
+    if has_link(value):
         raise ValueError("text must not contain links")
     return value
 
 
 def no_price(value):
     """Numbers are fine (five tips, the year); money amounts, percentages and phone-like numbers are not."""
-    if PRICE.search(value):
+    plain = normalize(value)
+    if PRICE.search(plain) or PRICE_WORDS.search(plain):
         raise ValueError("text must not contain prices or percentages; the owner adds offers")
-    if PHONE_LIKE.search(value):
+    if PHONE_LIKE.search(plain):
         raise ValueError("text must not contain phone numbers or long digit runs")
     return value

@@ -35,7 +35,7 @@ from argon2 import PasswordHasher
 from sqlalchemy import create_engine, text
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
-ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations")
+ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering")
 MAX_BUDGET_MINOR = 1_000_000_000  # same cap as the API (main.MAX_BUDGET_MINOR)
 MIN_PASSWORD, MAX_PASSWORD = 12, 1024
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$")
