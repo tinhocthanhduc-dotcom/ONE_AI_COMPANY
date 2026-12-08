@@ -327,6 +327,7 @@ def test_nc_038_01_every_scan_page_is_ranked(seeded, monkeypatch):
 
 @pytest.mark.parametrize(("value", "blocked"), [
     ("Xem tại abc.shop nhé", True), ("Ghé ABC.store", True), ("cuahang.online", True), ("shopgia.VN", True),
+    ("Mua tại abc.SHOP", True), ("Shop1.STORE", True),
     ("https://x", True), ("www.abc", True),
     ("Giao tận nơi TP.HCM", False), ("Bảo trì, thay mực, v.v. theo yêu cầu", False), ("Cảm ơn anh. Hẹn gặp lại", False),
     ("Chào {customer_name}.{products}", False),
@@ -353,4 +354,4 @@ def test_downgrade_refuses_to_drop_sales_reports(sctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) sales reports would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "022_one_ledger"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "023_ledger_ai_cost_guard"

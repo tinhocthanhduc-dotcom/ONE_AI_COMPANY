@@ -3,6 +3,8 @@
 # ruff: noqa: F811
 import os
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -311,7 +313,7 @@ def test_downgrade_refuses_to_drop_ledger(lctx, monkeypatch):
     down = subprocess.run(["alembic", "downgrade", "021_sales_reports"], cwd=here, env=env, capture_output=True, text=True, check=False)
     assert down.returncode != 0 and "ledger data would be lost" in down.stderr
     with lctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "022_one_ledger"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "023_ledger_ai_cost_guard"
 
 
 def test_summary_range_limits():
@@ -324,3 +326,56 @@ def test_summary_range_limits():
         with pytest.raises(ValueError):
             ledger.parse_month(bad)
     assert ledger.next_invoice_number.__doc__ and timedelta  # keep imports used
+
+
+def test_nc_039_01_concurrent_payments_never_exceed_the_invoice(lctx):
+    """ONE-038 review L1: many requests paying one invoice at the same moment stay within its amount."""
+    client = sign_in(lctx)
+    setup_books(client)
+    inv = invoice(client, customer(client, "Khách"), 1_000_000)
+    workers = 12
+    barrier = threading.Barrier(workers)
+
+    def pay(_):
+        try:
+            with tenant_transaction(engine(), TenantContext(lctx["a"])) as c:
+                barrier.wait(timeout=10)
+                c.execute(text("""INSERT INTO ledger_payments(id, organization_id, invoice_id, amount_minor, received_on, method, created_by)
+                  VALUES (:id, :a, :inv, 300000, '2026-11-15', 'cash', :u)"""),
+                          {"id": uuid4(), "a": lctx["a"], "inv": inv["id"], "u": lctx["owner"]})
+            return True
+        except DBAPIError as exc:
+            assert exc.orig.sqlstate == "23514"
+            return False
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(pay, range(workers)))
+    with lctx["admin"].connect() as c:
+        total = c.scalar(text("SELECT sum(amount_minor) FROM ledger_payments WHERE invoice_id=:i AND status='recorded'"), {"i": inv["id"]})
+    assert results.count(True) == 3 and total == 900_000
+
+
+def test_nc_039_02_database_recomputes_imported_ai_cost(lctx):
+    """ONE-038 review I1: the application role cannot record a made-up AI cost with plain SQL."""
+    b_run = _org_b_run(lctx)
+    _usage(lctx, lctx["b"], b_run, 25_000, datetime(2026, 10, 15, 3, tzinfo=UTC))
+
+    def insert(amount, month="2026-10-01"):
+        with tenant_transaction(engine(), TenantContext(lctx["a"])) as c:
+            c.execute(text("""INSERT INTO ledger_expenses(id, organization_id, category, amount_minor, spent_on, description,
+                source, source_org_id, period_month, created_by)
+              VALUES (:id, :a, 'ai', :amount, '2026-10-31', 'AI', 'cost_report', :b, :m, :u)"""),
+                      {"id": uuid4(), "a": lctx["a"], "b": lctx["b"], "m": month, "amount": amount, "u": lctx["owner"]})
+            # The trigger reads under org B's context and gives the caller's context back.
+            assert c.scalar(text("SELECT current_setting('app.organization_id', true)")) == str(lctx["a"])
+            return c.scalar(text("SELECT count(*) FROM ledger_expenses WHERE source_org_id=:b"), lctx)
+
+    current = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date().replace(day=1).isoformat()
+    for amount, month in ((0, "2026-10-01"), (1, "2026-10-01"), (99_999_999, "2026-10-01"), (0, current)):
+        with pytest.raises(DBAPIError) as exc:
+            insert(amount, month)
+        assert exc.value.orig.sqlstate == "23514"
+    assert insert(25_000) == 1
+    # A manual AI expense is still the owner's own entry and is not checked against usage.
+    with tenant_transaction(engine(), TenantContext(lctx["a"])) as c:
+        c.execute(text("""INSERT INTO ledger_expenses(id, organization_id, category, amount_minor, spent_on, description, created_by)
+          VALUES (:id, :a, 'ai', 7, '2026-10-31', 'Thuê bao AI', :u)"""), {"id": uuid4(), "a": lctx["a"], "u": lctx["owner"]})
