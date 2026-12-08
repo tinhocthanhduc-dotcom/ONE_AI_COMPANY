@@ -59,10 +59,12 @@ LIMITS = {"lead_days": (0, 60), "lookback_days": (30, 1095), "max_customers": (1
 PLACEHOLDERS = ("customer_name", "products", "last_order_date", "quote_lines", "quote_total", "business_name", "offer")
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 # A scheme, "www." or a known suffix in any case; or any name followed by a lower-case suffix of two or more
-# letters (abc.shop, abc.store, abc.online). Upper-case abbreviations such as "TP.HCM" stay allowed, and an
+# letters (abc.shop, abc.store, abc.online); or a name with a lower-case letter or a digit followed by a suffix
+# in any case (abc.SHOP, Shop1.STORE). All-capital abbreviations such as "TP.HCM" stay allowed, and an
 # e-mail domain is left to the restricted-value redaction (model_input) as before.
 LINK = re.compile(r"(?i:[a-z][a-z0-9+.-]*://|www\.|\b[a-z0-9-]+\.(?:com|vn|net|org|info|biz|io|me|ly|link|app|site|xyz|top)\b)"
-                  r"|(?<![@\w.-])\b[A-Za-z0-9-]+\.[a-z]{2,63}\b")
+                  r"|(?<![@\w.-])\b[A-Za-z0-9-]+\.[a-z]{2,63}\b"
+                  r"|(?<![@\w.-])\b[A-Za-z0-9-]*[a-z0-9][A-Za-z0-9-]*\.[A-Za-z]{2,63}\b")
 INSTRUCTIONS = (
     "You are the ONE sales and customer care agent. For each candidate customer the system selected, write "
     "one short, polite draft message (and an optional subject) that the business owner will review and send "
