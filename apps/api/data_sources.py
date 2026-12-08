@@ -1,0 +1,123 @@
+"""Data source registration (ONE-034 PR1, ADR-0003 D3, D5).
+
+A source fills one canonical entity (biz_* table) from one place at a customer's provider. Adding
+a customer means adding rows here and a column mapping, never code. Secrets are sealed with the
+public key (secret_box) and never read back by the API: one_app has no SELECT on the ciphertext.
+"""
+import os
+import re
+import secrets as pysecrets
+from typing import Any, Literal
+
+import secret_box
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+KINDS = ("google_sheets", "xlsx_upload", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables")
+MAX_SOURCES_PER_ORG = 20
+MANUAL_SYNCS_PER_HOUR = 6
+# Canonical fields a source column may fill, per entity; required ones must be mapped.
+# No phone, email or street address field exists (ADR-0003 point 1), so they cannot be mapped.
+FIELDS = {
+    "products": ({"external_id", "name"}, {"code", "category", "unit", "price", "cost", "status"}),
+    "customers": ({"external_id", "display_name"}, {"code", "segment", "province"}),
+    "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel"}),
+    "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
+    "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
+    "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),
+}
+SPREADSHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
+HEADER = re.compile(r"^[^\x00-\x1f\x7f  ]{1,100}$")
+# Columns of data_sources the API reads (never secret_ciphertext; one_app cannot select it anyway).
+VIEW_COLUMNS = ("id, kind, entity, name, source_ref, config, mapping, schedule_minutes, status, verify_code, "
+                "secret_key_id, created_at, updated_at, verified_at, last_synced_at")
+
+
+def fake_allowed():
+    return os.environ.get("ONE_ALLOW_FAKE_SOURCES") == "1"
+
+
+def new_verify_code():
+    """Random, unguessable code the owner places in the source to prove it belongs to this org."""
+    return "ONE-" + pysecrets.token_urlsafe(24)
+
+
+class SourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal[KINDS]
+    entity: Literal[ENTITIES]
+    name: str = Field(min_length=1, max_length=200)
+    source_ref: str | None = Field(default=None, max_length=200)
+    config: dict[str, Any] = Field(default_factory=dict)
+    mapping: dict[str, str]
+    schedule_minutes: int = Field(default=60, strict=True, ge=15, le=1440)
+    secret: str | None = Field(default=None, min_length=1, max_length=4096, repr=False)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        value = " ".join(value.split())
+        if not value or not HEADER.match(value):
+            raise ValueError("invalid name")
+        return value
+
+    @field_validator("secret")
+    @classmethod
+    def check_secret(cls, value):
+        return _check_secret(value)
+
+    @model_validator(mode="after")
+    def check_kind(self):
+        required, optional = FIELDS[self.entity]
+        keys = set(self.mapping)
+        if not required <= keys or not keys <= required | optional:
+            raise ValueError("mapping must cover the required fields and only known fields")
+        if not all(isinstance(v, str) and HEADER.match(v) for v in self.mapping.values()):
+            raise ValueError("invalid column name in mapping")
+        if self.kind == "google_sheets":
+            if not self.source_ref or not SPREADSHEET_ID.match(self.source_ref):
+                raise ValueError("google_sheets needs a spreadsheet id")
+            if set(self.config) - {"sheet", "header_row"}:
+                raise ValueError("unknown config key")
+            sheet = self.config.get("sheet")
+            if not isinstance(sheet, str) or not HEADER.match(sheet) or sheet == "ONE_VERIFY":
+                raise ValueError("config.sheet is required")
+            row = self.config.get("header_row", 1)
+            if type(row) is not int or not 1 <= row <= 20:
+                raise ValueError("config.header_row must be 1 to 20")
+            if self.secret is not None:
+                raise ValueError("google_sheets uses the ONE service account, no secret")
+        elif self.kind == "xlsx_upload":
+            if self.source_ref is not None or self.secret is not None or set(self.config) - {"sheet"}:
+                raise ValueError("xlsx_upload takes only config.sheet")
+            sheet = self.config.get("sheet")
+            if sheet is not None and (not isinstance(sheet, str) or not HEADER.match(sheet)):
+                raise ValueError("invalid config.sheet")
+        elif self.config:
+            raise ValueError("fake takes no config")
+        return self
+
+
+def _check_secret(value):
+    if value is not None:
+        try:
+            secret_box.check_secret(value)
+        except secret_box.SecretRejected as exc:
+            raise ValueError(str(exc)) from None
+    return value
+
+
+class SecretSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    secret: str = Field(min_length=1, max_length=4096, repr=False)
+
+    @field_validator("secret")
+    @classmethod
+    def check_secret(cls, value):
+        return _check_secret(value)
+
+
+def view(row):
+    data = dict(row)
+    data["has_secret"] = data.pop("secret_key_id") is not None
+    return data

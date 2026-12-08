@@ -8,13 +8,15 @@ import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import model_input
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from tenant import tenant_transaction
 
 DEFAULT_DOCUMENT = {"currency": "VND", "timezone": "Asia/Ho_Chi_Minh"}
 # Upper bound of the prompt section, in characters (the document itself is capped by the schema).
 MAX_PROMPT_CHARS = 6000
+# Stored JSON size cap in UTF-8 bytes, below the 16 KB database CHECK (emoji are 4 bytes each).
+MAX_DOCUMENT_BYTES = 12_000
 TEXT_FIELDS = ("name", "industry", "offerings", "target_customers", "region", "tone", "notes")
 
 
@@ -38,6 +40,12 @@ class ProfileDocument(BaseModel):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError("unknown timezone") from exc
         return value
+
+    @model_validator(mode="after")
+    def fits_in_storage(self):
+        if len(json.dumps(self.model_dump(), ensure_ascii=False).encode()) > MAX_DOCUMENT_BYTES:
+            raise ValueError("profile too large")
+        return self
 
 
 def current(conn):

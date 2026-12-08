@@ -44,13 +44,21 @@ def allowed_r_fields(conn):
     return frozenset(n for n in names if isinstance(n, str) and n)
 
 
+# Control characters and Unicode line/paragraph separators become a space before text reaches
+# a model, so data cannot fake a new prompt line or section (tab and newline are kept).
+# Invisible format characters (zero-width, bidi controls) are removed so they cannot split an email
+# or phone number past the patterns below.
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]")
+INVISIBLE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+
+
 def _nfc(value):
     # Vietnamese typed in combining form (NFD) must match the same patterns as NFC.
     return unicodedata.normalize("NFC", value)
 
 
 def _clean_text(value):
-    value = _nfc(value)
+    value = CONTROL.sub(" ", INVISIBLE.sub("", _nfc(value)))
     hits = 0
     for pattern in R_VALUE:
         value, n = pattern.subn(REDACTED, value)
@@ -59,7 +67,7 @@ def _clean_text(value):
 
 
 def _is_r_value(text):
-    text = _nfc(text)
+    text = INVISIBLE.sub("", _nfc(text))
     return any(pattern.search(text) for pattern in R_VALUE)
 
 

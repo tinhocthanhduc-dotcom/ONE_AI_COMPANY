@@ -15,8 +15,10 @@ import audit
 import business_profile
 import ceo_agent
 import cost_report
+import data_sources
 import dev_dispatch
 import model_catalog
+import secret_box
 from approvals import (
     OUTBOUND_CHANNELS,
     create_approval,
@@ -706,6 +708,135 @@ def get_business_profile(request: Request):
     if row is None:
         raise HTTPException(404, "Not found")
     return dict(row)
+
+
+def _source_or_404(c, source_id, lock=False):
+    row = c.execute(text(f"SELECT {data_sources.VIEW_COLUMNS} FROM data_sources WHERE id=:id AND deleted_at IS NULL"
+                         + (" FOR UPDATE" if lock else "")), {"id": source_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    return row
+
+
+@app.post("/org/data-sources", status_code=201)
+@access("owner")
+def create_data_source(data: data_sources.SourceCreate, request: Request):
+    if data.kind == "fake" and not data_sources.fake_allowed():
+        raise HTTPException(422, "Source kind not available")
+    s = request.state.session
+    org, source_id = s["organization_id"], uuid4()
+    sealed = key_id = None
+    if data.secret is not None:
+        try:
+            sealed, key_id = secret_box.seal(secret_box.public_key_from_env(), org, source_id, data.secret)
+        except secret_box.SecretError:
+            raise HTTPException(503, "Secret storage not configured") from None
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('sources:' || :org, 0))"), {"org": str(org)})
+        if c.scalar(text("SELECT count(*) FROM data_sources WHERE deleted_at IS NULL")) >= data_sources.MAX_SOURCES_PER_ORG:
+            raise HTTPException(409, "Source limit reached")
+        # Only this organization's own sources are visible here (RLS), so this reveals nothing
+        # about other organizations; cross-organization binding is decided at verification.
+        if data.source_ref is not None and c.scalar(text(
+                "SELECT 1 FROM data_sources WHERE kind=:kind AND source_ref=:ref AND deleted_at IS NULL"),
+                {"kind": data.kind, "ref": data.source_ref}):
+            raise HTTPException(409, "Source already added")
+        c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,config,mapping,schedule_minutes,
+            verify_code,secret_ciphertext,secret_key_id,created_by)
+          VALUES (:id,:org,:kind,:entity,:name,:ref,CAST(:config AS jsonb),CAST(:mapping AS jsonb),:schedule,:code,:ct,:kid,:user)"""),
+          {"id": source_id, "org": org, "kind": data.kind, "entity": data.entity, "name": data.name, "ref": data.source_ref,
+           "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
+           "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
+           "user": s["user_id"]})
+        audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                     request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
+        row = _source_or_404(c, source_id)
+    return data_sources.view(row)
+
+
+@app.get("/org/data-sources")
+@access("admin")
+def list_data_sources(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        rows = c.execute(text(f"SELECT {data_sources.VIEW_COLUMNS} FROM data_sources WHERE deleted_at IS NULL ORDER BY created_at,id")).mappings()
+        return [data_sources.view(r) for r in rows]
+
+
+@app.get("/org/data-sources/{source_id}")
+@access("admin")
+def get_data_source(source_id: UUID, request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return data_sources.view(_source_or_404(c, source_id))
+
+
+@app.post("/org/data-sources/{source_id}/secret")
+@access("owner")
+def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, request: Request):
+    s = request.state.session
+    org = s["organization_id"]
+    try:
+        sealed, key_id = secret_box.seal(secret_box.public_key_from_env(), org, source_id, data.secret)
+    except secret_box.SecretError:
+        raise HTTPException(503, "Secret storage not configured") from None
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        row = _source_or_404(c, source_id, lock=True)
+        if row["kind"] in ("google_sheets", "xlsx_upload"):
+            raise HTTPException(422, "Source kind takes no secret")
+        c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
+                  {"ct": sealed, "kid": key_id, "id": source_id})
+        audit.record(c, org, "source.secret_set", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                     request=request, metadata={"key_id": key_id})
+        return data_sources.view(_source_or_404(c, source_id))
+
+
+@app.delete("/org/data-sources/{source_id}")
+@access("owner")
+def delete_data_source(source_id: UUID, request: Request):
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        _source_or_404(c, source_id, lock=True)
+        # The secret goes at once; synced rows stay until the 30-day retention purge (ADR-0003 point 5).
+        c.execute(text("""UPDATE data_sources SET status='deleted', deleted_at=now(), updated_at=now(),
+          secret_ciphertext=NULL, secret_key_id=NULL WHERE id=:id"""), {"id": source_id})
+        audit.record(c, s["organization_id"], "source.delete", actor_id=s["user_id"], target_type="data_source",
+                     target_id=source_id, request=request)
+    return {"id": str(source_id), "status": "deleted"}
+
+
+@app.post("/org/data-sources/{source_id}/sync", status_code=201)
+@access("admin")
+def request_sync(source_id: UUID, request: Request):
+    s = request.state.session
+    try:
+        with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+            row = _source_or_404(c, source_id, lock=True)
+            if row["status"] not in ("pending_verification", "active", "failed"):
+                raise HTTPException(409, "Source is not syncable")
+            recent = c.scalar(text("""SELECT count(*) FROM sync_runs WHERE source_id=:id AND trigger='manual'
+              AND created_at > now() - interval '1 hour'"""), {"id": source_id})
+            if recent >= data_sources.MANUAL_SYNCS_PER_HOUR:
+                raise HTTPException(429, "Too many sync requests")
+            run = c.execute(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
+              VALUES (:id,:org,:source,'manual',:user) RETURNING id,status,created_at"""),
+              {"id": uuid4(), "org": s["organization_id"], "source": source_id, "user": s["user_id"]}).mappings().one()
+            audit.record(c, s["organization_id"], "sync.request", actor_id=s["user_id"], target_type="data_source",
+                         target_id=source_id, request=request, metadata={"sync_run_id": str(run["id"])})
+    except IntegrityError as exc:
+        if exc.orig.sqlstate == "23505":
+            raise HTTPException(409, "A sync is already queued or running") from None
+        raise
+    return dict(run)
+
+
+@app.get("/org/data-sources/{source_id}/sync-runs")
+@access("admin")
+def list_sync_runs(source_id: UUID, request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        _source_or_404(c, source_id)
+        rows = c.execute(text("""SELECT id,trigger,status,created_at,started_at,finished_at,rows_received,rows_written,
+            rows_skipped,error_code,skip_reasons FROM sync_runs WHERE source_id=:id ORDER BY created_at DESC LIMIT 50"""),
+            {"id": source_id}).mappings()
+        return [dict(r) for r in rows]
 
 
 @app.post("/org/approvals", status_code=201)

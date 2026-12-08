@@ -29,6 +29,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-}
+      # ONE-034: public key only; the API seals connection secrets and can never open them.
+      ONE_SECRETS_PUBLIC_KEY: ${ONE_SECRETS_PUBLIC_KEY:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]

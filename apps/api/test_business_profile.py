@@ -11,7 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import context, sign_in  # noqa: F401  (fixture)
-from test_research_agent import VALID, rctx, reports, run_worker, use_response  # noqa: F401  (fixture)
+from test_research_agent import (  # noqa: F401  (fixture)
+    VALID,
+    rctx,
+    reports,
+    run_worker,
+    use_response,
+)
 
 budget_context = test_budget.budget_context
 model_ctx = test_worker_model.model_ctx
