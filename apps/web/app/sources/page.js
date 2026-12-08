@@ -1,11 +1,11 @@
 import { Nav, Notice } from "../lib/messages.js";
-import { SOURCE_ENTITIES } from "../lib/forms.mjs";
+import { KIOTVIET_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", fake: "Nguồn giả (thử nghiệm)" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", fake: "Nguồn giả (thử nghiệm)" };
 const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
@@ -66,9 +66,10 @@ export default async function Sources({ searchParams }) {
           {s.kind === "gsc" ? (
             <p>Property: <code>{text(s.source_ref)}</code>. Mã xác minh (giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code>. Đặt mã bằng một trong hai cách: file <code>one-verify.txt</code> ở gốc website chứa đúng mã, hoặc thẻ <code>{`<meta name="one-verify" content="${text(s.verify_code)}">`}</code> trong phần head trang chủ.</p>
           ) : null}
+          {s.kind === "kiotviet" ? <p>Gian hàng KiotViet: <code>{text(s.config?.retailer)}</code>. {s.has_secret ? "Đã lưu khóa kết nối (không hiển thị lại)." : "Chưa có khóa kết nối."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
-          {s.kind === "gsc" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "gsc" || s.kind === "kiotviet" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -140,6 +141,32 @@ export default async function Sources({ searchParams }) {
               </form>
             </>
           ) : <p>Kết nối Google chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn KiotViet</h2>
+          <p role="note"><b>Lưu ý:</b> khóa kết nối KiotViet có <b>toàn quyền</b> trên gian hàng (tạo đơn, sửa giá…). ONE chỉ dùng để <b>đọc</b>, khóa được mã hóa và chỉ dịch vụ đồng bộ mở được. Hãy tạo một kết nối <b>riêng cho ONE</b> và xóa nó trong KiotViet khi ngừng dùng.</p>
+          <ol>
+            <li>Trong KiotViet: Thiết lập cửa hàng → Thiết lập kết nối API → tạo kết nối mới tên &ldquo;ONE&rdquo;, lấy Client ID và Mã bảo mật.</li>
+            <li>Tên gian hàng là phần đầu địa chỉ đăng nhập (ví dụ <code>thanhduc</code> trong thanhduc.kiotviet.vn).</li>
+            <li>Tạo mỗi loại dữ liệu cần đọc bên dưới (dùng cùng một khóa), rồi bấm Đồng bộ ngay. Nên tạo Sản phẩm và Khách hàng trước.</li>
+          </ol>
+          <p>ONE không lưu số điện thoại, email, địa chỉ khách hay ghi chú hóa đơn.</p>
+          {Object.entries(KIOTVIET_ENTITIES).map(([entity, label]) => (
+            <details key={entity}>
+              <summary>{label}</summary>
+              <form method="post" action="/actions/source-create" autoComplete="off">
+                <input type="hidden" name="kind" value="kiotviet" />
+                <input type="hidden" name="entity" value={entity} />
+                <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue={`${label} (KiotViet)`} /></label></p>
+                <p><label>Tên gian hàng: <input name="retailer" maxLength={64} required pattern="[a-z0-9][a-z0-9-]{1,63}" /></label></p>
+                <p><label>Client ID: <input name="client_id" maxLength={100} required /></label></p>
+                <p><label>Mã bảo mật (Client Secret): <input name="client_secret" type="password" maxLength={200} required /></label></p>
+                <button type="submit">Tạo nguồn</button>
+              </form>
+            </details>
+          ))}
         </section>
       ) : null}
       {owner ? (

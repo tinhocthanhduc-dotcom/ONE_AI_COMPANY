@@ -365,3 +365,26 @@ export function gscSource(form) {
   if (!name || !HEADER_TEXT.test(name) || !property) return null;
   return { kind: "gsc", entity: "search_terms", name, source_ref: property };
 }
+
+// ONE-048: KiotViet shop (read only). The key pair is sent once to the API, which seals it for sync.
+export const KIOTVIET_ENTITIES = {
+  products: "Sản phẩm",
+  inventory: "Tồn kho theo chi nhánh",
+  customers: "Khách hàng (mã + tên)",
+  orders: "Hóa đơn 90 ngày + dòng hàng",
+  receivables: "Công nợ khách",
+};
+const KIOTVIET_RETAILER = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const KIOTVIET_ID = /^[A-Za-z0-9-]{8,100}$/;
+const KIOTVIET_SECRET = /^[A-Za-z0-9._~+/=-]{8,200}$/;
+
+export function kiotvietSource(form) {
+  const name = field(form, "name", 100);
+  const entity = form.get("entity");
+  const retailer = String(form.get("retailer") || "").trim().toLowerCase();
+  const id = String(form.get("client_id") || "").trim();
+  const secret = String(form.get("client_secret") || "").trim();
+  if (!name || !HEADER_TEXT.test(name) || !Object.hasOwn(KIOTVIET_ENTITIES, entity)) return null;
+  if (!KIOTVIET_RETAILER.test(retailer) || !KIOTVIET_ID.test(id) || !KIOTVIET_SECRET.test(secret)) return null;
+  return { kind: "kiotviet", entity, name, config: { retailer }, secret: `${id}:${secret}` };
+}
