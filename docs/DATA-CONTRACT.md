@@ -255,3 +255,8 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Model thật (Anthropic, OpenAI) đặt `framing_announcement="always"` (`model_catalog.STABLE_PREFIX`): đoạn thông báo khung của pydantic-ai nằm trong system prompt ngay từ request đầu, nên request sửa báo cáo (ONE-028) giữ nguyên system/tools/tin nhắn trước đó từng byte. Trước đây đoạn này chỉ chèn ở request sửa → Anthropic từ chối thinking block phát lại (thêm 1 HTTP request bị 400, mất prompt cache).
 - Ước lượng giữ ngân sách cộng thêm `FRAMING_ANNOUNCEMENT_TOKENS` (1.200, ≥ số byte đoạn thông báo dài nhất) để vẫn là cận trên.
 
+## 29. Trả nợ nhỏ (ONE-030) — ngoại lệ E2
+
+- API `POST /org/budgets` và `PATCH /org/budgets/{id}`: `limit_minor` 0 – 1.000.000.000 (`main.MAX_BUDGET_MINOR`, bằng `MAX_BUDGET` của form web); lớn hơn → 422, không ghi gì.
+- README: chuỗi kết nối quản trị (`BOOTSTRAP_DATABASE_URL`) nạp bằng `read -rs` vào biến shell và truyền `-e BOOTSTRAP_DATABASE_URL` không kèm giá trị, nên mật khẩu không nằm trong lịch sử lệnh hay tham số `docker`.
+

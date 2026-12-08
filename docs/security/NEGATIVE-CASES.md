@@ -276,3 +276,9 @@
 | NC-029-01 | Model thật trả thinking + báo cáo sai, rồi sửa | Request 2 giữ nguyên mọi trường ngoài `messages`, và `messages` request 1 là tiền tố của request 2 |
 | NC-029-02 | Đoạn thông báo khung dài nhất | Ước lượng giữ ngân sách đã cộng đủ |
 
+## ONE-030 — Trả nợ nhỏ
+
+| ID | Tình huống | Kỳ vọng |
+|---|---|---|
+| NC-030-01 | Owner gọi API đặt hạn mức > 1.000.000.000 đ (PATCH hoặc tạo mới) | 422, hạn mức cũ giữ nguyên; đúng 1.000.000.000 thì được |
+
