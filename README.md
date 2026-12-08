@@ -170,3 +170,18 @@ Mặc định mọi agent dùng model giả. Muốn dùng model thật (tốn ti
 Theo dõi chi tiêu và sửa hạn mức ở trang **Chi phí** (admin xem, owner sửa).
 
 Tắt lại: đặt `ONE_REAL_MODELS=0` rồi `docker compose up -d`; task của agent đang chọn model thật sẽ báo lỗi, không gọi nhà cung cấp. Giá và giới hạn: DATA-CONTRACT mục 24.
+
+## Bộ đánh giá agent (ONE-027)
+
+12 tình huống thử Research, CEO, Finance, Auditor (gồm lệnh chèn và dữ liệu nhạy cảm), chạy trong một tổ chức thử riêng có trần chi phí, không đụng dữ liệu tổ chức thật.
+
+Model giả (miễn phí):
+```
+docker compose run --rm -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model fake
+```
+Model thật (tốn tiền thật, cần đã bật ONE-025; `--max-vnd` là trần cho cả lần chạy):
+```
+docker compose run --rm -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model anthropic:claude-haiku-5-5 --max-vnd 5000
+```
+Nếu đã đổi `POSTGRES_PASSWORD` trong `.env`, thay `local_bootstrap_only` bằng mật khẩu đó.
+

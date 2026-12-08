@@ -28,5 +28,6 @@
 | ONE-024 | Trả nợ sau ONE-023: web chỉ duyệt đề xuất CEO, phân trang agent, giới hạn 50 agent (#59) | Claude | Claude độc lập | 023 | NC-024-01..04; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-025 | Nối model thật Claude và OpenAI qua ModelGateway, chọn model theo agent, mặc định tắt (#61) | Claude | Claude độc lập | 024 | NC-025-01..12; migration 016; ngoại lệ GOVERNANCE E2; bật thật cần Founder |
 | ONE-026 | Trang Chi phí trên web: ngân sách, chi tiêu theo model/agent/ngày, owner sửa hạn mức; test tạo agent đồng thời (#63) | Claude | Claude độc lập | 025 | NC-026-01..03; không migration; ngoại lệ GOVERNANCE E2 |
+| ONE-027 | Bộ đánh giá agent 12 tình huống, tổ chức thử riêng có trần chi phí, chạy được với model thật (#65) | Claude | Claude độc lập | 025, 026 | NC-027-01..05; không migration; ngoại lệ GOVERNANCE E2; gate Sprint 4 (≥10 case) |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.
