@@ -13,7 +13,7 @@ from channels import FakeIdempotent, RejectedDelivery, UnknownDelivery
 from main import engine
 from sqlalchemy import text
 from test_approvals import actx as approval_context
-from test_approvals import app_db, login, make_second_admin
+from test_approvals import app_db, login, make_second_admin, user_outbound
 from test_approvals import context as auth_context
 
 context = auth_context
@@ -125,14 +125,13 @@ def test_nc_042_04_other_org_and_non_draft_reports_are_hidden(octx):
 
 def test_nc_042_05_decide_revalidates_payload(octx):
     ctx = octx
-    bad = ctx["admin2"].post("/org/approvals", json={"task_id": ctx["task"], "action_type": "outbound.email",
-                                                     "action_payload": {"to": "a@example.com", "body": "x", "bcc": "b@example.com"}})
-    assert bad.status_code == 201
-    assert decide(ctx["owner_client"], bad.json()["id"]).status_code == 409
-    assert ctx["owner_client"].get(f"/org/approvals/{bad.json()['id']}").json()["status"] == "pending"
+    # Only a row from before ONE-061 (or a model proposal) can still carry a payload prepare would refuse.
+    bad = user_outbound(ctx, ctx["viewer"], {"to": "a@example.com", "body": "x", "bcc": "b@example.com"})
+    assert decide(ctx["owner_client"], bad["id"]).status_code == 409
+    assert ctx["owner_client"].get(f"/org/approvals/{bad['id']}").json()["status"] == "pending"
     assert outbound_rows(ctx) == []
     # Rejecting needs no valid payload.
-    assert decide(ctx["owner_client"], bad.json()["id"], "rejected").status_code == 200
+    assert decide(ctx["owner_client"], bad["id"], "rejected").status_code == 200
 
 
 def test_nc_042_06_daily_limit_and_duplicates(octx, monkeypatch):

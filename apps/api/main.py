@@ -656,7 +656,14 @@ class PolicyCreate(BaseModel):
 
 
 # Approvals only the system may request: a user-made payload must never reach their side effects.
-SYSTEM_ACTION_TYPES = frozenset({ceo_agent.ACTION_TYPE, dev_dispatch.ACTION_TYPE})
+# Every outbound.* type is reserved too (ONE-061, ADR-0005 D1): an outbound approval starts only from an
+# agent draft via POST /org/outbound/prepare (admin+) or the model gateway, never from POST /org/approvals.
+SYSTEM_ACTION_TYPES = frozenset({ceo_agent.ACTION_TYPE, dev_dispatch.ACTION_TYPE, *OUTBOUND_CHANNELS})
+SYSTEM_ACTION_PREFIXES = ("outbound.",)
+
+
+def is_system_action_type(action_type: str) -> bool:
+    return action_type in SYSTEM_ACTION_TYPES or action_type.startswith(SYSTEM_ACTION_PREFIXES)
 
 
 class ApprovalCreate(BaseModel):
@@ -932,7 +939,7 @@ def list_sync_runs(source_id: UUID, request: Request):
 def request_approval(data: ApprovalCreate, request: Request):
     if not json_size_ok(data.action_payload):
         raise HTTPException(413, "Payload too large")
-    if data.action_type in SYSTEM_ACTION_TYPES:
+    if is_system_action_type(data.action_type):
         raise HTTPException(403, "Action type is reserved for the system")
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:

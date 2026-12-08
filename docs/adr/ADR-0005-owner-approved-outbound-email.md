@@ -15,6 +15,7 @@
 3. Chủ duyệt trên trang Chờ duyệt (thấy đủ người nhận, tiêu đề, nội dung) → một dòng `outbound_actions` chờ gửi.
 4. Worker gửi khi kênh email bật; trang **Gửi đi** cho xem kết quả.
 Không có nút "gửi ngay", không gửi hàng loạt; mỗi approval là một thư cho một người.
+`POST /org/approvals` không nhận `outbound.*` (403, ONE-061): bước 1–2 là đường duy nhất người dùng tạo được approval gửi đi.
 
 ### D2. Chỉ owner duyệt việc gửi ra ngoài
 `POST /org/approvals/{id}/decide` với mọi `outbound.*` cần vai trò **owner** (admin chỉ chuẩn bị). Khi duyệt, API kiểm lại payload (D3), hạn mức (D4) và chống trùng; sai → 409, approval vẫn chờ. Từ chối không cần payload hợp lệ.
