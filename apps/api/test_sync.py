@@ -43,7 +43,7 @@ def yctx(context, monkeypatch, sync_engine):  # noqa: F811
     yield context
     sync.FAKE_DATA.clear()
     with context["admin"].begin() as c:
-        for table in BIZ + ("sync_runs", "data_sources"):
+        for table in BIZ + ("source_files", "sync_runs", "data_sources"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a,:b)"), context)
 
 
@@ -301,10 +301,18 @@ def test_nc_034_15b_connection_is_pinned_to_the_checked_address(monkeypatch):
         client.get("https://evil.example.com/")
 
 
-def test_nc_034_16_sync_service_holds_no_model_or_github_key(monkeypatch):
+def test_nc_034_16_sync_service_holds_no_model_or_github_key(monkeypatch, caplog):
+    # A valid-looking URL, so the only reason main() can stop is the key check (review ONE-034 L1).
+    monkeypatch.setenv("SYNC_DATABASE_URL", "postgresql+psycopg://one_sync:x@db.invalid:5432/one_local")
+
+    def must_not_connect(*_args, **_kwargs):
+        raise AssertionError("sync started despite a forbidden key")
+    monkeypatch.setattr(sync, "create_engine", must_not_connect)
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEV_DISPATCH_GITHUB_TOKEN"):
         monkeypatch.setenv(name, "x")
+        caplog.clear()
         assert sync.main() == 2
+        assert f"{name} must not be set" in caplog.text
         monkeypatch.delenv(name)
     root = os.path.join(os.path.dirname(__file__), "..", "..")
     with open(os.path.join(root, "compose.yaml"), encoding="utf-8") as f:

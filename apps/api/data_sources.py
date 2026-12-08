@@ -30,7 +30,14 @@ SPREADSHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 HEADER = re.compile(r"^[^\x00-\x1f\x7f  ]{1,100}$")
 # Columns of data_sources the API reads (never secret_ciphertext; one_app cannot select it anyway).
 VIEW_COLUMNS = ("id, kind, entity, name, source_ref, config, mapping, schedule_minutes, status, verify_code, "
-                "secret_key_id, created_at, updated_at, verified_at, last_synced_at")
+                "secret_key_id, created_at, updated_at, verified_at, last_synced_at, "
+                # ONE-035: metadata of the uploaded file (never its content) and the latest run.
+                "(SELECT jsonb_build_object('format', f.format, 'size_bytes', f.size_bytes, 'uploaded_at', f.uploaded_at) "
+                "FROM source_files f WHERE f.source_id = data_sources.id) AS file, "
+                "(SELECT jsonb_build_object('status', r.status, 'error_code', r.error_code, 'rows_received', r.rows_received, "
+                "'rows_written', r.rows_written, 'rows_skipped', r.rows_skipped, 'created_at', r.created_at, "
+                "'finished_at', r.finished_at) FROM sync_runs r WHERE r.source_id = data_sources.id "
+                "ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS last_run")
 
 
 def fake_allowed():

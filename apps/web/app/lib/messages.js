@@ -7,11 +7,20 @@ const ERRORS = {
   conflict: "Thao tác xung đột với trạng thái hiện tại (đã làm rồi, hết hạn, hoặc thiếu điều kiện).",
   session: "Phiên đăng nhập đã hết.",
   api: "API không phản hồi đúng, thử lại sau.",
+  file: "File không nhận được: cần file Excel (.xlsx) hoặc CSV UTF-8, tối đa 5 MB, không có macro.",
+  toomany: "Đã quá 6 lần đồng bộ/tải lên trong 1 giờ cho nguồn này, thử lại sau.",
+  confirm: "Gõ XOA để xác nhận xóa nguồn.",
+};
+
+const OKS = {
+  uploaded: "Đã nhận file, đang chờ đồng bộ. Tải lại trang sau ít phút để xem kết quả.",
+  queued: "Đã xếp lịch đồng bộ.",
+  deleted: "Đã xóa nguồn. File tải lên bị xóa ngay; dữ liệu đã đồng bộ được xóa sau 30 ngày.",
 };
 
 export function Notice({ ok, error }) {
   if (typeof error === "string") return <p role="alert">{ERRORS[error] || ERRORS.api}</p>;
-  if (typeof ok === "string") return <p role="status">Đã lưu.</p>;
+  if (typeof ok === "string") return <p role="status">{OKS[ok] || "Đã lưu."}</p>;
   return null;
 }
 
@@ -19,7 +28,7 @@ export function Nav({ role }) {
   return (
     <nav>
       <Link href="/tasks">Task</Link> · <Link href="/tasks/new">Giao task</Link> · <Link href="/approvals">Chờ duyệt</Link> · <Link href="/agents">Agent</Link> · <Link href="/profile">Hồ sơ</Link>
-      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link></> : null}
+      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/sources">Nguồn dữ liệu</Link></> : null}
       {role === "owner" ? <> · <Link href="/setup">Thiết lập</Link></> : null}
       <form method="post" action="/auth/logout" style={{ display: "inline", marginLeft: "1em" }}><button type="submit">Đăng xuất</button></form>
     </nav>

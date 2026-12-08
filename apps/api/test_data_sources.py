@@ -30,7 +30,7 @@ def sctx(context, monkeypatch):  # noqa: F811
     monkeypatch.setenv("ONE_ALLOW_FAKE_SOURCES", "1")
     yield context
     with context["admin"].begin() as c:
-        for table in BIZ + ("sync_runs", "data_sources"):
+        for table in BIZ + ("source_files", "sync_runs", "data_sources"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a,:b)"), context)
 
 
@@ -110,6 +110,11 @@ def test_nc_034_04_spreadsheet_bound_only_after_verification(sctx):
             status,verified_at) VALUES (:id,:a,'fake','products','x',NULL,'{}',:code,:u,'active',now())"""),
             {"id": uuid4(), "a": sctx["a"], "code": data_sources.new_verify_code(), "u": sctx["owner"]})
     assert exc.value.orig.sqlstate == "42501"
+    # The grants themselves, so re-granting a column cannot slip by (review ONE-034 PR1/PR2 L3).
+    with engine().connect() as c:
+        for col in ("status", "verified_at", "last_synced_at"):
+            assert not c.scalar(text("SELECT has_column_privilege('one_app', 'data_sources', :col, 'INSERT')"), {"col": col}), col
+        assert c.scalar(text("SELECT has_column_privilege('one_app', 'data_sources', 'source_ref', 'INSERT')"))
     with pytest.raises(DBAPIError) as exc, tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
         c.execute(text("UPDATE data_sources SET status='active' WHERE id=:id"), {"id": body["id"]})
     assert exc.value.orig.sqlstate == "23514"

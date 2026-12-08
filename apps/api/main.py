@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -17,6 +18,7 @@ import ceo_agent
 import cost_report
 import data_sources
 import dev_dispatch
+import file_reader
 import model_catalog
 import secret_box
 from approvals import (
@@ -36,6 +38,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 from task_states import TRANSITIONS
@@ -52,6 +55,8 @@ hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash("synthetic-invalid-password")
 ROLES = {"viewer": 0, "operator": 1, "admin": 2, "owner": 3}
 MAX_BODY = 65536
+# ONE-035: the only route that takes a larger body is an owner's Excel/CSV upload.
+UPLOAD_PATH = re.compile(r"^/org/data-sources/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/upload$")
 _buckets = defaultdict(deque)
 _rate_lock = threading.Lock()
 
@@ -180,8 +185,10 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
+        limit = (file_reader.MAX_FILE_BYTES if scope.get("method") == "POST" and UPLOAD_PATH.match(scope.get("path", ""))
+                 else MAX_BODY)
         declared = dict(scope.get("headers") or []).get(b"content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY):
+        if declared is not None and (not declared.isdigit() or int(declared) > limit):
             return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
         messages, size = [], 0
         while True:
@@ -190,7 +197,7 @@ class BodyLimit:
             if message["type"] != "http.request":
                 break
             size += len(message.get("body", b""))
-            if size > MAX_BODY:
+            if size > limit:
                 return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
             if not message.get("more_body", False):
                 break
@@ -795,9 +802,11 @@ def delete_data_source(source_id: UUID, request: Request):
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         _source_or_404(c, source_id, lock=True)
-        # The secret goes at once; synced rows stay until the 30-day retention purge (ADR-0003 point 5).
+        # The secret and any uploaded file go at once; synced rows stay until the 30-day retention purge (ADR-0003 point 5).
         c.execute(text("""UPDATE data_sources SET status='deleted', deleted_at=now(), updated_at=now(),
           secret_ciphertext=NULL, secret_key_id=NULL WHERE id=:id"""), {"id": source_id})
+        # An uploaded file is raw customer data; it goes with the source, not after 30 days.
+        c.execute(text("DELETE FROM source_files WHERE source_id=:id"), {"id": source_id})
         audit.record(c, s["organization_id"], "source.delete", actor_id=s["user_id"], target_type="data_source",
                      target_id=source_id, request=request)
     return {"id": str(source_id), "status": "deleted"}
@@ -826,6 +835,57 @@ def request_sync(source_id: UUID, request: Request):
             raise HTTPException(409, "A sync is already queued or running") from None
         raise
     return dict(run)
+
+
+@app.post("/org/data-sources/{source_id}/upload", status_code=201)
+@access("owner")
+async def upload_source_file(source_id: UUID, request: Request):
+    """Store the owner's Excel/CSV file for an xlsx_upload source and queue a sync of it."""
+    content = await request.body()
+    try:
+        file_format = file_reader.detect_format(content)
+        if file_format == "xlsx":
+            file_reader.check_zip(content)
+    except file_reader.FileRejected as exc:
+        raise HTTPException(422, f"File refused: {exc.code}") from None
+    return await run_in_threadpool(_store_upload, source_id, request, content, file_format)
+
+
+def _store_upload(source_id, request, content, file_format):
+    s = request.state.session
+    org, digest = s["organization_id"], hashlib.sha256(content).hexdigest()
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        row = _source_or_404(c, source_id, lock=True)
+        if row["kind"] != "xlsx_upload":
+            raise HTTPException(422, "Source kind takes no file")
+        if row["status"] not in ("pending_verification", "active", "failed"):
+            raise HTTPException(409, "Source is not syncable")
+        recent = c.scalar(text("""SELECT count(*) FROM sync_runs WHERE source_id=:id AND trigger='manual'
+          AND created_at > now() - interval '1 hour'"""), {"id": source_id})
+        if recent >= data_sources.MANUAL_SYNCS_PER_HOUR:
+            raise HTTPException(429, "Too many uploads")
+        # Replace or insert under the source row lock (one_app may not read content, so no upsert).
+        file_row = {"org": org, "id": source_id, "format": file_format, "size": len(content), "sha": digest,
+                    "content": content, "user": s["user_id"]}
+        replaced = c.execute(text("""UPDATE source_files SET format=:format, size_bytes=:size, sha256=:sha, content=:content,
+          uploaded_by=:user, uploaded_at=now() WHERE source_id=:id"""), file_row).rowcount
+        if not replaced:
+            c.execute(text("""INSERT INTO source_files(organization_id,source_id,format,size_bytes,sha256,content,uploaded_by)
+              VALUES (:org,:id,:format,:size,:sha,:content,:user)"""), file_row)
+        # A queued run will read this file; a running one already read the old file, so queue
+        # another only when nothing is open (one open run per source).
+        open_run = c.scalar(text("SELECT status FROM sync_runs WHERE source_id=:id AND status IN ('queued','running')"),
+                            {"id": source_id})
+        run_id = None
+        if open_run is None:
+            run_id = c.scalar(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
+              VALUES (:id,:org,:source,'manual',:user) RETURNING id"""),
+              {"id": uuid4(), "org": org, "source": source_id, "user": s["user_id"]})
+        audit.record(c, org, "source.upload", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                     request=request, metadata={"format": file_format, "size_bytes": len(content),
+                                                "sync_run_id": str(run_id) if run_id else None})
+    return {"source_id": str(source_id), "format": file_format, "size_bytes": len(content), "sha256": digest,
+            "sync_run_id": str(run_id) if run_id else None, "sync_pending": open_run}
 
 
 @app.get("/org/data-sources/{source_id}/sync-runs")

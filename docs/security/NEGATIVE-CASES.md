@@ -336,3 +336,21 @@
 | NC-034-17 | Xóa sau 30 ngày khi nguồn khác còn tham chiếu | Dòng nguồn cũ bị xóa, tham chiếu thành NULL, audit `sync.purged` |
 | NC-034-18 | Xác minh bảng tính tổ chức khác đã giữ; sau khi tổ chức kia xóa nguồn | `verify_failed` như mã sai, không ghi, không giữ chỗ; sau đó xác minh được |
 
+## ONE-035 PR1 — Tải lên Excel/CSV
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-035-01 | Owner tải file; `one_app` SELECT `content`/`SELECT *`; chạy theo lịch sau đó | Đồng bộ đúng, nguồn active; 42501; API không trả nội dung; audit không có giá trị ô; không đọc lại theo lịch |
+| NC-035-02 | Admin tải file; tải vào nguồn không phải tải lên; nguồn không tồn tại | 403; 422; 404; không lưu file |
+| NC-035-03 | Ô có công thức (`=1000*2`, `HYPERLINK`, DDE `cmd|`) | Không tính: giá trị rỗng; tên bằng công thức → bỏ qua `missing_required` |
+| NC-035-04 | Zip bomb, quá nhiều mục, có macro, `.xls` cũ, CSV không UTF-8, zip hỏng — tại API và khi file lọt vào DB | 422 với mã tương ứng; sync báo lỗi cùng mã, không ghi dòng nào |
+| NC-035-05 | Sheet XML có khai báo entity (billion laughs/XXE) | defusedxml từ chối → `bad_xlsx`, không ghi |
+| NC-035-06 | File > 5 MB; JSON > 64 KB ở route khác | 413 trước khi đọc |
+| NC-035-07 | Tải file mới thiếu dòng cũ; file mới toàn dòng lỗi | Dòng cũ bị xóa, tham chiếu tồn kho thành NULL, audit `rows_removed`; file lỗi không xóa gì |
+| NC-035-08 | Xóa nguồn | File bị xóa ngay; tải lên sau đó → 404 |
+| NC-035-09 | CSV `;` có BOM và ô có dấu `;` trong ngoặc; sheet khai báo không có; ô ngày ở cột giá | Đọc đúng; `sheet_not_found`; bỏ qua `bad_number` |
+| NC-035-10 | Form web: thiếu cột bắt buộc, loại lạ, ký tự điều khiển, sheet `ONE_VERIFY`, tên dài, cột SĐT | Từ chối trước khi gọi API; cột SĐT không vào mapping |
+| NC-035-11 | Danh sách đường gọi API của web | Chỉ thêm tạo nguồn, đồng bộ, xóa nguồn, tải lên đúng mẫu |
+| NC-035-12 | Tải lên qua web: file quá lớn, không phải file, tên file `../` | Không gọi API khi quá lớn; gửi byte thô, không gửi tên file |
+| NC-035-13 | Trang `/sources` | Form tải/xóa chỉ cho owner; xóa cần gõ `XOA`; không HTML thô |
+
