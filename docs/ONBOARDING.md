@@ -52,7 +52,7 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
 ## Sau khi mở
 
 - Thêm nhân viên, thêm agent, đổi chính sách: làm trên web với quyền owner/admin.
-- Kết nối dữ liệu của doanh nghiệp (Excel, Google Sheets…) dùng chung cho mọi khách hàng; máy chủ cần bật bộ đồng bộ một lần (mục dưới). Bộ kết nối Google Sheets/Excel có ở ONE-035.
+- Kết nối dữ liệu của doanh nghiệp: máy chủ cần bật bộ đồng bộ một lần (mục dưới). Sau đó owner vào trang **Nguồn dữ liệu** trên web: tạo nguồn Excel/CSV (khai tên cột), tải file lên, xem kết quả đồng bộ. Google Sheets: ONE-035 PR2.
 - Lệnh không sửa hay ghép vào tổ chức/tài khoản có sẵn. Muốn một người làm chủ nhiều tổ chức: chưa hỗ trợ trong lệnh này, làm ticket riêng.
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)

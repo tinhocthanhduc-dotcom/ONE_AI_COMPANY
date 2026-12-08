@@ -35,7 +35,7 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
 
 // POST targets the web may call; anything else is refused before a request is made.
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile)$`);
+const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile|data-sources|data-sources/${ID}/sync)$`);
 
 export function allowedPost(path) {
   return typeof path === "string" && POST_PATH.test(path);
@@ -46,6 +46,19 @@ const PATCH_PATH = new RegExp(`^/org/budgets/${ID}$`);
 
 export function allowedPatch(path) {
   return typeof path === "string" && PATCH_PATH.test(path);
+}
+
+// ONE-035: DELETE only a data source, and raw file upload only to a source's upload endpoint.
+const DELETE_PATH = new RegExp(`^/org/data-sources/${ID}$`);
+const UPLOAD_PATH = new RegExp(`^/org/data-sources/${ID}/upload$`);
+export const MAX_UPLOAD_BYTES = 5_000_000; // must match file_reader.MAX_FILE_BYTES in the API
+
+export function allowedDelete(path) {
+  return typeof path === "string" && DELETE_PATH.test(path);
+}
+
+export function allowedUpload(path) {
+  return typeof path === "string" && UPLOAD_PATH.test(path);
 }
 
 async function send(method, path, token, body, { idempotencyKey, headers = {} }, fetcher, base) {
@@ -67,6 +80,39 @@ async function send(method, path, token, body, { idempotencyKey, headers = {} },
     });
     const parsed = response.ok ? await response.json() : null;
     return { status: response.status, body: parsed };
+  } catch {
+    return { status: 502, body: null };
+  }
+}
+
+export async function apiDelete(path, token, { headers = {} } = {}, fetcher = fetch, base = apiUrl()) {
+  if (!allowedDelete(path)) throw new Error("path not allowed");
+  if (!validToken(token)) return { status: 401, body: null };
+  try {
+    const response = await fetcher(`${base}${path}`, {
+      method: "DELETE",
+      headers: { ...headers, authorization: `Bearer ${token}`, accept: "application/json" },
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: response.ok ? await response.json() : null };
+  } catch {
+    return { status: 502, body: null };
+  }
+}
+
+// The file bytes go as the request body; the API decides the format from the bytes themselves.
+export async function apiUpload(path, token, bytes, { headers = {} } = {}, fetcher = fetch, base = apiUrl()) {
+  if (!allowedUpload(path)) throw new Error("path not allowed");
+  if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > MAX_UPLOAD_BYTES) return { status: 422, body: null };
+  if (!validToken(token)) return { status: 401, body: null };
+  try {
+    const response = await fetcher(`${base}${path}`, {
+      method: "POST",
+      headers: { ...headers, authorization: `Bearer ${token}`, accept: "application/json", "content-type": "application/octet-stream" },
+      body: bytes,
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000),
+    });
+    return { status: response.status, body: response.ok ? await response.json() : null };
   } catch {
     return { status: 502, body: null };
   }

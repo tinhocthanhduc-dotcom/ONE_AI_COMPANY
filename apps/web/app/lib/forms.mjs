@@ -105,3 +105,50 @@ export function profileDocument(form) {
   }
   return doc;
 }
+
+// ONE-035: data sources. Must match data_sources.FIELDS in the API (the API is the authority).
+// [field, label, required]
+export const SOURCE_ENTITIES = {
+  products: { label: "Sản phẩm", fields: [["external_id", "Mã sản phẩm", true], ["name", "Tên", true], ["code", "Mã hàng (SKU)", false],
+    ["category", "Nhóm hàng", false], ["unit", "Đơn vị tính", false], ["price", "Giá bán", false], ["cost", "Giá vốn", false], ["status", "Trạng thái", false]] },
+  customers: { label: "Khách hàng", fields: [["external_id", "Mã khách", true], ["display_name", "Tên hiển thị", true], ["code", "Mã phụ", false],
+    ["segment", "Nhóm khách", false], ["province", "Tỉnh/thành", false]] },
+  orders: { label: "Đơn hàng", fields: [["external_id", "Số đơn", true], ["ordered_at", "Ngày đặt", true], ["total", "Tổng tiền", true],
+    ["customer_external_id", "Mã khách", false], ["status", "Trạng thái", false], ["discount", "Giảm giá", false], ["channel", "Kênh bán", false]] },
+  order_lines: { label: "Dòng đơn hàng", fields: [["external_id", "Mã dòng", true], ["order_external_id", "Số đơn", true], ["quantity", "Số lượng", true],
+    ["unit_price", "Đơn giá", true], ["line_total", "Thành tiền", true], ["product_external_id", "Mã sản phẩm", false]] },
+  inventory: { label: "Tồn kho", fields: [["external_id", "Mã dòng tồn", true], ["quantity", "Số lượng", true], ["product_external_id", "Mã sản phẩm", false],
+    ["warehouse", "Kho", false], ["snapshot_at", "Ngày chốt", false]] },
+  receivables: { label: "Công nợ", fields: [["external_id", "Mã khoản nợ", true], ["amount", "Số tiền", true], ["customer_external_id", "Mã khách", false],
+    ["paid", "Đã trả", false], ["due_date", "Hạn trả", false], ["status", "Trạng thái", false]] },
+};
+const HEADER_TEXT = /^[^\u0000-\u001f\u007f\u0085\u00a0\u2028\u2029]{1,100}$/;
+
+// An Excel/CSV source: entity, name, optional sheet, and the column header for each mapped field.
+export function uploadSource(form) {
+  const entity = oneOf(form, "entity", Object.keys(SOURCE_ENTITIES));
+  const name = field(form, "name", 100);
+  if (!entity || !name || !HEADER_TEXT.test(name)) return null;
+  const mapping = {};
+  for (const [key, , required] of SOURCE_ENTITIES[entity].fields) {
+    const raw = form.get(`col_${key}`);
+    if (raw !== null && typeof raw !== "string") return null;
+    const column = (raw || "").trim();
+    if (!column) { if (required) return null; continue; }
+    if (!HEADER_TEXT.test(column)) return null;
+    mapping[key] = column;
+  }
+  const sheetRaw = form.get("sheet");
+  if (sheetRaw !== null && typeof sheetRaw !== "string") return null;
+  const sheet = (sheetRaw || "").trim();
+  if (sheet && (!HEADER_TEXT.test(sheet) || sheet === "ONE_VERIFY")) return null;
+  return { kind: "xlsx_upload", entity, name, source_ref: null, config: sheet ? { sheet } : {}, mapping };
+}
+
+// The uploaded file from a form, as bytes, or null when missing, empty or over the limit.
+export async function uploadedFile(form, max) {
+  const file = form.get("file");
+  if (!file || typeof file === "string" || typeof file.arrayBuffer !== "function") return null;
+  if (file.size < 1 || file.size > max) return null;
+  return new Uint8Array(await file.arrayBuffer());
+}

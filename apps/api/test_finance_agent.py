@@ -297,5 +297,5 @@ def test_downgrade_refuses_to_drop_finance_reports(fctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) finance reports would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "019_sync_role"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "020_source_files"
         assert c.scalar(text("SELECT count(*) FROM agent_reports WHERE organization_id=:a"), ctx) == 1

@@ -7,6 +7,7 @@ code the owner placed in the source (every run), map columns to canonical fields
 record counts and skip reasons (codes only, never values). Also purges rows of sources deleted
 more than 30 days ago (ADR-0003 point 5).
 """
+import contextlib
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 import audit
 import data_sources
+import file_reader
 import secret_box
 from model_input import CONTROL, INVISIBLE
 from sqlalchemy import create_engine, text
@@ -67,7 +69,22 @@ def fake_connector(source, _secret):
     return SourceData(verify_value=source["verify_code"], rows=[row])
 
 
-CONNECTORS = {"fake": fake_connector}  # google_sheets, xlsx_upload: ONE-035
+def upload_connector(source, _secret):
+    """Rows of the owner's latest uploaded Excel/CSV file (source_files, read by execute)."""
+    stored = source.get("file")
+    if stored is None:
+        raise SyncFailed("no_file")
+    try:
+        rows = file_reader.read_file(bytes(stored["content"]), stored["format"], source["config"].get("sheet"), MAX_ROWS)
+    except file_reader.FileRejected as exc:
+        raise SyncFailed(exc.code) from None
+    return SourceData(verify_value=None, rows=rows)
+
+
+CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector}  # google_sheets: ONE-035 PR2
+# The owner uploads these files through the authenticated API, which is the proof of control;
+# there is no ONE_VERIFY sheet to read.
+SELF_VERIFIED = frozenset({"xlsx_upload"})
 
 
 # ---------------------------------------------------------------- parsing
@@ -304,7 +321,10 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
     with tenant_transaction(engine, TenantContext(org)) as c:
         source = c.execute(text(f"""SELECT {SOURCE_COLUMNS} FROM data_sources
           WHERE id=(SELECT source_id FROM sync_runs WHERE id=:run)"""), {"run": run_id}).mappings().one()
-    source = dict(source)
+        source = dict(source)
+        if source["kind"] in SELF_VERIFIED:
+            stored = c.execute(text("SELECT format, content FROM source_files WHERE source_id=:id"), {"id": source["id"]}).mappings().first()
+            source["file"] = dict(stored) if stored else None
     try:
         secret = None
         if source["secret_ciphertext"] is not None:
@@ -319,7 +339,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         data = connector({k: v for k, v in source.items() if k != "secret_ciphertext"}, secret)
         if not isinstance(data, SourceData):
             raise SyncFailed("connector_error")
-        if data.verify_value is None or str(data.verify_value).strip() != source["verify_code"]:
+        if source["kind"] not in SELF_VERIFIED and (
+                data.verify_value is None or str(data.verify_value).strip() != source["verify_code"]):
             raise SyncFailed("verify_failed")
         if len(data.rows) > MAX_ROWS:
             raise SyncFailed("too_many_rows")
@@ -359,18 +380,46 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
+                # A row still present but with a bad cell keeps its previous good version.
+                with contextlib.suppress(ValueError, KeyError, AttributeError):
+                    raw_id = clean_text(row.get(source["mapping"]["external_id"]), TEXT_LIMITS["external_id"])
+                    if raw_id:
+                        seen.add(raw_id)
             if code:
                 counts["skipped"] += 1
                 counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
             else:
                 counts["written"] += 1
+        # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
+        # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
+        trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
+        removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
         _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
         c.execute(text("""UPDATE data_sources SET status='active',
           last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
         audit.record(c, org, "sync.completed", actor_type="system", target_type="data_source", target_id=source["id"],
                      metadata={"sync_run_id": str(run_id), "rows_received": counts["received"],
-                               "rows_written": counts["written"], "rows_skipped": counts["skipped"]})
+                               "rows_written": counts["written"], "rows_skipped": counts["skipped"], "rows_removed": removed})
     return "succeeded"
+
+
+ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
+                 "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables"}
+# Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
+REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
+              "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
+
+
+def remove_missing(conn, entity, source_id, seen):
+    """The source is the truth: drop this source's rows whose external id was not in this read."""
+    table = ENTITY_TABLES[entity]
+    p = {"s": source_id, "seen": sorted(seen)}
+    gone = f"SELECT id FROM {table} WHERE source_id=:s AND external_id <> ALL(:seen)"
+    for child, column in REFERENCES.get(table, ()):
+        conn.execute(text(f"UPDATE {child} SET {column}=NULL WHERE {column} IN ({gone})"), p)
+    if table == "biz_orders":
+        conn.execute(text(f"DELETE FROM biz_order_lines WHERE order_id IN ({gone})"), p)
+    return conn.execute(text(f"DELETE FROM {table} WHERE source_id=:s AND external_id <> ALL(:seen)"), p).rowcount
 
 
 def purge(engine, org):
