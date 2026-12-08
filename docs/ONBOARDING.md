@@ -108,3 +108,12 @@ Chỉ bài chủ (owner) đã duyệt mới được đăng. Mặc định tắt
 3. Trong WordPress của khách: tạo user riêng vai trò **Author** (hoặc Editor), **không** Administrator; đăng nhập user đó → Hồ sơ → Application Passwords → tạo mật khẩu tên "Office AI ONE".
 4. Trên web ONE, owner vào **Kênh đăng**, nhập địa chỉ site (https, không bị chuyển hướng), user và mật khẩu ứng dụng.
 5. Thử: mở một báo cáo Marketing → Chuẩn bị đăng (hẹn giờ ≥ 10 phút) → owner duyệt ở Chờ duyệt → xem trang Gửi đi và trang Bài viết trên WordPress (bài ở mục Đã lên lịch). Gỡ bằng nút Gỡ bài (bài về nháp).
+
+## Bật Google Search Console (ONE-047, một lần cho mỗi máy chủ)
+
+Dùng chung tài khoản dịch vụ của Google Sheets (mục trên). Chỉ đọc, không tốn phí.
+
+1. Google Cloud Console, cùng project: **APIs & Services → Library** → bật **Google Search Console API**. Không cần khóa mới.
+2. Khởi động lại sync: `docker compose up -d --wait && docker compose logs --tail 20 sync | grep "search console"` → `search console: enabled`.
+3. Với mỗi khách: Search Console → Cài đặt → Người dùng và quyền → thêm email tài khoản dịch vụ, quyền **Hạn chế**. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn Google Search Console → dán property đúng như trong Search Console.
+4. Đặt mã xác minh lên website: file `one-verify.txt` ở gốc (chứa đúng mã) hoặc thẻ `<meta name="one-verify" content="MÃ">` trong head trang chủ (WordPress: plugin chèn header). Bấm Đồng bộ ngay; đặt lịch 1440 phút (1 lần/ngày).

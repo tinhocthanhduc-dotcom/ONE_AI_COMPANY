@@ -103,6 +103,17 @@ function sales(report) {
 
 const FORMAT_LABELS = { blog: "Bài website (SEO)", social: "Bài mạng xã hội" };
 
+// ONE-047: Search Console figures computed by code (not by the model) that the drafts were based on.
+export function searchNotes(search) {
+  if (!search || typeof search !== "object") return [];
+  const period = `${text(search.from)} → ${text(search.to)}`;
+  const row = (i) => `"${text(i?.query)}" (hiển thị ${Number(i?.impressions) || 0}, nhấp ${Number(i?.clicks) || 0}, vị trí ${Number(i?.position) || 0})`;
+  const notes = [];
+  if (list(search.opportunities).length) notes.push(`Từ khóa cơ hội Search Console ${period} (vị trí 5–20, ít nhấp): ${list(search.opportunities).slice(0, 10).map(row).join("; ")}`);
+  if (list(search.top_queries).length) notes.push(`Từ khóa mang nhiều lượt nhấp nhất: ${list(search.top_queries).slice(0, 10).map(row).join("; ")}`);
+  return notes.length ? notes : [`Search Console ${period}: chưa có từ khóa cơ hội.`];
+}
+
 function marketing(report) {
   const items = list(report.drafts).map((d) => ({
     label: `${FORMAT_LABELS[d?.format] || text(d?.format)} · ${text(d?.title)}`,
@@ -119,7 +130,8 @@ function marketing(report) {
     items,
     sources: [],
     notes: [...list(report.notes).map(text),
-      ...(list(report.products_used).length ? [`Sản phẩm bán chạy đã dùng: ${list(report.products_used).map(text).join(", ")}`] : [])],
+      ...(list(report.products_used).length ? [`Sản phẩm bán chạy đã dùng: ${list(report.products_used).map(text).join(", ")}`] : []),
+      ...searchNotes(report.search_terms)],
     badge: "BẢN NHÁP · CHƯA ĐĂNG · chủ sửa rồi tự đăng",
   };
 }

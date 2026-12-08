@@ -63,19 +63,22 @@ def load_service_account(value=None):
     return {"email": email, "key": key, "key_id": str(info.get("private_key_id") or "")}
 
 
-def signed_assertion(account, now=None):
+def signed_assertion(account, now=None, scope=SCOPE):
     now = int(time.time() if now is None else now)
     header = {"alg": "RS256", "typ": "JWT"}
     if account["key_id"]:
         header["kid"] = account["key_id"]
-    claims = {"iss": account["email"], "scope": SCOPE, "aud": TOKEN_URL, "iat": now, "exp": now + 3600}
+    claims = {"iss": account["email"], "scope": scope, "aud": TOKEN_URL, "iat": now, "exp": now + 3600}
     signing_input = f"{_b64url(json.dumps(header, separators=(',', ':')).encode())}.{_b64url(json.dumps(claims, separators=(',', ':')).encode())}"
     signature = account["key"].sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
     return f"{signing_input}.{_b64url(signature)}"
 
 
 class TokenCache:
-    def __init__(self):
+    """Access token for one scope (ONE-047: Sheets and Search Console each have their own cache)."""
+
+    def __init__(self, scope=SCOPE):
+        self.scope = scope
         self._lock = threading.Lock()
         self._token, self._expires = None, 0.0
 
@@ -84,7 +87,7 @@ class TokenCache:
             if self._token and time.monotonic() < self._expires - 60:
                 return self._token
             response = client.post(TOKEN_URL, data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                                                    "assertion": signed_assertion(account)})
+                                                    "assertion": signed_assertion(account, scope=self.scope)})
             if response.status_code != 200:
                 raise SheetsError("provider_auth_failed")
             body = response.json()

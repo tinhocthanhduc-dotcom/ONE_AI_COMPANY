@@ -259,3 +259,40 @@ def load_agent_facts(engine, tenant, start, end):
     if not metrics["data"]["entities"]:
         return {}, {}
     return agent_facts(metrics)
+
+
+# ---------------------------------------------------------------- ONE-047 search terms
+
+SEARCH_WINDOW_DAYS = 28
+SEARCH_TOP = 10
+# Opportunity (docs/automation/DEPARTMENTS.md, Marketing step 2): seen often, ranked 5-20, few clicks.
+OPPORTUNITY_MIN_IMPRESSIONS = 20
+OPPORTUNITY_POSITION = (5, 20)
+OPPORTUNITY_MAX_CTR = Decimal("0.05")
+
+
+def search_opportunities(conn):
+    """Search Console figures of the last 28 days with data, computed here (never by a model).
+
+    Returns {"from", "to", "opportunities": [...], "top_queries": [...]}, or None without data.
+    Queries are strangers' search text: untrusted, cleaned by the caller before any prompt.
+    """
+    conn.execute(text("SET LOCAL transaction_read_only = on"))
+    conn.execute(text(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'"))
+    last = conn.scalar(text(f"SELECT max(day) FROM biz_search_terms t WHERE {_LIVE.format(t='t')}"))
+    if last is None:
+        return None
+    start = last - timedelta(days=SEARCH_WINDOW_DAYS - 1)
+    rows = conn.execute(text(f"""SELECT query, sum(clicks) AS clicks, sum(impressions) AS impressions,
+        round(sum(position * impressions) / nullif(sum(impressions), 0), 1) AS position
+      FROM biz_search_terms t WHERE day BETWEEN :start AND :last AND {_LIVE.format(t='t')}
+      GROUP BY query"""), {"start": start, "last": last}).mappings().all()
+    items = [{"query": r["query"], "clicks": _num(r["clicks"]), "impressions": _num(r["impressions"]),
+              "position": float(r["position"]) if r["position"] is not None else None} for r in rows]
+    low, high = OPPORTUNITY_POSITION
+    opportunities = [i for i in items if i["position"] is not None and low <= i["position"] <= high
+                     and i["impressions"] >= OPPORTUNITY_MIN_IMPRESSIONS
+                     and Decimal(i["clicks"]) < OPPORTUNITY_MAX_CTR * i["impressions"]]
+    opportunities.sort(key=lambda i: (-i["impressions"], i["query"]))
+    top = sorted((i for i in items if i["clicks"] > 0), key=lambda i: (-i["clicks"], i["query"]))
+    return {"from": start, "to": last, "opportunities": opportunities[:SEARCH_TOP], "top_queries": top[:SEARCH_TOP]}
