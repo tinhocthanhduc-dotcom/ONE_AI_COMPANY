@@ -12,7 +12,8 @@ full-width or ideographic dot (abc．com, abc。vn) and a bracketed dot (abc[.]s
 
 PRICE finds money amounts and percentages, PHONE_LIKE long digit runs: agents that may write
 numbers (Marketing) must not invent a price, a discount or a phone number. PRICE_WORDS finds the
-same written in words or shorthand (một triệu, năm trăm nghìn đồng, 1tr5, 2k5, phần trăm) (ONE-041).
+same written in words or shorthand (một triệu, năm trăm nghìn đồng, 1tr5, 2k5, phần trăm) (ONE-041); a
+number in words before a counted noun (một nghìn đơn, ba ngàn khách hàng) is a quantity (ONE-042).
 """
 import re
 import unicodedata
@@ -31,7 +32,11 @@ PRICE = re.compile(rf"\d[\d.,]*\s*(?:{_MONEY_UNITS})(?:\d{{1,3}})?(?!\w)|[$₫]\
 _NUMBER_WORDS = ("một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|mười|mươi|trăm|chục|rưỡi|nửa|vài|mấy|"
                  "mot|bon|sau|bay|tam|chin|muoi|tram|chuc")
 _LARGE_UNITS = "nghìn|ngàn|triệu|tỷ|tỉ|nghin|ngan|trieu|ty"
-PRICE_WORDS = re.compile(rf"(?<!\w)(?:{_NUMBER_WORDS})\s+(?:{_LARGE_UNITS})(?!\w)"
+# A number in words followed by a counted noun is a quantity, not a price (ONE-042): "hơn một nghìn
+# đơn", "ba ngàn khách hàng", "nửa triệu lượt xem". Anything else after "một triệu" stays blocked.
+_COUNTED = ("khách|người|đơn|lượt|lần|sản|mặt|bài|bạn|thành|học|nhân|đối|cửa|hộp|chiếc|cái|bộ|máy|"
+            "trang|ngày|giờ|tháng|km|mét|lít|kg|tấn|khach|nguoi|don|luot|lan|san|bai|ban|thanh|hop|chiec|cai|bo|may|ngay|gio|thang")
+PRICE_WORDS = re.compile(rf"(?<!\w)(?:{_NUMBER_WORDS})\s+(?:{_LARGE_UNITS})(?!\w)(?!\s+(?:{_COUNTED})(?!\w))"
                          rf"|(?<!\w)(?:{_LARGE_UNITS}|trăm|tram)\s+(?:đồng|dong|vnđ|vnd|đ)(?!\w)"
                          r"|(?<!\w)(?:phần|phan)\s+(?:trăm|tram)(?!\w)", re.IGNORECASE)
 PHONE_LIKE = re.compile(r"\d(?:[\s.]?\d){8,}")

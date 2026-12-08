@@ -1,0 +1,54 @@
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { Nav, Notice } from "../lib/messages.js";
+import { OUTBOUND_ERRORS, OUTBOUND_STATUS } from "../lib/outbound.mjs";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+// ONE-042: what was sent outside, and the owner's reconciliation of sends of unknown outcome.
+export default async function Outbound({ searchParams }) {
+  const { ok, error } = await searchParams;
+  const me = await load("/me");
+  const list = await load("/org/outbound?limit=100");
+  const rows = list.status === 200 && Array.isArray(list.body) ? list.body.filter((r) => isUuid(r?.id)) : [];
+  const owner = me.body?.role === "owner";
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <h1>Gửi đi</h1>
+      <Notice ok={ok} error={error} />
+      <p><small>Chỉ thư đã được chủ duyệt mới vào đây. Kênh email thật mặc định tắt; khi tắt, thư nằm ở trạng thái chờ gửi. Hệ thống không bao giờ tự gửi lại một thư chưa rõ kết quả.</small></p>
+      {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
+      {list.status !== 200 && list.status !== 403 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : null}
+      {rows.length === 0 && list.status === 200 ? <p>Chưa có thư nào được duyệt gửi.</p> : null}
+      {rows.length ? (
+        <table>
+          <thead><tr><th>Lúc duyệt</th><th>Kênh</th><th>Người nhận</th><th>Tiêu đề</th><th>Trạng thái</th><th>Ghi chú</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{text(r.decided_at || r.created_at)}</td>
+                <td>{text(r.channel)}</td>
+                <td>{text(r.recipient)}</td>
+                <td>{text(r.subject)}</td>
+                <td>{OUTBOUND_STATUS[r.status] || text(r.status)}{r.attempts ? ` · ${Number(r.attempts)} lần thử` : ""}</td>
+                <td>{r.last_error_code ? OUTBOUND_ERRORS[r.last_error_code] || text(r.last_error_code) : ""}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>task</Link></> : null}</td>
+                <td>
+                  {r.status === "needs_reconciliation" && owner ? ["sent", "failed"].map((result) => (
+                    <form key={result} method="post" action="/actions/outbound-reconcile" style={{ display: "inline", marginRight: "0.5em" }}>
+                      <input type="hidden" name="action_id" value={r.id} />
+                      <input type="hidden" name="result" value={result} />
+                      <button type="submit">{result === "sent" ? "Đã thấy trong hộp thư Đã gửi" : "Không thấy, ghi không gửi được"}</button>
+                    </form>
+                  )) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </main>
+  );
+}

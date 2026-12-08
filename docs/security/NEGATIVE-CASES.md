@@ -389,3 +389,19 @@
 | NC-036-07 | Tên sản phẩm chứa lệnh chèn + SĐT + U+2028, kênh có ký tự bidi; Finance trích `sales.revenue_minor` | Prompt không có SĐT/ký tự điều khiển/tên khách; giá trị lưu lấy từ facts; `facts_source` có `biz_metrics` |
 | NC-036-08 | Finance trích khóa số liệu không tồn tại | Báo cáo bị từ chối, không lưu |
 | NC-036-09 | Tổ chức B âm kho, nguồn lỗi; sau đó A cũng vậy | A không thấy cờ của B; khi A có thì cờ `inventory_negative`, `data_source_failed` bật, model phải nêu, overall không được `ok` |
+
+## ONE-042 — Gửi email có chủ duyệt
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-042-01 | Admin chuẩn bị thư từ bản nháp rồi tự bấm duyệt | Approval do agent đề xuất; admin duyệt → 403, không có outbound; owner duyệt → 1 dòng chờ gửi; audit không có địa chỉ/nội dung |
+| NC-042-02 | Operator chuẩn bị, xem `/org/outbound`, đọc approval email | 403; payload `{"hidden": true}` |
+| NC-042-03 | `to` có xuống dòng + Bcc, hai địa chỉ, tiêu đề có CRLF, nội dung trống/quá dài, bản nháp không tồn tại | 422/404, không approval |
+| NC-042-04 | Báo cáo không phải sales/marketing, id lạ | 404 |
+| NC-042-05 | Approval `outbound.email` tạo qua `/org/approvals` có khóa `bcc` | Owner duyệt → 409, vẫn chờ; từ chối được |
+| NC-042-06 | Hạn mức 1/ngày, thư thứ hai; yêu cầu trùng còn chờ; thư giống hệt đã duyệt trong 24 giờ | 409, không thêm outbound |
+| NC-042-07 | Đối soát khi chưa `needs_reconciliation`, admin đối soát, kết quả lạ | 409; 403; 422; owner ghi được một lần, có audit |
+| NC-042-08 | SMTP mất kết nối sau khi trao nội dung | `needs_reconciliation`/`delivery_unknown`, lần chạy sau không mở kết nối mới |
+| NC-042-09 | Người nhận bị từ chối | `failed`/`recipient_refused`, không thử lại |
+| NC-042-10 | Thư gửi đi | Đúng tiêu đề/nội dung đã duyệt, một `To`, không CC/BCC, `text/plain`, `Message-ID` = execution_key |
+| NC-042-W1..W3 | Form web: header injection, nhiều người nhận; đường POST mới; nút duyệt email chỉ owner | Bị từ chối; chỉ 2 đường mới; owner |

@@ -22,8 +22,8 @@ actx = approval_context
 def octx(actx):
     ctx = actx
     admin = make_second_admin(ctx)
-    approval = request(ctx["owner_client"], ctx).json()
-    assert admin.post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
+    approval = request(admin, ctx).json()
+    assert ctx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
     with ctx["admin"].connect() as c:
         action = c.execute(text("SELECT * FROM outbound_actions WHERE approval_id=:id"), {"id": approval["id"]}).mappings().one()
     ctx["approval"] = approval

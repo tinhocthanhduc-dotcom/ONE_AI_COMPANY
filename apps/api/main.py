@@ -23,6 +23,7 @@ import file_reader
 import ledger
 import ledger_api
 import model_catalog
+import outbound_api
 import scheduler
 import schedules_api
 import secret_box
@@ -952,7 +953,8 @@ def list_approvals(request: Request, status: str | None = None, limit: int = 50,
     if not 1 <= limit <= 100 or offset < 0 or status not in (None, "pending", "approved", "rejected"):
         raise HTTPException(422, "Invalid filter")
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
-        return [dict(r) for r in c.execute(text("SELECT * FROM approvals WHERE (CAST(:status AS text) IS NULL OR status=:status) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"status": status, "limit": limit, "offset": offset}).mappings()]
+        rows = c.execute(text("SELECT * FROM approvals WHERE (CAST(:status AS text) IS NULL OR status=:status) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"status": status, "limit": limit, "offset": offset}).mappings()
+        return [outbound_api.redact(r, request.state.session["role"]) for r in rows]
 
 
 @app.get("/org/approvals/{approval_id}")
@@ -962,7 +964,7 @@ def get_approval(approval_id: UUID, request: Request):
         row = c.execute(text("SELECT * FROM approvals WHERE id=:id"), {"id": approval_id}).mappings().first()
     if row is None:
         raise HTTPException(404, "Not found")
-    return dict(row)
+    return outbound_api.redact(row, request.state.session["role"])
 
 
 @app.post("/org/approvals/{approval_id}/decide")
@@ -977,12 +979,17 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
             raise HTTPException(403, "Cannot decide own request")
         if row["action_type"] == dev_dispatch.ACTION_TYPE and s["role"] != "owner":
             raise HTTPException(403, "Only an owner may decide dev.dispatch")
+        # ONE-042 (ADR-0005): anything that leaves the system is decided by an owner.
+        if row["action_type"] in OUTBOUND_CHANNELS and s["role"] != "owner":
+            raise HTTPException(403, "Only an owner may decide outbound actions")
         if row["status"] != "pending":
             raise HTTPException(409, "Already decided")
         policy = current_policy(c)
         expired = c.scalar(text("SELECT :expires <= now()"), {"expires": row["expires_at"]})
         if expired or policy is None or policy["id"] != row["policy_version_id"]:
             raise HTTPException(409, "Approval is stale")
+        if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
+            outbound_api.check_decision(c, s["organization_id"], row)
         row = c.execute(text("UPDATE approvals SET status=:d,decision=:d,decided_by=:user,decided_at=now() WHERE id=:id RETURNING *"),
                         {"d": data.decision, "user": s["user_id"], "id": approval_id}).mappings().one()
         if data.decision == "approved" and row["action_type"] == ceo_agent.ACTION_TYPE:
@@ -1153,6 +1160,8 @@ async def contain_errors(request: Request, call_next):
 app.router.routes.extend(ledger_api.router.routes)
 # ONE-039 agent schedules, added the same way.
 app.router.routes.extend(schedules_api.router.routes)
+# ONE-042: owner-approved e-mail from agent drafts (ADR-0005).
+app.router.routes.extend(outbound_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

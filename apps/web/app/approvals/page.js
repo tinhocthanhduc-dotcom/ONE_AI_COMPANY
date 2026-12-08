@@ -7,7 +7,8 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài" };
+const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing" };
 
 export default async function Approvals({ searchParams }) {
   const { ok, error } = await searchParams;
@@ -15,6 +16,7 @@ export default async function Approvals({ searchParams }) {
   const pending = await load("/org/approvals?status=pending&limit=100");
   const rows = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : [];
   const admin = ["admin", "owner"].includes(me.body?.role);
+  const owner = me.body?.role === "owner";
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -34,9 +36,21 @@ export default async function Approvals({ searchParams }) {
                 <li>Mô tả: {text(p.brief)}</li>
                 <li>Ưu tiên: {text(p.priority)}</li>
               </ul>
+            ) : r.action_type === "outbound.email" ? (
+              p.hidden ? <p>Nội dung thư chỉ admin/owner xem được.</p> : (
+                <>
+                  <ul>
+                    <li>Gửi tới: <strong>{text(p.to)}</strong></li>
+                    <li>Tiêu đề: {text(p.subject) || "(trống, hệ thống dùng tiêu đề mặc định)"}</li>
+                    {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
+                  </ul>
+                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
+                  <p><small>Duyệt = cho phép gửi thật đúng nội dung trên, một lần (khi kênh email đang bật). Muốn sửa thì từ chối rồi chuẩn bị lại từ báo cáo. Nếu báo xung đột: đã đủ hạn mức thư/ngày, thư giống hệt đã gửi trong 24 giờ, hoặc nội dung không hợp lệ.</small></p>
+                </>
+              )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
             <p><small>Hết hạn: {text(r.expires_at)} · {isUuid(r.task_id) ? <Link href={`/tasks/${r.task_id}`}>task gốc</Link> : null}</small></p>
-            {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : admin ? ["approved", "rejected"].map((d) => (
+            {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : admin ? ["approved", "rejected"].map((d) => (
               <form key={d} method="post" action="/actions/approval-decide" style={{ display: "inline", marginRight: "1em" }}>
                 <input type="hidden" name="approval_id" value={r.id} />
                 <input type="hidden" name="decision" value={d} />

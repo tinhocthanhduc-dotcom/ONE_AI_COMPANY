@@ -13,7 +13,7 @@
 
 Nghiên cứu thị trường song song từ tuần đầu, không đợi ONE OS. Giải ngân trần đề xuất: 12+10+10+4+4=40 triệu trong 5 tháng, giữ 10 triệu dự phòng; kế hoạch phải được điều chỉnh theo chi phí thực và doanh thu. Không giải ngân nếu chưa duyệt. Gate không đạt thì sửa hoặc thu hẹp, không tự tăng vốn.
 
-## Mục tiêu dự án và lộ trình gần (cập nhật 08/12/2026, ONE-041)
+## Mục tiêu dự án và lộ trình gần (cập nhật 08/12/2026, ONE-042)
 ONE là một công ty tự vận hành với một người chủ và các phòng ban là agent, đủ vòng đời: tìm khách, bán hàng, phục vụ khách, ghi doanh thu, chi phí, lãi/vốn của chính ONE. Chủ duyệt mọi việc gửi ra ngoài, chi tiền, ký hợp đồng. ONE là nền tảng phục vụ nhiều doanh nghiệp; Thành Đức là khách hàng thử đầu tiên, nên code và prompt không viết cứng cho một ngành.
 
 1. ONE-036 số liệu bán hàng/kho/công nợ cho agent — xong.
@@ -21,5 +21,6 @@ ONE là một công ty tự vận hành với một người chủ và các phò
 3. ONE-038 sổ cái của chính ONE: gói dịch vụ, hóa đơn, thu tiền, chi phí, lãi lỗ, vốn (ADR-0004); Finance/Auditor theo dõi ONE — xong.
 4. ONE-039 lịch chạy agent tự động theo múi giờ hồ sơ, trong ngân sách, chỉ tạo việc nội bộ — xong.
 5. ONE-040 agent Marketing (bản nháp bài website SEO, bài mạng xã hội; chủ duyệt rồi tự đăng) và Operations (hết hàng, sắp hết, chậm bán; chỉ cảnh báo nội bộ) — xong.
-6. ONE-041 agent Strategy (mục tiêu tháng/quý từ số liệu và sổ ONE), Product (cải tiến sản phẩm, gói dịch vụ), Engineering (đề xuất kỹ thuật, không sửa code hay deploy): đủ 11 phòng ban — ticket này.
-7. Kênh gửi có duyệt (Zalo/email qua approvals + outbound).
+6. ONE-041 agent Strategy (mục tiêu tháng/quý từ số liệu và sổ ONE), Product (cải tiến sản phẩm, gói dịch vụ), Engineering (đề xuất kỹ thuật, không sửa code hay deploy): đủ 11 phòng ban — xong.
+7. ONE-042 gửi email có chủ duyệt (ADR-0005): bản nháp Sales/CSKH, Marketing → chủ nhập người nhận, sửa, duyệt → worker gửi qua SMTP (mặc định tắt), 30 thư/ngày, lỗi mơ hồ không gửi lại — ticket này.
+8. ONE-043 Zalo OA (khi chủ có OA đã xác thực).

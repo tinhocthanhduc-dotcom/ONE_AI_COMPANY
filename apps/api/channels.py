@@ -10,6 +10,14 @@ class UnknownDelivery(Exception):
 class RejectedDelivery(Exception):
     """The provider definitively rejected the request without accepting it."""
 
+    # Short, fixed codes only (ONE-042): stored in outbound_actions.last_error_code.
+    CODES = frozenset({"rejected", "invalid_payload", "egress_refused", "tls_unavailable", "tls_failed",
+                       "auth_failed", "sender_refused", "recipient_refused", "connect_failed", "data_refused"})
+
+    def __init__(self, code="rejected"):
+        super().__init__(code)
+        self.code = code if code in self.CODES else "rejected"
+
 
 class Channel(Protocol):
     name: str

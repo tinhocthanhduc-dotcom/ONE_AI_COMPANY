@@ -81,8 +81,8 @@ def test_nc_005_02_agent_cannot_be_decider(actx):
 
 def test_nc_005_03_changed_content_invalidates_approval(actx):
     admin2 = make_second_admin(actx)
-    approval = request(actx["owner_client"], actx).json()
-    assert admin2.post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
+    approval = request(admin2, actx).json()
+    assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
     url = f"/org/approvals/{approval['id']}/check"
     assert actx["owner_client"].post(url, json={"action_type": "outbound.email", "action_payload": PAYLOAD}).json() == {"valid": True}
     changed = {**PAYLOAD, "body": "Nội dung đã sửa sau khi duyệt"}
@@ -93,19 +93,19 @@ def test_nc_005_03_changed_content_invalidates_approval(actx):
 def test_nc_005_04_expired_or_policy_changed_is_invalid(actx):
     admin2 = make_second_admin(actx)
     check = {"action_type": "outbound.email", "action_payload": PAYLOAD}
-    expired = request(actx["owner_client"], actx).json()
+    expired = request(admin2, actx).json()
     with actx["admin"].begin() as c:
         # Test-only: skip triggers to simulate the passage of time.
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("UPDATE approvals SET created_at=now()-interval '2 days', expires_at=now()-interval '1 hour' WHERE id=:id"), {"id": expired["id"]})
-    assert admin2.post(f"/org/approvals/{expired['id']}/decide", json={"decision": "approved"}).status_code == 409
-    approved = request(actx["owner_client"], actx).json()
-    pending = request(actx["owner_client"], actx, payload={**PAYLOAD, "subject": "khác"}).json()
-    assert admin2.post(f"/org/approvals/{approved['id']}/decide", json={"decision": "approved"}).status_code == 200
+    assert actx["owner_client"].post(f"/org/approvals/{expired['id']}/decide", json={"decision": "approved"}).status_code == 409
+    approved = request(admin2, actx).json()
+    pending = request(admin2, actx, payload={**PAYLOAD, "subject": "khác"}).json()
+    assert actx["owner_client"].post(f"/org/approvals/{approved['id']}/decide", json={"decision": "approved"}).status_code == 200
     assert actx["owner_client"].post(f"/org/approvals/{approved['id']}/check", json=check).json() == {"valid": True}
     assert actx["owner_client"].post("/org/policy-versions", json={"document": {"outbound": "stricter"}}).json()["version"] == 2
     assert actx["owner_client"].post(f"/org/approvals/{approved['id']}/check", json=check).json() == {"valid": False}
-    assert admin2.post(f"/org/approvals/{pending['id']}/decide", json={"decision": "approved"}).status_code == 409
+    assert actx["owner_client"].post(f"/org/approvals/{pending['id']}/decide", json={"decision": "approved"}).status_code == 409
 
 
 def test_nc_005_05_app_cannot_change_audit_events(actx):
@@ -208,11 +208,11 @@ def test_audit_and_approvals_are_tenant_isolated(actx):
 def test_db_guards_for_approvals_policies_and_outbound(actx):
     org = actx["a"]
     admin2 = make_second_admin(actx)
-    approval = request(actx["owner_client"], actx).json()
+    approval = request(admin2, actx).json()
     assert sqlstate(org, "UPDATE approvals SET action_hash=repeat('0',64) WHERE id=:id", {"id": approval["id"]}) == "42501"
     assert sqlstate(org, "INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:i,:o,:a,:k,'email')",
                     {"i": uuid4(), "o": org, "a": approval["id"], "k": uuid4()}) == "23514"
-    assert admin2.post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
+    assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
     assert sqlstate(org, "UPDATE approvals SET status='rejected',decision='rejected' WHERE id=:id", {"id": approval["id"]}) == "42501"
     assert sqlstate(org, "DELETE FROM approvals WHERE id=:id", {"id": approval["id"]}) == "42501"
     policy = app_db(org, "SELECT id FROM policy_versions LIMIT 1", {}).scalar()
