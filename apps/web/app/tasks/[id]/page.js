@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
-import { MAX_BODY, MAX_SUBJECT, sendableDrafts } from "../../lib/outbound.mjs";
+import { MAX_BODY, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { load } from "../../lib/session.js";
 
@@ -27,6 +27,32 @@ function Prepare({ row, taskId }) {
             <p><label>Tiêu đề <input name="subject" defaultValue={d.subject} maxLength={MAX_SUBJECT} size={60} /></label></p>
             <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_BODY} rows={8} cols={70} required /></label></p>
             <button type="submit">Tạo yêu cầu gửi (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
+// ONE-046: admin/owner turn a Marketing draft into a WordPress post; nothing is posted until an owner approves it.
+function PrepareWordPress({ row, taskId }) {
+  const drafts = postableDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Đăng WordPress từ bản nháp</h3>
+      <p><small>Sửa tiêu đề, nội dung (văn bản thuần, không HTML). Để trống giờ đăng = đăng ngay khi chủ duyệt; nếu hẹn giờ thì cách hiện tại 10 phút đến 30 ngày (giờ Việt Nam). Cần kết nối ở trang Kênh đăng.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị đăng: {text(d.title)}</summary>
+          <form method="post" action="/actions/wordpress-prepare">
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Tiêu đề <input name="title" defaultValue={d.title} maxLength={MAX_WP_TITLE} size={60} required /></label></p>
+            <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_WP_BODY} rows={12} cols={70} required /></label></p>
+            <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
+            <button type="submit">Tạo yêu cầu đăng (chờ chủ duyệt)</button>
           </form>
         </details>
       ))}
@@ -103,7 +129,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <Prepare row={row} taskId={id} /> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} /></> : null}</Report>;
       })}
     </main>
   );

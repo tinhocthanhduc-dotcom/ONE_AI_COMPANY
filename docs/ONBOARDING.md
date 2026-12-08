@@ -94,3 +94,17 @@ ONE đọc bảng tính của khách bằng một tài khoản dịch vụ Googl
    ```
    Dòng log phải là `google sheets: enabled for ...@....iam.gserviceaccount.com`.
 
+
+## Bật đăng WordPress (ONE-046, một lần cho mỗi máy chủ)
+
+Chỉ bài chủ (owner) đã duyệt mới được đăng. Mặc định tắt.
+
+1. Sinh cặp khóa **kênh gửi** (khác cặp khóa của sync), chép vào `.env`, hủy file:
+   ```
+   mkdir -m 700 one-keys && docker compose run --rm --user "$(id -u)" -v "$PWD/one-keys":/out api python -m secret_box keygen-channel /out/keys.txt && cat one-keys/keys.txt >> .env && shred -u one-keys/keys.txt && rmdir one-keys
+   ```
+   Mở `.env`, xóa dòng `ONE_CHANNEL_PUBLIC_KEY=` và `ONE_CHANNEL_PRIVATE_KEY=` để trống cũ; đặt `OUTBOUND_WORDPRESS_ENABLED=1`.
+2. Khởi động lại: `docker compose up -d --wait`. compose chỉ đưa khóa công khai vào api, khóa bí mật vào worker.
+3. Trong WordPress của khách: tạo user riêng vai trò **Author** (hoặc Editor), **không** Administrator; đăng nhập user đó → Hồ sơ → Application Passwords → tạo mật khẩu tên "Office AI ONE".
+4. Trên web ONE, owner vào **Kênh đăng**, nhập địa chỉ site (https, không bị chuyển hướng), user và mật khẩu ứng dụng.
+5. Thử: mở một báo cáo Marketing → Chuẩn bị đăng (hẹn giờ ≥ 10 phút) → owner duyệt ở Chờ duyệt → xem trang Gửi đi và trang Bài viết trên WordPress (bài ở mục Đã lên lịch). Gỡ bằng nút Gỡ bài (bài về nháp).

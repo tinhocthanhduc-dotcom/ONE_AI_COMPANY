@@ -38,6 +38,10 @@ services:
       ONE_HOUSE_ORG_ID: ${ONE_HOUSE_ORG_ID:-}
       # ONE-042: số thư chủ được duyệt mỗi ngày (API kiểm khi duyệt).
       OUTBOUND_DAILY_LIMIT: ${OUTBOUND_DAILY_LIMIT:-30}
+      # ONE-046: số bài WordPress chủ được duyệt mỗi ngày; khóa công khai để niêm phong mật khẩu ứng dụng
+      # WordPress (API chỉ mã hóa, không mở được).
+      OUTBOUND_WORDPRESS_DAILY_LIMIT: ${OUTBOUND_WORDPRESS_DAILY_LIMIT:-10}
+      ONE_CHANNEL_PUBLIC_KEY: ${ONE_CHANNEL_PUBLIC_KEY:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]
@@ -83,6 +87,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      # ONE-046 (ADR-0006): đăng WordPress bài đã duyệt. Mặc định TẮT. Khóa bí mật kênh CHỈ ở worker.
+      OUTBOUND_WORDPRESS_ENABLED: ${OUTBOUND_WORDPRESS_ENABLED:-0}
+      ONE_CHANNEL_PRIVATE_KEY: ${ONE_CHANNEL_PRIVATE_KEY:-}
       # ONE-039: lịch chạy agent (chỉ tạo task nội bộ). 0 = tắt.
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-1}
     depends_on:

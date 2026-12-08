@@ -12,7 +12,10 @@ class RejectedDelivery(Exception):
 
     # Short, fixed codes only (ONE-042): stored in outbound_actions.last_error_code.
     CODES = frozenset({"rejected", "invalid_payload", "egress_refused", "tls_unavailable", "tls_failed",
-                       "auth_failed", "sender_refused", "recipient_refused", "connect_failed", "data_refused"})
+                       "auth_failed", "sender_refused", "recipient_refused", "connect_failed", "data_refused",
+                       # ONE-046 WordPress
+                       "not_connected", "secret_unavailable", "role_too_broad", "redirect_refused",
+                       "rest_unavailable", "not_found", "schedule_passed"})
 
     def __init__(self, code="rejected"):
         super().__init__(code)

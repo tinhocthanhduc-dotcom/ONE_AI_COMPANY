@@ -7,7 +7,14 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress" };
+
+// ONE-046: publish time as Vietnam time for the owner.
+function vnTime(iso) {
+  const d = typeof iso === "string" ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  return `${new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")} (giờ VN)`;
+}
 const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing" };
 
 export default async function Approvals({ searchParams }) {
@@ -46,6 +53,21 @@ export default async function Approvals({ searchParams }) {
                   </ul>
                   <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
                   <p><small>Duyệt = cho phép gửi thật đúng nội dung trên, một lần (khi kênh email đang bật). Muốn sửa thì từ chối rồi chuẩn bị lại từ báo cáo. Nếu báo xung đột: đã đủ hạn mức thư/ngày, thư giống hệt đã gửi trong 24 giờ, hoặc nội dung không hợp lệ.</small></p>
+                </>
+              )
+            ) : r.action_type === "outbound.wordpress" ? (
+              p.hidden ? <p>Nội dung bài chỉ admin/owner xem được.</p> : p.op === "withdraw" ? (
+                <p>Gỡ bài WordPress #{Number(p.post_id)} về <strong>nháp</strong> (không xóa). Duyệt = worker chuyển bài này về nháp trên site.</p>
+              ) : (
+                <>
+                  <ul>
+                    <li>Tiêu đề: <strong>{text(p.title)}</strong></li>
+                    <li>Đăng lúc: {p.publish_at ? vnTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
+                    <li>Đường dẫn: {text(p.slug)}</li>
+                    {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
+                  </ul>
+                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
+                  <p><small>Duyệt = cho phép đăng đúng bài trên lên WordPress của cửa hàng (hẹn giờ thì WordPress tự đăng đúng giờ). Đổi ý sau khi đã đẩy lên: vào trang Gửi đi bấm Gỡ bài. Nếu báo xung đột: chưa kết nối WordPress, giờ đăng còn dưới 10 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}

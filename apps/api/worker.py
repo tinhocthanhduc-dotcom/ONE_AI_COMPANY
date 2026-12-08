@@ -18,6 +18,7 @@ import model_input
 import operations_agent
 import outbound
 import outbound_email
+import outbound_wordpress
 import product_agent
 import research_agent
 import sales_agent
@@ -303,7 +304,12 @@ def main():
     channels, channel_error = outbound_email.channels_from_env(os.environ, fakes)
     if channel_error:
         LOGGER.error("outbound e-mail disabled: %s", channel_error)
-    outbound_enabled = bool(channels)
+    # ONE-046 (ADR-0006 D3): WordPress per organization, only with OUTBOUND_WORDPRESS_ENABLED=1 and the
+    # channel private key (ONE_CHANNEL_PRIVATE_KEY, worker only). Off otherwise: posts wait.
+    wp_key = outbound_wordpress.private_key() if outbound_wordpress.enabled() else None
+    if outbound_wordpress.enabled() and wp_key is None:
+        LOGGER.error("outbound wordpress disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
+    outbound_enabled = bool(channels) or wp_key is not None
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     while True:
@@ -334,7 +340,10 @@ def main():
                 outbound_orgs = conn.execute(text("SELECT organization_id FROM outbound_due_organizations()")).scalars().all()
             for org in outbound_orgs:
                 if outbound_enabled:
-                    outbound.process_next(engine, org, worker_id, channels, lease_seconds=lease)
+                    org_channels = dict(channels)
+                    if wp_key is not None:
+                        org_channels["wordpress"] = outbound_wordpress.WordPressChannel(engine, org, wp_key)
+                    outbound.process_next(engine, org, worker_id, org_channels, lease_seconds=lease)
                 else:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
                         outbound.recover_expired(conn)

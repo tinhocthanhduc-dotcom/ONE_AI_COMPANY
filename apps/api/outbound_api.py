@@ -10,14 +10,16 @@ The recipient and text are kept only in the approval payload (tenant RLS, admin+
 audit metadata holds ids, counts and flags, never the address or the message.
 """
 import os
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 import audit
 import outbound_email
+import outbound_wordpress as wp
 from approvals import OUTBOUND_CHANNELS, action_hash, create_approval
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -63,6 +65,16 @@ class Prepare(BaseModel):
     to: str = Field(min_length=3, max_length=outbound_email.MAX_TO)
     subject: str = Field(default="", max_length=outbound_email.MAX_SUBJECT)
     body: str = Field(min_length=1, max_length=outbound_email.MAX_BODY)
+
+
+class WordPressPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_id: UUID
+    draft_index: int = Field(ge=0, le=99)
+    title: str = Field(min_length=1, max_length=wp.MAX_TITLE)
+    body: str = Field(min_length=1, max_length=wp.MAX_BODY)
+    # Empty = publish as soon as the owner approves; otherwise 10 minutes to 30 days ahead.
+    publish_at: AwareDatetime | None = None
 
 
 class Reconcile(BaseModel):
@@ -119,24 +131,130 @@ def prepare(data: Prepare, request: Request):
     return dict(row)
 
 
+def has_connection(conn, channel):
+    return conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM channel_connections
+        WHERE channel=:channel AND status='active' AND deleted_at IS NULL)"""), {"channel": channel})
+
+
 def check_decision(conn, org, approval):
     """Extra rules before an owner's approval of an outbound action becomes a send. Raises HTTPException."""
+    channel = OUTBOUND_CHANNELS[approval["action_type"]]
+    counted = True
     if approval["action_type"] == ACTION_TYPE:
         try:
             outbound_email.check_payload(approval["action_payload"])
         except ValueError:
             raise HTTPException(409, "Invalid approval payload") from None
+    elif approval["action_type"] == wp.ACTION_TYPE:
+        try:
+            data = wp.check_payload(approval["action_payload"])
+            if data["op"] == "publish":
+                wp.check_schedule(data, datetime.now(UTC))
+        except ValueError:
+            raise HTTPException(409, "Invalid approval payload") from None
+        # Taking a post back is never blocked by the daily limit (ADR-0006 L2).
+        counted = data["op"] == "publish"
+        if not has_connection(conn, wp.CHANNEL):
+            raise HTTPException(409, "No WordPress connection")
     # Serialise approvals of one organization so two at once cannot both pass the daily limit.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('outbound-limit:' || :org,0))"), {"org": str(org)})
-    limit = outbound_email.daily_limit(os.environ)
-    today = conn.scalar(text("""SELECT count(*) FROM outbound_actions
-      WHERE created_at >= (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)"""), {"tz": TIMEZONE})
-    if today >= limit:
-        raise HTTPException(409, "Daily outbound limit reached")
+    if counted:
+        # ONE-046 (ADR-0006 D2): one daily limit per channel; withdrawals are not counted.
+        limit = wp.daily_limit(os.environ) if channel == wp.CHANNEL else outbound_email.daily_limit(os.environ)
+        today = conn.scalar(text("""SELECT count(*) FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
+          WHERE o.channel=:channel AND a.action_payload->>'op' IS DISTINCT FROM 'withdraw'
+          AND o.created_at >= (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)"""),
+          {"tz": TIMEZONE, "channel": channel})
+        if today >= limit:
+            raise HTTPException(409, "Daily outbound limit reached")
     if conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
         WHERE a.action_type=:type AND a.action_hash=:hash AND o.created_at > now() - interval '24 hours')"""),
         {"type": approval["action_type"], "hash": approval["action_hash"]}):
         raise HTTPException(409, "Duplicate outbound")
+    # A post's slug is random, so its hash never repeats: compare title and text instead.
+    if approval["action_type"] == wp.ACTION_TYPE and counted and conn.scalar(text("""SELECT EXISTS(
+        SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
+        WHERE a.action_type=:type AND a.action_payload->>'op'='publish' AND a.action_payload->>'title'=:title
+        AND a.action_payload->>'body'=:body AND o.created_at > now() - interval '24 hours')"""),
+        {"type": wp.ACTION_TYPE, "title": approval["action_payload"]["title"],
+         "body": approval["action_payload"]["body"]}):
+        raise HTTPException(409, "Duplicate outbound")
+
+
+@router.post("/wordpress/prepare", status_code=201)
+@access("admin")
+def prepare_wordpress(data: WordPressPrepare, request: Request):
+    """ONE-046: one Marketing draft -> a pending outbound.wordpress approval. Nothing is posted here."""
+    s = request.state.session
+    org = s["organization_id"]
+    now = datetime.now(UTC)
+    payload_text = {"op": "publish", "title": data.title.strip(), "body": data.body.replace("\r\n", "\n"),
+                    "slug": wp.slugify(data.title.strip()),
+                    "publish_at": wp.format_time(data.publish_at) if data.publish_at else None}
+    try:
+        wp.check_payload(payload_text)
+        wp.check_schedule(payload_text, now)
+    except ValueError:
+        raise HTTPException(422, "Invalid request") from None
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        if not has_connection(c, wp.CHANNEL):
+            raise HTTPException(409, "No WordPress connection")
+        report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
+          WHERE id=:id AND kind='marketing'"""), {"id": data.report_id}).mappings().first()
+        if report is None:
+            raise HTTPException(404, "Not found")
+        original = draft_text(report["kind"], report["report"], data.draft_index)
+        if original is None:
+            raise HTTPException(404, "Not found")
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND status='pending'
+            AND expires_at>now() AND action_payload->>'op'='publish' AND action_payload->>'title'=:title
+            AND action_payload->>'body'=:body)"""),
+            {"type": wp.ACTION_TYPE, "title": payload_text["title"], "body": payload_text["body"]}):
+            raise HTTPException(409, "Duplicate request")
+        payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
+                                             "kind": report["kind"]}}
+        row = create_approval(c, org, report["task_id"], wp.ACTION_TYPE, payload, requested_by_type="agent",
+                              requested_by=report["agent_id"], ttl_hours=wp.approval_ttl_hours(payload, now))
+        if row is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.prepare", actor_id=s["user_id"], target_type="approval", target_id=row["id"],
+                     request=request, metadata={"action_type": wp.ACTION_TYPE, "report_id": str(report["id"]),
+                                                "report_kind": report["kind"], "draft_index": data.draft_index,
+                                                "edited": (payload_text["title"], payload_text["body"]) != original,
+                                                "scheduled": payload_text["publish_at"] is not None,
+                                                "body_chars": len(payload_text["body"])})
+    return dict(row)
+
+
+@router.post("/{action_id}/withdraw", status_code=201)
+@access("admin")
+def withdraw(action_id: UUID, request: Request):
+    """ADR-0006 L2: ask to take a posted or scheduled WordPress post back to draft. An owner approves it."""
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        row = c.execute(text("""SELECT o.id,o.status,o.channel,o.provider_message_id,a.task_id,a.action_payload,
+            a.requested_by_type,a.requested_by FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
+          WHERE o.id=:id"""), {"id": action_id}).mappings().first()
+        if row is None or row["channel"] != wp.CHANNEL or row["action_payload"].get("op") != "publish":
+            raise HTTPException(404, "Not found")
+        post_id = row["provider_message_id"]
+        if row["status"] != "sent" or not post_id or not post_id.isdigit() or len(post_id) > 15:
+            raise HTTPException(409, "Not posted")
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals a LEFT JOIN outbound_actions o ON o.approval_id=a.id
+            WHERE a.action_type=:type AND a.action_payload->>'target_action_id'=:target
+            AND ((a.status='pending' AND a.expires_at>now()) OR o.status IN ('pending','sending','sent','needs_reconciliation')))"""),
+            {"type": wp.ACTION_TYPE, "target": str(action_id)}):
+            raise HTTPException(409, "Withdrawal already requested")
+        payload = {"op": "withdraw", "post_id": int(post_id), "target_action_id": str(action_id)}
+        approval = create_approval(c, org, row["task_id"], wp.ACTION_TYPE, payload,
+                                   requested_by_type=row["requested_by_type"], requested_by=row["requested_by"],
+                                   ttl_hours=TTL_HOURS)
+        if approval is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.withdraw_request", actor_id=s["user_id"], target_type="outbound_action",
+                     target_id=action_id, request=request, metadata={"approval_id": str(approval["id"])})
+    return dict(approval)
 
 
 @router.get("")
@@ -146,8 +264,11 @@ def list_outbound(request: Request, limit: int = 50, offset: int = 0):
         raise HTTPException(422, "Invalid filter")
     with tenant_transaction(_engine(), TenantContext(request.state.session["organization_id"])) as c:
         rows = c.execute(text("""SELECT o.id,o.approval_id,o.channel,o.status,o.attempts,o.last_error_code,o.delivery_mode,
-            o.created_at,o.updated_at,a.task_id,a.decided_at,
-            a.action_payload->>'to' AS recipient,a.action_payload->>'subject' AS subject
+            o.created_at,o.updated_at,a.task_id,a.decided_at,a.action_type,o.provider_message_id,
+            a.action_payload->>'op' AS op,a.action_payload->>'publish_at' AS publish_at,
+            coalesce(a.action_payload->>'to', CASE WHEN o.channel='wordpress' THEN 'WordPress' END) AS recipient,
+            coalesce(a.action_payload->>'subject', a.action_payload->>'title',
+                     CASE WHEN a.action_payload->>'op'='withdraw' THEN 'Gỡ bài #' || (a.action_payload->>'post_id') END) AS subject
           FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
           ORDER BY o.created_at DESC,o.id LIMIT :limit OFFSET :offset"""), {"limit": limit, "offset": offset}).mappings()
         return [dict(r) for r in rows]
