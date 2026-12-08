@@ -17,6 +17,7 @@ import model_catalog
 import model_input
 import operations_agent
 import outbound
+import outbound_email
 import product_agent
 import research_agent
 import sales_agent
@@ -296,8 +297,13 @@ def main():
     timeout = _duration(int(os.environ.get("RUN_TIMEOUT", "1800")), 1800)
     enabled = os.environ.get("WORKER_FAKE_HANDLER", "0") == "1"
     model_enabled = os.environ.get("WORKER_MODEL_FAKE_HANDLER", "0") == "1"
-    outbound_enabled = os.environ.get("OUTBOUND_FAKE_HANDLER", "0") == "1"
-    channels = {"email": FakeIdempotent("email"), "zalo": FakeNoLookup("zalo"), "post": FakeLookupOnly("post")}
+    # ONE-042 (ADR-0005): real e-mail only with OUTBOUND_EMAIL_ENABLED=1 and full SMTP_* settings;
+    # it replaces the fakes. Bad settings leave every channel off (actions wait, nothing is sent).
+    fakes = {"email": FakeIdempotent("email"), "zalo": FakeNoLookup("zalo"), "post": FakeLookupOnly("post")}
+    channels, channel_error = outbound_email.channels_from_env(os.environ, fakes)
+    if channel_error:
+        LOGGER.error("outbound e-mail disabled: %s", channel_error)
+    outbound_enabled = bool(channels)
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     while True:

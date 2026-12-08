@@ -2,12 +2,39 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
+import { MAX_BODY, MAX_SUBJECT, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { load } from "../../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-function Report({ view }) {
+// ONE-042: admin/owner turn a draft into an e-mail request; nothing is sent until an owner approves it.
+function Prepare({ row, taskId }) {
+  const drafts = sendableDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Gửi email từ bản nháp</h3>
+      <p><small>Nhập email người nhận, sửa nội dung nếu cần. Bấm tạo yêu cầu chỉ đưa thư vào trang Chờ duyệt; chủ (owner) duyệt mới gửi.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị gửi: {text(d.label)}</summary>
+          <form method="post" action="/actions/outbound-prepare">
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Email người nhận <input type="email" name="to" required maxLength={254} /></label></p>
+            <p><label>Tiêu đề <input name="subject" defaultValue={d.subject} maxLength={MAX_SUBJECT} size={60} /></label></p>
+            <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_BODY} rows={8} cols={70} required /></label></p>
+            <button type="submit">Tạo yêu cầu gửi (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
+function Report({ view, children }) {
   return (
     <article>
       <h2>{view.kind}: {view.title}</h2>
@@ -27,6 +54,7 @@ function Report({ view }) {
         </>
       ) : null}
       {view.notes.length ? <ul>{view.notes.map((n, i) => <li key={i}>{n}</li>)}</ul> : null}
+      {children}
     </article>
   );
 }
@@ -56,6 +84,7 @@ export default async function TaskReports({ params, searchParams }) {
   const state = task.body?.state;
   const version = Number.isSafeInteger(task.body?.version) ? task.body.version : null;
   const operator = ["operator", "admin", "owner"].includes(me.body?.role);
+  const admin = ["admin", "owner"].includes(me.body?.role);
   const rows = reports.status === 200 && Array.isArray(reports.body) ? reports.body : [];
   return (
     <main>
@@ -72,7 +101,10 @@ export default async function TaskReports({ params, searchParams }) {
       ) : null}
       {reports.status !== 200 ? <p role="alert">Không tải được báo cáo (mã {reports.status}).</p> : null}
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
-      {rows.map((row) => { const view = reportView(row); return <Report key={view.id} view={view} />; })}
+      {rows.map((row) => {
+        const view = reportView(row);
+        return <Report key={view.id} view={view}>{admin ? <Prepare row={row} taskId={id} /> : null}</Report>;
+      })}
     </main>
   );
 }

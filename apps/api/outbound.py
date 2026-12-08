@@ -1,4 +1,5 @@
-"""Fenced outbound delivery for injected test channels; no real providers are registered."""
+"""Fenced outbound delivery through an injected channel registry: fakes in tests, SMTP e-mail when the
+worker enables it (ONE-042, ADR-0005)."""
 from uuid import UUID
 
 import audit
@@ -93,14 +94,14 @@ def recover_expired(conn):
 
 
 def deliver(engine, org, action_id, worker_id, channel, *, lease_seconds=300, retry=False):
-    """Claim transactionally and send only through an injected, trusted fake channel."""
+    """Claim transactionally and send only through an injected, trusted channel."""
     with tenant_transaction(engine, TenantContext(org)) as conn:
         claimed = claim(conn, action_id, worker_id, channel, lease_seconds=lease_seconds, retry=retry)
     if claimed is None:
         return "not_claimed"
     with tenant_transaction(engine, TenantContext(org)) as conn:
-        # Policy edits use this same per-tenant lock. Keep it through the fake
-        # send so an approval cannot become stale between validation and use.
+        # Policy edits use this same per-tenant lock. Keep it through the send
+        # (fake or SMTP) so an approval cannot become stale between validation and use.
         conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('policy:' || :org,0))"), {"org": str(org)})
         current = conn.execute(text("""SELECT * FROM outbound_actions WHERE id=:id AND status='sending'
           AND claimed_by=:worker AND attempts=:attempt AND lease_expires_at>clock_timestamp()"""),
@@ -112,8 +113,8 @@ def deliver(engine, org, action_id, worker_id, channel, *, lease_seconds=300, re
             return "not_sent"
         try:
             message_id = channel.send(claimed["execution_key"], approval["action_payload"])
-        except RejectedDelivery:
-            result, error, message_id = "failed", "rejected", None
+        except RejectedDelivery as exc:
+            result, error, message_id = "failed", exc.code, None
         except Exception as exc:  # noqa: BLE001
             # Unknown failures are always treated as possibly delivered.
             if channel.supports_idempotency:
