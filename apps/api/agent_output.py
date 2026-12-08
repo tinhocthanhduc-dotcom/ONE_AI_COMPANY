@@ -5,7 +5,7 @@
 - Business checks (unknown metric, uncovered flag) run as an output validator, so they get
   the same single correction instead of failing the task outright.
 - When the model still fails, the reason is audited as codes only: pydantic error types and
-  field paths. Model text and input values never reach audit.
+  field paths made of names declared by the report schema (anything else becomes "?"). Model text and input values never reach audit.
 - A provider client this worker created is closed inside the event loop that used it, so
   asyncio.run does not leave connections to be closed on a dead loop.
 """
@@ -31,21 +31,32 @@ class OutputRejected(ValueError):
     and tests; audit gets codes only."""
 
 
-def _loc(parts):
-    # Field names come from our schema; a key the model invented could carry text, so only
-    # schema-shaped names and list indexes are kept.
+def schema_fields(output_type):
+    """Every property name declared by the report model and its nested models."""
+    schema = output_type.model_json_schema()
+    names = set()
+    for node in (schema, *schema.get("$defs", {}).values()):
+        names.update(node.get("properties", {}))
+    return frozenset(names)
+
+
+def _loc(parts, allowed, kind):
+    # Only field names declared by our schema are kept. A key the model invented (reported as
+    # extra_forbidden, or any name outside the schema) could carry text, so it becomes "?".
+    parts = list(parts or ())
     out = []
-    for part in parts or ():
-        if isinstance(part, int):
+    for index, part in enumerate(parts):
+        if isinstance(part, int) and not isinstance(part, bool):
             out.append(str(part))
-        elif isinstance(part, str) and _SAFE_LOC.match(part):
+        elif (isinstance(part, str) and part in allowed and _SAFE_LOC.match(part)
+              and not (kind == "extra_forbidden" and index == len(parts) - 1)):
             out.append(part)
         else:
             out.append("?")
     return ".".join(out)[:120]
 
 
-def _reasons_from(content, reasons):
+def _reasons_from(content, reasons, allowed):
     if isinstance(content, str):
         # Our check messages or library text that can quote model-chosen names: code only.
         reasons.append({"type": "check_failed", "loc": ""})
@@ -54,7 +65,8 @@ def _reasons_from(content, reasons):
         if not isinstance(error, dict):
             continue
         kind = str(error.get("type", "unknown"))
-        reasons.append({"type": kind if _SAFE_LOC.match(kind) else "unknown", "loc": _loc(error.get("loc"))})
+        kind = kind if _SAFE_LOC.match(kind) else "unknown"
+        reasons.append({"type": kind, "loc": _loc(error.get("loc"), allowed, kind)})
 
 
 def _retried(part):
@@ -64,17 +76,17 @@ def _retried(part):
             or type(part).__name__ == "RetryFeedbackPart")
 
 
-def rejection_reasons(messages, final_error=None):
+def rejection_reasons(messages, final_error=None, allowed=frozenset()):
     reasons = []
     for message in messages:
         for part in getattr(message, "parts", ()):
             if _retried(part):
-                _reasons_from(part.content, reasons)
+                _reasons_from(part.content, reasons, allowed)
     cause = getattr(final_error, "__cause__", None)
     if isinstance(cause, ToolRetryError):
-        _reasons_from(cause.tool_retry.content, reasons)
+        _reasons_from(cause.tool_retry.content, reasons, allowed)
     elif isinstance(cause, ValidationError):
-        _reasons_from(cause.errors(include_input=False, include_url=False), reasons)
+        _reasons_from(cause.errors(include_input=False, include_url=False), reasons, allowed)
     elif isinstance(cause, ModelRetry):
         reasons.append({"type": "check_failed", "loc": ""})
     return reasons[:MAX_REASONS]
@@ -108,7 +120,7 @@ async def run_structured(gateway, adapter, step, output_type, instructions, prom
                     audit.record(conn, context.tenant.organization_id, "agent.output_rejected",
                                  actor_type="system", target_type="task_run", target_id=context.run_id,
                                  metadata={"step": step, "max_attempts": OUTPUT_RETRIES + 1,
-                                           "reasons": rejection_reasons(messages, exc)})
+                                           "reasons": rejection_reasons(messages, exc, schema_fields(output_type))})
                 last = f": {failed_checks[-1]}" if failed_checks else ""
                 raise OutputRejected("model output was rejected after the allowed corrections" + last) from exc
         return result.output

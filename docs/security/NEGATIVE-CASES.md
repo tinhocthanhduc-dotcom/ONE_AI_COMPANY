@@ -267,4 +267,5 @@
 | NC-028-05 | SDK client do worker tạo | Được đóng trong đúng event loop; client do bên gọi truyền vào thì giữ nguyên |
 | NC-028-06 | Run lỗi | Adapter vẫn được đóng |
 | NC-028-07 | Kiểm tra nghiệp vụ (metric lạ, cờ không được nêu) sai 2 lần | Có 1 lần sửa, sau đó failed kèm mã `check_failed` |
+| NC-028-08 | Model thêm khóa thuần chữ thường (`nguyen_van_a`, `tran_thi_b`) hoặc khóa trùng tên schema ở chỗ sai | Audit chỉ có tên trường thuộc schema; khóa lạ thành `?` |
 

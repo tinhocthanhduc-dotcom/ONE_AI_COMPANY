@@ -99,7 +99,8 @@ def test_nc_028_04_untrusted_field_names_are_not_audited():
     text_part = ToolReturnPart(tool_name="send_0909123456", tool_call_id="b", outcome="retried",
                                content="Unknown tool name: 'send_0909123456'")
     ok_part = ToolReturnPart(tool_name="final_result", tool_call_id="c", content="Final result processed.")
-    reasons = agent_output.rejection_reasons([ModelRequest(parts=[part, text_part, ok_part])])
+    allowed = agent_output.schema_fields(finance_agent.FinanceReport)
+    reasons = agent_output.rejection_reasons([ModelRequest(parts=[part, text_part, ok_part])], allowed=allowed)
     assert reasons == [{"type": "extra_forbidden", "loc": "observations.0.?"}, {"type": "check_failed", "loc": ""}]
     assert "0909" not in json.dumps(reasons)
 
@@ -147,3 +148,29 @@ def test_nc_028_07_business_check_failure_gets_one_correction(fctx, monkeypatch)
     assert models[0].calls == 2 and tf.reports(ctx) == []
     [meta] = rejections(ctx)
     assert meta["reasons"] == [{"type": "check_failed", "loc": ""}] * 2
+
+
+def test_nc_028_08_only_schema_field_names_reach_audit(fctx, monkeypatch):
+    ctx = fctx
+    allowed = agent_output.schema_fields(finance_agent.FinanceReport)
+    assert {"summary", "observations", "metric", "comment", "confidence"} <= allowed and "nguyen_van_a" not in allowed
+    invented = json.loads(json.dumps(tf.VALID))
+    invented["nguyen_van_a"] = "khach hang"
+    invented["observations"][0]["tran_thi_b"] = "x"
+    models = scripted(monkeypatch, invented, invented)
+    _run, error = tf.run_worker(ctx)
+    assert isinstance(error, agent_output.OutputRejected) and models[0].calls == 2
+    [meta] = rejections(ctx)
+    dumped = json.dumps(meta)
+    assert "nguyen_van_a" not in dumped and "tran_thi_b" not in dumped and "khach" not in dumped
+    assert {"type": "extra_forbidden", "loc": "?"} in meta["reasons"]
+    assert {"type": "extra_forbidden", "loc": "observations.0.?"} in meta["reasons"]
+    # An extra key that happens to equal a schema name is still hidden; missing schema fields stay readable.
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart
+    part = ToolReturnPart(tool_name="final_result", tool_call_id="a", outcome="retried",
+                          content=[{"type": "extra_forbidden", "loc": ("observations", 0, "summary")},
+                                   {"type": "missing", "loc": ("summary",)},
+                                   {"type": "string_type", "loc": ("nguyen_van_a", "le_van_c")}])
+    assert agent_output.rejection_reasons([ModelRequest(parts=[part])], allowed=allowed) == [
+        {"type": "extra_forbidden", "loc": "observations.0.?"}, {"type": "missing", "loc": "summary"},
+        {"type": "string_type", "loc": "?.?"}]
