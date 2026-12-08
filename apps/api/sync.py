@@ -1,0 +1,446 @@
+"""Sync service (ONE-034 PR2, ADR-0003 D3, D4): reads customer sources into the biz_* tables.
+
+Runs as its own container with the one_sync database role (RLS enforced, writes only biz_*,
+sync_runs and source status) and ONE_SECRETS_PRIVATE_KEY. It has no model provider or GitHub key.
+Per source: claim a run (lease), read the source through its connector, check the verification
+code the owner placed in the source (every run), map columns to canonical fields, upsert rows,
+record counts and skip reasons (codes only, never values). Also purges rows of sources deleted
+more than 30 days ago (ADR-0003 point 5).
+"""
+import json
+import logging
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import audit
+import data_sources
+import secret_box
+from model_input import CONTROL, INVISIBLE
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+from tenant import TenantContext, tenant_transaction
+
+log = logging.getLogger("one.sync")
+LEASE = timedelta(minutes=10)
+MAX_ROWS = 50_000
+MAX_MINOR = 10**13
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+SOURCE_COLUMNS = ("id, organization_id, kind, entity, name, source_ref, config, mapping, status, verify_code, "
+                  "secret_ciphertext, secret_key_id, verified_at, deleted_at")
+
+
+class SyncFailed(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass
+class SourceData:
+    verify_value: str | None
+    rows: list = field(default_factory=list)  # list of {column header: cell value}
+
+
+# ---------------------------------------------------------------- connectors
+
+FAKE_DATA = {}  # tests: {str(source_id): SourceData}
+
+
+def fake_connector(source, _secret):
+    """Synthetic data for local runs and tests; only when ONE_ALLOW_FAKE_SOURCES=1."""
+    if os.environ.get("ONE_ALLOW_FAKE_SOURCES") != "1":
+        raise SyncFailed("kind_disabled")
+    if str(source["id"]) in FAKE_DATA:
+        return FAKE_DATA[str(source["id"])]
+    header = {canonical: column for canonical, column in source["mapping"].items()}
+    sample = {"external_id": "1", "name": "Sản phẩm mẫu", "display_name": "Khách mẫu", "ordered_at": "2026-12-01",
+              "total": "100000", "order_external_id": "1", "quantity": "1", "unit_price": "100000",
+              "line_total": "100000", "amount": "100000"}
+    row = {header[k]: v for k, v in sample.items() if k in header}
+    return SourceData(verify_value=source["verify_code"], rows=[row])
+
+
+CONNECTORS = {"fake": fake_connector}  # google_sheets, xlsx_upload: ONE-035
+
+
+# ---------------------------------------------------------------- parsing
+
+def clean_text(value, limit):
+    if value is None:
+        return None
+    text_value = CONTROL.sub(" ", INVISIBLE.sub("", str(value))).strip()
+    if not text_value:
+        return None
+    if len(text_value) > limit:
+        raise ValueError("too_long")
+    return text_value
+
+
+def parse_minor(value):
+    """Whole đồng from 1200000, '1.200.000', '1,200,000 đ'; refuses decimals and negatives."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError("bad_number")  # noqa: TRY004 - the code is what the run records
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError("bad_number")
+        number = int(value)
+    else:
+        raw = re.sub(r"(?i)\s|đ|vnd", "", str(value))
+        if not re.fullmatch(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*|\d+", raw):
+            raise ValueError("bad_number")
+        number = int(re.sub(r"[.,]", "", raw))
+    if not 0 <= number <= MAX_MINOR:
+        raise ValueError("bad_number")
+    return number
+
+
+def parse_quantity(value, allow_negative=False):
+    if value is None or value == "":
+        return None
+    raw = str(value).strip().replace(" ", "")
+    if re.fullmatch(r"-?\d+,\d{1,3}", raw):
+        raw = raw.replace(",", ".")
+    try:
+        number = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError("bad_number") from exc
+    if not number.is_finite() or abs(number) >= Decimal("1e11") or (number < 0 and not allow_negative):
+        raise ValueError("bad_number")
+    return number.quantize(Decimal("0.001"))
+
+
+def parse_date(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(raw, fmt).replace(tzinfo=VN).date()
+        except ValueError:
+            continue
+    raise ValueError("bad_date")
+
+
+def parse_timestamp(value, tz=VN):
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=tz)
+    raw = str(value).strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M"):
+        try:
+            return datetime.strptime(raw, fmt).replace(tzinfo=tz)
+        except ValueError:
+            continue
+    return datetime.combine(parse_date(raw), datetime.min.time(), tzinfo=tz)
+
+
+# canonical field -> (parser, required-by-entity is in data_sources.FIELDS)
+TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300, "category": 200, "unit": 50,
+               "status": 50, "segment": 200, "province": 100, "channel": 100, "warehouse": 200,
+               "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200}
+MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
+
+
+def map_row(entity, mapping, row):
+    """Canonical values for one source row; ValueError(code) when a value cannot be used."""
+    required, _optional = data_sources.FIELDS[entity]
+    out = {}
+    for canonical, column in mapping.items():
+        value = row.get(column)
+        if canonical in MONEY:
+            out[canonical] = parse_minor(value)
+        elif canonical == "quantity":
+            out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
+        elif canonical in ("ordered_at", "snapshot_at"):
+            out[canonical] = parse_timestamp(value)
+        elif canonical == "due_date":
+            out[canonical] = parse_date(value)
+        else:
+            out[canonical] = clean_text(value, TEXT_LIMITS[canonical])
+    if any(out.get(name) is None for name in required):
+        raise ValueError("missing_required")
+    return out
+
+
+# ---------------------------------------------------------------- writing
+
+def _lookup(conn, table, external_id, cache):
+    if external_id is None:
+        return None
+    key = (table, external_id)
+    if key not in cache:
+        cache[key] = conn.scalar(text(f"SELECT id FROM {table} WHERE external_id=:x ORDER BY synced_at DESC LIMIT 1"),
+                                 {"x": external_id})
+    return cache[key]
+
+
+def _upsert(conn, table, org, source_id, values):
+    columns = ["id", "organization_id", "source_id"] + list(values) + ["synced_at"]
+    params = {"id": uuid4(), "organization_id": org, "source_id": source_id, **values}
+    updates = ", ".join(f"{c}=EXCLUDED.{c}" for c in list(values) + ["synced_at"] if c != "external_id")
+    conn.execute(text(f"""INSERT INTO {table}({", ".join(columns)})
+      VALUES ({", ".join(":" + c for c in columns[:-1])}, now())
+      ON CONFLICT (organization_id, source_id, external_id) DO UPDATE SET {updates}"""), params)
+
+
+def write_row(conn, org, source_id, entity, v, cache):
+    """Insert or update one canonical row; returns a skip code or None."""
+    if entity == "products":
+        _upsert(conn, "biz_products", org, source_id, {k: v.get(k) for k in ("external_id", "code", "name", "category", "unit", "status")}
+                | {"price_minor": v.get("price"), "cost_minor": v.get("cost")})
+    elif entity == "customers":
+        _upsert(conn, "biz_customers", org, source_id, {k: v.get(k) for k in ("external_id", "code", "display_name", "segment", "province")})
+    elif entity == "orders":
+        _upsert(conn, "biz_orders", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "ordered_at": v["ordered_at"], "status": v.get("status"), "total_minor": v["total"],
+                "discount_minor": v.get("discount") or 0, "channel": v.get("channel")})
+    elif entity == "order_lines":
+        order = _lookup(conn, "biz_orders", v["order_external_id"], cache)
+        if order is None:
+            return "unknown_order"
+        _upsert(conn, "biz_order_lines", org, source_id, {"external_id": v["external_id"], "order_id": order,
+                "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
+                "quantity": v["quantity"], "unit_price_minor": v["unit_price"], "line_total_minor": v["line_total"]})
+    elif entity == "inventory":
+        _upsert(conn, "biz_inventory", org, source_id, {"external_id": v["external_id"],
+                "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
+                "warehouse": v.get("warehouse"), "quantity": v["quantity"],
+                "snapshot_at": v.get("snapshot_at") or datetime.now(VN)})
+    elif entity == "receivables":
+        _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "amount_minor": v["amount"], "paid_minor": v.get("paid") or 0, "due_date": v.get("due_date"),
+                "status": v.get("status")})
+    return None
+
+
+# ---------------------------------------------------------------- runs
+
+def claim(engine, org, source_id, worker_id):
+    """Queue a scheduled run if due, then lease the open run. Returns the run id or None."""
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        source = c.execute(text("SELECT status, schedule_minutes FROM data_sources WHERE id=:id AND deleted_at IS NULL FOR UPDATE"),
+                           {"id": source_id}).mappings().first()
+        if source is None or source["status"] not in ("pending_verification", "active", "failed"):
+            return None
+        open_run = c.execute(text("SELECT id, status, lease_expires_at FROM sync_runs WHERE source_id=:id AND status IN ('queued','running')"),
+                             {"id": source_id}).mappings().first()
+        if open_run is None:
+            recent = c.scalar(text("""SELECT EXISTS(SELECT 1 FROM sync_runs WHERE source_id=:id
+              AND created_at > now() - make_interval(mins => :m))"""), {"id": source_id, "m": source["schedule_minutes"]})
+            if source["status"] != "active" or recent:
+                return None
+            run_id = uuid4()
+            c.execute(text("INSERT INTO sync_runs(id,organization_id,source_id,trigger) VALUES (:id,:org,:s,'schedule')"),
+                      {"id": run_id, "org": org, "s": source_id})
+        else:
+            run_id = open_run["id"]
+        claimed = c.execute(text("""UPDATE sync_runs SET status='running', lease_owner=:w, lease_expires_at=now() + :lease,
+            started_at=now(), rows_received=0, rows_written=0, rows_skipped=0, skip_reasons='{}', error_code=NULL
+          WHERE id=:id AND (status='queued' OR (status='running' AND lease_expires_at <= now())) RETURNING id"""),
+          {"w": worker_id, "lease": LEASE, "id": run_id}).scalar()
+        return claimed
+
+
+def _finish(c, org, run_id, worker_id, status, error_code=None, counts=None):
+    counts = counts or {}
+    done = c.execute(text("""UPDATE sync_runs SET status=:status, finished_at=now(), error_code=:err, lease_expires_at=NULL,
+        rows_received=:rr, rows_written=:rw, rows_skipped=:rs, skip_reasons=CAST(:reasons AS jsonb)
+      WHERE id=:id AND status='running' AND lease_owner=:w RETURNING source_id"""),
+      {"status": status, "err": error_code, "rr": counts.get("received", 0), "rw": counts.get("written", 0),
+       "rs": counts.get("skipped", 0), "reasons": _json(counts.get("reasons", {})), "id": run_id, "w": worker_id}).scalar()
+    return done
+
+
+def _json(value):
+    return json.dumps(value, sort_keys=True)
+
+
+def fail(engine, org, run_id, worker_id, code, source_status=None):
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        source_id = _finish(c, org, run_id, worker_id, "failed", code)
+        if source_id is None:
+            return
+        if source_status:
+            c.execute(text("UPDATE data_sources SET status=:st, updated_at=now() WHERE id=:id AND deleted_at IS NULL"),
+                      {"st": source_status, "id": source_id})
+        audit.record(c, org, "source.verify_failed" if code == "verify_failed" else "sync.failed", actor_type="system",
+                     target_type="data_source", target_id=source_id, metadata={"sync_run_id": str(run_id), "error_code": code})
+
+
+def _bind(engine, org, source_id):
+    """Mark the source verified; the unique index lets only one organization hold a spreadsheet."""
+    try:
+        with tenant_transaction(engine, TenantContext(org)) as c:
+            c.execute(text("UPDATE data_sources SET verified_at=now(), updated_at=now() WHERE id=:id AND verified_at IS NULL"),
+                      {"id": source_id})
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "23505":
+            return False
+        raise
+    return True
+
+
+def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
+    """Read, verify, map and write one claimed run. Returns the final status."""
+    connectors = CONNECTORS if connectors is None else connectors
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        source = c.execute(text(f"""SELECT {SOURCE_COLUMNS} FROM data_sources
+          WHERE id=(SELECT source_id FROM sync_runs WHERE id=:run)"""), {"run": run_id}).mappings().one()
+    source = dict(source)
+    try:
+        secret = None
+        if source["secret_ciphertext"] is not None:
+            key = private_key if private_key is not None else os.environ.get("ONE_SECRETS_PRIVATE_KEY")
+            try:
+                secret = secret_box.open_sealed(key, source["secret_ciphertext"], org, source["id"], source["secret_key_id"])
+            except secret_box.SecretError as exc:
+                raise SyncFailed("secret_error") from exc
+        connector = connectors.get(source["kind"])
+        if connector is None:
+            raise SyncFailed("kind_disabled")
+        data = connector({k: v for k, v in source.items() if k != "secret_ciphertext"}, secret)
+        if not isinstance(data, SourceData):
+            raise SyncFailed("connector_error")
+        if data.verify_value is None or str(data.verify_value).strip() != source["verify_code"]:
+            raise SyncFailed("verify_failed")
+        if len(data.rows) > MAX_ROWS:
+            raise SyncFailed("too_many_rows")
+    except SyncFailed as exc:
+        fail(engine, org, run_id, worker_id, exc.code,
+             source_status="failed" if exc.code == "verify_failed" and source["status"] == "active" else None)
+        return "failed"
+    except Exception:
+        log.exception("connector error for run %s", run_id)
+        fail(engine, org, run_id, worker_id, "connector_error")
+        return "failed"
+
+    if source["verified_at"] is None and not _bind(engine, org, source["id"]):
+        # Another organization proved control of this spreadsheet first. Same error as a wrong
+        # code, so a failed verification never tells whether the sheet is used elsewhere.
+        fail(engine, org, run_id, worker_id, "verify_failed")
+        return "failed"
+
+    counts = {"received": len(data.rows), "written": 0, "skipped": 0, "reasons": {}}
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        live = c.execute(text("SELECT deleted_at FROM data_sources WHERE id=:id FOR UPDATE"), {"id": source["id"]}).scalar_one_or_none()
+        owner = c.scalar(text("SELECT lease_owner FROM sync_runs WHERE id=:id AND status='running'"), {"id": run_id})
+        if owner != worker_id:
+            return "lost"
+        if live is not None:
+            _finish(c, org, run_id, worker_id, "cancelled", "source_deleted")
+            return "cancelled"
+        seen, cache = set(), {}
+        for row in data.rows:
+            code = None
+            try:
+                values = map_row(source["entity"], source["mapping"], row if isinstance(row, dict) else {})
+                if values["external_id"] in seen:
+                    code = "duplicate_external_id"
+                else:
+                    seen.add(values["external_id"])
+                    code = write_row(c, org, source["id"], source["entity"], values, cache)
+            except ValueError as exc:
+                code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
+            if code:
+                counts["skipped"] += 1
+                counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
+            else:
+                counts["written"] += 1
+        _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
+        c.execute(text("""UPDATE data_sources SET status='active',
+          last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
+        audit.record(c, org, "sync.completed", actor_type="system", target_type="data_source", target_id=source["id"],
+                     metadata={"sync_run_id": str(run_id), "rows_received": counts["received"],
+                               "rows_written": counts["written"], "rows_skipped": counts["skipped"]})
+    return "succeeded"
+
+
+def purge(engine, org):
+    """Delete rows of sources deleted more than 30 days ago; references from other sources become NULL."""
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        ids = c.execute(text("SELECT id FROM data_sources WHERE deleted_at < now() - interval '30 days'")).scalars().all()
+        if not ids:
+            return 0
+        p = {"ids": list(ids)}
+        for table, column, parent in (("biz_order_lines", "product_id", "biz_products"), ("biz_inventory", "product_id", "biz_products"),
+                                      ("biz_orders", "customer_id", "biz_customers"), ("biz_receivables", "customer_id", "biz_customers")):
+            c.execute(text(f"""UPDATE {table} SET {column}=NULL WHERE source_id <> ALL(:ids)
+              AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
+        total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
+          OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
+        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products"):
+            total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
+        if total:
+            audit.record(c, org, "sync.purged", actor_type="system", target_type="organization", target_id=org,
+                         metadata={"sources": len(ids), "rows": total})
+        return total
+
+
+def process_due(engine, worker_id, connectors=None, private_key=None):
+    """One pass over every due source; returns {status: count}."""
+    results = {}
+    with engine.connect() as c:
+        due = c.execute(text("SELECT organization_id, source_id FROM sync_due()")).all()
+    for org, source_id in due:
+        run_id = claim(engine, org, source_id, worker_id)
+        if run_id is None:
+            continue
+        status = execute(engine, org, run_id, worker_id, connectors, private_key)
+        results[status] = results.get(status, 0) + 1
+    return results
+
+
+def purge_due(engine):
+    with engine.connect() as c:
+        orgs = c.execute(text("SELECT organization_id FROM sync_purge_due()")).scalars().all()
+    return sum(purge(engine, org) for org in orgs)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEV_DISPATCH_GITHUB_TOKEN"):
+        if os.environ.get(name):
+            log.error("refusing to start: %s must not be set in the sync service", name)
+            return 2
+    url = os.environ.get("SYNC_DATABASE_URL")
+    if not url:
+        log.error("SYNC_DATABASE_URL is not set")
+        return 2
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    worker_id, poll = uuid4(), int(os.environ.get("SYNC_POLL_SECONDS", "30"))
+    last_purge = 0.0
+    while True:
+        try:
+            results = process_due(engine, worker_id)
+            if results:
+                log.info("sync pass %s", results)
+            if time.monotonic() - last_purge > 3600:
+                purged = purge_due(engine)
+                last_purge = time.monotonic()
+                if purged:
+                    log.info("purged %s rows of deleted sources", purged)
+        except Exception:
+            log.exception("sync pass failed")
+        time.sleep(poll)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

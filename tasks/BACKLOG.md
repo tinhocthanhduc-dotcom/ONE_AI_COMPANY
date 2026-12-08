@@ -35,6 +35,6 @@
 | ONE-031 | Quy trình chuẩn mở khách hàng mới: một lệnh tạo tổ chức, owner, chính sách, 4 agent, ngân sách; docs/ONBOARDING.md (#73) | Claude | Claude độc lập | 027, 030 | NC-031-01..08; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-032 | ADR-0003: hồ sơ doanh nghiệp, mô hình dữ liệu chung, bộ kết nối chỉ đọc cho mọi khách (#75) | Claude | Claude độc lập | 031 | Tài liệu thiết kế; cần Founder duyệt ADR trước khi code ONE-033+ |
 | ONE-033 | Hồ sơ doanh nghiệp theo tổ chức (ADR-0003 D1): bảng phiên bản, API, trang web, agent đọc hồ sơ; hide_parameters cho mọi engine (#77) | Claude | Claude độc lập | 031, 032 | NC-033-01..08; migration 017 (thêm bảng, không mất dữ liệu); ngoại lệ GOVERNANCE E2 |
-| ONE-034 | Dữ liệu kinh doanh chung + bộ đồng bộ (ADR-0003 D2–D6), 2 PR: PR1 bảng biz_*, data_sources, sync_runs, sealed box; PR2 role one_sync, service sync, chặn SSRF, nguồn giả (#79) | Claude | Claude độc lập | 033 | NC-034-01..08 (PR1); migration 018 chỉ thêm bảng; ngoại lệ GOVERNANCE E2 |
+| ONE-034 | Dữ liệu kinh doanh chung + bộ đồng bộ (ADR-0003 D2–D6), 2 PR: PR1 bảng biz_*, data_sources, sync_runs, sealed box; PR2 role one_sync, service sync, chặn SSRF, nguồn giả (#79) | Claude | Claude độc lập | 033 | NC-034-01..08 (PR1), NC-034-09..18 (PR2); migration 018 chỉ thêm bảng, 019 chỉ thêm hàm/quyền; ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.
