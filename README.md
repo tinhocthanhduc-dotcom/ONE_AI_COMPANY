@@ -46,11 +46,11 @@ CI chạy cùng các bước lint/test/build. Xem `docs/GOVERNANCE.md`, `docs/AR
 
 ## ONE-003: tạo owner local và đăng nhập
 
-Chỉ dùng môi trường local giả lập. Sau khi migration hoàn tất, chạy trong `apps/api` với Python virtualenv đã cài `requirements.txt`, đặt `ONE_LOCAL_BOOTSTRAP=yes` và `BOOTSTRAP_DATABASE_URL` trỏ đến role bootstrap của cơ sở dữ liệu local, rồi chạy `python bootstrap.py`. Lệnh hỏi email, tên tổ chức và mật khẩu qua terminal; mật khẩu được nhập ẩn. Không truyền mật khẩu qua tham số lệnh, không dùng dữ liệu thật hoặc role bootstrap cho API.
+Tạo tổ chức và tài khoản owner bằng lệnh mở khách hàng chuẩn `python -m onboard` (ONE-031), xem từng bước trong `docs/ONBOARDING.md`. Mật khẩu owner được gõ ẩn hai lần, không truyền qua tham số lệnh; không dùng role bootstrap cho API.
 
 Gửi `POST /auth/login` với JSON `email` và `password` tới API local. Phản hồi đặt cookie `one_session` HttpOnly, Secure, SameSite=Lax; dùng HTTPS khi kiểm thử cookie bằng trình duyệt. API cũng nhận cookie này dưới dạng `Authorization: Bearer <token>`. Không lưu hoặc chia sẻ token. `GET /me` trả tổ chức hoạt động; `POST /auth/switch-org` nhận `organization_id` và chỉ chuyển tới membership active. `POST /auth/logout` thu hồi phiên. `SESSION_HOURS` mặc định 12, cho phép 1–168 giờ.
 
-Giới hạn request và đăng nhập lưu trong bộ nhớ từng process, không đồng bộ giữa nhiều instance và bị xóa khi khởi động lại; cần cơ chế dùng chung trước khi vận hành nhiều instance. Bootstrap chỉ dành cho local/dev. Migration downgrade xóa phiên và credential; sao lưu và xem xét dữ liệu trước khi áp dụng ở môi trường cần giữ dữ liệu.
+Giới hạn request và đăng nhập lưu trong bộ nhớ từng process, không đồng bộ giữa nhiều instance và bị xóa khi khởi động lại; cần cơ chế dùng chung trước khi vận hành nhiều instance. Migration downgrade xóa phiên và credential; sao lưu và xem xét dữ liệu trước khi áp dụng ở môi trường cần giữ dữ liệu.
 
 ## Task API (ONE-004)
 
@@ -149,10 +149,10 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 
 ## Chạy thử trọn vòng trên web (ONE-023, model giả)
 
-1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo owner bằng `bootstrap.py` (mục ONE-003; nạp biến `BOOTSTRAP_DATABASE_URL` như mục "Bộ đánh giá agent" bên dưới, rồi `docker compose run --rm -e ONE_LOCAL_BOOTSTRAP=yes -e BOOTSTRAP_DATABASE_URL api python bootstrap.py`).
+1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo tổ chức thử và owner theo `docs/ONBOARDING.md` (lệnh `python -m onboard`; đã có sẵn chính sách, 4 agent và ngân sách tháng).
 2. Mở `http://localhost:3000/login`, đăng nhập owner.
-3. **Agent**: thêm agent Research và CEO (Finance, Auditor nếu cần).
-4. **Thiết lập** (chỉ owner): tạo chính sách mặc định; tạo ngân sách tháng này cho tổ chức và cho từng agent (thiếu một trong hai → agent không chạy).
+3. **Agent**: lệnh onboard đã tạo sẵn Research, CEO, Finance, Auditor (model giả); thêm agent khác nếu cần.
+4. **Chi phí** (chỉ owner sửa): nếu lúc onboard để ngân sách 0 thì nâng hạn mức tháng này cho tổ chức và cho từng agent (hạn mức 0 hoặc thiếu một trong hai → agent không chạy). Sang tháng mới, tạo ngân sách tháng đó ở **Thiết lập**.
 5. **Giao task**: chọn agent, điền tiêu đề và nội dung (Research: câu hỏi; CEO: mục tiêu; Finance/Auditor: khoảng ngày). Task vào hàng đợi, worker chạy trong vài giây; tải lại trang task để xem báo cáo.
 6. **Chờ duyệt**: task CEO tạo đề xuất task con; admin/owner duyệt → task con tự vào hàng đợi.
 
@@ -187,5 +187,5 @@ Model thật (tốn tiền thật, cần đã bật ONE-025; `--max-vnd` là tr�
 ```
 docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model anthropic:claude-haiku-5-5 --max-vnd 5000
 ```
-`-e BOOTSTRAP_DATABASE_URL` không có `=` nên compose lấy giá trị từ biến của shell. Xong việc thì `unset BOOTSTRAP_DATABASE_URL` (đóng terminal cũng mất).
+`-e BOOTSTRAP_DATABASE_URL` không có `=` nên compose lấy giá trị từ biến của shell. Lệnh `read -rsp` chỉ chạy trong **bash** (zsh hiểu `-p` khác); nếu mật khẩu có ký tự đặc biệt (`@ : / ? # % &` …) thì phải viết dạng percent-encode trong URL (ví dụ `@` → `%40`). Xong việc thì `unset BOOTSTRAP_DATABASE_URL` (đóng terminal cũng mất).
 

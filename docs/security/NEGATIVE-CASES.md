@@ -282,3 +282,16 @@
 |---|---|---|
 | NC-030-01 | Owner gọi API đặt hạn mức > 1.000.000.000 đ (PATCH hoặc tạo mới) | 422, hạn mức cũ giữ nguyên; đúng 1.000.000.000 thì được |
 
+## ONE-031 — Mở khách hàng mới chuẩn
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-031-01 | Mở khách hợp lệ | Tổ chức, owner, chính sách v1, 4 agent model giả, ngân sách tháng cho org + từng agent, 1 audit `org.onboard` không chứa email/mật khẩu; owner đăng nhập được và chỉ thấy agent của mình |
+| NC-031-02 | Email đã có tài khoản (khác hoa thường) | Từ chối, không ghi gì |
+| NC-031-03 | Slug đã có tổ chức | Từ chối, không ghi gì |
+| NC-031-04 | Tên/email/slug/mật khẩu/ngân sách sai dạng (gồm float, bool, âm, > 1 tỷ) | Từ chối, không ghi gì, thông báo không lặp lại mật khẩu |
+| NC-031-05 | Lỗi sau khi đã ghi tổ chức và tài khoản | Rollback toàn bộ, không còn tổ chức/tài khoản dở dang |
+| NC-031-06 | Có tổ chức khác trong DB khi ghi agent/ngân sách | Ghi bằng `one_app`, chỉ thấy dữ liệu tổ chức mới (RLS) |
+| NC-031-07 | Chuỗi kết nối là role không bypass RLS | Từ chối |
+| NC-031-08 | Truyền mật khẩu qua tham số; gõ hai lần không khớp; đầu vào sai | Tham số bị từ chối; không khớp → không ghi; đầu vào sai → từ chối trước khi hỏi mật khẩu |
+

@@ -1,0 +1,54 @@
+# Quy trình chuẩn mở khách hàng mới (ONE-031)
+
+Áp dụng cho **mọi** doanh nghiệp dùng ONE. Mỗi khách hàng là một tổ chức riêng, dữ liệu cách ly bằng RLS; không có bước nào dành riêng cho một khách hàng cụ thể.
+
+## Lệnh tạo ra những gì
+
+Một lệnh `python -m onboard` tạo tất cả trong **một transaction** (lỗi ở bất kỳ bước nào thì không ghi gì):
+
+| Thành phần | Nội dung |
+| --- | --- |
+| Tổ chức | Tên, slug (mã ngắn duy nhất, mặc định lấy từ tên, bỏ dấu), trạng thái active |
+| Tài khoản chủ sở hữu | Email (không phân biệt hoa thường), tên hiển thị, mật khẩu argon2id, vai trò `owner` |
+| Chính sách | Phiên bản 1: mọi task con của CEO và mọi hành động ra ngoài cần người duyệt (giống mặc định trên web) |
+| Agent chuẩn | Research, CEO, Finance, Auditor, đều dùng **model giả** (không tốn tiền) |
+| Ngân sách | Ngân sách tháng hiện tại (giờ Việt Nam) cho tổ chức và cho từng agent; mặc định **0 đ** = agent chưa chạy được cho tới khi chủ sở hữu nâng hạn mức |
+| Nhật ký | Một sự kiện audit `org.onboard` (không chứa email, tên hay mật khẩu) |
+
+Phân quyền khi ghi: role bootstrap (quản trị DB) **chỉ** tạo tổ chức, tài khoản, mật khẩu và membership. Chính sách, agent, ngân sách và audit được ghi sau khi chuyển sang role `one_app` trong đúng tổ chức đó, nên chịu RLS giống hệt API.
+
+Lệnh **từ chối, không ghi gì** khi: email đã có tài khoản; slug đã có tổ chức; tên rỗng hoặc quá 200 ký tự; email sai dạng; slug sai dạng (3–40 ký tự `a-z 0-9 -`, không bắt đầu/kết thúc bằng `-`); ngân sách ngoài 0 – 1.000.000.000 đ; mật khẩu dưới 12 ký tự hoặc hai lần gõ không khớp; chuỗi kết nối không phải role bootstrap.
+
+## Các bước (trên máy chủ chạy ONE, ví dụ Z2)
+
+Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ, tên người chủ), mật khẩu ban đầu ít nhất 12 ký tự để người chủ đổi sau.
+
+1. Vào thư mục dự án (thay `<thu-muc-ONE-tren-may>`) và cập nhật bản mới:
+   ```
+   cd <thu-muc-ONE-tren-may> && git pull && docker compose up -d --build --wait
+   ```
+2. Nạp chuỗi kết nối quản trị vào biến của phiên shell (gõ ẩn, không vào lịch sử lệnh). Dùng **bash**. Mật khẩu là `POSTGRES_PASSWORD` trong `.env`; tên DB theo `POSTGRES_DB` (mặc định `one_local`). Mật khẩu có ký tự đặc biệt (`@ : / ? # % &` …) phải viết dạng percent-encode (ví dụ `@` → `%40`).
+   ```
+   read -rsp "Mat khau one_bootstrap: " PGPW; echo; export BOOTSTRAP_DATABASE_URL="postgresql+psycopg://one_bootstrap:${PGPW}@db:5432/one_local"; unset PGPW
+   ```
+3. Chạy lệnh mở khách hàng (thay phần trong ngoặc kép). Lệnh hỏi mật khẩu chủ sở hữu hai lần, gõ ẩn:
+   ```
+   docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m onboard --org-name "Ten doanh nghiep" --owner-email chu@doanhnghiep.vn --owner-name "Ten nguoi chu"
+   ```
+   Tùy chọn: `--slug ma-ngan` (tự đặt mã), `--monthly-vnd 50000` (ngân sách tháng cho tổ chức và mỗi agent; để trống = 0).
+4. Xóa biến quản trị khỏi phiên shell:
+   ```
+   unset BOOTSTRAP_DATABASE_URL
+   ```
+5. Gửi người chủ địa chỉ web, email đăng nhập và mật khẩu ban đầu qua kênh riêng (không gửi trong nhóm chung). Nhắc đổi mật khẩu khi có chức năng đổi mật khẩu.
+6. Người chủ đăng nhập web và kiểm tra:
+   - **Agent**: có 4 agent Research, CEO, Finance, Auditor.
+   - **Chi phí**: nâng hạn mức tháng này cho tổ chức và cho agent cần dùng (đây là trần chi tiêu). Sang tháng mới, tạo ngân sách tháng đó ở **Thiết lập**.
+   - **Giao task** thử một việc bằng model giả, xem báo cáo.
+   - Chỉ khi cần model thật: bật theo README mục ONE-025 rồi đổi model cho từng agent (tốn tiền thật).
+
+## Sau khi mở
+
+- Thêm nhân viên, thêm agent, đổi chính sách: làm trên web với quyền owner/admin.
+- Kết nối dữ liệu của doanh nghiệp (Excel, Google Sheets, phần mềm bán hàng…) là bước sau, dùng chung cho mọi khách hàng; chưa nằm trong lệnh này.
+- Lệnh không sửa hay ghép vào tổ chức/tài khoản có sẵn. Muốn một người làm chủ nhiều tổ chức: chưa hỗ trợ trong lệnh này, làm ticket riêng.
