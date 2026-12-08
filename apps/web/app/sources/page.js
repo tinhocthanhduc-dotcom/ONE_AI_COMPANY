@@ -5,7 +5,8 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", fake: "Nguồn giả (thử nghiệm)" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", fake: "Nguồn giả (thử nghiệm)" };
+const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
 };
@@ -57,14 +58,17 @@ export default async function Sources({ searchParams }) {
       {list.status !== 200 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : rows.length === 0 ? <p>Chưa có nguồn nào.</p> : rows.map((s) => (
         <section key={text(s.id)}>
           <h2>{text(s.name)}</h2>
-          <p>{KIND[s.kind] || text(s.kind)} · {SOURCE_ENTITIES[s.entity]?.label || text(s.entity)} · Trạng thái: {STATUS[s.status] || text(s.status)}</p>
+          <p>{KIND[s.kind] || text(s.kind)} · {SOURCE_ENTITIES[s.entity]?.label || OTHER_ENTITIES[s.entity] || text(s.entity)} · Trạng thái: {STATUS[s.status] || text(s.status)}</p>
           {s.kind === "google_sheets" ? (
             <p>Bảng tính: <code>{text(s.source_ref)}</code>, sheet dữ liệu <code>{text(s.config?.sheet)}</code>, dòng tên cột {text(s.config?.header_row || 1)}.
               {" "}Mã xác minh (đặt ở ô A1 của sheet <code>ONE_VERIFY</code>, giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code></p>
           ) : null}
+          {s.kind === "gsc" ? (
+            <p>Property: <code>{text(s.source_ref)}</code>. Mã xác minh (giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code>. Đặt mã bằng một trong hai cách: file <code>one-verify.txt</code> ở gốc website chứa đúng mã, hoặc thẻ <code>{`<meta name="one-verify" content="${text(s.verify_code)}">`}</code> trong phần head trang chủ.</p>
+          ) : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
-          <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>
+          {s.kind === "gsc" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -115,6 +119,27 @@ export default async function Sources({ searchParams }) {
               ))}
             </>
           ) : <p>Kết nối Google Sheets chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Google Search Console (từ khóa cho Marketing)</h2>
+          {saEmail ? (
+            <>
+              <ol>
+                <li>Trong Search Console, vào Cài đặt → Người dùng và quyền → Thêm người dùng: email <code>{saEmail}</code>, quyền <b>Hạn chế</b>.</li>
+                <li>Khai báo property bên dưới, đúng như hiện trong Search Console (ví dụ <code>https://tenmien.vn/</code> hoặc <code>sc-domain:tenmien.vn</code>).</li>
+                <li>Đặt mã xác minh hiện ở mục nguồn vừa tạo lên website (file <code>one-verify.txt</code> hoặc thẻ meta), rồi bấm Đồng bộ ngay.</li>
+              </ol>
+              <p>Mã xác minh chứng minh website là của doanh nghiệp anh/chị. ONE chỉ đọc truy vấn, trang, lượt hiển thị, lượt nhấp, vị trí của 28 ngày gần nhất; nên đặt lịch đồng bộ 1 lần/ngày.</p>
+              <form method="post" action="/actions/source-create">
+                <input type="hidden" name="kind" value="gsc" />
+                <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Search Console" /></label></p>
+                <p><label>Property: <input name="property" size={50} maxLength={200} required placeholder="https://tenmien.vn/" /></label></p>
+                <button type="submit">Tạo nguồn</button>
+              </form>
+            </>
+          ) : <p>Kết nối Google chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
         </section>
       ) : null}
       {owner ? (

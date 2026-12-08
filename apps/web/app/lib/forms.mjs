@@ -341,3 +341,27 @@ export async function uploadedFile(form, max) {
   if (file.size < 1 || file.size > max) return null;
   return new Uint8Array(await file.arrayBuffer());
 }
+
+// ONE-047: a Google Search Console property: https://site/ (URL prefix) or sc-domain:site (domain).
+const GSC_PROPERTY = /^(https?:\/\/[a-z0-9.-]{3,253}\/([A-Za-z0-9._~-]+\/)*|sc-domain:[a-z0-9.-]{3,253})$/;
+
+export function gscProperty(value) {
+  if (typeof value !== "string") return null;
+  let v = value.trim();
+  if (/^https?:\/\//i.test(v)) {
+    v = v.replace(/^(https?:\/\/)([^/]+)/i, (_m, scheme, host) => scheme.toLowerCase() + host.toLowerCase());
+    if (!v.endsWith("/")) v += "/";
+  } else if (/^sc-domain:/i.test(v)) {
+    v = v.toLowerCase();
+  }
+  if (v.length > 200 || !GSC_PROPERTY.test(v)) return null;
+  const host = v.startsWith("sc-domain:") ? v.slice(10) : v.split("/")[2];
+  return /\.[a-z]+$/.test(host) && !host.includes("..") ? v : null;
+}
+
+export function gscSource(form) {
+  const name = field(form, "name", 100);
+  const property = gscProperty(form.get("property"));
+  if (!name || !HEADER_TEXT.test(name) || !property) return null;
+  return { kind: "gsc", entity: "search_terms", name, source_ref: property };
+}

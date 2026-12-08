@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import audit
 import data_sources
 import file_reader
+import gsc
 import secret_box
 import sheets
 from model_input import CONTROL, INVISIBLE
@@ -65,7 +66,9 @@ def fake_connector(source, _secret):
     header = {canonical: column for canonical, column in source["mapping"].items()}
     sample = {"external_id": "1", "name": "Sản phẩm mẫu", "display_name": "Khách mẫu", "ordered_at": "2026-12-01",
               "total": "100000", "order_external_id": "1", "quantity": "1", "unit_price": "100000",
-              "line_total": "100000", "amount": "100000"}
+              "line_total": "100000", "amount": "100000",
+              "date": "2026-12-01", "query": "mực in", "page": "https://example.com/", "clicks": "1", "impressions": "10",
+              "position": "7.5"}
     row = {header[k]: v for k, v in sample.items() if k in header}
     return SourceData(verify_value=source["verify_code"], rows=[row])
 
@@ -82,7 +85,8 @@ def upload_connector(source, _secret):
     return SourceData(verify_value=None, rows=rows)
 
 
-CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector()}
+CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector(),
+              "gsc": gsc.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -171,8 +175,13 @@ def parse_timestamp(value, tz=VN):
 # canonical field -> (parser, required-by-entity is in data_sources.FIELDS)
 TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300, "category": 200, "unit": 50,
                "status": 50, "segment": 200, "province": 100, "channel": 100, "warehouse": 200,
-               "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200}
+               "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200,
+               # ONE-047 search terms (text of strangers' searches and page addresses: data only)
+               "query": 500, "page": 1000}
 MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
+COUNTS = {"clicks", "impressions"}
+# Search Console keeps 16 months; older search term rows are dropped.
+SEARCH_TERMS_DAYS = 486
 
 
 def map_row(entity, mapping, row):
@@ -187,8 +196,12 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
         elif canonical in ("ordered_at", "snapshot_at"):
             out[canonical] = parse_timestamp(value)
-        elif canonical == "due_date":
+        elif canonical in ("due_date", "date"):
             out[canonical] = parse_date(value)
+        elif canonical in COUNTS:
+            out[canonical] = parse_minor(value)
+        elif canonical == "position":
+            out[canonical] = parse_quantity(value)
         else:
             out[canonical] = clean_text(value, TEXT_LIMITS[canonical])
     if any(out.get(name) is None for name in required):
@@ -241,6 +254,12 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
                 "warehouse": v.get("warehouse"), "quantity": v["quantity"],
                 "snapshot_at": v.get("snapshot_at") or datetime.now(VN)})
+    elif entity == "search_terms":
+        if v["clicks"] > 2**31 - 1 or v["impressions"] > 2**31 - 1 or v["position"] > 999999:
+            return "bad_number"
+        _upsert(conn, "biz_search_terms", org, source_id, {"external_id": v["external_id"], "day": v["date"],
+                "query": v["query"], "page": v["page"], "clicks": v["clicks"], "impressions": v["impressions"],
+                "position": v["position"]})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -394,7 +413,12 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
         # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
         trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
-        removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
+        if source["entity"] == "search_terms":
+            # ONE-047: each read covers recent days only; older days stay until 16 months old.
+            removed = c.execute(text("DELETE FROM biz_search_terms WHERE source_id=:s AND day < CURRENT_DATE - :d"),
+                                {"s": source["id"], "d": SEARCH_TERMS_DAYS}).rowcount
+        else:
+            removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
         _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
         c.execute(text("""UPDATE data_sources SET status='active',
           last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
@@ -405,7 +429,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 
 
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
-                 "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables"}
+                 "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
+                 "search_terms": "biz_search_terms"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
@@ -436,7 +461,7 @@ def purge(engine, org):
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
-        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products"):
+        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:
             audit.record(c, org, "sync.purged", actor_type="system", target_type="organization", target_id=org,
@@ -477,6 +502,7 @@ def main():
     try:
         account = sheets.load_service_account()
         log.info("google sheets: %s", f"enabled for {account['email']}" if account else "disabled (no ONE_GOOGLE_SA_KEY_B64)")
+        log.info("search console: %s", "enabled (same service account)" if account else "disabled")
     except sheets.SheetsError:
         log.error("google sheets: ONE_GOOGLE_SA_KEY_B64 is not a valid service account key; those sources will fail")
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)

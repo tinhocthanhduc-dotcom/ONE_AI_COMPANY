@@ -292,7 +292,7 @@ def test_due_organizations_and_downgrade_guard(sctx):
     down = subprocess.run(["alembic", "downgrade", "023_ledger_ai_cost_guard"], cwd=here, env=env, capture_output=True, text=True, check=False)
     assert down.returncode != 0 and "agent schedules would be lost" in down.stderr
     with sctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "027_channel_connections"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "028_search_terms"
 
 
 def test_nc_039_10_no_one_can_take_a_schedules_slot(sctx):
