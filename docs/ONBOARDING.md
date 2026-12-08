@@ -10,6 +10,7 @@ Một lệnh `python -m onboard` tạo tất cả trong **một transaction** (l
 | --- | --- |
 | Tổ chức | Tên, slug (mã ngắn duy nhất, mặc định lấy từ tên, bỏ dấu), trạng thái active |
 | Tài khoản chủ sở hữu | Email (không phân biệt hoa thường), tên hiển thị, mật khẩu argon2id, vai trò `owner` |
+| Hồ sơ doanh nghiệp | Phiên bản 1 chỉ có tên; người chủ điền ngành, sản phẩm, khách hàng, giọng văn ở trang **Hồ sơ** |
 | Chính sách | Phiên bản 1: mọi task con của CEO và mọi hành động ra ngoài cần người duyệt (giống mặc định trên web) |
 | Agent chuẩn | Research, CEO, Finance, Auditor, đều dùng **model giả** (không tốn tiền) |
 | Ngân sách | Ngân sách tháng hiện tại (giờ Việt Nam) cho tổ chức và cho từng agent; mặc định **0 đ** = agent chưa chạy được cho tới khi chủ sở hữu nâng hạn mức |
@@ -42,6 +43,7 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
    ```
 5. Gửi người chủ địa chỉ web, email đăng nhập và mật khẩu ban đầu qua kênh riêng (không gửi trong nhóm chung). Nhắc đổi mật khẩu khi có chức năng đổi mật khẩu.
 6. Người chủ đăng nhập web và kiểm tra:
+   - **Hồ sơ**: điền ngành nghề, sản phẩm/dịch vụ, khách hàng mục tiêu, giọng văn (agent đọc hồ sơ này).
    - **Agent**: có 4 agent Research, CEO, Finance, Auditor.
    - **Chi phí**: nâng hạn mức tháng này cho tổ chức và cho agent cần dùng (đây là trần chi tiêu). Sang tháng mới, tạo ngân sách tháng đó ở **Thiết lập**.
    - **Giao task** thử một việc bằng model giả, xem báo cáo.

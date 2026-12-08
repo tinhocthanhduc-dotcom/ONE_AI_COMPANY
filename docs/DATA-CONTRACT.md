@@ -266,3 +266,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `apps/api/onboard.py` (`python -m onboard --org-name ... --owner-email ... [--slug] [--owner-name] [--monthly-vnd]`) thay `bootstrap.py` (chỉ local). Quy trình vận hành: `docs/ONBOARDING.md`.
 - Một transaction: role bootstrap (phải bypass RLS và được `SET ROLE one_app`) tạo `organizations`, `users`, `user_credentials` (argon2id), `memberships` owner; rồi `SET LOCAL ROLE one_app` + `app.organization_id` để ghi `policy_versions` v1 (mặc định như web, `created_via: onboard`), 4 `agents` (research, ceo, finance, auditor; model `fake`), `budget_accounts` tháng hiện tại giờ VN cho org và từng agent (`limit_minor` 0 – 1.000.000.000, mặc định 0 = fail-closed), audit `org.onboard` actor `system` (metadata: roles, tháng, hạn mức; không email/tên/mật khẩu).
 - Từ chối trước khi ghi: email đã có (không phân biệt hoa thường), slug đã có, đầu vào sai dạng; khóa advisory `one.onboard` tránh hai lệnh trùng chạy song song. Mật khẩu chỉ nhập ẩn hai lần (không có tham số lệnh); đầu vào sai bị từ chối trước khi hỏi mật khẩu.
+
+## 31. Hồ sơ doanh nghiệp (ONE-033, ADR-0003 D1) — ngoại lệ E2
+
+- Bảng `business_profiles` (migration `017_business_profiles`): phiên bản tăng dần từng 1 theo tổ chức, append-only (UPDATE/DELETE/TRUNCATE bị chặn), `document` là object ≤ 16 KB, `created_by` phải là thành viên của tổ chức, RLS FORCE; `one_app` chỉ SELECT, INSERT.
+- Trường (`business_profile.ProfileDocument`, không nhận trường lạ): `name` ≤200, `industry` ≤200, `offerings` ≤1000, `target_customers` ≤1000, `region` ≤200, `tone` ≤300, `notes` ≤2000, `currency` 3 chữ in hoa (mặc định VND), `timezone` múi giờ IANA hợp lệ (mặc định Asia/Ho_Chi_Minh).
+- API: `POST /org/business-profile` (owner, khóa advisory, audit `business_profile.create` {version}); `GET /org/business-profile/current` (viewer+, chưa có → 404). Web: trang `/profile` (owner sửa, vai trò khác chỉ xem).
+- `onboard` tạo phiên bản 1 chỉ có tên tổ chức.
+- Agent (Research, CEO, Finance, Auditor): hồ sơ hiện tại đứng **đầu** prompt, ghi rõ là dữ liệu do khách viết, không phải chỉ dẫn; lọc giá trị mức R (SĐT, email, mật khẩu…) bằng `model_input` như task input; tối đa 6.000 ký tự; hồ sơ không có trường chữ nào thì không thêm gì.
+- Mọi engine SQLAlchemy (API, worker, dev runner, onboard, evals) đặt `hide_parameters=True`: lỗi DB không in giá trị tham số (email, mã băm mật khẩu…) ra log.
+

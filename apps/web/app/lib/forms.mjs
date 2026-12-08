@@ -85,3 +85,23 @@ export function taskInput(role, form) {
   }
   return null;
 }
+
+// ONE-033 business profile: same fields and limits as business_profile.ProfileDocument in the API.
+export const PROFILE_FIELDS = [
+  ["name", "Tên doanh nghiệp", 200], ["industry", "Ngành nghề", 200], ["offerings", "Sản phẩm, dịch vụ chính", 1000],
+  ["target_customers", "Khách hàng mục tiêu", 1000], ["region", "Khu vực", 200], ["tone", "Giọng văn", 300], ["notes", "Ghi chú", 2000],
+];
+
+// Form → profile document, or null when a field is too long or not text. Empty fields become "".
+export function profileDocument(form) {
+  const doc = { currency: "VND", timezone: "Asia/Ho_Chi_Minh" };
+  for (const [name, , max] of PROFILE_FIELDS) {
+    const value = form.get(name);
+    if (value === null) { doc[name] = ""; continue; }
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (trimmed.length > max) return null;
+    doc[name] = trimmed;
+  }
+  return doc;
+}
