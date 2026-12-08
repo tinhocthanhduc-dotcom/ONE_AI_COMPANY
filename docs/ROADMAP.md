@@ -24,3 +24,4 @@ ONE là một công ty tự vận hành với một người chủ và các phò
 6. ONE-041 agent Strategy (mục tiêu tháng/quý từ số liệu và sổ ONE), Product (cải tiến sản phẩm, gói dịch vụ), Engineering (đề xuất kỹ thuật, không sửa code hay deploy): đủ 11 phòng ban — xong.
 7. ONE-042 gửi email có chủ duyệt (ADR-0005): bản nháp Sales/CSKH, Marketing → chủ nhập người nhận, sửa, duyệt → worker gửi qua SMTP (mặc định tắt), 30 thư/ngày, lỗi mơ hồ không gửi lại — ticket này.
 8. ONE-043 Zalo OA (khi chủ có OA đã xác thực).
+9. ONE-045 ADR-0006 tự động hóa toàn bộ phòng ban: mức tự động A/B/C, khung kênh ra ngoài chung, bí mật kênh theo khách, nguồn đọc mới (Search Console, KiotViet/Sapo, ngân hàng), đo kết quả, sổ đồng ý nhận tin, tách Customer Care, CLI nội bộ và lộ trình model chạy tại chỗ. Quy trình từng phòng ban: `docs/automation/DEPARTMENTS.md`. Thứ tự ticket ONE-046…060 ở ADR-0006 D9, chờ Founder duyệt.
