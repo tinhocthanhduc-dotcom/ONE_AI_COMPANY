@@ -11,8 +11,10 @@ import audit
 import auditor_agent
 import ceo_agent
 import finance_agent
+import marketing_agent
 import model_catalog
 import model_input
+import operations_agent
 import outbound
 import research_agent
 import sales_agent
@@ -226,6 +228,8 @@ AGENT_RUNNERS = {
     finance_agent.ROLE_KEY: (finance_agent, "run_finance"),
     research_agent.ROLE_KEY: (research_agent, "run_research"),
     sales_agent.ROLE_KEY: (sales_agent, "run_sales"),
+    marketing_agent.ROLE_KEY: (marketing_agent, "run_marketing"),
+    operations_agent.ROLE_KEY: (operations_agent, "run_operations"),
 }
 
 

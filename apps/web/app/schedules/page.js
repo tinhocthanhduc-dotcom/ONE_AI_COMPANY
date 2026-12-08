@@ -1,5 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
-import { ROLE_LABELS } from "../lib/forms.mjs";
+import { MARKETING_FORMATS, ROLE_LABELS } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { OUTCOMES, PERIOD_LABELS, PERIODS, WEEKDAYS } from "../lib/schedule.mjs";
 import { load } from "../lib/session.js";
@@ -91,6 +91,16 @@ export default async function Schedules({ searchParams }) {
               <label>chu kỳ khách mua 1 lần <input name="default_cycle_days" type="number" min={7} max={730} /> ngày</label>{" "}
               <label>tối đa <input name="max_customers" type="number" min={1} max={15} placeholder="10" /> khách</label>{" "}
               <label>ưu đãi <input name="offer" maxLength={200} size={30} /></label></p>
+            <p>Marketing: <label>chủ đề <input name="topic" maxLength={300} size={30} /></label>{" "}
+              {Object.entries(MARKETING_FORMATS).map(([value, label]) => (
+                <label key={value}><input type="checkbox" name="formats" value={value} defaultChecked /> {label}</label>))}{" "}
+              <label>tối đa <input name="max_drafts" type="number" min={1} max={5} placeholder="2" /> bài</label>{" "}
+              <label>từ khóa (dấu phẩy) <input name="keywords" maxLength={700} size={30} /></label></p>
+            <p>Operations / kho (để trống = mặc định): <label>xét bán trong <input name="sales_days" type="number" min={7} max={365} placeholder="30" /> ngày</label>{" "}
+              <label>sắp hết khi đủ bán dưới <input name="cover_days" type="number" min={1} max={180} placeholder="14" /> ngày</label>{" "}
+              <label>gợi ý nhập đủ <input name="target_days" type="number" min={1} max={365} placeholder="30" /> ngày</label>{" "}
+              <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label></p>
+            <p><label>Sales / Marketing / Operations: ghi chú cho agent <input name="note" maxLength={500} size={40} /></label></p>
             <button type="submit">Thêm lịch</button>
           </form>
 

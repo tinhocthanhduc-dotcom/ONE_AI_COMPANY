@@ -13,11 +13,12 @@
 
 Nghiên cứu thị trường song song từ tuần đầu, không đợi ONE OS. Giải ngân trần đề xuất: 12+10+10+4+4=40 triệu trong 5 tháng, giữ 10 triệu dự phòng; kế hoạch phải được điều chỉnh theo chi phí thực và doanh thu. Không giải ngân nếu chưa duyệt. Gate không đạt thì sửa hoặc thu hẹp, không tự tăng vốn.
 
-## Mục tiêu dự án và lộ trình gần (cập nhật 08/12/2026, ONE-039)
+## Mục tiêu dự án và lộ trình gần (cập nhật 08/12/2026, ONE-040)
 ONE là một công ty tự vận hành với một người chủ và các phòng ban là agent, đủ vòng đời: tìm khách, bán hàng, phục vụ khách, ghi doanh thu, chi phí, lãi/vốn của chính ONE. Chủ duyệt mọi việc gửi ra ngoài, chi tiền, ký hợp đồng. ONE là nền tảng phục vụ nhiều doanh nghiệp; Thành Đức là khách hàng thử đầu tiên, nên code và prompt không viết cứng cho một ngành.
 
 1. ONE-036 số liệu bán hàng/kho/công nợ cho agent — xong.
 2. ONE-037 agent Sales/Chăm sóc khách hàng: lọc khách đến hạn mua lại, soạn tin nhắc và báo giá, chủ duyệt và tự gửi — xong.
 3. ONE-038 sổ cái của chính ONE: gói dịch vụ, hóa đơn, thu tiền, chi phí, lãi lỗ, vốn (ADR-0004); Finance/Auditor theo dõi ONE — xong.
-4. ONE-039 lịch chạy agent tự động theo múi giờ hồ sơ, trong ngân sách, chỉ tạo việc nội bộ — ticket này.
-5. Các agent còn lại (Marketing, Operations, Product, Strategy, Engineering), kênh gửi có duyệt (Zalo/email qua approvals + outbound).
+4. ONE-039 lịch chạy agent tự động theo múi giờ hồ sơ, trong ngân sách, chỉ tạo việc nội bộ — xong.
+5. ONE-040 agent Marketing (bản nháp bài website SEO, bài mạng xã hội; chủ duyệt rồi tự đăng) và Operations (hết hàng, sắp hết, chậm bán; chỉ cảnh báo nội bộ) — ticket này.
+6. Các agent còn lại (Product, Strategy, Engineering), kênh gửi có duyệt (Zalo/email qua approvals + outbound).

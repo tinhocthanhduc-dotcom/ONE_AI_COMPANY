@@ -101,8 +101,69 @@ function sales(report) {
   };
 }
 
-const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales };
-const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH" };
+const FORMAT_LABELS = { blog: "Bài website (SEO)", social: "Bài mạng xã hội" };
+
+function marketing(report) {
+  const items = list(report.drafts).map((d) => ({
+    label: `${FORMAT_LABELS[d?.format] || text(d?.format)} · ${text(d?.title)}`,
+    detail: [d?.meta_description ? `Mô tả SEO: ${text(d.meta_description)}` : "",
+      list(d?.keywords).length ? `Từ khóa: ${list(d.keywords).map(text).join(", ")}` : "",
+      list(d?.outline).length ? `Dàn ý: ${list(d.outline).map(text).join(" / ")}` : "",
+      text(d?.body), d?.call_to_action ? `Kêu gọi: ${text(d.call_to_action)}` : "",
+      list(d?.hashtags).length ? list(d.hashtags).map(text).join(" ") : "",
+      d?.image_idea ? `Gợi ý ảnh: ${text(d.image_idea)}` : ""].filter(Boolean).join("\n"),
+  }));
+  return {
+    title: `Bản nháp nội dung${report.business_name ? ` · ${text(report.business_name)}` : ""}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.notes).map(text),
+      ...(list(report.products_used).length ? [`Sản phẩm bán chạy đã dùng: ${list(report.products_used).map(text).join(", ")}`] : [])],
+    badge: "BẢN NHÁP · CHƯA ĐĂNG · chủ sửa rồi tự đăng",
+  };
+}
+
+const OPS_KINDS = { out_of_stock: "HẾT HÀNG", low_stock: "SẮP HẾT", slow_moving: "CHẬM BÁN" };
+
+function qty(value) {
+  const n = number(value);
+  return n === null ? "?" : new Intl.NumberFormat("vi-VN").format(n);
+}
+
+function operations(report) {
+  const days = number(report.params?.sales_days);
+  const items = list(report.items).map((i) => {
+    const cover = number(i?.days_of_cover);
+    const since = number(i?.days_since_last_sale);
+    return {
+      label: `[${OPS_KINDS[i?.kind] || text(i?.kind)}] ${text(i?.label) || "(không tên)"}`,
+      detail: [`Tồn: ${qty(i?.on_hand)} (${qty(i?.warehouses)} kho) · bán ${qty(i?.units_sold)} trong ${days ?? "?"} ngày`
+        + (cover !== null ? ` · đủ bán khoảng ${qty(cover)} ngày` : ""),
+        number(i?.suggested_quantity) !== null ? `Gợi ý nhập thêm: ${qty(i.suggested_quantity)}` : "",
+        i?.kind === "slow_moving" ? (since !== null ? `Lần bán gần nhất: ${text(i?.last_sale_date)} (${qty(since)} ngày trước)` : "Chưa bán trong kỳ xem xét") : "",
+        number(i?.stock_value_at_cost_minor) !== null ? `Giá trị tồn theo giá vốn: ${formatVnd(i.stock_value_at_cost_minor)}` : "",
+        text(i?.comment)].filter(Boolean).join("\n"),
+    };
+  });
+  const totals = report.totals && typeof report.totals === "object" ? report.totals : {};
+  const unmatched = number(report.unmatched_inventory_rows);
+  return {
+    title: `Cảnh báo kho ngày ${text(report.as_of)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.notes).map(text),
+      `Tổng: hết hàng ${qty(totals.out_of_stock ?? 0)}, sắp hết ${qty(totals.low_stock ?? 0)}, chậm bán ${qty(totals.slow_moving ?? 0)}`,
+      ...(report.truncated ? [`Chỉ hiện ${items.length} mục; tăng số mục tối đa nếu cần.`] : []),
+      ...(unmatched ? [`${qty(unmatched)} dòng tồn kho chưa khớp mã sản phẩm, chưa được xét.`] : [])],
+    badge: "NỘI BỘ · không tự đặt hàng",
+  };
+}
+
+const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations };
+const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH",
+  marketing: "Marketing", operations: "Operations" };
 
 export function reportView(row) {
   const report = row?.report && typeof row.report === "object" && !Array.isArray(row.report) ? row.report : {};

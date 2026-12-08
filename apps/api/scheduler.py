@@ -15,6 +15,8 @@ import audit
 import biz_metrics
 import budget
 import finance_agent
+import marketing_agent
+import operations_agent
 import sales_agent
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
@@ -34,6 +36,8 @@ ROLE_INPUT = {
     "finance": frozenset({"question"}),
     "auditor": frozenset({"question"}),
     "sales": frozenset({"lead_days", "default_cycle_days", "max_customers", "offer", "note"}),
+    "marketing": frozenset({"topic", "formats", "max_drafts", "keywords", "use_top_products", "product_days", "note"}),
+    "operations": frozenset({"sales_days", "cover_days", "target_days", "slow_days", "max_items", "note"}),
 }
 REQUIRED_TEXT = {"research": "question", "ceo": "goal"}
 PERIODS = ("yesterday", "last_7_days", "previous_month", "month_to_date")
@@ -113,6 +117,11 @@ def build_input(role, template, period, slot_day):
     elif role == "sales":
         data["as_of"] = slot_day.isoformat()
         sales_agent.parse_input(data)
+    elif role == "operations":
+        data["as_of"] = slot_day.isoformat()
+        operations_agent.parse_input(data)
+    elif role == "marketing":
+        marketing_agent.parse_input(data)
     return data
 
 
