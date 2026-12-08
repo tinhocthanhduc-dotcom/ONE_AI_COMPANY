@@ -117,3 +117,11 @@ Dùng chung tài khoản dịch vụ của Google Sheets (mục trên). Chỉ đ
 2. Khởi động lại sync: `docker compose up -d --wait && docker compose logs --tail 20 sync | grep "search console"` → `search console: enabled`.
 3. Với mỗi khách: Search Console → Cài đặt → Người dùng và quyền → thêm email tài khoản dịch vụ, quyền **Hạn chế**. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn Google Search Console → dán property đúng như trong Search Console.
 4. Đặt mã xác minh lên website: file `one-verify.txt` ở gốc (chứa đúng mã) hoặc thẻ `<meta name="one-verify" content="MÃ">` trong head trang chủ (WordPress: plugin chèn header). Bấm Đồng bộ ngay; đặt lịch 1440 phút (1 lần/ngày).
+
+## Bật nguồn KiotViet (ONE-048, cho từng khách)
+
+Không cần biến môi trường mới: dùng cặp khóa bí mật nguồn của bộ đồng bộ (mục "Bật bộ đồng bộ dữ liệu"). ONE chỉ **đọc**.
+
+1. **Cảnh báo:** khóa API KiotViet có toàn quyền (tạo đơn, sửa giá). Trong KiotViet: Thiết lập cửa hàng → Thiết lập kết nối API → tạo kết nối **riêng tên ONE**; khi ngừng dùng ONE thì xóa kết nối này.
+2. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn KiotViet → nhập tên gian hàng (phần đầu `xxx.kiotviet.vn`), Client ID, Mã bảo mật. Tạo Sản phẩm, Khách hàng trước, rồi Tồn kho, Hóa đơn, Công nợ. Bấm Đồng bộ ngay; lịch mặc định 60 phút là đủ (KiotViet cho 5.000 lượt đọc/giờ).
+3. Lỗi `provider_auth_failed` = sai Client ID/Mã bảo mật hoặc kết nối đã bị xóa; tạo kết nối mới trong KiotViet, xóa nguồn trên ONE rồi tạo lại (dữ liệu của nguồn cũ tự xóa sau 30 ngày).
