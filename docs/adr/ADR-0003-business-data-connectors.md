@@ -1,6 +1,6 @@
 # ADR-0003: Hồ sơ doanh nghiệp, mô hình dữ liệu chung và bộ kết nối
 
-- Trạng thái: **Đề xuất, chờ Founder duyệt** (tài liệu thiết kế; chưa có code).
+- Trạng thái: **Founder đồng ý nội dung** trong kênh dự án ngày 08/12/2026 lúc 09:58 (giờ VN): "đồng ý cả 5" (5 điểm chốt bên dưới theo đề xuất). Có hiệu lực khi PR merge sau review độc lập PASS.
 - Ngày: 08/12/2026 · Ticket: ONE-032 (#75) · Triển khai dự kiến: ONE-033 trở đi (mục "Lộ trình").
 - Liên quan: ADR-0001 (D1 cách ly tenant, D5 output model không tin cậy), ADR-0002 (agent không cầm DB, không SQL thô), ONE-017 (Finance lấy số từ code), ONE-031 (mở khách hàng chuẩn).
 
@@ -23,7 +23,7 @@ Bảng chuẩn, mỗi dòng có `organization_id`, `source_id`, `external_id`, `
 | Bảng | Nội dung tối thiểu |
 | --- | --- |
 | `biz_products` | mã, tên, nhóm, đơn vị, giá bán, giá vốn (nếu có), trạng thái |
-| `biz_customers` | mã, tên hiển thị, nhóm khách, tỉnh/thành; **không lưu SĐT/email/địa chỉ chi tiết** ở v1 (xem điểm chốt 1) |
+| `biz_customers` | mã, tên hiển thị, nhóm khách, tỉnh/thành; **không lưu SĐT/email/địa chỉ chi tiết** ở v1 (điểm chốt 1) |
 | `biz_orders` + `biz_order_lines` | ngày, khách, trạng thái, tổng tiền, giảm giá, kênh; dòng: sản phẩm, số lượng, đơn giá |
 | `biz_inventory` | sản phẩm, kho, số lượng, thời điểm chụp |
 | `biz_receivables` | khách, số phải thu, hạn, đã thu, trạng thái |
@@ -45,13 +45,13 @@ Bảng chuẩn, mỗi dòng có `organization_id`, `source_id`, `external_id`, `
 
 ### D5. Bí mật kết nối
 - Không lưu bí mật dạng rõ trong DB, không đưa vào prompt, log, audit hay phản hồi API. API chỉ trả "đã cấu hình / chưa".
-- Đề xuất v1: mã hóa trong DB bằng AES-GCM, khóa chính đặt trong `.env` trên máy chủ (`ONE_SECRETS_KEY`), dữ liệu kèm (AAD) là `organization_id` + `source_id` để không chép được bí mật sang tổ chức khác. Chỉ tiến trình đồng bộ giải mã được. Đổi khóa có lệnh riêng. (Điểm chốt 2.)
+- Đề xuất v1: mã hóa trong DB bằng AES-GCM, khóa chính đặt trong `.env` trên máy chủ (`ONE_SECRETS_KEY`), dữ liệu kèm (AAD) là `organization_id` + `source_id` để không chép được bí mật sang tổ chức khác. Chỉ tiến trình đồng bộ giải mã được. Đổi khóa có lệnh riêng. (Điểm chốt 2, đã chốt.)
 - Cách nhập bí mật: owner dán vào form web (chỉ ghi, không đọc lại), hoặc người vận hành nhập ẩn bằng lệnh như `onboard`.
 
 ### D6. Cách ly và quyền
 - Mọi bảng mới có `organization_id` + RLS FORCE + test chéo tổ chức. Tiến trình đồng bộ lấy tổ chức từ task đã claim, không từ cấu hình.
 - Quyền: owner cấu hình và xóa nguồn; admin xem trạng thái đồng bộ; agent và viewer không thấy cấu hình nguồn.
-- Xóa nguồn: dừng lịch, xóa bí mật ngay; dữ liệu đã đồng bộ xóa theo thời gian lưu giữ (Founder vẫn cần chốt thời gian lưu giữ, như ghi chú từ ONE-001).
+- Xóa nguồn: dừng lịch, xóa bí mật ngay; dữ liệu đã đồng bộ của nguồn đó xóa sau 30 ngày (điểm chốt 5).
 
 ## Lộ trình triển khai (sau khi duyệt)
 1. **ONE-033**: bảng `business_profiles` + web sửa hồ sơ + agent nhận hồ sơ; gộp nợ `hide_parameters=True` cho engine của `onboard`/`evals` (review ONE-031).
@@ -60,12 +60,12 @@ Bảng chuẩn, mỗi dòng có `organization_id`, `source_id`, `external_id`, `
 4. **ONE-036**: hàm số liệu bán hàng/tồn kho/công nợ cho Finance/Auditor, rồi agent Sales/Operations.
 5. Sau đó, theo nhu cầu khách thật: DB chỉ đọc (PostgreSQL/MySQL), KiotViet, Sapo, MISA AMIS, Google Search Console. Mỗi loại cần xác minh tài liệu API chính thức và điều khoản của nhà cung cấp trong ticket riêng (KiotViet và Sapo có API cho nhà phát triển; MISA AMIS có kết nối API nhưng phạm vi cần kiểm tra).
 
-## Điểm cần Founder chốt
-1. **Dữ liệu cá nhân khách hàng** (SĐT, email, địa chỉ): v1 không lưu (đề xuất), hay lưu dạng mã hóa để sau này chăm sóc khách?
-2. **Nơi giữ bí mật kết nối**: mã hóa trong DB với khóa trong `.env` (đề xuất), hay chờ chọn dịch vụ quản lý bí mật riêng?
-3. **Nguồn đầu tiên**: Google Sheets + Excel (đề xuất, chung nhất cho khách nhỏ), hay đọc thẳng DB của ứng dụng Thành Đức trên Z2?
-4. **Tần suất đồng bộ mặc định**: mỗi giờ (đề xuất) hay mỗi ngày.
-5. **Thời gian lưu dữ liệu** sau khi khách ngừng dùng hoặc xóa nguồn (ví dụ 30 ngày).
+## Điểm Founder đã chốt (08/12/2026, "đồng ý cả 5")
+1. **Dữ liệu cá nhân khách hàng**: v1 **không lưu** SĐT, email, địa chỉ chi tiết.
+2. **Bí mật kết nối**: mã hóa AES-GCM trong DB, khóa `ONE_SECRETS_KEY` trong `.env` trên máy chủ (D5).
+3. **Nguồn đầu tiên**: Google Sheets + tải lên Excel/CSV.
+4. **Đồng bộ mặc định**: mỗi giờ, kèm nút "Đồng bộ ngay".
+5. **Lưu dữ liệu sau khi xóa nguồn hoặc khách ngừng dùng**: 30 ngày, rồi xóa.
 
 ## Hệ quả
 - Một mô hình dữ liệu cho mọi khách: agent và báo cáo viết một lần, dùng cho tất cả.
