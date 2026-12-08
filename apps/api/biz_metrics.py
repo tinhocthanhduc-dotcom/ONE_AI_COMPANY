@@ -11,6 +11,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import business_profile
+import model_input
 from sqlalchemy import text
 
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
@@ -18,6 +19,7 @@ MAX_DAYS = 366
 MIN_DATE = date(2000, 1, 1)
 MAX_DATE = date(2100, 12, 31)
 TOP_N = 10
+AGENT_LABEL_CHARS = 100
 # Order/receivable statuses that mean "not a sale / not owed", compared after trim, lower case, NFC.
 CANCELLED = ("cancelled", "canceled", "cancel", "void", "voided", "returned", "refunded",
              "huy", "hủy", "da huy", "đã hủy", "tra hang", "trả hàng", "hoàn", "hoan tien", "hoàn tiền")
@@ -223,3 +225,37 @@ def build_metrics(conn, org, start, end):
         "receivables": _receivables(conn, params),
         "data": _data(conn),
     }
+
+
+def agent_facts(metrics):
+    """Flatten metrics for an agent prompt: (facts by metric key, labels).
+
+    Facts are numbers computed above. Labels (product and channel names) are the customer's data:
+    cut to AGENT_LABEL_CHARS and cleaned by model_input (control characters, R values such as phone
+    numbers or emails) because they reach the model; the prompt marks them as data, not instructions.
+    """
+    facts, labels = {}, {}
+    for group in ("sales", "inventory", "receivables"):
+        for key, value in metrics[group].items():
+            facts[f"{group}.{key}"] = value
+    for i, item in enumerate(metrics["top_products"], 1):
+        facts[f"sales.product.{i}.revenue_minor"] = item["revenue_minor"]
+        facts[f"sales.product.{i}.units"] = item["units"]
+        labels[f"sales.product.{i}"] = "(unmatched product)" if item["key"] == "unmatched" else item["label"] or ""
+    for i, item in enumerate(metrics["top_channels"], 1):
+        facts[f"sales.channel.{i}.revenue_minor"] = item["revenue_minor"]
+        facts[f"sales.channel.{i}.orders"] = item["orders"]
+        labels[f"sales.channel.{i}"] = item["label"] or "(no channel)"
+    facts["data.sources_failed"] = metrics["data"]["sources_failed"]
+    facts["data.sources_stale"] = metrics["data"]["sources_stale"]
+    clean, _dropped, _hits = model_input.build_model_input({k: str(v)[:AGENT_LABEL_CHARS] for k, v in labels.items()})
+    return facts, clean
+
+
+def load_agent_facts(engine, tenant, start, end):
+    """Business facts for an agent run, or ({}, {}) when the organization has no data source yet."""
+    with snapshot_transaction(engine, tenant) as conn:
+        metrics = build_metrics(conn, tenant.organization_id, start, end)
+    if not metrics["data"]["entities"]:
+        return {}, {}
+    return agent_facts(metrics)

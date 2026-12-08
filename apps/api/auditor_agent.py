@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import agent_output
 import audit
+import biz_metrics
 import business_profile
 import cost_report
 import model_input
@@ -57,7 +58,13 @@ FLAG_RULES = {
     "approvals_expired_pending": ("approvals.pending_expired", lambda v: v > 0),
     "repeated_login_failures": ("audit.auth.login_failed", lambda v: v >= LOGIN_FAILURE_THRESHOLD),
     "tool_denied": ("audit.model.tool_denied", lambda v: v > 0),
+    # Business data controls (ONE-036): figures agents rely on may be wrong or out of date.
+    "data_source_failed": ("data.sources_failed", lambda v: v > 0),
+    "data_source_stale": ("data.sources_stale", lambda v: v > 0),
+    "inventory_negative": ("inventory.negative", lambda v: v > 0),
+    "receivables_overpaid": ("receivables.overpaid_items", lambda v: v > 0),
 }
+BIZ_FACTS = ("data.sources_failed", "data.sources_stale", "inventory.negative", "receivables.overpaid_items")
 
 
 # Actions behind flags are counted exactly, outside the top-N list, so truncation cannot hide a flag.
@@ -145,6 +152,10 @@ def build_facts(engine, context: ClaimedRun, start, end):
     for status, count in outbound:
         facts[f"outbound.{status}"] = int(count)
     facts["budget.consistency_issues"] = issues
+    # Counts only (no names or labels) from the read-only business metrics snapshot.
+    biz_facts, _labels = biz_metrics.load_agent_facts(engine, context.tenant, start, end)
+    for key in BIZ_FACTS:
+        facts[key] = biz_facts.get(key, 0)
     for key, _rule in FLAG_RULES.values():
         facts.setdefault(key, 0)  # a missing action means zero events, not an unknown metric
     flags = {flag: {"metric": key, "value": facts[key]} for flag, (key, rule) in FLAG_RULES.items() if rule(facts[key])}
@@ -181,7 +192,7 @@ def assemble(report: AuditReport, facts, flags, truncated, start, end):
                  "evidence": [{"metric": key, "value": facts[key]} for key in f["evidence"]]}
                 for f in text_part["findings"]]
     data = {"period": {"from": start.isoformat(), "to": end.isoformat()}, "timezone": TZ,
-            "facts_source": "audit_events,approvals,outbound_actions,budget", "facts": facts, "flags": flags,
+            "facts_source": "audit_events,approvals,outbound_actions,budget,biz_metrics", "facts": facts, "flags": flags,
             "truncated": truncated, "summary": text_part["summary"], "findings": findings,
             "recommendations": text_part["recommendations"], "overall": text_part["overall"]}
     return data, hits
