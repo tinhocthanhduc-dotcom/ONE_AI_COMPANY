@@ -149,7 +149,7 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 
 ## Chạy thử trọn vòng trên web (ONE-023, model giả)
 
-1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo owner bằng `bootstrap.py` (mục ONE-003, trong container: `docker compose run --rm -e ONE_LOCAL_BOOTSTRAP=yes -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local api python bootstrap.py`).
+1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo owner bằng `bootstrap.py` (mục ONE-003; nạp biến `BOOTSTRAP_DATABASE_URL` như mục "Bộ đánh giá agent" bên dưới, rồi `docker compose run --rm -e ONE_LOCAL_BOOTSTRAP=yes -e BOOTSTRAP_DATABASE_URL api python bootstrap.py`).
 2. Mở `http://localhost:3000/login`, đăng nhập owner.
 3. **Agent**: thêm agent Research và CEO (Finance, Auditor nếu cần).
 4. **Thiết lập** (chỉ owner): tạo chính sách mặc định; tạo ngân sách tháng này cho tổ chức và cho từng agent (thiếu một trong hai → agent không chạy).
@@ -175,13 +175,17 @@ Tắt lại: đặt `ONE_REAL_MODELS=0` rồi `docker compose up -d`; task của
 
 12 tình huống thử Research, CEO, Finance, Auditor (gồm lệnh chèn và dữ liệu nhạy cảm), chạy trong một tổ chức thử riêng có trần chi phí, không đụng dữ liệu tổ chức thật.
 
+Trước tiên nạp chuỗi kết nối quản trị vào biến môi trường của phiên shell (mật khẩu gõ ẩn, không nằm trong lịch sử lệnh hay tham số lệnh `docker`; mặc định local là `local_bootstrap_only`, nếu đã đổi `POSTGRES_PASSWORD` trong `.env` thì gõ mật khẩu đó; tên DB lấy theo `POSTGRES_DB`, mặc định `one_local`):
+```
+read -rsp "Mat khau one_bootstrap: " PGPW; echo; export BOOTSTRAP_DATABASE_URL="postgresql+psycopg://one_bootstrap:${PGPW}@db:5432/one_local"; unset PGPW
+```
 Model giả (miễn phí):
 ```
-docker compose run --rm -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model fake
+docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model fake
 ```
 Model thật (tốn tiền thật, cần đã bật ONE-025; `--max-vnd` là trần cho cả lần chạy):
 ```
-docker compose run --rm -e BOOTSTRAP_DATABASE_URL=postgresql+psycopg://one_bootstrap:local_bootstrap_only@db:5432/one_local -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model anthropic:claude-haiku-5-5 --max-vnd 5000
+docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e PYDANTIC_AI_NO_BANNER=1 worker python -m evals --model anthropic:claude-haiku-5-5 --max-vnd 5000
 ```
-Nếu đã đổi `POSTGRES_PASSWORD` trong `.env`, thay `local_bootstrap_only` bằng mật khẩu đó.
+`-e BOOTSTRAP_DATABASE_URL` không có `=` nên compose lấy giá trị từ biến của shell. Xong việc thì `unset BOOTSTRAP_DATABASE_URL` (đóng terminal cũng mất).
 

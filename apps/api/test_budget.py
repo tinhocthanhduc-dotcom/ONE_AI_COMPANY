@@ -367,3 +367,19 @@ def test_concurrent_stale_sweeps_only_one_flag(budget_context):
         results = list(pool.map(lambda _: operation(ctx, sweep_stale, cutoff), range(2)))
     assert sorted(results) == [0, 1]
     consistent(ctx)
+
+
+def test_nc_030_01_api_caps_budget_limits_like_the_web(budget_context):
+    import main
+    ctx = budget_context
+    client = sign_in(ctx)
+    aid = ctx["accounts"]["org"]
+    assert main.MAX_BUDGET_MINOR == 1_000_000_000
+    for value in (main.MAX_BUDGET_MINOR + 1, 9223372036854775807):
+        assert client.patch(f"/org/budgets/{aid}", json={"limit_minor": value}).status_code == 422
+    assert client.patch(f"/org/budgets/{aid}", json={"limit_minor": main.MAX_BUDGET_MINOR}).status_code == 200
+    payload = {"scope": "org", "scope_id": str(ctx["a"]), "period": "day",
+               "period_start": str(datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()), "limit_minor": main.MAX_BUDGET_MINOR + 1}
+    assert client.post("/org/budgets", json=payload).status_code == 422
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT limit_minor FROM budget_accounts WHERE id=:id"), {"id": aid}) == main.MAX_BUDGET_MINOR

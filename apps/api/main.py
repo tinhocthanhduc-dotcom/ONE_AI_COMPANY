@@ -772,18 +772,23 @@ def list_audit_events(request: Request, limit: int = 50, offset: int = 0):
         return [dict(r) for r in c.execute(text("SELECT id,actor_type,actor_id,action,target_type,target_id,request_id,metadata,created_at FROM audit_events ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset"), {"limit": limit, "offset": offset}).mappings()]
 
 
+# ONE-030: same ceiling as the web form (forms.mjs MAX_BUDGET); a typo of extra zeros or a
+# scripted call cannot lift a monthly limit beyond what the owner could set on the web.
+MAX_BUDGET_MINOR = 1_000_000_000
+
+
 class BudgetCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope: str = Field(pattern=r"^(org|business_unit|agent)$")
     scope_id: UUID
     period: str = Field(pattern=r"^(day|month)$")
     period_start: date
-    limit_minor: int = Field(strict=True, ge=0, le=9223372036854775807)
+    limit_minor: int = Field(strict=True, ge=0, le=MAX_BUDGET_MINOR)
 
 
 class BudgetLimit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    limit_minor: int = Field(strict=True, ge=0, le=9223372036854775807)
+    limit_minor: int = Field(strict=True, ge=0, le=MAX_BUDGET_MINOR)
 
 
 class OverrunClear(BaseModel):
