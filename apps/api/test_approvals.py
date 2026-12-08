@@ -15,6 +15,8 @@ from test_auth import context as auth_context
 
 context = auth_context
 PAYLOAD = {"to": "customer@example.invalid", "subject": "Báo giá", "body": "Nội dung giả"}
+# Any type a user may request; outbound.* is reserved for the system since ONE-061.
+GENERIC = "test.generic"
 
 
 def login(ctx, email):
@@ -46,8 +48,15 @@ def make_second_admin(ctx):
     return login(ctx, ctx["email_viewer"])
 
 
-def request(client, ctx, action_type="outbound.email", payload=None):
+def request(client, ctx, action_type=GENERIC, payload=None):
     return client.post("/org/approvals", json={"task_id": ctx["task"], "action_type": action_type, "action_payload": payload or PAYLOAD})
+
+
+def user_outbound(ctx, user, payload=None):
+    """A user-requested outbound.email approval, as rows from before ONE-061 may still be (the API no longer makes them)."""
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        return dict(create_approval(c, ctx["a"], UUID(ctx["task"]), "outbound.email", payload or PAYLOAD,
+                                    requested_by_type="user", requested_by=user, ttl_hours=72))
 
 
 def app_db(org, sql, params):
@@ -84,15 +93,15 @@ def test_nc_005_03_changed_content_invalidates_approval(actx):
     approval = request(admin2, actx).json()
     assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
     url = f"/org/approvals/{approval['id']}/check"
-    assert actx["owner_client"].post(url, json={"action_type": "outbound.email", "action_payload": PAYLOAD}).json() == {"valid": True}
+    assert actx["owner_client"].post(url, json={"action_type": GENERIC, "action_payload": PAYLOAD}).json() == {"valid": True}
     changed = {**PAYLOAD, "body": "Nội dung đã sửa sau khi duyệt"}
-    assert actx["owner_client"].post(url, json={"action_type": "outbound.email", "action_payload": changed}).json() == {"valid": False}
+    assert actx["owner_client"].post(url, json={"action_type": GENERIC, "action_payload": changed}).json() == {"valid": False}
     assert actx["owner_client"].post(url, json={"action_type": "outbound.zalo", "action_payload": PAYLOAD}).json() == {"valid": False}
 
 
 def test_nc_005_04_expired_or_policy_changed_is_invalid(actx):
     admin2 = make_second_admin(actx)
-    check = {"action_type": "outbound.email", "action_payload": PAYLOAD}
+    check = {"action_type": GENERIC, "action_payload": PAYLOAD}
     expired = request(admin2, actx).json()
     with actx["admin"].begin() as c:
         # Test-only: skip triggers to simulate the passage of time.
@@ -162,8 +171,9 @@ def test_nc_005_08_sole_founder_request_stays_draft(actx):
     forged = {"task_id": actx["task"], "action_type": "outbound.email", "action_payload": PAYLOAD,
               "requested_by_type": "agent", "requested_by": str(actx["agent"])}
     assert actx["owner_client"].post("/org/approvals", json=forged).status_code == 422
-    approval = request(actx["owner_client"], actx).json()
-    assert approval["requested_by_type"] == "user" and approval["requested_by"] == str(actx["owner"])
+    assert request(actx["owner_client"], actx, "outbound.email").status_code == 403
+    approval = user_outbound(actx, actx["owner"])
+    assert approval["requested_by_type"] == "user" and approval["requested_by"] == actx["owner"]
     assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 403
     assert actx["owner_client"].post(f"/org/approvals/{approval['id']}/check", json={"action_type": "outbound.email", "action_payload": PAYLOAD}).json() == {"valid": False}
     with actx["admin"].connect() as c:
@@ -207,8 +217,7 @@ def test_audit_and_approvals_are_tenant_isolated(actx):
 
 def test_db_guards_for_approvals_policies_and_outbound(actx):
     org = actx["a"]
-    admin2 = make_second_admin(actx)
-    approval = request(admin2, actx).json()
+    approval = user_outbound(actx, actx["viewer"])
     assert sqlstate(org, "UPDATE approvals SET action_hash=repeat('0',64) WHERE id=:id", {"id": approval["id"]}) == "42501"
     assert sqlstate(org, "INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:i,:o,:a,:k,'email')",
                     {"i": uuid4(), "o": org, "a": approval["id"], "k": uuid4()}) == "23514"

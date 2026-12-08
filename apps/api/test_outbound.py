@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_approvals import actx as approval_context
 from test_approvals import context as auth_context
-from test_approvals import make_second_admin, request
+from test_approvals import make_second_admin, user_outbound
 
 context = auth_context
 actx = approval_context
@@ -22,7 +22,7 @@ actx = approval_context
 def octx(actx):
     ctx = actx
     admin = make_second_admin(ctx)
-    approval = request(admin, ctx).json()
+    approval = user_outbound(ctx, ctx["viewer"])
     assert ctx["owner_client"].post(f"/org/approvals/{approval['id']}/decide", json={"decision": "approved"}).status_code == 200
     with ctx["admin"].connect() as c:
         action = c.execute(text("SELECT * FROM outbound_actions WHERE approval_id=:id"), {"id": approval["id"]}).mappings().one()
