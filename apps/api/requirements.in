@@ -12,3 +12,4 @@ pydantic-ai-slim[anthropic,openai]==2.79.0
 pynacl==1.6.2
 openpyxl==3.1.5
 defusedxml==0.7.1
+cryptography==51.0.1

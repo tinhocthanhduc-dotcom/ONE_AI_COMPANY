@@ -19,6 +19,9 @@ const RUN_ERRORS = {
   encrypted_file: "File có mật khẩu, hãy bỏ mật khẩu rồi tải lại.", old_excel_format: "File Excel đời cũ (.xls), hãy lưu lại dạng .xlsx.",
   csv_encoding: "File CSV không phải UTF-8, hãy lưu dạng \"CSV UTF-8\".", bad_xlsx: "Không đọc được file Excel.", bad_csv: "Không đọc được file CSV.",
   sheet_not_found: "Không thấy sheet đã khai báo trong file.", too_many_rows: "File quá 50.000 dòng.", format_mismatch: "File không đúng định dạng.",
+  sheet_access_lost: "ONE mất quyền xem bảng tính (đã bỏ chia sẻ?).", provider_unavailable: "Google tạm thời không phản hồi, sẽ thử lại lần sau.",
+  provider_auth_failed: "Tài khoản dịch vụ Google của máy chủ không đăng nhập được, báo quản trị.", response_too_large: "Bảng tính quá lớn.",
+  service_account_invalid: "Khóa tài khoản dịch vụ trên máy chủ không hợp lệ, báo quản trị.", egress_refused: "Máy chủ chặn kết nối ra ngoài.",
   secret_error: "Không mở được thông tin kết nối.", connector_error: "Lỗi khi đọc nguồn.", kind_disabled: "Loại nguồn này chưa bật trên máy chủ.",
 };
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
@@ -42,6 +45,8 @@ export default async function Sources({ searchParams }) {
   }
   const owner = role === "owner";
   const list = await load("/org/data-sources");
+  const connectors = await load("/org/data-sources/connectors");
+  const saEmail = typeof connectors.body?.google_sheets?.service_account_email === "string" ? connectors.body.google_sheets.service_account_email : null;
   const rows = sources(list);
   return (
     <main>
@@ -53,8 +58,9 @@ export default async function Sources({ searchParams }) {
         <section key={text(s.id)}>
           <h2>{text(s.name)}</h2>
           <p>{KIND[s.kind] || text(s.kind)} · {SOURCE_ENTITIES[s.entity]?.label || text(s.entity)} · Trạng thái: {STATUS[s.status] || text(s.status)}</p>
-          {s.kind === "google_sheets" && s.status === "pending_verification" ? (
-            <p>Mã xác minh: tạo sheet tên <code>ONE_VERIFY</code> trong bảng tính và dán vào ô A1: <code>{text(s.verify_code)}</code></p>
+          {s.kind === "google_sheets" ? (
+            <p>Bảng tính: <code>{text(s.source_ref)}</code>, sheet dữ liệu <code>{text(s.config?.sheet)}</code>, dòng tên cột {text(s.config?.header_row || 1)}.
+              {" "}Mã xác minh (đặt ở ô A1 của sheet <code>ONE_VERIFY</code>, giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code></p>
           ) : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
@@ -79,6 +85,38 @@ export default async function Sources({ searchParams }) {
           ) : null}
         </section>
       ))}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Google Sheets</h2>
+          {saEmail ? (
+            <>
+              <ol>
+                <li>Trong bảng tính, bấm Chia sẻ và thêm email <code>{saEmail}</code> với quyền <b>Người xem</b>.</li>
+                <li>Khai báo nguồn bên dưới (dán đường link bảng tính, tên sheet chứa dữ liệu, tên cột).</li>
+                <li>Tạo thêm một sheet tên <code>ONE_VERIFY</code> và dán mã xác minh hiện ở mục của nguồn vừa tạo vào ô A1, rồi bấm Đồng bộ ngay.</li>
+              </ol>
+              <p>Mã xác minh chứng minh bảng tính là của doanh nghiệp anh/chị. Xóa hoặc đổi mã thì ONE dừng đọc bảng tính đó.</p>
+              {Object.entries(SOURCE_ENTITIES).map(([entity, def]) => (
+                <details key={entity}>
+                  <summary>{def.label}</summary>
+                  <form method="post" action="/actions/source-create">
+                    <input type="hidden" name="kind" value="google_sheets" />
+                    <input type="hidden" name="entity" value={entity} />
+                    <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue={`${def.label} (Google Sheets)`} /></label></p>
+                    <p><label>Link hoặc ID bảng tính: <input name="spreadsheet" size={60} maxLength={300} required /></label></p>
+                    <p><label>Tên sheet chứa dữ liệu: <input name="sheet" maxLength={100} required /></label></p>
+                    <p><label>Dòng chứa tên cột: <input name="header_row" type="number" min={1} max={20} defaultValue={1} required /></label></p>
+                    {def.fields.map(([key, label, required]) => (
+                      <p key={key}><label>{label}{required ? " (bắt buộc)" : ""}: cột <input name={`col_${key}`} maxLength={100} required={required} defaultValue={required ? label : ""} /></label></p>
+                    ))}
+                    <button type="submit">Tạo nguồn</button>
+                  </form>
+                </details>
+              ))}
+            </>
+          ) : <p>Kết nối Google Sheets chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
+        </section>
+      ) : null}
       {owner ? (
         <section>
           <h2>Thêm nguồn Excel/CSV</h2>

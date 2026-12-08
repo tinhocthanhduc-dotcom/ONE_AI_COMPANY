@@ -308,3 +308,11 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `GET /org/data-sources[/{id}]` thêm `file` (định dạng, cỡ, thời điểm; không có nội dung) và `last_run` (trạng thái, mã lỗi, số dòng).
 - Web `/sources` (admin+ xem; owner tạo nguồn Excel/CSV theo từng loại dữ liệu với tên cột, tải file, xóa với xác nhận gõ `XOA`; admin+ "Đồng bộ ngay"). Danh sách POST/DELETE/upload của web chỉ thêm đúng các đường nguồn dữ liệu. Danh sách trường của web phải khớp `data_sources.FIELDS` (có test).
 
+## 35. Kết nối Google Sheets (ONE-035 PR2, ADR-0003 D3, D5) — ngoại lệ E2
+
+- Không đổi DB. Bộ kết nối `sheets.py` trong service sync; khóa tài khoản dịch vụ chỉ ở `ONE_GOOGLE_SA_KEY_B64` (base64 của file khóa JSON) của service `sync`; API chỉ có `ONE_GOOGLE_SA_EMAIL` để hiện cho owner (`GET /org/data-sources/connectors`, admin+, email phải đúng dạng `…@….iam.gserviceaccount.com`, sai dạng → null).
+- Đăng nhập Google: JWT RS256 tự ký (`cryptography`), scope `spreadsheets.readonly`, gửi tới `https://oauth2.googleapis.com/token` cố định (bỏ qua `token_uri` trong file khóa); token giữ trong bộ nhớ tới trước khi hết hạn 60 giây. Mọi request qua `egress.guarded_client` chỉ tới `oauth2.googleapis.com`, `sheets.googleapis.com`.
+- Mỗi lần đồng bộ: đọc `ONE_VERIFY!A1` **trước**; bảng tính không chia sẻ, không tồn tại, thiếu sheet, ô trống hoặc mã khác → cùng một lỗi `verify_failed` và **không** gọi tới vùng dữ liệu. Google quá tải/429/5xx → `provider_unavailable` (không dừng nguồn). Mã khớp mới đọc `'<sheet>'!A<dòng tên cột>:CV<…>` (100 cột, tối đa 50.000 dòng; tên sheet được đặt trong nháy đơn, nháy trong tên được nhân đôi), giá trị không định dạng, ngày dạng chuỗi; phản hồi > 30 MB → `response_too_large`; sheet dữ liệu sai → `sheet_not_found`; mất quyền giữa chừng → `sheet_access_lost`.
+- Giữ chỗ bảng tính, dừng nguồn khi mất mã: như mục 33 (verified_at, index duy nhất, active → failed).
+- Web `/sources`: owner tạo nguồn Google Sheets (dán link hoặc ID, sheet dữ liệu bắt buộc ≠ `ONE_VERIFY`, dòng tên cột 1–20, tên cột), xem email tài khoản dịch vụ, mã xác minh và hướng dẫn 3 bước; chưa cấu hình tài khoản dịch vụ → báo chưa bật.
+

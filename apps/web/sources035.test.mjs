@@ -62,3 +62,19 @@ test("NC-035-13 sources page: owner-only forms, multipart upload, typed delete c
   const del = readFileSync(new URL("./app/actions/source-delete/route.js", import.meta.url), "utf8");
   assert.match(del, /field\(form, "confirm", 10\) !== "XOA"/);
 });
+
+test("NC-035-21 Google Sheets form: link or id, required sheet and header row, never ONE_VERIFY", async () => {
+  const { googleSource, spreadsheetId } = await import("./app/lib/forms.mjs");
+  const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-xy";
+  assert.equal(spreadsheetId(`https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`), id);
+  assert.equal(spreadsheetId(` ${id} `), id);
+  for (const bad of [`https://evil.invalid/spreadsheets/d/${id}/edit`, `http://docs.google.com/spreadsheets/d/${id}`, "short", `${id}/x`]) assert.equal(spreadsheetId(bad), null, bad);
+  const base = { kind: "google_sheets", entity: "products", name: "SP", spreadsheet: id, sheet: "Hàng", header_row: "2", col_external_id: "Mã", col_name: "Tên" };
+  assert.deepEqual(googleSource(form(base)), { kind: "google_sheets", entity: "products", name: "SP", source_ref: id,
+    config: { sheet: "Hàng", header_row: 2 }, mapping: { external_id: "Mã", name: "Tên" } });
+  for (const bad of [{ sheet: "" }, { sheet: "ONE_VERIFY" }, { header_row: "0" }, { header_row: "21" }, { header_row: "1.5" }, { spreadsheet: "x" }, { col_name: "" }])
+    assert.equal(googleSource(form({ ...base, ...bad })), null, JSON.stringify(bad));
+  const page = readFileSync(new URL("./app/sources/page.js", import.meta.url), "utf8");
+  assert.match(page, /\{saEmail \? \(/);
+  assert.match(page, /name="kind" value="google_sheets"/);
+});

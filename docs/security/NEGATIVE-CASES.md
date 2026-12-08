@@ -354,3 +354,16 @@
 | NC-035-12 | Tải lên qua web: file quá lớn, không phải file, tên file `../` | Không gọi API khi quá lớn; gửi byte thô, không gửi tên file |
 | NC-035-13 | Trang `/sources` | Form tải/xóa chỉ cho owner; xóa cần gõ `XOA`; không HTML thô |
 
+## ONE-035 PR2 — Google Sheets
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-035-14 | Khóa tài khoản dịch vụ sai loại/hỏng/email lạ; `token_uri` trong file trỏ nơi khác; token lỗi | `service_account_invalid` không lộ khóa; token chỉ xin ở URL Google cố định, JWT đúng scope chỉ đọc, chữ ký kiểm được; `provider_auth_failed` |
+| NC-035-15 | Mã của nguồn/tổ chức khác, ô trống, chưa chia sẻ (403), không tồn tại (404), thiếu sheet `ONE_VERIFY` (400) | Cùng `verify_failed`; vùng dữ liệu không bao giờ được gọi |
+| NC-035-16 | Sheet tên có dấu nháy, dòng tên cột 3, dòng trống, cột thừa; 400/403/429/503 ở vùng dữ liệu; quá số dòng; phản hồi quá lớn | Đọc đúng, range được đặt nháy; `sheet_not_found`/`sheet_access_lost`/`provider_unavailable`; `too_many_rows`; `response_too_large` |
+| NC-035-17 | Đồng bộ thật qua sync; owner đổi/xóa mã; máy chủ chưa có tài khoản dịch vụ | Nguồn active + verified, ghi dòng; sau đó `verify_failed`, nguồn failed, không ghi/xóa dòng; `kind_disabled` |
+| NC-035-18 | Host lạ, http, cổng lạ, metadata.google.internal, DNS trả 169.254.169.254 | Từ chối; bộ kết nối báo `egress_refused` |
+| NC-035-19 | API trả email tài khoản dịch vụ; email sai dạng; viewer gọi | Chỉ email; null; 403 |
+| NC-035-20 | Biến khóa tài khoản dịch vụ trong compose/mã API | Chỉ service sync có; API không đọc |
+| NC-035-21 | Form web Google Sheets: link miền lạ/http, thiếu sheet, `ONE_VERIFY`, dòng tên cột ngoài 1–20 | Từ chối trước khi gọi API |
+

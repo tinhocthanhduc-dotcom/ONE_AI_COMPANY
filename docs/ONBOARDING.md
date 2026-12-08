@@ -52,7 +52,7 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
 ## Sau khi mở
 
 - Thêm nhân viên, thêm agent, đổi chính sách: làm trên web với quyền owner/admin.
-- Kết nối dữ liệu của doanh nghiệp: máy chủ cần bật bộ đồng bộ một lần (mục dưới). Sau đó owner vào trang **Nguồn dữ liệu** trên web: tạo nguồn Excel/CSV (khai tên cột), tải file lên, xem kết quả đồng bộ. Google Sheets: ONE-035 PR2.
+- Kết nối dữ liệu của doanh nghiệp: máy chủ cần bật bộ đồng bộ một lần (mục dưới). Sau đó owner vào trang **Nguồn dữ liệu** trên web: tạo nguồn Excel/CSV (khai tên cột) rồi tải file lên, hoặc nguồn Google Sheets (cần bật tài khoản dịch vụ, mục cuối), xem kết quả đồng bộ.
 - Lệnh không sửa hay ghép vào tổ chức/tài khoản có sẵn. Muốn một người làm chủ nhiều tổ chức: chưa hỗ trợ trong lệnh này, làm ticket riêng.
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
@@ -76,4 +76,21 @@ Service `sync` đọc dữ liệu từ nguồn của khách và ghi vào bảng 
    ```
    docker compose up -d --wait && docker compose logs --tail 20 sync
    ```
+
+## Bật kết nối Google Sheets (một lần cho mỗi máy chủ, ONE-035)
+
+ONE đọc bảng tính của khách bằng một tài khoản dịch vụ Google chỉ có quyền xem. Khách chia sẻ bảng tính cho email của tài khoản này và đặt mã xác minh trong sheet `ONE_VERIFY`. Không tốn phí Google cho mức dùng thông thường.
+
+1. Vào Google Cloud Console bằng tài khoản Google của công ty: tạo project (ví dụ `one-sheets`), vào **APIs & Services → Library**, bật **Google Sheets API**.
+2. Vào **IAM & Admin → Service accounts → Create service account** (ví dụ `one-reader`), **không** cấp vai trò nào. Mở tài khoản vừa tạo → **Keys → Add key → Create new key → JSON**, tải file về. File này là bí mật: không gửi qua chat, email, không đưa vào Git.
+3. Chép file lên máy chủ vào thư mục dự án với tên `sa.json` (ví dụ bằng `scp`), rồi chạy (ghi khóa vào `.env`, xóa file):
+   ```
+   printf 'ONE_GOOGLE_SA_KEY_B64=%s\nONE_GOOGLE_SA_EMAIL=%s\n' "$(base64 -w0 sa.json)" "$(python3 -c 'import json;print(json.load(open("sa.json"))["client_email"])')" >> .env && shred -u sa.json
+   ```
+   Mở `.env`, xóa hai dòng `ONE_GOOGLE_SA_KEY_B64=` và `ONE_GOOGLE_SA_EMAIL=` để trống cũ (nếu có).
+4. Khởi động lại và kiểm tra service sync nhận khóa:
+   ```
+   docker compose up -d --wait && docker compose logs --tail 20 sync | grep "google sheets"
+   ```
+   Dòng log phải là `google sheets: enabled for ...@....iam.gserviceaccount.com`.
 

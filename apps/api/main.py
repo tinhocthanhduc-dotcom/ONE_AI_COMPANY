@@ -769,6 +769,16 @@ def list_data_sources(request: Request):
         return [data_sources.view(r) for r in rows]
 
 
+@app.get("/org/data-sources/connectors")
+@access("admin")
+def data_source_connectors(request: Request):
+    """What the web needs to guide an owner; the API never holds the service account key."""
+    email = os.environ.get("ONE_GOOGLE_SA_EMAIL") or None
+    if email is not None and not re.fullmatch(r"[a-z0-9-]{1,63}@[a-z0-9-]{1,63}\.iam\.gserviceaccount\.com", email):
+        email = None
+    return {"google_sheets": {"service_account_email": email}, "upload": {"max_bytes": file_reader.MAX_FILE_BYTES}}
+
+
 @app.get("/org/data-sources/{source_id}")
 @access("admin")
 def get_data_source(source_id: UUID, request: Request):

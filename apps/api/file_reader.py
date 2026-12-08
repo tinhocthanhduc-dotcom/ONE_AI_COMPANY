@@ -72,7 +72,7 @@ def check_zip(content):
             raise FileRejected("bad_xlsx")
 
 
-def _headers(raw):
+def headers_of(raw):
     headers = []
     for value in raw[:MAX_COLUMNS]:
         header = "" if value is None else " ".join(str(value).split())
@@ -80,7 +80,7 @@ def _headers(raw):
     return headers
 
 
-def _rows(headers, values_iter, max_rows):
+def rows_of(headers, values_iter, max_rows):
     rows = []
     for values in values_iter:
         if values is None or all(v is None or (isinstance(v, str) and not v.strip()) for v in values):
@@ -110,7 +110,7 @@ def read_xlsx(content, sheet=None, max_rows=50_000):
         header_row = next(lines, None)
         if header_row is None:
             return []
-        return _rows(_headers(list(header_row)), (list(r) for r in lines), max_rows)
+        return rows_of(headers_of(list(header_row)), (list(r) for r in lines), max_rows)
     except FileRejected:
         raise
     except Exception:  # noqa: BLE001
@@ -133,7 +133,7 @@ def read_csv(content, max_rows=50_000):
         header_row = next(lines, None)
         if header_row is None:
             return []
-        return _rows(_headers(header_row), ([v if v != "" else None for v in r] for r in lines), max_rows)
+        return rows_of(headers_of(header_row), ([v if v != "" else None for v in r] for r in lines), max_rows)
     except csv.Error:
         raise FileRejected("bad_csv") from None
 
