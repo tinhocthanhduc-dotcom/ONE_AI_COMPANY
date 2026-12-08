@@ -13,6 +13,7 @@ nothing: drafts are stored in a report that only admin+ can read, for the owner 
 send. It requests no approval and creates no outbound action.
 """
 import asyncio
+import heapq
 import json
 import re
 import statistics
@@ -43,7 +44,10 @@ ROLE_KEY = "sales"
 STEP = "sales-drafts"
 MAX_REPORT_BYTES = 60000
 MAX_CUSTOMERS = 15
-MAX_SCANNED_CUSTOMERS = 20000
+# Customers are read in keyset pages so memory stays bounded; every page is ranked, so an organization
+# with many customers is scanned in full (up to the hard cap) instead of only its first page by id.
+SCAN_PAGE = 20000
+MAX_SCANNED_CUSTOMERS = 200000
 MAX_QUOTE_LINES = 5
 LABEL_CHARS = 100
 OFFER_CHARS = 200
@@ -54,7 +58,11 @@ LIMITS = {"lead_days": (0, 60), "lookback_days": (30, 1095), "max_customers": (1
 # Placeholders the model may use; code fills them. Per-candidate ones are offered only when present.
 PLACEHOLDERS = ("customer_name", "products", "last_order_date", "quote_lines", "quote_total", "business_name", "offer")
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-LINK = re.compile(r"(?i)(?:[a-z][a-z0-9+.-]*://|www\.|\b[a-z0-9-]+\.(?:com|vn|net|org|info|biz|io|me|ly|link|app|site|xyz|top)\b)")
+# A scheme, "www." or a known suffix in any case; or any name followed by a lower-case suffix of two or more
+# letters (abc.shop, abc.store, abc.online). Upper-case abbreviations such as "TP.HCM" stay allowed, and an
+# e-mail domain is left to the restricted-value redaction (model_input) as before.
+LINK = re.compile(r"(?i:[a-z][a-z0-9+.-]*://|www\.|\b[a-z0-9-]+\.(?:com|vn|net|org|info|biz|io|me|ly|link|app|site|xyz|top)\b)"
+                  r"|(?<![@\w.-])\b[A-Za-z0-9-]+\.[a-z]{2,63}\b")
 INSTRUCTIONS = (
     "You are the ONE sales and customer care agent. For each candidate customer the system selected, write "
     "one short, polite draft message (and an optional subject) that the business owner will review and send "
@@ -187,12 +195,13 @@ def _orders_sql():
         FROM biz_orders o
         WHERE o.customer_id IS NOT NULL AND NOT {cancelled} AND {live.format(t="o")}
           AND o.ordered_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
-          AND o.ordered_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz))
+          AND o.ordered_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz)
+          AND (CAST(:after AS uuid) IS NULL OR o.customer_id > CAST(:after AS uuid)))
       SELECT o.customer_id, array_agg(DISTINCT o.d ORDER BY o.d) AS days, count(*) AS orders,
         sum(o.total_minor) AS spend_minor, (array_agg(o.id ORDER BY o.ordered_at DESC, o.id))[1] AS last_order_id
       FROM o JOIN biz_customers c ON c.organization_id = o.organization_id AND c.id = o.customer_id
         AND {live.format(t="c")}
-      GROUP BY o.customer_id ORDER BY o.customer_id LIMIT :scan"""
+      GROUP BY o.customer_id ORDER BY o.customer_id LIMIT :page"""
 
 
 def _money(value):
@@ -208,16 +217,28 @@ def build_candidates(engine, context: ClaimedRun, params):
         as_of = params["as_of"] or datetime.now(ZoneInfo(tz)).date()
         has_orders_source = bool(conn.scalar(text("""SELECT EXISTS (SELECT 1 FROM data_sources
           WHERE entity = 'orders' AND deleted_at IS NULL)""")))
-        rows = conn.execute(text(_orders_sql()), {
-            "tz": tz, "start": as_of - timedelta(days=params["lookback_days"] - 1), "stop": as_of + timedelta(days=1),
-            "cancelled": list(biz_metrics.CANCELLED), "scan": MAX_SCANNED_CUSTOMERS + 1}).mappings().all()
-        due = []
-        for row in rows[:MAX_SCANNED_CUSTOMERS]:
-            found = classify(list(row["days"]), as_of, params["lead_days"], params["default_cycle_days"])
-            if found:
-                due.append((KINDS.index(found[0]), -int(row["spend_minor"]), str(row["customer_id"]), row, found))
-        due.sort(key=lambda item: item[:3])
-        picked = due[:params["max_customers"]]
+        query = text(_orders_sql())
+        base = {"tz": tz, "start": as_of - timedelta(days=params["lookback_days"] - 1), "stop": as_of + timedelta(days=1),
+                "cancelled": list(biz_metrics.CANCELLED)}
+        # Keep only the best max_customers per page; the same snapshot serves every page.
+        best, due_total, scanned, after, scan_truncated = [], 0, 0, None, False
+        while True:
+            size = min(SCAN_PAGE, MAX_SCANNED_CUSTOMERS - scanned)
+            rows = conn.execute(query, base | {"after": after, "page": size + 1}).mappings().all()
+            for row in rows[:size]:
+                found = classify(list(row["days"]), as_of, params["lead_days"], params["default_cycle_days"])
+                if found:
+                    due_total += 1
+                    best.append((KINDS.index(found[0]), -int(row["spend_minor"]), str(row["customer_id"]), row, found))
+            best = heapq.nsmallest(params["max_customers"], best, key=lambda item: item[:3])
+            scanned += min(len(rows), size)
+            if len(rows) <= size:
+                break
+            if scanned >= MAX_SCANNED_CUSTOMERS:
+                scan_truncated = True
+                break
+            after = rows[size - 1]["customer_id"]
+        picked = best
         ids = [item[3]["customer_id"] for item in picked]
         names, lines, owed = {}, {}, {}
         if ids:
@@ -257,8 +278,8 @@ def build_candidates(engine, context: ClaimedRun, params):
             "overdue_receivable_minor": int(owed.get(row["customer_id"]) or 0),
             "quote": {"lines": quote, "total_minor": sum(q["line_total_minor"] for q in quote)} if quote else None,
         })
-    meta = {"as_of": as_of, "timezone": tz, "candidates_total": len(due), "truncated": len(due) > len(picked),
-            "scan_truncated": len(rows) > MAX_SCANNED_CUSTOMERS, "has_orders_source": has_orders_source}
+    meta = {"as_of": as_of, "timezone": tz, "candidates_total": due_total, "truncated": due_total > len(picked),
+            "scan_truncated": scan_truncated, "has_orders_source": has_orders_source}
     return candidates, meta
 
 
