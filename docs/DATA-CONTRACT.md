@@ -260,3 +260,9 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - API `POST /org/budgets` và `PATCH /org/budgets/{id}`: `limit_minor` 0 – 1.000.000.000 (`main.MAX_BUDGET_MINOR`, bằng `MAX_BUDGET` của form web); lớn hơn → 422, không ghi gì.
 - README: chuỗi kết nối quản trị (`BOOTSTRAP_DATABASE_URL`) nạp bằng `read -rs` vào biến shell và truyền `-e BOOTSTRAP_DATABASE_URL` không kèm giá trị, nên mật khẩu không nằm trong lịch sử lệnh hay tham số `docker`.
 
+
+## 30. Mở khách hàng mới chuẩn (ONE-031) — ngoại lệ E2
+
+- `apps/api/onboard.py` (`python -m onboard --org-name ... --owner-email ... [--slug] [--owner-name] [--monthly-vnd]`) thay `bootstrap.py` (chỉ local). Quy trình vận hành: `docs/ONBOARDING.md`.
+- Một transaction: role bootstrap (phải bypass RLS và được `SET ROLE one_app`) tạo `organizations`, `users`, `user_credentials` (argon2id), `memberships` owner; rồi `SET LOCAL ROLE one_app` + `app.organization_id` để ghi `policy_versions` v1 (mặc định như web, `created_via: onboard`), 4 `agents` (research, ceo, finance, auditor; model `fake`), `budget_accounts` tháng hiện tại giờ VN cho org và từng agent (`limit_minor` 0 – 1.000.000.000, mặc định 0 = fail-closed), audit `org.onboard` actor `system` (metadata: roles, tháng, hạn mức; không email/tên/mật khẩu).
+- Từ chối trước khi ghi: email đã có (không phân biệt hoa thường), slug đã có, đầu vào sai dạng; khóa advisory `one.onboard` tránh hai lệnh trùng chạy song song. Mật khẩu chỉ nhập ẩn hai lần (không có tham số lệnh); đầu vào sai bị từ chối trước khi hỏi mật khẩu.
