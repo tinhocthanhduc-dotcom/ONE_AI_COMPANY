@@ -7,6 +7,8 @@ with macros or encryption are refused. Errors are short codes; cell values never
 """
 import csv
 import io
+import multiprocessing
+import resource
 import zipfile
 
 import openpyxl
@@ -18,6 +20,12 @@ MAX_UNZIPPED_BYTES = 60_000_000
 MAX_ENTRY_RATIO = 150  # uncompressed / compressed for any entry over 1 MB
 MAX_COLUMNS = 100
 MAX_HEADER_CHARS = 200
+# Blank lines are scanned too, so they count toward a budget: a sheet that declares millions of
+# empty rows (or puts one cell at row 50,000,000) stops here instead of being walked to the end.
+MAX_BLANK_ROWS = 10_000
+# The parser runs in a child process with these limits; the sync loop survives a hostile file.
+PARSE_TIMEOUT_SECONDS = 120
+PARSE_MEMORY_BYTES = 2_000_000_000
 XLSX_MAGIC = b"PK\x03\x04"
 
 
@@ -81,13 +89,18 @@ def headers_of(raw):
 
 
 def rows_of(headers, values_iter, max_rows):
-    rows = []
+    """Rows as {header: value}; every scanned line, blank or not, counts toward the limits."""
+    rows, blank = [], 0
     for values in values_iter:
-        if values is None or all(v is None or (isinstance(v, str) and not v.strip()) for v in values):
-            continue  # blank line
+        cells = list(values[:MAX_COLUMNS]) if values is not None else []
+        if all(v is None or (isinstance(v, str) and not v.strip()) for v in cells):
+            blank += 1
+            if blank > MAX_BLANK_ROWS:
+                raise FileRejected("too_many_blank_rows")
+            continue
         if len(rows) >= max_rows:
             raise FileRejected("too_many_rows")
-        rows.append({h: v for h, v in zip(headers, values[:MAX_COLUMNS], strict=False) if h})
+        rows.append({h: v for h, v in zip(headers, cells, strict=False) if h})
     return rows
 
 
@@ -106,7 +119,10 @@ def read_xlsx(content, sheet=None, max_rows=50_000):
             ws = book[sheet] if sheet in book.sheetnames else None
         if ws is None:
             raise FileRejected("sheet_not_found")
-        lines = ws.iter_rows(values_only=True)
+        # Bound both axes while parsing: openpyxl pads each row to the widest declared column and
+        # fills gaps between row numbers, so neither the <dimension> nor row indexes are trusted.
+        last_row = 1 + max_rows + MAX_BLANK_ROWS + 1
+        lines = ws.iter_rows(max_row=last_row, max_col=MAX_COLUMNS, values_only=True)
         header_row = next(lines, None)
         if header_row is None:
             return []
@@ -138,9 +154,49 @@ def read_csv(content, max_rows=50_000):
         raise FileRejected("bad_csv") from None
 
 
-def read_file(content, file_format, sheet=None, max_rows=50_000):
+def _read(content, file_format, sheet, max_rows):
     if detect_format(content) != file_format:
         raise FileRejected("format_mismatch")
     if file_format == "xlsx":
         return read_xlsx(content, sheet, max_rows)
     return read_csv(content, max_rows)
+
+
+def _child(conn, content, file_format, sheet, max_rows, memory):
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+        conn.send(("ok", _read(content, file_format, sheet, max_rows)))
+    except FileRejected as exc:
+        conn.send(("rejected", exc.code))
+    except MemoryError:
+        conn.send(("rejected", "file_too_complex"))
+    except Exception:  # noqa: BLE001 - only a code crosses back
+        conn.send(("rejected", "bad_file"))
+    finally:
+        conn.close()
+
+
+def read_file(content, file_format, sheet=None, max_rows=50_000, timeout=None, memory=None):
+    """Parse in a separate process with a time and memory limit; returns rows or FileRejected."""
+    timeout = PARSE_TIMEOUT_SECONDS if timeout is None else timeout
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=False)
+    proc = ctx.Process(target=_child, args=(child, bytes(content), file_format, sheet, max_rows,
+                                            memory or PARSE_MEMORY_BYTES), daemon=True)
+    proc.start()
+    child.close()
+    try:
+        if not parent.poll(timeout):
+            raise FileRejected("file_timeout")
+        try:
+            status, value = parent.recv()
+        except EOFError:
+            raise FileRejected("file_too_complex") from None  # the child died (killed, out of memory)
+    finally:
+        if proc.is_alive():
+            proc.kill()
+        proc.join(5)
+        parent.close()
+    if status != "ok":
+        raise FileRejected(value)
+    return value
