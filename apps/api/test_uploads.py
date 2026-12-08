@@ -208,7 +208,7 @@ def test_nc_035_09_csv_and_named_sheet(yctx):  # noqa: F811
     book.active.append(["bìa"])
     ws = book.create_sheet("Hàng")
     ws.append(["Mã", "Tên", "Giá"])
-    ws.append(["SP7", "Ngày", datetime(2026, 12, 8, 9, 30)])  # noqa: DTZ001 - Excel cells carry no time zone
+    ws.append(["SP7", "Ngày", datetime.fromisoformat("2026-12-08T09:30")])  # Excel cells carry no time zone
     ws.append(["SP8", "Đúng", 7000.0])
     out = io.BytesIO()
     book.save(out)
