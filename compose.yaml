@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       ONE_OWNER_PASSWORD: ${ONE_OWNER_PASSWORD}
       ONE_APP_PASSWORD: ${ONE_APP_PASSWORD}
+      ONE_SYNC_PASSWORD: ${ONE_SYNC_PASSWORD:-}
     volumes:
       - one_pgdata:/var/lib/postgresql/data
       - ./infra/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
@@ -31,6 +32,7 @@ services:
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-}
       # ONE-034: public key only; the API seals connection secrets and can never open them.
       ONE_SECRETS_PUBLIC_KEY: ${ONE_SECRETS_PUBLIC_KEY:-}
+      ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]
@@ -42,6 +44,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  # ONE-034: reads customer data sources into biz_* tables. Own DB role (one_sync, RLS enforced),
+  # holds the private key that opens connection secrets, and no model or GitHub key.
+  sync:
+    build: ./apps/api
+    command: ["python", "sync.py"]
+    restart: unless-stopped
+    environment:
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-}
+      ONE_SECRETS_PRIVATE_KEY: ${ONE_SECRETS_PRIVATE_KEY:-}
+      ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
   worker:
     build: ./apps/api
     command: ["python", "-m", "worker"]
