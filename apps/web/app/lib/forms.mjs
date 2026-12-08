@@ -124,11 +124,7 @@ export const SOURCE_ENTITIES = {
 };
 const HEADER_TEXT = /^[^\u0000-\u001f\u007f\u0085\u00a0\u2028\u2029]{1,100}$/;
 
-// An Excel/CSV source: entity, name, optional sheet, and the column header for each mapped field.
-export function uploadSource(form) {
-  const entity = oneOf(form, "entity", Object.keys(SOURCE_ENTITIES));
-  const name = field(form, "name", 100);
-  if (!entity || !name || !HEADER_TEXT.test(name)) return null;
+function mappingOf(form, entity) {
   const mapping = {};
   for (const [key, , required] of SOURCE_ENTITIES[entity].fields) {
     const raw = form.get(`col_${key}`);
@@ -138,6 +134,40 @@ export function uploadSource(form) {
     if (!HEADER_TEXT.test(column)) return null;
     mapping[key] = column;
   }
+  return mapping;
+}
+
+// Spreadsheet id from a pasted Google Sheets link or a bare id (same rule as the API).
+export function spreadsheetId(value) {
+  if (typeof value !== "string") return null;
+  const raw = value.trim();
+  const fromUrl = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$/.exec(raw);
+  const id = fromUrl ? fromUrl[1] : raw;
+  return /^[A-Za-z0-9_-]{20,100}$/.test(id) ? id : null;
+}
+
+// A Google Sheets source: spreadsheet, data sheet (required), header row, column mapping.
+export function googleSource(form) {
+  const entity = oneOf(form, "entity", Object.keys(SOURCE_ENTITIES));
+  const name = field(form, "name", 100);
+  const id = spreadsheetId(form.get("spreadsheet"));
+  const sheet = field(form, "sheet", 100);
+  const row = form.get("header_row");
+  const headerRow = typeof row === "string" && /^\d{1,2}$/.test(row.trim()) ? Number(row.trim()) : null;
+  if (!entity || !name || !HEADER_TEXT.test(name) || !id || !sheet || !HEADER_TEXT.test(sheet) || sheet === "ONE_VERIFY") return null;
+  if (headerRow === null || headerRow < 1 || headerRow > 20) return null;
+  const mapping = mappingOf(form, entity);
+  if (!mapping) return null;
+  return { kind: "google_sheets", entity, name, source_ref: id, config: { sheet, header_row: headerRow }, mapping };
+}
+
+// An Excel/CSV source: entity, name, optional sheet, and the column header for each mapped field.
+export function uploadSource(form) {
+  const entity = oneOf(form, "entity", Object.keys(SOURCE_ENTITIES));
+  const name = field(form, "name", 100);
+  if (!entity || !name || !HEADER_TEXT.test(name)) return null;
+  const mapping = mappingOf(form, entity);
+  if (!mapping) return null;
   const sheetRaw = form.get("sheet");
   if (sheetRaw !== null && typeof sheetRaw !== "string") return null;
   const sheet = (sheetRaw || "").trim();

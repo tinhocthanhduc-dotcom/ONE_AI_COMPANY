@@ -34,11 +34,14 @@ certifi==2026.11.20
 cffi==2.0.0
     # via
     #   argon2-cffi-bindings
+    #   cryptography
     #   pynacl
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via uvicorn
+cryptography==51.0.1
+    # via -r apps/api/requirements.in
 defusedxml==0.7.1
     # via -r apps/api/requirements.in
 docstring-parser==0.18.0

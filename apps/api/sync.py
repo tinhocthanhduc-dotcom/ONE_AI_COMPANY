@@ -24,6 +24,7 @@ import audit
 import data_sources
 import file_reader
 import secret_box
+import sheets
 from model_input import CONTROL, INVISIBLE
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -81,7 +82,7 @@ def upload_connector(source, _secret):
     return SourceData(verify_value=None, rows=rows)
 
 
-CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector}  # google_sheets: ONE-035 PR2
+CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -473,6 +474,11 @@ def main():
     if not url:
         log.error("SYNC_DATABASE_URL is not set")
         return 2
+    try:
+        account = sheets.load_service_account()
+        log.info("google sheets: %s", f"enabled for {account['email']}" if account else "disabled (no ONE_GOOGLE_SA_KEY_B64)")
+    except sheets.SheetsError:
+        log.error("google sheets: ONE_GOOGLE_SA_KEY_B64 is not a valid service account key; those sources will fail")
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
     worker_id, poll = uuid4(), int(os.environ.get("SYNC_POLL_SECONDS", "30"))
     last_purge = 0.0

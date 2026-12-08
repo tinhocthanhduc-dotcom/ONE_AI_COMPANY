@@ -32,6 +32,7 @@ services:
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-}
       # ONE-034: public key only; the API seals connection secrets and can never open them.
       ONE_SECRETS_PUBLIC_KEY: ${ONE_SECRETS_PUBLIC_KEY:-}
+      ONE_GOOGLE_SA_EMAIL: ${ONE_GOOGLE_SA_EMAIL:-}
       ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
@@ -53,6 +54,7 @@ services:
     environment:
       SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-}
       ONE_SECRETS_PRIVATE_KEY: ${ONE_SECRETS_PRIVATE_KEY:-}
+      ONE_GOOGLE_SA_KEY_B64: ${ONE_GOOGLE_SA_KEY_B64:-}
       ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
     depends_on:
       migrate:
