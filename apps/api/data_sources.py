@@ -9,6 +9,7 @@ import re
 import secrets as pysecrets
 from typing import Any, Literal
 
+import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 KINDS = ("google_sheets", "xlsx_upload", "fake")
@@ -60,6 +61,11 @@ class SourceCreate(BaseModel):
             raise ValueError("invalid name")
         return value
 
+    @field_validator("secret")
+    @classmethod
+    def check_secret(cls, value):
+        return _check_secret(value)
+
     @model_validator(mode="after")
     def check_kind(self):
         required, optional = FIELDS[self.entity]
@@ -92,9 +98,23 @@ class SourceCreate(BaseModel):
         return self
 
 
+def _check_secret(value):
+    if value is not None:
+        try:
+            secret_box.check_secret(value)
+        except secret_box.SecretRejected as exc:
+            raise ValueError(str(exc)) from None
+    return value
+
+
 class SecretSet(BaseModel):
     model_config = ConfigDict(extra="forbid")
     secret: str = Field(min_length=1, max_length=4096, repr=False)
+
+    @field_validator("secret")
+    @classmethod
+    def check_secret(cls, value):
+        return _check_secret(value)
 
 
 def view(row):

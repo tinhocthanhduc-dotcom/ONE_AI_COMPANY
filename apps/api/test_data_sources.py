@@ -96,29 +96,45 @@ def test_nc_034_03_ciphertext_copied_to_another_source_is_refused(sctx, keys):
         secret_box.open_sealed(keys[1], ct, sctx["a"], second, kid)
 
 
-def test_nc_034_04_owner_registers_source_bound_once_across_tenants(sctx):
+def test_nc_034_04_spreadsheet_bound_only_after_verification(sctx):
     client = sign_in(sctx)
     r = client.post("/org/data-sources", json=PRODUCTS)
     assert r.status_code == 201
     body = r.json()
     assert body["status"] == "pending_verification" and body["verify_code"].startswith("ONE-") and len(body["verify_code"]) >= 28
     assert body["has_secret"] is False
-    assert client.post("/org/data-sources", json=PRODUCTS).status_code == 409  # same sheet twice
-    # Organization B cannot bind the same spreadsheet either, even though RLS hides A's row.
-    with tenant_transaction(engine(), TenantContext(sctx["b"])) as c:
-        assert c.scalar(text("SELECT count(*) FROM data_sources")) == 0
-    member_b = uuid4()
+    assert client.post("/org/data-sources", json=PRODUCTS).status_code == 409  # same sheet twice in one organization
+    # one_app can neither start a source as verified nor activate one that is not verified.
+    with pytest.raises(DBAPIError) as exc, tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+        c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,mapping,verify_code,created_by,
+            status,verified_at) VALUES (:id,:a,'fake','products','x',NULL,'{}',:code,:u,'active',now())"""),
+            {"id": uuid4(), "a": sctx["a"], "code": data_sources.new_verify_code(), "u": sctx["owner"]})
+    assert exc.value.orig.sqlstate == "42501"
+    with pytest.raises(DBAPIError) as exc, tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+        c.execute(text("UPDATE data_sources SET status='active' WHERE id=:id"), {"id": body["id"]})
+    assert exc.value.orig.sqlstate == "23514"
+    # An unverified source reserves nothing: organization B can add the same spreadsheet id and
+    # gets the same answer as for any other id, so nobody can squat on it or probe for it.
+    member_b, b_source = uuid4(), uuid4()
     with sctx["admin"].begin() as c:
         c.execute(text("INSERT INTO memberships(id,organization_id,user_id,role,status) VALUES (:m,:b,:u,'owner','active')"),
                   {"m": member_b, "b": sctx["b"], "u": sctx["viewer"]})
     try:
-        with pytest.raises(DBAPIError) as exc, tenant_transaction(engine(), TenantContext(sctx["b"])) as c:
+        with tenant_transaction(engine(), TenantContext(sctx["b"])) as c:
+            assert c.scalar(text("SELECT count(*) FROM data_sources")) == 0
             c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,mapping,verify_code,created_by)
               VALUES (:id,:b,'google_sheets','products','x',:ref,'{}',:code,:u)"""),
-              {"id": uuid4(), "b": sctx["b"], "ref": SHEET, "code": data_sources.new_verify_code(), "u": sctx["viewer"]})
+              {"id": b_source, "b": sctx["b"], "ref": SHEET, "code": data_sources.new_verify_code(), "u": sctx["viewer"]})
+        # Whoever proves control of the sheet first (sync reads ONE_VERIFY) holds it; the other
+        # verification then fails at the database.
+        with sctx["admin"].begin() as c:
+            c.execute(text("UPDATE data_sources SET verified_at=now(), status='active' WHERE id=:id"), {"id": b_source})
+        with pytest.raises(DBAPIError) as exc, sctx["admin"].begin() as c:
+            c.execute(text("UPDATE data_sources SET verified_at=now(), status='active' WHERE id=:id"), {"id": body["id"]})
         assert exc.value.orig.sqlstate == "23505"
     finally:
         with sctx["admin"].begin() as c:
+            c.execute(text("DELETE FROM data_sources WHERE id=:id"), {"id": b_source})
             c.execute(text("DELETE FROM memberships WHERE id=:m"), {"m": member_b})
     assert client.delete(f"/org/data-sources/{body['id']}").status_code == 200
     assert client.post("/org/data-sources", json=PRODUCTS).status_code == 201  # rebinding after delete
@@ -146,6 +162,21 @@ def test_nc_034_05_bad_source_refused_before_any_write(sctx, bad):
     assert client.post("/org/data-sources", json=PRODUCTS | bad).status_code == 422
     with sctx["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM data_sources WHERE organization_id=:a"), sctx) == 0
+
+
+@pytest.mark.parametrize("secret", ["\U0001F600" * 4096, '"' * 4096, "\\" * 4096, "a\x00b", "a\x85b"])
+def test_secret_too_long_once_encoded_or_with_control_chars_is_422(sctx, keys, secret):
+    client = sign_in(sctx)
+    fake = {**PRODUCTS, "kind": "fake", "source_ref": None, "config": {}}
+    r = client.post("/org/data-sources", json={**fake, "secret": secret})
+    assert r.status_code == 422 and r.json() == {"detail": "Invalid request"}
+    source = client.post("/org/data-sources", json=fake).json()["id"]
+    assert client.post(f"/org/data-sources/{source}/secret", json={"secret": secret}).status_code == 422
+    # The longest accepted secret still fits the stored ciphertext limit.
+    widest = "\U0001F600" * 2000
+    assert client.post(f"/org/data-sources/{source}/secret", json={"secret": widest}).status_code == 200
+    with sctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT length(secret_ciphertext) FROM data_sources WHERE id=:id"), {"id": source}) <= 8192
 
 
 def test_fake_kind_needs_the_switch_and_secret_needs_the_key(sctx, monkeypatch):
