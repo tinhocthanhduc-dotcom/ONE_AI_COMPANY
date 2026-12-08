@@ -10,7 +10,10 @@ Safety rules:
   password is sealed with ONE_CHANNEL_PUBLIC_KEY and only the worker holds the private key;
 - before every write the worker checks that the WordPress user is not an Administrator (D3);
 - text only: title and body are escaped and turned into paragraphs here, so no HTML or script
-  written by a model or a person reaches the site;
+  written by a model or a person reaches the site; square brackets are escaped too, so no
+  WordPress shortcode ([gallery], [embed], plugin forms) runs (review #111 M1);
+- an action names the connection it was approved for; if the owner changed the site since, it is
+  refused instead of posting to (or withdrawing a post on) the new site (review #111 L1);
 - https on port 443 to a public address only (egress.guarded_client), no redirects followed;
 - an approved schedule stays valid until publish_at (L2); a post already pushed can be taken
   back with a `withdraw` approval that sets it to draft (never deleted);
@@ -52,8 +55,13 @@ _BODY_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f  ]")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SITE_PATH = re.compile(r"^(?:/[A-Za-z0-9._~-]+)*$")
 USERNAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f  :]{1,60}$")
-PUBLISH_KEYS = {"op", "title", "body", "slug", "publish_at", "source"}
-WITHDRAW_KEYS = {"op", "post_id", "target_action_id"}
+PUBLISH_KEYS = {"op", "title", "body", "slug", "publish_at", "source", "connection_id"}
+WITHDRAW_KEYS = {"op", "post_id", "target_action_id", "connection_id"}
+# Review #111 L2: a role by another name can still administer the site; these capabilities are refused.
+ADMIN_CAPABILITIES = frozenset({"manage_options", "edit_users", "create_users", "delete_users", "promote_users",
+                                "list_users", "install_plugins", "activate_plugins", "edit_plugins", "delete_plugins",
+                                "update_plugins", "install_themes", "switch_themes", "edit_themes", "update_core",
+                                "import", "export"})
 SOURCE_KEYS = {"report_id", "draft_index", "kind"}
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -121,13 +129,14 @@ def check_payload(payload):
     op = payload.get("op")
     if op == "withdraw":
         if set(payload) != WITHDRAW_KEYS:
-            raise ValueError("withdraw needs op, post_id and target_action_id")
+            raise ValueError("withdraw needs op, post_id, target_action_id and connection_id")
         post_id, target = payload["post_id"], payload["target_action_id"]
         if type(post_id) is not int or not 1 <= post_id <= 2**53 or not isinstance(target, str) or not UUID.fullmatch(target):
             raise ValueError("invalid withdraw target")
-        return {"op": "withdraw", "post_id": post_id, "target_action_id": target}
-    if op != "publish" or not set(payload) <= PUBLISH_KEYS or not {"op", "title", "body", "slug"} <= set(payload):
-        raise ValueError("publish needs op, title, body and slug")
+        return {"op": "withdraw", "post_id": post_id, "target_action_id": target,
+                "connection_id": _connection_id(payload)}
+    if op != "publish" or not set(payload) <= PUBLISH_KEYS or not {"op", "title", "body", "slug", "connection_id"} <= set(payload):
+        raise ValueError("publish needs op, title, body, slug and connection_id")
     title, body, slug = payload["title"], payload["body"], payload["slug"]
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE or _LINE_CONTROLS.search(title):
         raise ValueError("invalid title")
@@ -141,7 +150,15 @@ def check_payload(payload):
     source = payload.get("source")
     if source is not None and (not isinstance(source, dict) or not set(source) <= SOURCE_KEYS):
         raise ValueError("invalid source")
-    return {"op": "publish", "title": title.strip(), "body": body, "slug": slug, "publish_at": publish_at}
+    return {"op": "publish", "title": title.strip(), "body": body, "slug": slug, "publish_at": publish_at,
+            "connection_id": _connection_id(payload)}
+
+
+def _connection_id(payload):
+    value = payload.get("connection_id")
+    if not isinstance(value, str) or not UUID.fullmatch(value):
+        raise ValueError("invalid connection_id")
+    return value
 
 
 def publish_at(payload):
@@ -165,10 +182,15 @@ def approval_ttl_hours(payload, now):
     return max(24.0, (moment - now).total_seconds() / 3600)
 
 
+def escape_text(value):
+    """HTML-escaped text with [ and ] as entities: WordPress runs no shortcode from it."""
+    return html.escape(value).replace("[", "&#91;").replace("]", "&#93;")
+
+
 def render_html(body):
     """Escaped paragraphs; single line breaks become <br />. Nothing from the text is markup."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body.replace("\r\n", "\n")) if p.strip()]
-    return "\n".join("<p>" + "<br />\n".join(html.escape(line) for line in p.split("\n")) + "</p>" for p in paragraphs)
+    return "\n".join("<p>" + "<br />\n".join(escape_text(line) for line in p.split("\n")) + "</p>" for p in paragraphs)
 
 
 def daily_limit(env):
@@ -196,11 +218,13 @@ class WordPressChannel:
         self._client_factory = client_factory or (lambda host: egress.guarded_client({host}, timeout=TIMEOUT_SECONDS))
         self._now = now or (lambda: datetime.now(UTC))
 
-    def _connection(self, execution_key):
+    def _connection(self, execution_key, connection_id):
         with tenant_transaction(self.engine, TenantContext(self.organization_id)) as c:
             row = c.execute(text("SELECT * FROM outbound_channel_secret(:key)"), {"key": execution_key}).mappings().first()
         if row is None:
             raise RejectedDelivery("not_connected")
+        if str(row["connection_id"]) != connection_id:
+            raise RejectedDelivery("connection_changed")
         try:
             password = secret_box.open_sealed(self._private_key, row["secret_ciphertext"], self.organization_id,
                                               row["connection_id"], row["secret_key_id"])
@@ -214,7 +238,7 @@ class WordPressChannel:
             data = check_payload(payload)
         except ValueError:
             raise RejectedDelivery("invalid_payload") from None
-        site, host, user, password = self._connection(execution_key)
+        site, host, user, password = self._connection(execution_key, data["connection_id"])
         api = f"{site}/wp-json/wp/v2"
         with self._client_factory(host) as client:
             client.auth = httpx.BasicAuth(user, password)
@@ -231,14 +255,18 @@ class WordPressChannel:
             raise RejectedDelivery("connect_failed") from None
         _refuse_status(r)
         try:
-            roles = r.json().get("roles")
+            me = r.json()
+            roles, capabilities = me.get("roles"), me.get("capabilities")
         except (ValueError, AttributeError):
             raise RejectedDelivery("rejected") from None
         if not isinstance(roles, list) or not roles or "administrator" in roles:
             raise RejectedDelivery("role_too_broad")
+        # context=edit returns the user's capabilities; a missing map is refused like an admin one.
+        if not isinstance(capabilities, dict) or any(capabilities.get(c) for c in ADMIN_CAPABILITIES):
+            raise RejectedDelivery("role_too_broad")
 
     def _publish(self, client, api, data):
-        body = {"title": html.escape(data["title"], quote=False), "content": render_html(data["body"]),
+        body = {"title": escape_text(data["title"]), "content": render_html(data["body"]),
                 "slug": data["slug"], "status": "publish"}
         moment = publish_at(data)
         now = self._now()

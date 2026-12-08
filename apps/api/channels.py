@@ -15,7 +15,9 @@ class RejectedDelivery(Exception):
                        "auth_failed", "sender_refused", "recipient_refused", "connect_failed", "data_refused",
                        # ONE-046 WordPress
                        "not_connected", "secret_unavailable", "role_too_broad", "redirect_refused",
-                       "rest_unavailable", "not_found", "schedule_passed"})
+                       "rest_unavailable", "not_found", "schedule_passed",
+                       # review #111 L1
+                       "connection_changed"})
 
     def __init__(self, code="rejected"):
         super().__init__(code)

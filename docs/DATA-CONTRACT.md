@@ -429,6 +429,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `GET /org/outbound` thêm `action_type, op, publish_at, provider_message_id`; người nhận WordPress hiện "WordPress", tiêu đề lấy từ `title`.
 - Web: trang **Kênh đăng** (owner nhập/xóa kết nối), form "Chuẩn bị đăng" trên báo cáo Marketing, trang Chờ duyệt hiện đủ bài, trang Gửi đi có nút **Gỡ bài**.
 - Trả nợ review #109 L1: NC-061-01 thử cả vai trò admin, thêm `outbound.wordpress`.
+- ONE-062 (vá review #111): tiêu đề/thân bài escape cả `[` `]` (`&#91;` `&#93;`) nên không shortcode nào chạy; payload `publish`/`withdraw` bắt buộc `connection_id` (kết nối đang sống lúc prepare; withdraw lấy theo bài gốc) — duyệt hoặc gửi khi kết nối đã đổi → 409 `WordPress connection changed` / `connection_changed`, không gọi site; worker từ chối (`role_too_broad`) nếu `users/me?context=edit` không trả `capabilities` hoặc có quyền quản trị (`manage_options`, `edit_users`, `install_plugins`, …) dù tên vai trò là gì; withdraw đã `failed` được duyệt lại (không tính trùng hash).
 
 ## 45. Google Search Console cho Marketing (ONE-047, ADR-0006 D4) — ngoại lệ E2 (nguồn mới, dữ liệu vào prompt), migration 028
 
