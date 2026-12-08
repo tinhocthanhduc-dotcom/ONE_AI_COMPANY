@@ -1,0 +1,50 @@
+import { Nav, Notice } from "../lib/messages.js";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+// ONE-046 (ADR-0006 D3): where approved posts go. The owner enters the organization's own WordPress.
+export default async function Channels({ searchParams }) {
+  const { ok, error } = await searchParams;
+  const me = await load("/me");
+  const list = await load("/org/channels");
+  const rows = list.status === 200 && Array.isArray(list.body) ? list.body : [];
+  const wp = rows.find((r) => r?.channel === "wordpress");
+  const owner = me.body?.role === "owner";
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <h1>Kênh đăng</h1>
+      <Notice ok={ok} error={error} />
+      {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
+      {list.status !== 200 && list.status !== 403 ? <p role="alert">Không tải được (mã {list.status}).</p> : null}
+      <h2>WordPress</h2>
+      {wp ? (
+        <p>Đang kết nối: <strong>{text(wp.site_url)}</strong> · user <strong>{text(wp.username)}</strong> · mật khẩu ứng dụng đã lưu (mã hóa, không hiển thị lại) · cập nhật {text(wp.updated_at)}</p>
+      ) : <p>Chưa kết nối.</p>}
+      <p><small>Chỉ bài chủ (owner) đã duyệt mới được đăng. Kênh đăng thật trên máy chủ mặc định tắt (OUTBOUND_WORDPRESS_ENABLED); khi tắt, bài đã duyệt nằm chờ.</small></p>
+      {owner ? (
+        <>
+          <h3>{wp ? "Thay kết nối" : "Kết nối WordPress"}</h3>
+          <ol>
+            <li>Trong WordPress, tạo một user riêng cho ONE với vai trò <strong>Author</strong> (hoặc Editor). <strong>Không dùng Administrator</strong>: hệ thống sẽ từ chối đăng.</li>
+            <li>Đăng nhập bằng user đó → Hồ sơ → Mật khẩu ứng dụng (Application Passwords) → đặt tên &ldquo;Office AI ONE&rdquo; → tạo, copy mật khẩu.</li>
+            <li>Nhập địa chỉ site đúng dạng https cuối cùng (không bị chuyển hướng), ví dụ https://tenmien.vn.</li>
+          </ol>
+          <form method="post" action="/actions/channel-wordpress">
+            <p><label>Địa chỉ site <input name="site_url" required maxLength={200} size={40} placeholder="https://tenmien.vn" defaultValue={wp?.site_url || ""} /></label></p>
+            <p><label>User WordPress <input name="username" required maxLength={60} defaultValue={wp?.username || ""} /></label></p>
+            <p><label>Mật khẩu ứng dụng <input name="app_password" type="password" required minLength={16} maxLength={200} autoComplete="off" /></label></p>
+            <button type="submit">Lưu kết nối</button>
+          </form>
+          {wp ? (
+            <form method="post" action="/actions/channel-wordpress-delete">
+              <p><label>Gõ XOA để xóa kết nối <input name="confirm" maxLength={10} /></label> <button type="submit">Xóa kết nối</button></p>
+            </form>
+          ) : null}
+        </>
+      ) : <p>Chỉ chủ (owner) thêm hoặc đổi kết nối.</p>}
+    </main>
+  );
+}

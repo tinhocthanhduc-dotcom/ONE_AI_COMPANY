@@ -37,7 +37,7 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 // ONE-038: ONE's own ledger (owner; the API answers only in the ONE organization).
 const LEDGER_POST = `ledger/(plans|customers|subscriptions|invoices|invoices/from-subscriptions|payments|expenses|expenses/import-ai|capital|subscriptions/${ID}/end|invoices/${ID}/(issue|void)|(payments|expenses|capital)/${ID}/void)`;
-const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile|data-sources|data-sources/${ID}/sync|schedules|schedules/${ID}/status|outbound/prepare|outbound/${ID}/reconcile|${LEDGER_POST})$`);
+const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile|data-sources|data-sources/${ID}/sync|schedules|schedules/${ID}/status|outbound/prepare|outbound/${ID}/reconcile|outbound/wordpress/prepare|outbound/${ID}/withdraw|channels/wordpress|${LEDGER_POST})$`);
 
 export function allowedPost(path) {
   return typeof path === "string" && POST_PATH.test(path);
@@ -51,7 +51,8 @@ export function allowedPatch(path) {
 }
 
 // ONE-035: DELETE only a data source, and raw file upload only to a source's upload endpoint.
-const DELETE_PATH = new RegExp(`^/org/data-sources/${ID}$`);
+// ONE-046: and the WordPress channel connection (owner).
+const DELETE_PATH = new RegExp(`^/org/(data-sources/${ID}|channels/wordpress)$`);
 const UPLOAD_PATH = new RegExp(`^/org/data-sources/${ID}/upload$`);
 export const MAX_UPLOAD_BYTES = 5_000_000; // must match file_reader.MAX_FILE_BYTES in the API
 

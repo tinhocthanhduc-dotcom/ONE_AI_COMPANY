@@ -16,6 +16,7 @@ import audit
 import biz_metrics
 import business_profile
 import ceo_agent
+import channels_api
 import cost_report
 import data_sources
 import dev_dispatch
@@ -1169,6 +1170,8 @@ app.router.routes.extend(ledger_api.router.routes)
 app.router.routes.extend(schedules_api.router.routes)
 # ONE-042: owner-approved e-mail from agent drafts (ADR-0005).
 app.router.routes.extend(outbound_api.router.routes)
+# ONE-046: owner-managed channel connections (WordPress), same way.
+app.router.routes.extend(channels_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

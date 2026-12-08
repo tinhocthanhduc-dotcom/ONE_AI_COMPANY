@@ -29,16 +29,23 @@ def approval_count(ctx):
         return c.scalar(text("SELECT count(*) FROM approvals WHERE organization_id=:o"), {"o": ctx["a"]})
 
 
-@pytest.mark.parametrize("action_type", ["outbound.email", "outbound.zalo", "outbound.post", "outbound.facebook"])
+@pytest.mark.parametrize("action_type", ["outbound.email", "outbound.zalo", "outbound.post", "outbound.facebook",
+                                         "outbound.wordpress"])
 def test_nc_061_01_users_cannot_request_outbound(octx, action_type):
     ctx = octx
+    before = approval_count(ctx)
+    # ONE-046 (debt from review #109 L1): admin is refused too. admin2 is the viewer member promoted to
+    # admin by octx, so check it before that member becomes an operator below.
+    me = ctx["admin2"].get("/me").json()
+    assert me["role"] == "admin"
+    for client in (ctx["admin2"], ctx["owner_client"]):
+        result = ask(client, ctx, action_type)
+        assert result.status_code == 403 and result.json()["detail"] == "Action type is reserved for the system"
     with ctx["admin"].begin() as c:
         c.execute(text("UPDATE memberships SET role='operator' WHERE id=:id"), {"id": ctx["member_viewer"]})
     operator = login(ctx, ctx["email_viewer"])
-    before = approval_count(ctx)
-    for client in (operator, ctx["owner_client"]):
-        result = ask(client, ctx, action_type)
-        assert result.status_code == 403 and result.json()["detail"] == "Action type is reserved for the system"
+    result = ask(operator, ctx, action_type)
+    assert result.status_code == 403 and result.json()["detail"] == "Action type is reserved for the system"
     assert approval_count(ctx) == before
     # Other types stay open to operators; the outbound route is prepare (admin+), not this one.
     assert ask(operator, ctx, "test.generic").status_code == 201

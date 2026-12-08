@@ -41,10 +41,12 @@ def key_id(public_key_b64):
     return hashlib.sha256(_decode(public_key_b64, "public key")).hexdigest()[:16]
 
 
-def public_key_from_env():
-    value = os.environ.get("ONE_SECRETS_PUBLIC_KEY")
+def public_key_from_env(name="ONE_SECRETS_PUBLIC_KEY"):
+    """Public key from the environment. ONE-046: channel secrets use ONE_CHANNEL_PUBLIC_KEY, a separate
+    pair whose private half lives only in the worker (ADR-0006 D3)."""
+    value = os.environ.get(name)
     if not value:
-        raise SecretError("ONE_SECRETS_PUBLIC_KEY is not set")
+        raise SecretError(f"{name} is not set")
     _decode(value, "public key")
     return value
 
@@ -102,15 +104,19 @@ def generate_keypair():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2 or argv[0] != "keygen":
-        print("usage: python -m secret_box keygen <output-file>", file=sys.stderr)
+    # keygen: data source secrets (api seals, sync opens). keygen-channel (ONE-046): outbound channel
+    # secrets (api seals, worker opens). Two pairs, so one leaked private key opens only one side.
+    names = {"keygen": ("ONE_SECRETS", "sync"), "keygen-channel": ("ONE_CHANNEL", "worker")}
+    if len(argv) != 2 or argv[0] not in names:
+        print("usage: python -m secret_box keygen|keygen-channel <output-file>", file=sys.stderr)
         return 2
+    prefix, holder = names[argv[0]]
     public, private = generate_keypair()
     fd = os.open(argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
-        f.write(f"ONE_SECRETS_PUBLIC_KEY={public}\nONE_SECRETS_PRIVATE_KEY={private}\n")
+        f.write(f"{prefix}_PUBLIC_KEY={public}\n{prefix}_PRIVATE_KEY={private}\n")
     print(f"Key pair written to {argv[1]} (key id {key_id(public)}). "
-          "Public key: api environment. Private key: sync environment only.")
+          f"Public key: api environment. Private key: {holder} environment only.")
     return 0
 
 

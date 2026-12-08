@@ -21,7 +21,69 @@ export const OUTBOUND_ERRORS = {
   sender_refused: "địa chỉ gửi bị từ chối", recipient_refused: "người nhận bị từ chối", connect_failed: "không kết nối được máy chủ SMTP",
   data_refused: "máy chủ từ chối thư", delivery_unknown: "mất kết nối khi đang gửi", approval_invalid: "duyệt đã hết hạn hoặc policy đổi",
   owner_marked_failed: "chủ xác nhận không gửi được", lease_expired: "worker dừng giữa chừng",
+  // ONE-046 WordPress
+  not_connected: "chưa kết nối WordPress", secret_unavailable: "không mở được mật khẩu ứng dụng (kiểm khóa kênh)",
+  role_too_broad: "user WordPress là Administrator: hãy dùng user Author/Editor riêng", redirect_refused: "địa chỉ site chuyển hướng: nhập đúng địa chỉ https cuối cùng",
+  rest_unavailable: "site không mở REST API /wp-json", not_found: "không còn bài này trên site", schedule_passed: "đã quá giờ hẹn đăng, không đăng muộn",
 };
+
+// ONE-046 (ADR-0006): WordPress posts from Marketing drafts. Same limits as outbound_wordpress.py.
+export const MAX_WP_TITLE = 200;
+export const MAX_WP_BODY = 20000;
+const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+// "YYYY-MM-DDTHH:MM" typed as Vietnam time (datetime-local) → ISO with +07:00, or null.
+export function vnLocalToIso(value) {
+  const m = typeof value === "string" ? LOCAL_TIME.exec(value) : null;
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  const utc = new Date(Date.UTC(y, mo - 1, d, h - 7, mi));
+  if (Number.isNaN(utc.getTime()) || utc.getUTCMinutes() !== mi) return null;
+  const back = new Date(utc.getTime() + 7 * 3600 * 1000);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d || back.getUTCHours() !== h) return null;
+  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+07:00`;
+}
+
+// Form → API body for POST /org/outbound/wordpress/prepare, or null. Empty time = post on approval.
+export function wordpressBody(form) {
+  const reportId = form.get("report_id");
+  const index = form.get("draft_index");
+  const title = text(form, "title", MAX_WP_TITLE)?.trim();
+  const body = text(form, "body", MAX_WP_BODY);
+  const when = form.get("publish_at");
+  if (!isUuid(reportId) || typeof index !== "string" || !/^\d{1,2}$/.test(index)) return null;
+  if (!title || LINE_CONTROLS.test(title)) return null;
+  const clean = body === null ? null : body.replace(/\r\n?/g, "\n");
+  if (clean === null || !clean.trim() || BODY_CONTROLS.test(clean)) return null;
+  let publishAt = null;
+  if (typeof when === "string" && when !== "") {
+    publishAt = vnLocalToIso(when);
+    if (!publishAt) return null;
+  }
+  return { report_id: reportId, draft_index: Number(index), title, body: clean, publish_at: publishAt };
+}
+
+// Marketing drafts that can become a WordPress post: [{ index, title, body }].
+export function postableDrafts(row) {
+  const drafts = row?.kind === "marketing" && row?.report && Array.isArray(row.report.drafts) ? row.report.drafts : [];
+  if (!isUuid(row?.id)) return [];
+  return drafts.slice(0, 100).map((d, index) => ({
+    index,
+    title: typeof d?.title === "string" ? d.title.slice(0, MAX_WP_TITLE) : "",
+    body: typeof d?.body === "string" ? d.body.slice(0, MAX_WP_BODY) : "",
+  })).filter((d) => d.title.trim() && d.body.trim());
+}
+
+// Site address as the owner types it; the API checks it again (public https host, port 443).
+export function wordpressConnectionBody(form) {
+  const site = text(form, "site_url", 200)?.trim();
+  const username = text(form, "username", 60)?.trim();
+  const password = text(form, "app_password", 200)?.trim();
+  if (!site || !/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(site)) return null;
+  if (!username || LINE_CONTROLS.test(username) || username.includes(":")) return null;
+  if (!password || password.length < 16 || LINE_CONTROLS.test(password)) return null;
+  return { site_url: site, username, app_password: password };
+}
 
 function text(form, name, max) {
   const value = form.get(name);

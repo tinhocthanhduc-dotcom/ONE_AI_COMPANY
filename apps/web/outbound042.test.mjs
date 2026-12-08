@@ -47,5 +47,5 @@ test("NC-042-W3 only the outbound endpoints are added; e-mail is decided by the 
   assert.match(page, /r\.action_type\.startsWith\("outbound\."\) && !owner/);
   assert.match(page, /p\.to/);
   const task = readFileSync(new URL("./app/tasks/[id]/page.js", import.meta.url), "utf8");
-  assert.match(task, /admin \? <Prepare/);
+  assert.match(task, /admin \? <><Prepare/);
 });
