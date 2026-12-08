@@ -1,0 +1,225 @@
+"""Read-only business metrics (ONE-036) from the shared biz_* tables. Call with a tenant transaction.
+
+Every figure is computed here, in code, never by a model. Sales use the requested period in the
+business profile's timezone; inventory and receivables are "as of now". Customer names are level R
+and are never returned. Product and channel names come from the customer's data: they are
+untrusted text, to be cleaned (model_input) before they reach a prompt.
+"""
+from contextlib import contextmanager
+from datetime import date, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import business_profile
+from sqlalchemy import text
+
+DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
+MAX_DAYS = 366
+MIN_DATE = date(2000, 1, 1)
+MAX_DATE = date(2100, 12, 31)
+TOP_N = 10
+# Order/receivable statuses that mean "not a sale / not owed", compared after trim, lower case, NFC.
+CANCELLED = ("cancelled", "canceled", "cancel", "void", "voided", "returned", "refunded",
+             "huy", "hủy", "da huy", "đã hủy", "tra hang", "trả hàng", "hoàn", "hoan tien", "hoàn tiền")
+AGING = (("1_30", 1, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, None))
+
+# Rows of a deleted source stay until the 30-day purge (ADR-0003 D6) but are no longer business data:
+# recreating a source must not count its rows twice. Every biz_* read goes through this filter.
+_LIVE = "{t}.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"
+STATEMENT_TIMEOUT = "15s"
+_CANCELLED_SQL = "({col} IS NOT NULL AND lower(normalize(btrim({col}), NFC)) = ANY(:cancelled))"
+_WINDOW = """o.ordered_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
+  AND o.ordered_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz)"""
+_ORDERS = f"""orders AS (
+  SELECT o.id, o.organization_id, o.total_minor, o.discount_minor, o.channel, o.customer_id,
+    {_CANCELLED_SQL.format(col="o.status")} AS cancelled
+  FROM biz_orders o WHERE {_WINDOW} AND {_LIVE.format(t="o")})"""
+_LINES = f"""WITH {_ORDERS},
+  lines AS (
+    SELECT l.product_id, l.quantity, l.line_total_minor, p.name, p.cost_minor
+    FROM biz_order_lines l
+    JOIN orders o ON o.organization_id = l.organization_id AND o.id = l.order_id AND NOT o.cancelled
+    LEFT JOIN biz_products p ON p.organization_id = l.organization_id AND p.id = l.product_id AND {_LIVE.format(t="p")}
+    WHERE {_LIVE.format(t="l")})"""
+
+
+@contextmanager
+def snapshot_transaction(engine, tenant):
+    """Tenant transaction at REPEATABLE READ: every metric query sees the same snapshot even while sync writes."""
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
+        connection.execute(text("SELECT set_config('app.organization_id', :org, true)"),
+                           {"org": str(tenant.organization_id)})
+        yield connection
+
+
+def validate_range(start, end):
+    if not isinstance(start, date) or not isinstance(end, date) or start > end:
+        raise ValueError("invalid range")
+    if start < MIN_DATE or end > MAX_DATE:
+        raise ValueError("date out of range")
+    if (end - start).days + 1 > MAX_DAYS:
+        raise ValueError("range too long")
+
+
+def _tenant(conn, org):
+    if conn.scalar(text("SELECT current_setting('app.organization_id', true)")) != str(org):
+        raise ValueError("tenant mismatch")
+
+
+def _timezone(conn):
+    row = business_profile.current(conn)
+    name = row["document"].get("timezone") if row is not None and isinstance(row["document"], dict) else None
+    try:
+        ZoneInfo(name)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return DEFAULT_TIMEZONE
+    # Python and PostgreSQL tz databases can differ between images: an unknown name would fail the query.
+    if not conn.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = :tz)"), {"tz": name}):
+        return DEFAULT_TIMEZONE
+    return name
+
+
+def _num(value):
+    """Integers stay int; quantities (numeric(14,3)) become int when whole, else float rounded to 3."""
+    if value is None:
+        return 0
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else round(float(value), 3)
+    return int(value)
+
+
+def _sales(conn, params):
+    head = conn.execute(text(f"""WITH {_ORDERS}
+      SELECT count(*) FILTER (WHERE NOT cancelled) AS orders,
+        count(*) FILTER (WHERE cancelled) AS cancelled_orders,
+        coalesce(sum(total_minor) FILTER (WHERE NOT cancelled), 0) AS revenue_minor,
+        coalesce(sum(discount_minor) FILTER (WHERE NOT cancelled), 0) AS discount_minor,
+        count(DISTINCT customer_id) FILTER (WHERE NOT cancelled) AS customers,
+        count(*) FILTER (WHERE NOT cancelled AND customer_id IS NULL) AS orders_without_customer
+      FROM orders"""), params).mappings().one()
+    lines = conn.execute(text(f"""{_LINES}
+      SELECT coalesce(sum(line_total_minor), 0) AS line_revenue_minor,
+        coalesce(sum(line_total_minor) FILTER (WHERE cost_minor IS NOT NULL), 0) AS costed_revenue_minor,
+        coalesce(sum(round(quantity * cost_minor)) FILTER (WHERE cost_minor IS NOT NULL), 0) AS cost_minor,
+        coalesce(sum(quantity), 0) AS units,
+        count(*) FILTER (WHERE product_id IS NULL) AS unmatched_lines
+      FROM lines"""), params).mappings().one()
+    sales = {k: _num(v) for k, v in head.items()} | {k: _num(v) for k, v in lines.items()}
+    sales["average_order_minor"] = sales["revenue_minor"] // sales["orders"] if sales["orders"] else 0
+    sales["gross_profit_minor"] = sales["costed_revenue_minor"] - sales["cost_minor"]
+    # Share of line revenue whose product has a cost price, in whole percent: margin covers only that part.
+    sales["cost_coverage_percent"] = (sales["costed_revenue_minor"] * 100 // sales["line_revenue_minor"]
+                                      if sales["line_revenue_minor"] else 0)
+    return sales
+
+
+def _top_products(conn, params):
+    rows = conn.execute(text(f"""{_LINES}
+      SELECT product_id, max(name) AS name, sum(line_total_minor) AS revenue_minor, sum(quantity) AS units
+      FROM lines GROUP BY product_id
+      ORDER BY revenue_minor DESC, product_id NULLS LAST LIMIT :limit"""), params | {"limit": TOP_N + 1}).mappings().all()
+    items = [{"key": str(r["product_id"]) if r["product_id"] else "unmatched",
+              "label": r["name"] if r["product_id"] else None,
+              "revenue_minor": _num(r["revenue_minor"]), "units": _num(r["units"])} for r in rows[:TOP_N]]
+    return items, len(rows) > TOP_N
+
+
+def _top_channels(conn, params):
+    rows = conn.execute(text(f"""WITH {_ORDERS}
+      SELECT nullif(btrim(channel), '') AS channel, count(*) AS orders, sum(total_minor) AS revenue_minor
+      FROM orders WHERE NOT cancelled GROUP BY 1
+      ORDER BY revenue_minor DESC, channel NULLS LAST LIMIT :limit"""), params | {"limit": TOP_N + 1}).mappings().all()
+    items = [{"label": r["channel"], "orders": _num(r["orders"]), "revenue_minor": _num(r["revenue_minor"])}
+             for r in rows[:TOP_N]]
+    return items, len(rows) > TOP_N
+
+
+def _inventory(conn):
+    row = conn.execute(text(f"""WITH latest AS (
+        SELECT DISTINCT ON (coalesce(i.product_id::text, i.source_id::text || ':' || i.external_id), coalesce(i.warehouse, ''))
+          i.organization_id, i.product_id, i.warehouse, i.quantity, i.snapshot_at
+        FROM biz_inventory i WHERE {_LIVE.format(t="i")}
+        ORDER BY coalesce(i.product_id::text, i.source_id::text || ':' || i.external_id), coalesce(i.warehouse, ''),
+          i.snapshot_at DESC, i.id)
+      SELECT count(*) AS items,
+        count(*) FILTER (WHERE l.quantity <= 0) AS out_of_stock,
+        count(*) FILTER (WHERE l.quantity < 0) AS negative,
+        count(*) FILTER (WHERE l.product_id IS NULL) AS unmatched,
+        count(*) FILTER (WHERE p.cost_minor IS NOT NULL) AS costed_items,
+        coalesce(sum(round(l.quantity * p.cost_minor)) FILTER (WHERE p.cost_minor IS NOT NULL AND l.quantity > 0), 0)
+          AS value_at_cost_minor,
+        count(DISTINCT coalesce(l.warehouse, '')) AS warehouses,
+        coalesce(floor(extract(epoch FROM now() - min(l.snapshot_at)) / 86400), 0) AS oldest_snapshot_days
+      FROM latest l LEFT JOIN biz_products p
+        ON p.organization_id = l.organization_id AND p.id = l.product_id AND {_LIVE.format(t="p")}""")).mappings().one()
+    return {k: _num(v) for k, v in row.items()}
+
+
+def _receivables(conn, params):
+    buckets = ",\n".join(
+        f"count(*) FILTER (WHERE live AND d > 0 AND d >= {lo}{'' if hi is None else f' AND d <= {hi}'}) AS overdue_{key}_items,"
+        f"coalesce(sum(open) FILTER (WHERE live AND d > 0 AND d >= {lo}{'' if hi is None else f' AND d <= {hi}'}), 0) AS overdue_{key}_minor"
+        for key, lo, hi in AGING)
+    row = conn.execute(text(f"""WITH r AS (
+        SELECT customer_id, greatest(amount_minor - paid_minor, 0) AS open, paid_minor > amount_minor AS overpaid,
+          (now() AT TIME ZONE :tz)::date - due_date AS d,
+          NOT {_CANCELLED_SQL.format(col="r0.status")} AND amount_minor > paid_minor AS live
+        FROM biz_receivables r0 WHERE {_LIVE.format(t="r0")}),
+      per_customer AS (SELECT customer_id, sum(open) AS open FROM r WHERE live AND customer_id IS NOT NULL GROUP BY 1)
+      SELECT count(*) FILTER (WHERE live) AS open_items,
+        coalesce(sum(open) FILTER (WHERE live), 0) AS open_minor,
+        count(DISTINCT customer_id) FILTER (WHERE live) AS customers_open,
+        count(*) FILTER (WHERE live AND d > 0) AS overdue_items,
+        coalesce(sum(open) FILTER (WHERE live AND d > 0), 0) AS overdue_minor,
+        {buckets},
+        count(*) FILTER (WHERE live AND d IS NULL) AS no_due_date_items,
+        count(*) FILTER (WHERE live AND customer_id IS NULL) AS unmatched_items,
+        count(*) FILTER (WHERE overpaid) AS overpaid_items,
+        coalesce((SELECT max(open) FROM per_customer), 0) AS largest_customer_open_minor
+      FROM r"""), params).mappings().one()
+    return {k: _num(v) for k, v in row.items()}
+
+
+def _data(conn):
+    rows = conn.execute(text("""SELECT entity,
+        count(*) FILTER (WHERE status = 'active') AS active,
+        count(*) FILTER (WHERE status = 'failed') AS failed,
+        count(*) FILTER (WHERE status = 'pending_verification') AS pending,
+        count(*) FILTER (WHERE status = 'active' AND kind <> 'xlsx_upload' AND (last_synced_at IS NULL
+          OR last_synced_at < now() - make_interval(mins => 2 * schedule_minutes))) AS stale,
+        floor(extract(epoch FROM now() - max(last_synced_at)) / 3600) AS hours_since_sync
+      FROM data_sources WHERE status <> 'deleted' GROUP BY entity ORDER BY entity""")).mappings().all()
+    entities = {r["entity"]: {"active": _num(r["active"]), "failed": _num(r["failed"]), "pending": _num(r["pending"]),
+                              "stale": _num(r["stale"]),
+                              "hours_since_sync": None if r["hours_since_sync"] is None else _num(r["hours_since_sync"])}
+                for r in rows}
+    return {"entities": entities,
+            "sources_failed": sum(e["failed"] for e in entities.values()),
+            "sources_stale": sum(e["stale"] for e in entities.values())}
+
+
+def build_metrics(conn, org, start, end):
+    """All business metrics of the connection's tenant, from one read-only snapshot."""
+    _tenant(conn, org)
+    validate_range(start, end)
+    # Defense in depth: metrics never write. Use snapshot_transaction so all queries share one snapshot.
+    conn.execute(text("SET LOCAL transaction_read_only = on"))
+    conn.execute(text(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'"))
+    tz = _timezone(conn)
+    params = {"start": start, "stop": end + timedelta(days=1), "tz": tz, "cancelled": list(CANCELLED)}
+    products, products_truncated = _top_products(conn, params)
+    channels, channels_truncated = _top_channels(conn, params)
+    return {
+        "currency": "VND",
+        "timezone": tz,
+        "from": start,
+        "to": end,
+        "sales": _sales(conn, params),
+        "top_products": products,
+        "top_products_truncated": products_truncated,
+        "top_channels": channels,
+        "top_channels_truncated": channels_truncated,
+        "inventory": _inventory(conn),
+        "receivables": _receivables(conn, params),
+        "data": _data(conn),
+    }

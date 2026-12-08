@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import audit
+import biz_metrics
 import business_profile
 import ceo_agent
 import cost_report
@@ -1072,6 +1073,19 @@ def get_cost_report(request: Request, start: Annotated[date, Query(alias="from")
     org = request.state.session["organization_id"]
     with tenant_transaction(engine(), TenantContext(org)) as c:
         return cost_report.build_report(c, org, start, end, group_by)
+
+
+@app.get("/org/business-metrics")
+@access("admin")
+def get_business_metrics(request: Request, start: Annotated[date, Query(alias="from")], end: Annotated[date, Query(alias="to")]):
+    """Sales for the period, inventory and receivables as of now (ONE-036); figures computed by code, read-only."""
+    try:
+        biz_metrics.validate_range(start, end)
+    except ValueError:
+        raise HTTPException(422, "Invalid filter") from None
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        return biz_metrics.build_metrics(c, org, start, end)
 
 
 @app.patch("/org/budgets/{budget_id}")
