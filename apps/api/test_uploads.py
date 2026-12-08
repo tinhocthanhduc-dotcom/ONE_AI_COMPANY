@@ -1,5 +1,6 @@
 """ONE-035 PR1: Excel/CSV uploads read by the sync service (NC-035-01..09)."""
 import io
+import time
 import zipfile
 from datetime import datetime
 from uuid import uuid4
@@ -182,6 +183,13 @@ def test_nc_035_07_new_upload_replaces_rows_and_unlinks_references(yctx):  # noq
     upload(yctx, source, workbook([["Mã", "Tên", "Giá"], ["SP9", "", 1]]))
     assert run(yctx) == {"succeeded": 1}
     assert products(yctx) == {"SP1": 10, "SP3": 3}
+    # A row with a bad cell keeps its previous version; a mostly broken file removes nothing.
+    upload(yctx, source, workbook([["Mã", "Tên", "Giá"], ["SP1", "a", 11], ["SP3", "c", "1,5"]]))
+    assert run(yctx) == {"succeeded": 1}
+    assert products(yctx) == {"SP1": 11, "SP3": 3}
+    upload(yctx, source, workbook([["Mã", "Tên", "Giá"], ["SP1", "a", 12], ["X1", "", 1], ["X2", "", 1]]))
+    assert run(yctx) == {"succeeded": 1}
+    assert products(yctx) == {"SP1": 12, "SP3": 3}
 
 
 def test_nc_035_08_deleting_the_source_deletes_the_file_now(yctx):  # noqa: F811
@@ -216,6 +224,45 @@ def test_nc_035_09_csv_and_named_sheet(yctx):  # noqa: F811
     assert run(yctx) == {"succeeded": 1}
     [*_, last] = runs(yctx, named["id"])
     assert last["rows_written"] == 1 and last["skip_reasons"] == {"bad_number": 1}
+
+
+SHEET_NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+
+def huge_sheet(dimension, last_cell, last_row):
+    """A ~2 KB xlsx that declares a huge sheet: header in row 1, one cell far away."""
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?><worksheet {SHEET_NS}><dimension ref="{dimension}"/><sheetData>'
+           '<row r="1"><c r="A1" t="inlineStr"><is><t>Mã</t></is></c><c r="B1" t="inlineStr"><is><t>Tên</t></is></c></row>'
+           f'<row r="{last_row}"><c r="{last_cell}" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>')
+    return rezip(workbook([["x"]]), replace={"xl/worksheets/sheet1.xml": xml.encode()})
+
+
+@pytest.mark.parametrize(("dimension", "cell", "row"), [
+    ("A1:XFD1048576", "XFD1048576", 1048576),   # widest and longest sheet Excel allows
+    ("A1:B50000000", "B50000000", 50000000),    # one cell at a row index far past any real sheet
+    ("A1:XFD20000", "XFD20000", 20000),
+])
+def test_nc_035_22_declared_huge_sheet_stops_early(dimension, cell, row):
+    content = huge_sheet(dimension, cell, row)
+    assert len(content) < 5000
+    started = time.monotonic()
+    with pytest.raises(file_reader.FileRejected) as exc:
+        file_reader.read_file(content, "xlsx", None, 50_000)
+    assert exc.value.code in ("too_many_blank_rows", "too_many_rows")
+    assert time.monotonic() - started < 30
+
+
+def test_nc_035_23_parser_runs_isolated_with_time_limit(yctx):  # noqa: F811
+    rows = [["Mã", "Tên", "Giá"]] + [[f"SP{i}", "x" * 50, i] for i in range(20_000)]
+    with pytest.raises(file_reader.FileRejected, match="file_timeout"):
+        file_reader.read_file(workbook(rows), "xlsx", None, 50_000, timeout=0.01)
+    # In a run, the time limit is a recorded error and the sync loop carries on with other sources.
+    source = new_source(yctx)
+    upload(yctx, source, huge_sheet("A1:XFD1048576", "XFD1048576", 1048576))
+    other = new_source(yctx, {**XLSX, "name": "Nguồn tốt"})
+    upload(yctx, other, workbook([["Mã", "Tên", "Giá"], ["SP1", "a", 1]]))
+    assert run(yctx) == {"failed": 1, "succeeded": 1}
+    assert runs(yctx, source["id"])[-1]["error_code"] == "too_many_blank_rows"
 
 
 def test_detect_format_and_reader_limits():

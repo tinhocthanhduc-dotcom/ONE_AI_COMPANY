@@ -7,6 +7,7 @@ code the owner placed in the source (every run), map columns to canonical fields
 record counts and skip reasons (codes only, never values). Also purges rows of sources deleted
 more than 30 days ago (ADR-0003 point 5).
 """
+import contextlib
 import json
 import logging
 import os
@@ -379,13 +380,20 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
+                # A row still present but with a bad cell keeps its previous good version.
+                with contextlib.suppress(ValueError, KeyError, AttributeError):
+                    raw_id = clean_text(row.get(source["mapping"]["external_id"]), TEXT_LIMITS["external_id"])
+                    if raw_id:
+                        seen.add(raw_id)
             if code:
                 counts["skipped"] += 1
                 counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
             else:
                 counts["written"] += 1
-        # An empty or wholly invalid read removes nothing: more likely a broken file than an empty shop.
-        removed = remove_missing(c, source["entity"], source["id"], seen) if counts["written"] else 0
+        # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
+        # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
+        trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
+        removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
         _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
         c.execute(text("""UPDATE data_sources SET status='active',
           last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
