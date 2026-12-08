@@ -18,6 +18,9 @@ from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, PublicKey, SealedBox
 
 MAX_SECRET_CHARS = 4096
+# data_sources.secret_ciphertext CHECK allows 8192 bytes; a sealed box adds 48 bytes.
+MAX_CIPHERTEXT_BYTES = 8192
+SEAL_OVERHEAD = 48
 
 
 class SecretError(ValueError):
@@ -46,11 +49,30 @@ def public_key_from_env():
     return value
 
 
+class SecretRejected(SecretError):
+    """The secret itself is unacceptable (length, characters); the caller should answer 422."""
+
+
+def _body(organization_id, source_id, secret):
+    return json.dumps({"o": str(organization_id), "s": str(source_id), "v": secret},
+                      separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def check_secret(secret):
+    """Raise SecretRejected unless the secret can be sealed within the stored size limit."""
+    if not isinstance(secret, str) or not 1 <= len(secret) <= MAX_SECRET_CHARS:
+        raise SecretRejected(f"secret must be 1 to {MAX_SECRET_CHARS} characters")
+    if any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in secret):
+        raise SecretRejected("secret must not contain control characters")
+    # Ids are fixed-length UUIDs, so the size check does not depend on which source it is.
+    if len(_body("0" * 36, "0" * 36, secret)) + SEAL_OVERHEAD > MAX_CIPHERTEXT_BYTES:
+        raise SecretRejected("secret is too long once encoded")
+
+
 def seal(public_key_b64, organization_id, source_id, secret):
     """Return (ciphertext, key_id) binding the secret to one organization and source."""
-    if not isinstance(secret, str) or not 1 <= len(secret) <= MAX_SECRET_CHARS:
-        raise SecretError(f"secret must be 1 to {MAX_SECRET_CHARS} characters")
-    body = json.dumps({"o": str(organization_id), "s": str(source_id), "v": secret}, separators=(",", ":")).encode()
+    check_secret(secret)
+    body = _body(organization_id, source_id, secret)
     box = SealedBox(PublicKey(_decode(public_key_b64, "public key")))
     return box.encrypt(body), key_id(public_key_b64)
 

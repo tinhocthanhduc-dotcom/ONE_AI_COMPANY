@@ -731,25 +731,26 @@ def create_data_source(data: data_sources.SourceCreate, request: Request):
             sealed, key_id = secret_box.seal(secret_box.public_key_from_env(), org, source_id, data.secret)
         except secret_box.SecretError:
             raise HTTPException(503, "Secret storage not configured") from None
-    try:
-        with tenant_transaction(engine(), TenantContext(org)) as c:
-            c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('sources:' || :org, 0))"), {"org": str(org)})
-            if c.scalar(text("SELECT count(*) FROM data_sources WHERE deleted_at IS NULL")) >= data_sources.MAX_SOURCES_PER_ORG:
-                raise HTTPException(409, "Source limit reached")
-            c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,config,mapping,schedule_minutes,
-                verify_code,secret_ciphertext,secret_key_id,created_by)
-              VALUES (:id,:org,:kind,:entity,:name,:ref,CAST(:config AS jsonb),CAST(:mapping AS jsonb),:schedule,:code,:ct,:kid,:user)"""),
-              {"id": source_id, "org": org, "kind": data.kind, "entity": data.entity, "name": data.name, "ref": data.source_ref,
-               "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
-               "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
-               "user": s["user_id"]})
-            audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
-                         request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
-            row = _source_or_404(c, source_id)
-    except IntegrityError as exc:
-        if exc.orig.sqlstate == "23505":
-            raise HTTPException(409, "Source already connected") from None
-        raise
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('sources:' || :org, 0))"), {"org": str(org)})
+        if c.scalar(text("SELECT count(*) FROM data_sources WHERE deleted_at IS NULL")) >= data_sources.MAX_SOURCES_PER_ORG:
+            raise HTTPException(409, "Source limit reached")
+        # Only this organization's own sources are visible here (RLS), so this reveals nothing
+        # about other organizations; cross-organization binding is decided at verification.
+        if data.source_ref is not None and c.scalar(text(
+                "SELECT 1 FROM data_sources WHERE kind=:kind AND source_ref=:ref AND deleted_at IS NULL"),
+                {"kind": data.kind, "ref": data.source_ref}):
+            raise HTTPException(409, "Source already added")
+        c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,config,mapping,schedule_minutes,
+            verify_code,secret_ciphertext,secret_key_id,created_by)
+          VALUES (:id,:org,:kind,:entity,:name,:ref,CAST(:config AS jsonb),CAST(:mapping AS jsonb),:schedule,:code,:ct,:kid,:user)"""),
+          {"id": source_id, "org": org, "kind": data.kind, "entity": data.entity, "name": data.name, "ref": data.source_ref,
+           "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
+           "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
+           "user": s["user_id"]})
+        audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                     request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
+        row = _source_or_404(c, source_id)
     return data_sources.view(row)
 
 

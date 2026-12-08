@@ -66,13 +66,18 @@ def upgrade():
       CHECK ((secret_ciphertext IS NULL) = (secret_key_id IS NULL)),
       CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
       CHECK (status <> 'deleted' OR secret_ciphertext IS NULL),
+      CHECK (status <> 'active' OR verified_at IS NOT NULL),
       FOREIGN KEY (organization_id, created_by) REFERENCES memberships(organization_id, user_id)
     );
+    -- A spreadsheet is bound to one organization only once the ONE_VERIFY code has been read from
+    -- it (sync sets verified_at); unverified sources reserve nothing, so nobody can squat on an id.
     CREATE UNIQUE INDEX data_sources_live_ref ON data_sources (kind, source_ref)
-      WHERE source_ref IS NOT NULL AND deleted_at IS NULL;
+      WHERE source_ref IS NOT NULL AND deleted_at IS NULL AND verified_at IS NOT NULL;
     REVOKE ALL ON data_sources FROM PUBLIC, one_app;
     GRANT SELECT ({SOURCE_READ}) ON data_sources TO one_app;
-    GRANT INSERT ON data_sources TO one_app;
+    -- No status, verified_at or last_synced_at: a new source always starts unverified.
+    GRANT INSERT (id, organization_id, kind, entity, name, source_ref, config, mapping, schedule_minutes,
+      verify_code, secret_ciphertext, secret_key_id, created_by) ON data_sources TO one_app;
     GRANT UPDATE (name, mapping, schedule_minutes, status, secret_ciphertext, secret_key_id, updated_at, deleted_at)
       ON data_sources TO one_app;
     {_rls("data_sources")}
