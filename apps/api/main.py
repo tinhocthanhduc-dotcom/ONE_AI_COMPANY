@@ -21,6 +21,7 @@ import cost_report
 import data_sources
 import dev_dispatch
 import file_reader
+import kiotviet
 import ledger
 import ledger_api
 import model_catalog
@@ -588,7 +589,8 @@ def list_task_reports(task_id: UUID, request: Request):
         return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,
             CASE WHEN :hide THEN NULL ELSE actual_minor END AS actual_minor,created_at
           FROM agent_reports WHERE task_id=:id AND NOT (:hide AND (kind = ANY(:restricted)
-            OR (kind = 'marketing' AND coalesce(report->>'uses_sales_data', 'false') <> 'false')))
+            OR (kind = 'marketing' AND (coalesce(report->>'uses_sales_data', 'false') <> 'false'
+                                        OR coalesce(report->>'uses_search_data', 'false') <> 'false'))))
           ORDER BY created_at,id LIMIT 100"""), {"id": task_id, "hide": hide_restricted,
                                               "restricted": list(ADMIN_ONLY_REPORT_KINDS)}).mappings()]
 
@@ -802,7 +804,11 @@ def data_source_connectors(request: Request):
     email = os.environ.get("ONE_GOOGLE_SA_EMAIL") or None
     if email is not None and not re.fullmatch(r"[a-z0-9-]{1,63}@[a-z0-9-]{1,63}\.iam\.gserviceaccount\.com", email):
         email = None
-    return {"google_sheets": {"service_account_email": email}, "upload": {"max_bytes": file_reader.MAX_FILE_BYTES}}
+    return {"google_sheets": {"service_account_email": email}, "upload": {"max_bytes": file_reader.MAX_FILE_BYTES},
+            # ONE-047: same service account, added as a Restricted user of the Search Console property.
+            "gsc": {"service_account_email": email, "verify_path": "/one-verify.txt", "verify_meta": "one-verify"},
+            # ONE-048: the shop's own API key; ONE only reads (GET), but the key itself has full access.
+            "kiotviet": {"entities": list(data_sources.KIOTVIET_FIELDS), "order_days": kiotviet.ORDER_DAYS}}
 
 
 @app.get("/org/data-sources/{source_id}")
@@ -823,8 +829,10 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
         raise HTTPException(503, "Secret storage not configured") from None
     with tenant_transaction(engine(), TenantContext(org)) as c:
         row = _source_or_404(c, source_id, lock=True)
-        if row["kind"] in ("google_sheets", "xlsx_upload"):
+        if row["kind"] in ("google_sheets", "xlsx_upload", "gsc"):
             raise HTTPException(422, "Source kind takes no secret")
+        if row["kind"] == "kiotviet" and not kiotviet.CREDENTIALS.fullmatch(data.secret):
+            raise HTTPException(422, "KiotViet secret must be client_id:client_secret")
         c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
                   {"ct": sealed, "kid": key_id, "id": source_id})
         audit.record(c, org, "source.secret_set", actor_id=s["user_id"], target_type="data_source", target_id=source_id,

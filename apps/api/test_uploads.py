@@ -287,4 +287,5 @@ def test_web_source_fields_match_the_api():
     for entity, body in re.findall(r"(\w+): \{ label: \"[^\"]+\", fields: \[(.*?)\] \}", block, re.DOTALL):
         fields = re.findall(r"\[\"(\w+)\", \"[^\"]+\", (true|false)\]", body)
         web[entity] = ({k for k, r in fields if r == "true"}, {k for k, r in fields if r == "false"})
-    assert web == {e: (set(req), set(opt)) for e, (req, opt) in data_sources.FIELDS.items()}
+    # ONE-047: search terms come only from the Search Console connector, never from a spreadsheet form.
+    assert web == {e: (set(req), set(opt)) for e, (req, opt) in data_sources.FIELDS.items() if e != "search_terms"}

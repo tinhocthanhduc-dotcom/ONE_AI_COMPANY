@@ -9,11 +9,13 @@ import re
 import secrets as pysecrets
 from typing import Any, Literal
 
+import gsc
+import kiotviet
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
@@ -25,7 +27,23 @@ FIELDS = {
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
     "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
     "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),
+    # ONE-047: filled by the Search Console connector itself (identity mapping), never by a spreadsheet.
+    "search_terms": ({"external_id", "date", "query", "page", "clicks", "impressions", "position"}, set()),
 }
+# The GSC connector produces canonical names directly; the API stores this mapping for it.
+GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
+# ONE-048: the KiotViet connector also produces canonical names; these are the fields it fills.
+KIOTVIET_FIELDS = {
+    "products": ("external_id", "name", "code", "category", "unit", "price", "status"),
+    "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
+    "customers": ("external_id", "display_name", "code"),
+    "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel"),
+    "receivables": ("external_id", "amount", "customer_external_id", "status"),
+}
+KIOTVIET_MAPPING = {entity: {name: name for name in names} for entity, names in KIOTVIET_FIELDS.items()}
+# Order lines of a KiotViet invoice come with the order (sync writes them under the same source).
+KIOTVIET_LINE_MAPPING = {name: name for name in ("external_id", "order_external_id", "quantity", "unit_price",
+                                                  "line_total", "product_external_id")}
 SPREADSHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 HEADER = re.compile(r"^[^\x00-\x1f\x7f  ]{1,100}$")
 # Columns of data_sources the API reads (never secret_ciphertext; one_app cannot select it anyway).
@@ -56,7 +74,7 @@ class SourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     source_ref: str | None = Field(default=None, max_length=200)
     config: dict[str, Any] = Field(default_factory=dict)
-    mapping: dict[str, str]
+    mapping: dict[str, str] = Field(default_factory=dict)
     schedule_minutes: int = Field(default=60, strict=True, ge=15, le=1440)
     secret: str | None = Field(default=None, min_length=1, max_length=4096, repr=False)
 
@@ -75,6 +93,29 @@ class SourceCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_kind(self):
+        # ONE-047: Search Console fills search terms only, and search terms come only from it (or fake).
+        if (self.kind == "gsc") != (self.entity == "search_terms") and self.kind != "fake":
+            raise ValueError("gsc sources fill search_terms, and only gsc does")
+        if self.kind == "gsc":
+            prop = gsc.normalise_property(self.source_ref)
+            if prop is None:
+                raise ValueError("gsc needs a Search Console property (https://site/ or sc-domain:site)")
+            if self.secret is not None or self.config or self.mapping not in ({}, GSC_MAPPING):
+                raise ValueError("gsc uses the ONE service account and takes no secret, config or mapping")
+            self.source_ref, self.mapping = prop, dict(GSC_MAPPING)
+            return self
+        if self.kind == "kiotviet":
+            if self.entity not in KIOTVIET_MAPPING:
+                raise ValueError("kiotviet fills products, inventory, customers, orders (with lines) or receivables")
+            retailer = kiotviet.check_retailer(self.config.get("retailer"))
+            if retailer is None or set(self.config) != {"retailer"}:
+                raise ValueError("kiotviet needs config.retailer (the shop name) and nothing else")
+            if self.source_ref is not None or self.mapping not in ({}, KIOTVIET_MAPPING[self.entity]):
+                raise ValueError("kiotviet takes no source_ref or mapping")
+            if self.secret is None or not kiotviet.CREDENTIALS.fullmatch(self.secret):
+                raise ValueError("kiotviet needs the secret client_id:client_secret")
+            self.config, self.mapping = {"retailer": retailer}, dict(KIOTVIET_MAPPING[self.entity])
+            return self
         required, optional = FIELDS[self.entity]
         keys = set(self.mapping)
         if not required <= keys or not keys <= required | optional:

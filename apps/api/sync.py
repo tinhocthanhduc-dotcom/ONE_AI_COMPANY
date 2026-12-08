@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 import audit
 import data_sources
 import file_reader
+import gsc
+import kiotviet
 import secret_box
 import sheets
 from model_input import CONTROL, INVISIBLE
@@ -65,7 +67,9 @@ def fake_connector(source, _secret):
     header = {canonical: column for canonical, column in source["mapping"].items()}
     sample = {"external_id": "1", "name": "Sản phẩm mẫu", "display_name": "Khách mẫu", "ordered_at": "2026-12-01",
               "total": "100000", "order_external_id": "1", "quantity": "1", "unit_price": "100000",
-              "line_total": "100000", "amount": "100000"}
+              "line_total": "100000", "amount": "100000",
+              "date": "2026-12-01", "query": "mực in", "page": "https://example.com/", "clicks": "1", "impressions": "10",
+              "position": "7.5"}
     row = {header[k]: v for k, v in sample.items() if k in header}
     return SourceData(verify_value=source["verify_code"], rows=[row])
 
@@ -82,7 +86,8 @@ def upload_connector(source, _secret):
     return SourceData(verify_value=None, rows=rows)
 
 
-CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector()}
+CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector(),
+              "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -171,8 +176,13 @@ def parse_timestamp(value, tz=VN):
 # canonical field -> (parser, required-by-entity is in data_sources.FIELDS)
 TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300, "category": 200, "unit": 50,
                "status": 50, "segment": 200, "province": 100, "channel": 100, "warehouse": 200,
-               "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200}
+               "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200,
+               # ONE-047 search terms (text of strangers' searches and page addresses: data only)
+               "query": 500, "page": 1000}
 MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
+COUNTS = {"clicks", "impressions"}
+# Search Console keeps 16 months; older search term rows are dropped.
+SEARCH_TERMS_DAYS = 486
 
 
 def map_row(entity, mapping, row):
@@ -187,8 +197,12 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
         elif canonical in ("ordered_at", "snapshot_at"):
             out[canonical] = parse_timestamp(value)
-        elif canonical == "due_date":
+        elif canonical in ("due_date", "date"):
             out[canonical] = parse_date(value)
+        elif canonical in COUNTS:
+            out[canonical] = parse_minor(value)
+        elif canonical == "position":
+            out[canonical] = parse_quantity(value)
         else:
             out[canonical] = clean_text(value, TEXT_LIMITS[canonical])
     if any(out.get(name) is None for name in required):
@@ -198,13 +212,23 @@ def map_row(entity, mapping, row):
 
 # ---------------------------------------------------------------- writing
 
+# Sources whose ids are only meaningful within the same provider (KiotViet ids are small numbers
+# that an Excel sheet may reuse): their references resolve only to rows of the same kind (#115 L2).
+SAME_KIND_LOOKUP = frozenset({"kiotviet"})
+
+
 def _lookup(conn, table, external_id, cache):
+    """Row id of a referenced product, customer or order. cache["kind"] is the writing source's kind:
+    rows of that kind come first, and for SAME_KIND_LOOKUP kinds only those."""
     if external_id is None:
         return None
     key = (table, external_id)
     if key not in cache:
-        cache[key] = conn.scalar(text(f"SELECT id FROM {table} WHERE external_id=:x ORDER BY synced_at DESC LIMIT 1"),
-                                 {"x": external_id})
+        kind = cache.get("kind")
+        only = "AND d.kind = :kind" if kind in SAME_KIND_LOOKUP else ""
+        cache[key] = conn.scalar(text(f"""SELECT t.id FROM {table} t JOIN data_sources d ON d.id = t.source_id
+          WHERE t.external_id=:x {only} ORDER BY (d.kind = :kind) DESC, t.synced_at DESC LIMIT 1"""),
+                                 {"x": external_id, "kind": kind})
     return cache[key]
 
 
@@ -241,12 +265,41 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
                 "warehouse": v.get("warehouse"), "quantity": v["quantity"],
                 "snapshot_at": v.get("snapshot_at") or datetime.now(VN)})
+    elif entity == "search_terms":
+        if v["clicks"] > 2**31 - 1 or v["impressions"] > 2**31 - 1 or v["position"] > 999999:
+            return "bad_number"
+        _upsert(conn, "biz_search_terms", org, source_id, {"external_id": v["external_id"], "day": v["date"],
+                "query": v["query"], "page": v["page"], "clicks": v["clicks"], "impressions": v["impressions"],
+                "position": v["position"]})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
                 "amount_minor": v["amount"], "paid_minor": v.get("paid") or 0, "due_date": v.get("due_date"),
                 "status": v.get("status")})
     return None
+
+
+def write_lines(conn, org, source_id, order_external_id, lines, cache, counts):
+    """ONE-048: the lines of one KiotViet invoice, written with it; lines no longer on it go."""
+    # This source's own order (another source of the organization may use the same invoice id).
+    order = conn.scalar(text("SELECT id FROM biz_orders WHERE source_id=:s AND external_id=:x"),
+                        {"s": source_id, "x": order_external_id})
+    kept = []
+    for line in lines if isinstance(lines, list) else []:
+        try:
+            values = map_row("order_lines", data_sources.KIOTVIET_LINE_MAPPING, line if isinstance(line, dict) else {})
+            if values["order_external_id"] != order_external_id:
+                raise ValueError("bad_value")
+            _upsert(conn, "biz_order_lines", org, source_id, {"external_id": values["external_id"], "order_id": order,
+                    "product_id": _lookup(conn, "biz_products", values.get("product_external_id"), cache),
+                    "quantity": values["quantity"], "unit_price_minor": values["unit_price"],
+                    "line_total_minor": values["line_total"]})
+            kept.append(values["external_id"])
+        except ValueError as exc:
+            code = "line_" + (str(exc) if re.fullmatch(r"[a-z_]{1,30}", str(exc)) else "bad_value")
+            counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
+    conn.execute(text("""DELETE FROM biz_order_lines WHERE source_id=:s AND order_id=:o AND external_id <> ALL(:kept)"""),
+                 {"s": source_id, "o": order, "kept": kept})
 
 
 # ---------------------------------------------------------------- runs
@@ -369,7 +422,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         if live is not None:
             _finish(c, org, run_id, worker_id, "cancelled", "source_deleted")
             return "cancelled"
-        seen, cache = set(), {}
+        seen, cache = set(), {"kind": source["kind"]}
         for row in data.rows:
             code = None
             try:
@@ -379,6 +432,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                 else:
                     seen.add(values["external_id"])
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
+                    if code is None and source["kind"] == "kiotviet" and source["entity"] == "orders":
+                        write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
                 # A row still present but with a bad cell keeps its previous good version.
@@ -394,7 +449,15 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
         # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
         trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
-        removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
+        if source["kind"] == "kiotviet" and source["entity"] == "orders":
+            # ONE-048: each read covers the last 90 days of invoices; older orders stay.
+            removed = 0
+        elif source["entity"] == "search_terms":
+            # ONE-047: each read covers recent days only; older days stay until 16 months old.
+            removed = c.execute(text("DELETE FROM biz_search_terms WHERE source_id=:s AND day < CURRENT_DATE - :d"),
+                                {"s": source["id"], "d": SEARCH_TERMS_DAYS}).rowcount
+        else:
+            removed = remove_missing(c, source["entity"], source["id"], seen) if trusted else 0
         _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
         c.execute(text("""UPDATE data_sources SET status='active',
           last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
@@ -405,7 +468,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 
 
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
-                 "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables"}
+                 "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
+                 "search_terms": "biz_search_terms"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
@@ -436,7 +500,7 @@ def purge(engine, org):
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
-        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products"):
+        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:
             audit.record(c, org, "sync.purged", actor_type="system", target_type="organization", target_id=org,
@@ -477,6 +541,7 @@ def main():
     try:
         account = sheets.load_service_account()
         log.info("google sheets: %s", f"enabled for {account['email']}" if account else "disabled (no ONE_GOOGLE_SA_KEY_B64)")
+        log.info("search console: %s", "enabled (same service account)" if account else "disabled")
     except sheets.SheetsError:
         log.error("google sheets: ONE_GOOGLE_SA_KEY_B64 is not a valid service account key; those sources will fail")
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
