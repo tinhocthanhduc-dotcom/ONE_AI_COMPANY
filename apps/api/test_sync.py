@@ -175,11 +175,19 @@ def test_nc_034_12_sync_role_is_bound_by_rls_and_column_grants(yctx):
         assert c.scalar(text("SELECT count(*) FROM biz_products")) == 0  # no tenant set: nothing visible
     for sql in ("INSERT INTO biz_products(id,organization_id,source_id,external_id,name) VALUES (gen_random_uuid(),:a,:s,'X','x')",
                 "UPDATE data_sources SET mapping='{}'", "UPDATE data_sources SET secret_ciphertext=NULL, secret_key_id=NULL",
+                "UPDATE data_sources SET source_ref='x', verified_at=now()", "UPDATE data_sources SET verify_code='ONE-xxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
                 "INSERT INTO budget_accounts(id,organization_id,scope,scope_id,period,period_start,limit_minor) VALUES (gen_random_uuid(),:a,'org',:a,'month',now(),1)"):
         context_org = yctx["b"] if sql.startswith("INSERT INTO biz") else yctx["a"]
         with pytest.raises(DBAPIError) as exc, tenant_transaction(yctx["sync"], TenantContext(context_org)) as c:
             c.execute(text(sql), {"a": yctx["a"], "s": source["id"]})
         assert exc.value.orig.sqlstate == "42501", sql
+    # Only the sync role may mark a source verified; the API role still cannot after 019.
+    for col in ("verified_at", "last_synced_at", "verify_code", "source_ref"):
+        with engine().connect() as c:
+            assert not c.scalar(text("SELECT has_column_privilege('one_app', 'data_sources', :col, 'UPDATE')"), {"col": col}), col
+    with yctx["sync"].connect() as c:
+        assert c.scalar(text("SELECT has_column_privilege('one_sync', 'data_sources', 'verified_at', 'UPDATE')"))
+        assert not c.scalar(text("SELECT has_column_privilege('one_sync', 'data_sources', 'source_ref', 'UPDATE')"))
 
 
 def test_nc_034_13_secret_opens_only_in_sync_with_the_private_key(yctx, monkeypatch):
