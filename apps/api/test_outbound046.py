@@ -96,7 +96,7 @@ class FakeSite:
         return httpx.Response(404, json={})
 
     def channel(self, ctx, **kw):
-        factory = lambda host: httpx.Client(transport=httpx.MockTransport(self.handler))  # noqa: E731
+        factory = lambda host: httpx.Client(transport=httpx.MockTransport(self.handler))
         return wp.WordPressChannel(engine(), ctx["a"], KEYS[1], client_factory=factory, **kw)
 
 
