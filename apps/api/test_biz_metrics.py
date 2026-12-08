@@ -26,7 +26,7 @@ def vn(*args):
 class Seed:
     """Insert synthetic biz rows as the test superuser (one_app can only read them)."""
 
-    def __init__(self, conn, org, user, **source):
+    def __init__(self, conn, org, user, **source):  # source: add_source keyword arguments
         self.conn, self.org, self.n = conn, org, 0
         self.source = self.add_source(user, **source)
 
@@ -206,3 +206,34 @@ def test_empty_organization_has_zero_metrics(mctx):
     assert body["sales"]["average_order_minor"] == 0 and body["sales"]["cost_coverage_percent"] == 0
     assert body["inventory"]["oldest_snapshot_days"] == 0
     assert body["receivables"]["largest_customer_open_minor"] == 0
+
+
+def test_nc_036_10_rows_of_deleted_sources_are_not_counted(mctx):
+    seed_a(mctx)
+    before = metrics(mctx)
+    with mctx["admin"].begin() as c:
+        # A deleted source keeps its rows until the purge: the same data, as after "delete and recreate".
+        s = Seed(c, mctx["a"], mctx["owner"], status="deleted", verified=False)
+        p = s.row("biz_products", name="Bản cũ", cost_minor=1)
+        o = s.row("biz_orders", ordered_at=vn(2026, 11, 20), total_minor=5_000_000, channel="Shopee")
+        s.row("biz_order_lines", order_id=o, product_id=p, quantity=5, unit_price_minor=1_000_000, line_total_minor=5_000_000)
+        s.row("biz_inventory", product_id=p, warehouse="Kho A", quantity=-9, snapshot_at=datetime.now(UTC))
+        s.row("biz_receivables", amount_minor=7_000_000, due_date=date(2026, 1, 1))
+    after = metrics(mctx)
+    for key in ("sales", "top_products", "top_channels", "receivables", "data"):
+        assert after[key] == before[key], key
+    assert after["inventory"] == before["inventory"]
+
+
+def test_unknown_postgres_timezone_falls_back(mctx, monkeypatch):
+    monkeypatch.setattr(biz_metrics.business_profile, "current",
+                        lambda conn: {"document": {"timezone": "Asia/Ho_Chi_Minh"}})
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(mctx["a"])) as c:
+        assert biz_metrics._timezone(c) == "Asia/Ho_Chi_Minh"
+    monkeypatch.setattr(biz_metrics.business_profile, "current", lambda conn: {"document": {"timezone": "Factory"}})
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(mctx["a"])) as c:
+        # "Factory" exists in Python's tzdata; whatever PostgreSQL knows, the result is a name it accepts.
+        name = biz_metrics._timezone(c)
+        assert c.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = :n)"), {"n": name})
+        biz_metrics.build_metrics(c, mctx["a"], date(2026, 11, 1), date(2026, 11, 30))
+        assert c.scalar(text("SHOW statement_timeout")) == "15s"

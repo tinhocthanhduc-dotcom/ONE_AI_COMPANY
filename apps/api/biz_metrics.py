@@ -23,19 +23,24 @@ CANCELLED = ("cancelled", "canceled", "cancel", "void", "voided", "returned", "r
              "huy", "hủy", "da huy", "đã hủy", "tra hang", "trả hàng", "hoàn", "hoan tien", "hoàn tiền")
 AGING = (("1_30", 1, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, None))
 
+# Rows of a deleted source stay until the 30-day purge (ADR-0003 D6) but are no longer business data:
+# recreating a source must not count its rows twice. Every biz_* read goes through this filter.
+_LIVE = "{t}.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"
+STATEMENT_TIMEOUT = "15s"
 _CANCELLED_SQL = "({col} IS NOT NULL AND lower(normalize(btrim({col}), NFC)) = ANY(:cancelled))"
 _WINDOW = """o.ordered_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
   AND o.ordered_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz)"""
 _ORDERS = f"""orders AS (
   SELECT o.id, o.organization_id, o.total_minor, o.discount_minor, o.channel, o.customer_id,
     {_CANCELLED_SQL.format(col="o.status")} AS cancelled
-  FROM biz_orders o WHERE {_WINDOW})"""
+  FROM biz_orders o WHERE {_WINDOW} AND {_LIVE.format(t="o")})"""
 _LINES = f"""WITH {_ORDERS},
   lines AS (
     SELECT l.product_id, l.quantity, l.line_total_minor, p.name, p.cost_minor
     FROM biz_order_lines l
     JOIN orders o ON o.organization_id = l.organization_id AND o.id = l.order_id AND NOT o.cancelled
-    LEFT JOIN biz_products p ON p.organization_id = l.organization_id AND p.id = l.product_id)"""
+    LEFT JOIN biz_products p ON p.organization_id = l.organization_id AND p.id = l.product_id AND {_LIVE.format(t="p")}
+    WHERE {_LIVE.format(t="l")})"""
 
 
 @contextmanager
@@ -67,6 +72,9 @@ def _timezone(conn):
     try:
         ZoneInfo(name)
     except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return DEFAULT_TIMEZONE
+    # Python and PostgreSQL tz databases can differ between images: an unknown name would fail the query.
+    if not conn.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = :tz)"), {"tz": name}):
         return DEFAULT_TIMEZONE
     return name
 
@@ -127,10 +135,10 @@ def _top_channels(conn, params):
 
 
 def _inventory(conn):
-    row = conn.execute(text("""WITH latest AS (
+    row = conn.execute(text(f"""WITH latest AS (
         SELECT DISTINCT ON (coalesce(i.product_id::text, i.source_id::text || ':' || i.external_id), coalesce(i.warehouse, ''))
           i.organization_id, i.product_id, i.warehouse, i.quantity, i.snapshot_at
-        FROM biz_inventory i
+        FROM biz_inventory i WHERE {_LIVE.format(t="i")}
         ORDER BY coalesce(i.product_id::text, i.source_id::text || ':' || i.external_id), coalesce(i.warehouse, ''),
           i.snapshot_at DESC, i.id)
       SELECT count(*) AS items,
@@ -142,7 +150,8 @@ def _inventory(conn):
           AS value_at_cost_minor,
         count(DISTINCT coalesce(l.warehouse, '')) AS warehouses,
         coalesce(floor(extract(epoch FROM now() - min(l.snapshot_at)) / 86400), 0) AS oldest_snapshot_days
-      FROM latest l LEFT JOIN biz_products p ON p.organization_id = l.organization_id AND p.id = l.product_id""")).mappings().one()
+      FROM latest l LEFT JOIN biz_products p
+        ON p.organization_id = l.organization_id AND p.id = l.product_id AND {_LIVE.format(t="p")}""")).mappings().one()
     return {k: _num(v) for k, v in row.items()}
 
 
@@ -154,8 +163,8 @@ def _receivables(conn, params):
     row = conn.execute(text(f"""WITH r AS (
         SELECT customer_id, greatest(amount_minor - paid_minor, 0) AS open, paid_minor > amount_minor AS overpaid,
           (now() AT TIME ZONE :tz)::date - due_date AS d,
-          NOT {_CANCELLED_SQL.format(col="status")} AND amount_minor > paid_minor AS live
-        FROM biz_receivables),
+          NOT {_CANCELLED_SQL.format(col="r0.status")} AND amount_minor > paid_minor AS live
+        FROM biz_receivables r0 WHERE {_LIVE.format(t="r0")}),
       per_customer AS (SELECT customer_id, sum(open) AS open FROM r WHERE live AND customer_id IS NOT NULL GROUP BY 1)
       SELECT count(*) FILTER (WHERE live) AS open_items,
         coalesce(sum(open) FILTER (WHERE live), 0) AS open_minor,
@@ -195,6 +204,7 @@ def build_metrics(conn, org, start, end):
     validate_range(start, end)
     # Defense in depth: metrics never write. Use snapshot_transaction so all queries share one snapshot.
     conn.execute(text("SET LOCAL transaction_read_only = on"))
+    conn.execute(text(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'"))
     tz = _timezone(conn)
     params = {"start": start, "stop": end + timedelta(days=1), "tz": tz, "cancelled": list(CANCELLED)}
     products, products_truncated = _top_products(conn, params)

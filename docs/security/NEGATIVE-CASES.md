@@ -380,3 +380,4 @@
 | NC-036-04 | Hồ sơ đặt múi giờ UTC | Kỳ tính theo UTC (đơn 00:10 ngày 1/12 giờ VN vào tháng 11) |
 | NC-036-05 | Nguồn chậm, nguồn lỗi, file tải lên lâu, chờ xác minh, đã xóa | Đếm đúng; file tải lên không bị coi là chậm; nguồn đã xóa không tính |
 | NC-036-06 | Trang `/metrics` | Chỉ admin/owner; chỉ xem, không form POST; không HTML thô; không tên khách |
+| NC-036-10 | Nguồn đã xóa (dữ liệu còn giữ chờ purge) có đơn, sản phẩm, tồn âm, công nợ — như khi xóa rồi tạo lại nguồn (review #86 H1) | Mọi số liệu không đổi |
