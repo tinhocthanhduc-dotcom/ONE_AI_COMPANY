@@ -311,6 +311,31 @@ def test_nc_037_10_inactive_or_other_role_agent_stores_nothing(seeded):
     assert tf.reports(ctx) == []
 
 
+def test_nc_038_01_every_scan_page_is_ranked(seeded, monkeypatch):
+    """ONE-037 I2: with more customers than one page, the best customers are found on any page."""
+    ctx, _ids = seeded
+    full, meta = candidates_for(ctx, ctx["a"])
+    monkeypatch.setattr(sales_agent, "SCAN_PAGE", 1)
+    paged, paged_meta = candidates_for(ctx, ctx["a"])
+    assert [c["customer_id"] for c in paged] == [c["customer_id"] for c in full]
+    assert paged_meta["candidates_total"] == meta["candidates_total"] == 3 and not paged_meta["scan_truncated"]
+    # Hard cap: stop after MAX_SCANNED_CUSTOMERS and say so.
+    monkeypatch.setattr(sales_agent, "MAX_SCANNED_CUSTOMERS", 2)
+    _capped, capped_meta = candidates_for(ctx, ctx["a"])
+    assert capped_meta["scan_truncated"] and capped_meta["candidates_total"] <= 2
+
+
+@pytest.mark.parametrize(("value", "blocked"), [
+    ("Xem tại abc.shop nhé", True), ("Ghé ABC.store", True), ("cuahang.online", True), ("shopgia.VN", True),
+    ("https://x", True), ("www.abc", True),
+    ("Giao tận nơi TP.HCM", False), ("Bảo trì, thay mực, v.v. theo yêu cầu", False), ("Cảm ơn anh. Hẹn gặp lại", False),
+    ("Chào {customer_name}.{products}", False),
+])
+def test_nc_038_02_link_filter_blocks_any_lowercase_suffix(value, blocked):
+    """ONE-037 I1: domains such as .shop or .store are links too; upper-case abbreviations are not."""
+    assert bool(sales_agent.LINK.search(value)) is blocked
+
+
 def test_synthetic_plan_validates():
     view = [{"ref": "c1", "placeholders": ["customer_name", "last_order_date", "quote_lines", "quote_total", "products"]},
             {"ref": "c2", "placeholders": ["customer_name", "last_order_date"]}]
