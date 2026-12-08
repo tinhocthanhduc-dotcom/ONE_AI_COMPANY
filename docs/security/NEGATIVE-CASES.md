@@ -369,3 +369,14 @@
 | NC-035-20 | Biến khóa tài khoản dịch vụ trong compose/mã API | Chỉ service sync có; API không đọc |
 | NC-035-21 | Form web Google Sheets: link miền lạ/http, thiếu sheet, `ONE_VERIFY`, dòng tên cột ngoài 1–20 | Từ chối trước khi gọi API |
 
+
+## ONE-036 PR1 — Số liệu kinh doanh
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-036-01 | Dữ liệu giả có đơn hủy (NFD, khoảng trắng, chữ hoa), đơn sát nửa đêm giờ VN, dòng không giá vốn, tồn kho nhiều bản chụp, công nợ thu vượt/hủy/không hạn | Số khớp tính tay; đơn hủy không vào doanh thu; tên khách không có trong kết quả |
+| NC-036-02 | Tổ chức B có đơn, tồn âm, công nợ; A xem số liệu; gọi hàm với tổ chức khác tenant hiện tại | A thấy toàn số 0; hàm từ chối `tenant mismatch` |
+| NC-036-03 | Ghi trong giao dịch số liệu; kỳ > 366 ngày, ngược, ngoài 2000–2100, sai định dạng; viewer gọi API | Giao dịch REPEATABLE READ chỉ đọc, ghi bị từ chối; 422; 403 |
+| NC-036-04 | Hồ sơ đặt múi giờ UTC | Kỳ tính theo UTC (đơn 00:10 ngày 1/12 giờ VN vào tháng 11) |
+| NC-036-05 | Nguồn chậm, nguồn lỗi, file tải lên lâu, chờ xác minh, đã xóa | Đếm đúng; file tải lên không bị coi là chậm; nguồn đã xóa không tính |
+| NC-036-06 | Trang `/metrics` | Chỉ admin/owner; chỉ xem, không form POST; không HTML thô; không tên khách |

@@ -1,0 +1,115 @@
+import { Nav } from "../lib/messages.js";
+import { monthRange, vnMonthStart } from "../lib/forms.mjs";
+import { formatVnd, number, text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+const fmt = (v) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(number(v) ?? 0);
+const list = (v) => (Array.isArray(v) ? v.slice(0, 10) : []);
+const ENTITY = { products: "Sản phẩm", customers: "Khách hàng", orders: "Đơn hàng", order_lines: "Dòng đơn", inventory: "Tồn kho", receivables: "Công nợ" };
+
+function Row({ label, children, alert }) {
+  return <tr><th scope="row">{label}</th><td>{alert ? <strong role="alert">{children}</strong> : children}</td></tr>;
+}
+
+export default async function Metrics({ searchParams }) {
+  const { month } = await searchParams;
+  const me = await load("/me");
+  const role = me.body?.role;
+  if (role !== "admin" && role !== "owner") {
+    return (<main><Nav role={role} /><h1>Số liệu kinh doanh</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
+  }
+  const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
+  const r = await load(`/org/business-metrics?from=${range.from}&to=${range.to}`);
+  const m = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
+  const s = m?.sales || {};
+  const inv = m?.inventory || {};
+  const rec = m?.receivables || {};
+  const data = m?.data || {};
+  const entities = data.entities && typeof data.entities === "object" ? Object.entries(data.entities).slice(0, 10) : [];
+  return (
+    <main>
+      <Nav role={role} />
+      <h1>Số liệu kinh doanh</h1>
+      <p>Số do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.</p>
+      <form method="get" action="/metrics">
+        <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit">Xem</button>
+      </form>
+      {m === null ? <p role="alert">Không tải được số liệu (mã {r.status}).</p> : (
+        <>
+          {number(data.sources_failed) || number(data.sources_stale) ? (
+            <p role="alert">Có {fmt(data.sources_failed)} nguồn lỗi và {fmt(data.sources_stale)} nguồn chậm đồng bộ: số dưới đây có thể chưa mới.</p>
+          ) : null}
+
+          <h2>Bán hàng tháng {range.month}</h2>
+          <table><tbody>
+            <Row label="Doanh thu">{formatVnd(s.revenue_minor)}</Row>
+            <Row label="Số đơn">{fmt(s.orders)} (giá trị trung bình {formatVnd(s.average_order_minor)})</Row>
+            <Row label="Giảm giá">{formatVnd(s.discount_minor)}</Row>
+            <Row label="Đơn hủy / trả">{fmt(s.cancelled_orders)}</Row>
+            <Row label="Số khách mua">{fmt(s.customers)}</Row>
+            <Row label="Lãi gộp">{formatVnd(s.gross_profit_minor)} (tính trên {fmt(s.cost_coverage_percent)}% doanh thu có giá vốn)</Row>
+          </tbody></table>
+
+          <h3>Sản phẩm bán chạy</h3>
+          {list(m.top_products).length === 0 ? <p>Chưa có dòng đơn trong tháng.</p> : (
+            <table>
+              <thead><tr><th>Sản phẩm</th><th>Doanh thu</th><th>Số lượng</th></tr></thead>
+              <tbody>{list(m.top_products).map((p) => (
+                <tr key={text(p.key)}><td>{p.key === "unmatched" ? "Chưa khớp sản phẩm" : text(p.label)}</td><td>{formatVnd(p.revenue_minor)}</td><td>{fmt(p.units)}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+
+          <h3>Theo kênh bán</h3>
+          {list(m.top_channels).length === 0 ? <p>Chưa có đơn trong tháng.</p> : (
+            <table>
+              <thead><tr><th>Kênh</th><th>Doanh thu</th><th>Số đơn</th></tr></thead>
+              <tbody>{list(m.top_channels).map((c, i) => (
+                <tr key={i}><td>{c.label === null ? "Không ghi kênh" : text(c.label)}</td><td>{formatVnd(c.revenue_minor)}</td><td>{fmt(c.orders)}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+
+          <h2>Tồn kho hiện tại</h2>
+          <table><tbody>
+            <Row label="Mặt hàng (theo kho)">{fmt(inv.items)} ở {fmt(inv.warehouses)} kho</Row>
+            <Row label="Hết hàng">{fmt(inv.out_of_stock)}</Row>
+            <Row label="Âm kho" alert={number(inv.negative) > 0}>{fmt(inv.negative)}</Row>
+            <Row label="Giá trị theo giá vốn">{formatVnd(inv.value_at_cost_minor)} ({fmt(inv.costed_items)} mặt hàng có giá vốn)</Row>
+            <Row label="Chưa khớp sản phẩm">{fmt(inv.unmatched)}</Row>
+            <Row label="Bản chụp cũ nhất">{fmt(inv.oldest_snapshot_days)} ngày trước</Row>
+          </tbody></table>
+
+          <h2>Công nợ phải thu hiện tại</h2>
+          <table><tbody>
+            <Row label="Còn phải thu">{formatVnd(rec.open_minor)} ({fmt(rec.open_items)} khoản, {fmt(rec.customers_open)} khách)</Row>
+            <Row label="Quá hạn" alert={number(rec.overdue_minor) > 0}>{formatVnd(rec.overdue_minor)} ({fmt(rec.overdue_items)} khoản)</Row>
+            <Row label="Quá hạn 1–30 ngày">{formatVnd(rec.overdue_1_30_minor)}</Row>
+            <Row label="Quá hạn 31–60 ngày">{formatVnd(rec.overdue_31_60_minor)}</Row>
+            <Row label="Quá hạn 61–90 ngày">{formatVnd(rec.overdue_61_90_minor)}</Row>
+            <Row label="Quá hạn trên 90 ngày">{formatVnd(rec.overdue_over_90_minor)}</Row>
+            <Row label="Một khách nợ nhiều nhất">{formatVnd(rec.largest_customer_open_minor)}</Row>
+            <Row label="Không có hạn">{fmt(rec.no_due_date_items)} khoản</Row>
+            <Row label="Thu vượt số phải thu" alert={number(rec.overpaid_items) > 0}>{fmt(rec.overpaid_items)} khoản</Row>
+          </tbody></table>
+
+          <h2>Độ mới dữ liệu</h2>
+          {entities.length === 0 ? <p>Chưa có nguồn dữ liệu. Owner thêm ở trang Nguồn dữ liệu.</p> : (
+            <table>
+              <thead><tr><th>Loại dữ liệu</th><th>Đang chạy</th><th>Lỗi</th><th>Chờ xác minh</th><th>Chậm đồng bộ</th><th>Đồng bộ gần nhất</th></tr></thead>
+              <tbody>{entities.map(([key, e]) => (
+                <tr key={text(key)}>
+                  <td>{ENTITY[key] || text(key)}</td><td>{fmt(e?.active)}</td><td>{fmt(e?.failed)}</td><td>{fmt(e?.pending)}</td><td>{fmt(e?.stale)}</td>
+                  <td>{number(e?.hours_since_sync) === null ? "chưa có" : `${fmt(e.hours_since_sync)} giờ trước`}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+          <p><small>Doanh thu là tổng tiền các đơn không hủy trong tháng (giờ {text(m.timezone)}). Lãi gộp chỉ tính các dòng có giá vốn. Tên khách hàng không hiển thị ở đây.</small></p>
+        </>
+      )}
+    </main>
+  );
+}

@@ -37,5 +37,6 @@
 | ONE-033 | Hồ sơ doanh nghiệp theo tổ chức (ADR-0003 D1): bảng phiên bản, API, trang web, agent đọc hồ sơ; hide_parameters cho mọi engine (#77) | Claude | Claude độc lập | 031, 032 | NC-033-01..08; migration 017 (thêm bảng, không mất dữ liệu); ngoại lệ GOVERNANCE E2 |
 | ONE-034 | Dữ liệu kinh doanh chung + bộ đồng bộ (ADR-0003 D2–D6), 2 PR: PR1 bảng biz_*, data_sources, sync_runs, sealed box; PR2 role one_sync, service sync, chặn SSRF, nguồn giả (#79) | Claude | Claude độc lập | 033 | NC-034-01..08 (PR1), NC-034-09..18 (PR2); migration 018 chỉ thêm bảng, 019 chỉ thêm hàm/quyền; ngoại lệ GOVERNANCE E2 |
 | ONE-035 | Kết nối Excel/CSV + Google Sheets (ADR-0003 lộ trình 3), 2 PR: PR1 tải lên Excel/CSV, trang web Nguồn dữ liệu; PR2 Google Sheets (#82) | Claude | Claude độc lập | 034 | NC-035-01..13 (PR1), NC-035-14..21 (PR2); migration 020 chỉ thêm bảng/hàm; ngoại lệ GOVERNANCE E2 |
+| ONE-036 | Số liệu bán hàng, tồn kho, công nợ (ADR-0003 lộ trình 4), 2 PR: PR1 hàm số liệu chỉ đọc + API + web Số liệu kinh doanh; PR2 Finance/Auditor dùng số liệu (#85) | Claude | Claude độc lập | 035 | NC-036-01..06 (PR1); không migration; ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.

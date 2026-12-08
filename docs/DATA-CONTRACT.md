@@ -316,3 +316,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Giữ chỗ bảng tính, dừng nguồn khi mất mã: như mục 33 (verified_at, index duy nhất, active → failed).
 - Web `/sources`: owner tạo nguồn Google Sheets (dán link hoặc ID, sheet dữ liệu bắt buộc ≠ `ONE_VERIFY`, dòng tên cột 1–20, tên cột), xem email tài khoản dịch vụ, mã xác minh và hướng dẫn 3 bước; chưa cấu hình tài khoản dịch vụ → báo chưa bật.
 
+
+## 36. Số liệu kinh doanh (ONE-036 PR1, ADR-0003 D2, D4) — ngoại lệ E2, không migration
+
+- `biz_metrics.py` chỉ đọc: `snapshot_transaction` (REPEATABLE READ, một snapshot cho mọi truy vấn kể cả khi sync đang ghi), `SET LOCAL transaction_read_only = on`, kiểm `app.organization_id` khớp tổ chức. Số do code tính, không qua model.
+- Bán hàng trong kỳ `from`–`to` theo múi giờ của hồ sơ doanh nghiệp (mặc định Asia/Ho_Chi_Minh): đơn hủy là đơn có `status` (bỏ khoảng trắng, chữ thường, NFC) thuộc danh sách `CANCELLED` (cancelled, void, returned, refunded, hủy, đã hủy, trả hàng, hoàn tiền…), không tính doanh thu. Doanh thu = tổng `total_minor` đơn không hủy; giảm giá = tổng `discount_minor`; giá trị đơn trung bình chia nguyên. Lãi gộp = doanh thu dòng có giá vốn − số lượng × giá vốn (làm tròn đồng), kèm `cost_coverage_percent` (phần trăm doanh thu dòng có giá vốn); dòng không có giá vốn không bị đoán. Top 10 sản phẩm (theo doanh thu dòng) và top 10 kênh, có cờ bị cắt.
+- Tồn kho hiện tại: bản chụp mới nhất mỗi (sản phẩm, kho); dòng chưa khớp sản phẩm tính theo (nguồn, mã dòng). Hết hàng là số lượng ≤ 0, âm kho < 0; giá trị theo giá vốn chỉ cộng số lượng dương có giá vốn.
+- Công nợ hiện tại: còn phải thu = số phải thu − đã thu (khoản hủy hoặc đã thu đủ không tính); quá hạn so với ngày hôm nay theo múi giờ hồ sơ, tuổi nợ 1–30, 31–60, 61–90, > 90 ngày; khoản không hạn, chưa khớp khách, thu vượt; số nợ lớn nhất của một khách (không kèm tên).
+- Độ mới dữ liệu theo loại: nguồn đang chạy/lỗi/chờ xác minh, nguồn chậm (đang chạy, không phải file tải lên, chưa đồng bộ trong 2 × chu kỳ), số giờ từ lần đồng bộ gần nhất.
+- Không trả tên khách hàng (mức R). Tên sản phẩm và kênh là dữ liệu của khách: web hiển thị dạng văn bản (React escape); trước khi vào prompt phải qua `model_input` (PR2).
+- `GET /org/business-metrics?from&to` (admin+), kỳ tối đa 366 ngày trong 2000–2100, sai → 422. Web `/metrics` "Số liệu kinh doanh" (admin+, chọn tháng, chỉ xem).
