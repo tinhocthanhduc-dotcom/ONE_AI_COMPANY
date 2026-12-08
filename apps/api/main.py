@@ -333,7 +333,7 @@ def create_unit(data: Unit, request: Request):
     return {"id": str(unit), "name": data.name, "status": "active"}
 
 
-AGENT_ROLES = ("research", "ceo", "finance", "auditor")
+AGENT_ROLES = ("research", "ceo", "finance", "auditor", "sales")
 MAX_AGENTS_PER_ORG = 50
 
 
@@ -488,7 +488,8 @@ def task_log(request, task_id, old, new):
                                 "request_id": request.state.request_id}))
 
 
-ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor"})
+# Sales reads customer names (level R) and its drafts name customers: admin+ like cost and control data.
+ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales"})
 
 
 @app.post("/org/tasks")
@@ -521,7 +522,7 @@ def create_task(data: TaskCreate, request: Request, response: Response,
             agent_role = c.scalar(text("SELECT role_key FROM agents WHERE id=:id AND status='active'"), {"id": data.agent_id})
             if agent_role is None:
                 raise HTTPException(422, "Invalid agent")
-            # Finance and Auditor read cost and control data that only admin+ may see (§17–19).
+            # Finance and Auditor read cost and control data, Sales reads customer names: admin+ only (§17–19).
             if agent_role in ADMIN_ONLY_AGENT_ROLES and ROLES[s["role"]] < ROLES["admin"]:
                 raise HTTPException(403, "Forbidden")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
@@ -571,7 +572,7 @@ def list_task_reports(task_id: UUID, request: Request):
             raise HTTPException(404, "Not found")
         return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,
             CASE WHEN :hide THEN NULL ELSE actual_minor END AS actual_minor,created_at
-          FROM agent_reports WHERE task_id=:id AND NOT (:hide AND kind IN ('finance','audit'))
+          FROM agent_reports WHERE task_id=:id AND NOT (:hide AND kind IN ('finance','audit','sales'))
           ORDER BY created_at,id LIMIT 100"""), {"id": task_id, "hide": hide_restricted}).mappings()]
 
 

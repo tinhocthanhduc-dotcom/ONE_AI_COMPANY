@@ -30,6 +30,13 @@ export default async function NewTask({ searchParams }) {
           <p><label>CEO: mục tiêu <input name="goal" maxLength={500} size={60} /></label></p>
           <p>Finance / Auditor: <label>từ ngày <input name="from" type="date" defaultValue={today} /></label>{" "}
             <label>đến ngày <input name="to" type="date" defaultValue={today} /></label> (câu hỏi Finance dùng ô Research ở trên, không bắt buộc)</p>
+          <p>Sales / CSKH (để trống = mặc định): <label>tính đến ngày <input name="as_of" type="date" /></label>{" "}
+            <label>báo trước <input name="lead_days" type="number" min={0} max={60} placeholder="7" /> ngày</label>{" "}
+            <label>chu kỳ cho khách mới mua 1 lần <input name="default_cycle_days" type="number" min={7} max={730} /> ngày</label>{" "}
+            <label>tối đa <input name="max_customers" type="number" min={1} max={15} placeholder="10" /> khách</label></p>
+          <p><label>Sales: ưu đãi (chèn nguyên văn vào tin) <input name="offer" maxLength={200} size={50} /></label></p>
+          <p><label>Sales: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
+          <p><small>Agent Sales chỉ soạn bản nháp tin nhắc và báo giá; không gửi gì cho khách. Anh/chị xem và tự gửi.</small></p>
         </fieldset>
         <button type="submit">Giao và chạy</button>
       </form>
