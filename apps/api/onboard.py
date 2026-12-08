@@ -4,7 +4,8 @@ One command creates, in a single database transaction (all or nothing):
   1. the organization, its owner account (argon2id password) and owner membership,
      using the bootstrap role only for these identity rows;
   2. then, after SET LOCAL ROLE one_app with the tenant set (RLS enforced): policy version 1
-     (same default as the web setup page), the standard agent set on the fake model, a monthly
+     (same default as the web setup page), business profile version 1 (name only; the owner
+     fills in the rest on the web), the standard agent set on the fake model, a monthly
      budget for the organization and for every agent (default 0 = fail-closed until the owner
      raises it), and one audit event org.onboard.
 
@@ -29,6 +30,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import audit
+import business_profile
 from argon2 import PasswordHasher
 from sqlalchemy import create_engine, text
 
@@ -125,6 +127,9 @@ def onboard(admin, req, *, roles=ROLES, now=None):
             raise OnboardError("could not switch to one_app")
         c.execute(text("INSERT INTO policy_versions(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
                   {"id": policy, "org": org, "user": user, "doc": json.dumps(DEFAULT_POLICY, ensure_ascii=False)})
+        profile = business_profile.ProfileDocument(name=req.org_name).model_dump()
+        c.execute(text("INSERT INTO business_profiles(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
+                  {"id": uuid4(), "org": org, "user": user, "doc": json.dumps(profile, ensure_ascii=False)})
         accounts = [("org", org)]
         for role_key, agent in agents.items():
             c.execute(text("INSERT INTO agents(id,organization_id,role_key,status) VALUES (:id,:org,:role,'active')"),
@@ -135,7 +140,7 @@ def onboard(admin, req, *, roles=ROLES, now=None):
               VALUES (:id,:org,:scope,:sid,'month',:start,:limit)"""),
                       {"id": uuid4(), "org": org, "scope": scope, "sid": scope_id, "start": month, "limit": req.monthly_vnd})
         audit.record(c, org, "org.onboard", actor_type="system", target_type="organization", target_id=org,
-                     metadata={"via": "onboard", "policy_version": 1, "roles": list(roles),
+                     metadata={"via": "onboard", "policy_version": 1, "profile_version": 1, "roles": list(roles),
                                "budget_month": month.isoformat(), "monthly_limit_minor": req.monthly_vnd})
     return {"organization_id": str(org), "slug": req.slug, "name": req.org_name,
             "owner_user_id": str(user), "owner_email": req.owner_email, "policy_version": 1,
@@ -147,6 +152,7 @@ def format_summary(s):
     lines = [f"Da tao to chuc: {s['name']} (slug {s['slug']}, id {s['organization_id']})",
              f"Chu so huu: {s['owner_email']}",
              f"Chinh sach: phien ban {s['policy_version']} (task con CEO va hanh dong ra ngoai can nguoi duyet)",
+             "Ho so doanh nghiep: phien ban 1 (chu so huu dien them o trang Ho so)",
              "Agent (model fake): " + ", ".join(s["agents"]),
              f"Ngan sach thang {s['budget_month']}: {s['monthly_limit_minor']:,} d cho to chuc va moi agent"]
     if s["monthly_limit_minor"] == 0:
@@ -172,7 +178,7 @@ def main(argv=None, *, ask=getpass.getpass):
         req.password = ask("Mat khau chu so huu (>= 12 ky tu): ")
         if req.password != ask("Nhap lai mat khau: "):
             raise OnboardError("password: the two entries do not match")
-        engine = create_engine(os.environ["BOOTSTRAP_DATABASE_URL"], pool_pre_ping=True)
+        engine = create_engine(os.environ["BOOTSTRAP_DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
         try:
             summary = onboard(engine, req)
         finally:

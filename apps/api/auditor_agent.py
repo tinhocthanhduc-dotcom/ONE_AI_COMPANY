@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import agent_output
 import audit
+import business_profile
 import cost_report
 import model_input
 from budget import check_consistency
@@ -228,7 +229,7 @@ def run_audit(engine, context: ClaimedRun, clean_input, adapter=None):
     start, end, _question = parse_input(clean_input)
     facts, flags, truncated = build_facts(engine, context, start, end)
     adapter = adapter or FakeProviderModel(response=synthetic_report(flags))
-    report = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(facts, flags, clean_input), facts, flags))
+    report = asyncio.run(generate(ModelGateway(engine, context), adapter, business_profile.load_prompt_section(engine, context.tenant) + build_prompt(facts, flags, clean_input), facts, flags))
     check_report(report, facts, flags)
     data, redacted = assemble(report, facts, flags, truncated, start, end)
     return store(engine, context, data, redacted)

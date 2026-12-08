@@ -276,7 +276,7 @@ def model_fake_handler(engine, run, *, env=None, http_client=None):
 
 
 def main():
-    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
     worker_id = uuid4()
     interval = _duration(int(os.environ.get("WORKER_POLL_SECONDS", "5")), 300)
     lease = _duration(int(os.environ.get("WORKER_LEASE_SECONDS", "300")), 1800)

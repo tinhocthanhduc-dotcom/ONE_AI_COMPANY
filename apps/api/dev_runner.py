@@ -222,7 +222,7 @@ def main():
 
     allowlist = tuple(r for r in os.environ.get("DEV_DISPATCH_REPOS", "").split(",") if r.strip())
     source = dev_github.GitHubIssueSource.from_env()
-    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
     worker_id = uuid4()
     interval = worker._duration(int(os.environ.get("DEV_DISPATCH_POLL_SECONDS", "60")), 3600)
     while True:

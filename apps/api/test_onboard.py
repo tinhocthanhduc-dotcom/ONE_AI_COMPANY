@@ -24,7 +24,7 @@ def admin():
         orgs = c.execute(text("SELECT id FROM organizations WHERE slug LIKE :m"), {"m": f"%{marker}%"}).scalars().all()
         users = c.execute(text("SELECT id FROM users WHERE email LIKE :m"), {"m": f"%{marker}%"}).scalars().all()
         for org in orgs:
-            for table in ("budget_accounts", "policy_versions", "agents", "audit_events", "memberships"):
+            for table in ("budget_accounts", "business_profiles", "policy_versions", "agents", "audit_events", "memberships"):
                 c.execute(text(f"DELETE FROM {table} WHERE organization_id=:o"), {"o": org})
         for user in users:
             c.execute(text("DELETE FROM sessions WHERE user_id=:u"), {"u": user})
@@ -63,6 +63,8 @@ def test_nc_031_01_full_setup_and_owner_can_sign_in(admin):
         assert hashed.startswith("$argon2id$") and PasswordHasher().verify(hashed, PASSWORD)
         policy = c.execute(text("SELECT version, document FROM policy_versions WHERE organization_id=:o"), {"o": org}).all()
         assert [(p.version, p.document["created_via"]) for p in policy] == [(1, "onboard")]
+        profile = c.execute(text("SELECT version, document FROM business_profiles WHERE organization_id=:o"), {"o": org}).all()
+        assert [(p.version, p.document["name"], p.document["currency"]) for p in profile] == [(1, f"Công ty Thử {marker}", "VND")]
         agents = c.execute(text("SELECT role_key, model_key, status FROM agents WHERE organization_id=:o"), {"o": org}).all()
         assert sorted(agents) == sorted((r, "fake", "active") for r in onboard.ROLES)
         budgets = c.execute(text("SELECT scope, period, period_start, limit_minor FROM budget_accounts WHERE organization_id=:o"), {"o": org}).all()
