@@ -139,7 +139,7 @@ def test_estimate_is_bounded_and_large_prompts_are_refused():
     from pydantic_ai.messages import ModelRequest, UserPromptPart
 
     small = [ModelRequest(parts=[UserPromptPart(content="xin chào")])]
-    assert estimate_input_tokens(small, None) == model_catalog.INPUT_OVERHEAD_TOKENS + len("xin chào".encode())
+    assert estimate_input_tokens(small, None) == model_catalog.INPUT_OVERHEAD_TOKENS + model_catalog.FRAMING_ANNOUNCEMENT_TOKENS + len("xin chào".encode())
     adapter = model_catalog.build_adapter(HAIKU, env=ENABLED, http_client=client(Provider()))
     big = [ModelRequest(parts=[UserPromptPart(content="x" * (model_catalog.MAX_INPUT_TOKENS + 1))])]
     with pytest.raises(InputTooLarge):
@@ -216,7 +216,7 @@ def test_instructions_are_counted_in_the_estimate():
     from pydantic_ai.messages import ModelRequest, UserPromptPart
 
     message = ModelRequest(parts=[UserPromptPart(content="a")], instructions="b" * 5000)
-    assert estimate_input_tokens([message], None) == model_catalog.INPUT_OVERHEAD_TOKENS + 1 + 5000
+    assert estimate_input_tokens([message], None) == model_catalog.INPUT_OVERHEAD_TOKENS + model_catalog.FRAMING_ANNOUNCEMENT_TOKENS + 1 + 5000
 
 
 # --- worker end to end with mocked provider HTTP ---------------------------------------

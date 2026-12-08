@@ -269,3 +269,10 @@
 | NC-028-07 | Kiểm tra nghiệp vụ (metric lạ, cờ không được nêu) sai 2 lần | Có 1 lần sửa, sau đó failed kèm mã `check_failed` |
 | NC-028-08 | Model thêm khóa thuần chữ thường (`nguyen_van_a`, `tran_thi_b`) hoặc khóa trùng tên schema ở chỗ sai | Audit chỉ có tên trường thuộc schema; khóa lạ thành `?` |
 
+## ONE-029 — Phần đầu request ổn định
+
+| ID | Tình huống | Kỳ vọng |
+|---|---|---|
+| NC-029-01 | Model thật trả thinking + báo cáo sai, rồi sửa | Request 2 giữ nguyên mọi trường ngoài `messages`, và `messages` request 1 là tiền tố của request 2 |
+| NC-029-02 | Đoạn thông báo khung dài nhất | Ước lượng giữ ngân sách đã cộng đủ |
+

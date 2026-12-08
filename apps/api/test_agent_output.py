@@ -174,3 +174,43 @@ def test_nc_028_08_only_schema_field_names_reach_audit(fctx, monkeypatch):
     assert agent_output.rejection_reasons([ModelRequest(parts=[part])], allowed=allowed) == [
         {"type": "extra_forbidden", "loc": "observations.0.?"}, {"type": "missing", "loc": "summary"},
         {"type": "string_type", "loc": "?.?"}]
+
+
+def test_nc_029_01_request_prefix_is_stable_across_the_correction():
+    """ONE-029: the correction request must extend the first one byte for byte (system, tools,
+    earlier messages), or Anthropic rejects the replayed thinking block and the cache is lost."""
+    import httpx2
+    from pydantic_ai import Agent
+
+    bad = json.loads(json.dumps(tf.VALID))
+    bad["summary"] = DIGITS
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        report = bad if len(bodies) == 1 else tf.VALID
+        return httpx2.Response(200, json={
+            "id": f"msg_{len(bodies)}", "type": "message", "role": "assistant", "model": body["model"],
+            "stop_reason": "end_turn", "stop_sequence": None,
+            "content": [{"type": "thinking", "thinking": "", "signature": "sig"},
+                        {"type": "text", "text": json.dumps(report, ensure_ascii=False)}],
+            "usage": {"input_tokens": 100, "output_tokens": 50}})
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    adapter = model_catalog.build_adapter("anthropic:claude-haiku-5-5", env=tf_env(), http_client=client)
+    agent = Agent(output_type=finance_agent.FinanceReport, instructions=finance_agent.INSTRUCTIONS, retries=1)
+    result = asyncio.run(agent.run("facts", model=adapter))
+    assert result.output.summary == tf.VALID["summary"] and len(bodies) == 2
+    first, second = bodies
+    assert {k: v for k, v in first.items() if k != "messages"} == {k: v for k, v in second.items() if k != "messages"}
+    assert second["messages"][:len(first["messages"])] == first["messages"]
+    asyncio.run(client.aclose())
+
+
+def test_nc_029_02_reservation_covers_the_framing_announcement():
+    from pydantic_ai._framing import lookalike_note_announcement
+    longest = max(len(lookalike_note_announcement(system_role=r, sealed=s).encode())
+                  for r in (True, False) for s in (True, False))
+    assert model_catalog.FRAMING_ANNOUNCEMENT_TOKENS >= longest
+    assert model_catalog.STABLE_PREFIX == {"framing_announcement": "always"}
