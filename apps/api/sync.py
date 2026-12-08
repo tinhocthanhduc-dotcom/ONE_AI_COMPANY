@@ -24,6 +24,7 @@ import data_sources
 import secret_box
 from model_input import CONTROL, INVISIBLE
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from tenant import TenantContext, tenant_transaction
 
 log = logging.getLogger("one.sync")
@@ -32,7 +33,7 @@ MAX_ROWS = 50_000
 MAX_MINOR = 10**13
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 SOURCE_COLUMNS = ("id, organization_id, kind, entity, name, source_ref, config, mapping, status, verify_code, "
-                  "secret_ciphertext, secret_key_id, deleted_at")
+                  "secret_ciphertext, secret_key_id, verified_at, deleted_at")
 
 
 class SyncFailed(Exception):
@@ -49,15 +50,15 @@ class SourceData:
 
 # ---------------------------------------------------------------- connectors
 
-FAKE_DATA = {}  # tests: {source_id: SourceData}
+FAKE_DATA = {}  # tests: {str(source_id): SourceData}
 
 
 def fake_connector(source, _secret):
     """Synthetic data for local runs and tests; only when ONE_ALLOW_FAKE_SOURCES=1."""
     if os.environ.get("ONE_ALLOW_FAKE_SOURCES") != "1":
         raise SyncFailed("kind_disabled")
-    if source["id"] in FAKE_DATA:
-        return FAKE_DATA[source["id"]]
+    if str(source["id"]) in FAKE_DATA:
+        return FAKE_DATA[str(source["id"])]
     header = {canonical: column for canonical, column in source["mapping"].items()}
     sample = {"external_id": "1", "name": "Sản phẩm mẫu", "display_name": "Khách mẫu", "ordered_at": "2026-12-01",
               "total": "100000", "order_external_id": "1", "quantity": "1", "unit_price": "100000",
@@ -284,6 +285,19 @@ def fail(engine, org, run_id, worker_id, code, source_status=None):
                      target_type="data_source", target_id=source_id, metadata={"sync_run_id": str(run_id), "error_code": code})
 
 
+def _bind(engine, org, source_id):
+    """Mark the source verified; the unique index lets only one organization hold a spreadsheet."""
+    try:
+        with tenant_transaction(engine, TenantContext(org)) as c:
+            c.execute(text("UPDATE data_sources SET verified_at=now(), updated_at=now() WHERE id=:id AND verified_at IS NULL"),
+                      {"id": source_id})
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "23505":
+            return False
+        raise
+    return True
+
+
 def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
     """Read, verify, map and write one claimed run. Returns the final status."""
     connectors = CONNECTORS if connectors is None else connectors
@@ -318,6 +332,12 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         fail(engine, org, run_id, worker_id, "connector_error")
         return "failed"
 
+    if source["verified_at"] is None and not _bind(engine, org, source["id"]):
+        # Another organization proved control of this spreadsheet first. Same error as a wrong
+        # code, so a failed verification never tells whether the sheet is used elsewhere.
+        fail(engine, org, run_id, worker_id, "verify_failed")
+        return "failed"
+
     counts = {"received": len(data.rows), "written": 0, "skipped": 0, "reasons": {}}
     with tenant_transaction(engine, TenantContext(org)) as c:
         live = c.execute(text("SELECT deleted_at FROM data_sources WHERE id=:id FOR UPDATE"), {"id": source["id"]}).scalar_one_or_none()
@@ -345,7 +365,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             else:
                 counts["written"] += 1
         _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
-        c.execute(text("""UPDATE data_sources SET status='active', verified_at=coalesce(verified_at, now()),
+        c.execute(text("""UPDATE data_sources SET status='active',
           last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
         audit.record(c, org, "sync.completed", actor_type="system", target_type="data_source", target_id=source["id"],
                      metadata={"sync_run_id": str(run_id), "rows_received": counts["received"],

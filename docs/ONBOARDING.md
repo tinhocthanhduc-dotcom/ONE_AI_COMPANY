@@ -52,5 +52,28 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
 ## Sau khi mở
 
 - Thêm nhân viên, thêm agent, đổi chính sách: làm trên web với quyền owner/admin.
-- Kết nối dữ liệu của doanh nghiệp (Excel, Google Sheets, phần mềm bán hàng…) là bước sau, dùng chung cho mọi khách hàng; chưa nằm trong lệnh này.
+- Kết nối dữ liệu của doanh nghiệp (Excel, Google Sheets…) dùng chung cho mọi khách hàng; máy chủ cần bật bộ đồng bộ một lần (mục dưới). Bộ kết nối Google Sheets/Excel có ở ONE-035.
 - Lệnh không sửa hay ghép vào tổ chức/tài khoản có sẵn. Muốn một người làm chủ nhiều tổ chức: chưa hỗ trợ trong lệnh này, làm ticket riêng.
+
+## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
+
+Service `sync` đọc dữ liệu từ nguồn của khách và ghi vào bảng chung. Nó dùng role DB riêng `one_sync` và giữ khóa riêng để mở bí mật kết nối. Khóa riêng chỉ nằm trong `.env`, không gửi qua chat.
+
+1. Sinh cặp khóa (file chỉ người chạy đọc được), chép vào `.env`, rồi hủy file:
+   ```
+   mkdir -m 700 one-keys && docker compose run --rm --user "$(id -u)" -v "$PWD/one-keys":/out api python -m secret_box keygen /out/keys.txt && cat one-keys/keys.txt >> .env && shred -u one-keys/keys.txt && rmdir one-keys
+   ```
+   Mở `.env`, xóa dòng `ONE_SECRETS_PUBLIC_KEY=` và `ONE_SECRETS_PRIVATE_KEY=` để trống cũ (giữ dòng có giá trị vừa thêm).
+2. Trong `.env`, đặt `ONE_SYNC_PASSWORD` một mật khẩu mới (≥ 12 ký tự, chỉ chữ và số cho dễ) và sửa `SYNC_DATABASE_URL` dùng đúng mật khẩu đó.
+3. DB đã có sẵn: tạo role `one_sync` (dùng chuỗi quản trị như bước 2 phần mở khách hàng):
+   ```
+   read -rsp "Mat khau one_bootstrap: " PGPW; echo; export BOOTSTRAP_DATABASE_URL="postgresql+psycopg://one_bootstrap:${PGPW}@db:5432/one_local"; unset PGPW
+   docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e ONE_SYNC_PASSWORD="$(grep '^ONE_SYNC_PASSWORD=' .env | cut -d= -f2-)" api python -m provision_sync
+   unset BOOTSTRAP_DATABASE_URL
+   ```
+   DB mới tạo lần đầu: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_SYNC_PASSWORD`, bỏ qua bước này.
+4. Khởi động lại để api nhận khóa công khai và sync nhận khóa riêng:
+   ```
+   docker compose up -d --wait && docker compose logs --tail 20 sync
+   ```
+

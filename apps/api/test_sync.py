@@ -133,6 +133,37 @@ def test_nc_034_11_wrong_or_missing_verification_code_writes_nothing(yctx):
         assert c.scalar(text("SELECT count(*) FROM biz_products WHERE organization_id=:a"), yctx) == 0
 
 
+def test_nc_034_18_spreadsheet_held_by_another_org_fails_like_a_wrong_code(yctx):
+    sheet = add_source(yctx, PRODUCTS)  # google_sheets, pending: reserves nothing
+    member_b, b_source = uuid4(), uuid4()
+    with yctx["admin"].begin() as c:
+        c.execute(text("INSERT INTO memberships(id,organization_id,user_id,role,status) VALUES (:m,:b,:u,'owner','active')"),
+                  {"m": member_b, "b": yctx["b"], "u": yctx["viewer"]})
+        c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,mapping,verify_code,created_by,
+            status,verified_at) VALUES (:id,:b,'google_sheets','products','B',:ref,'{}',:code,:u,'paused',now())"""),
+            {"id": b_source, "b": yctx["b"], "ref": PRODUCTS["source_ref"], "code": "ONE-" + "b" * 32, "u": yctx["viewer"]})
+    try:
+        read = {"google_sheets": lambda _src, _secret: sync.SourceData(sheet["verify_code"], [{"Mã": "SP1", "Tên": "x", "Giá": "1"}])}
+        assert yctx["client"].post(f"/org/data-sources/{sheet['id']}/sync").status_code == 201
+        assert sync.process_due(yctx["sync"], uuid4(), connectors=read) == {"failed": 1}
+        assert runs(yctx, sheet["id"])[-1]["error_code"] == "verify_failed"
+        with yctx["admin"].connect() as c:
+            assert c.scalar(text("SELECT count(*) FROM biz_products WHERE organization_id=:a"), yctx) == 0
+            assert c.execute(text("SELECT status, verified_at FROM data_sources WHERE id=:s"), {"s": sheet["id"]}).one() == (
+                "pending_verification", None)
+            assert c.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='source.verify_failed'"), yctx) == 1
+        # Once the other organization lets go, the same verification binds it here.
+        with yctx["admin"].begin() as c:
+            c.execute(text("UPDATE data_sources SET status='deleted', deleted_at=now() WHERE id=:id"), {"id": b_source})
+        assert yctx["client"].post(f"/org/data-sources/{sheet['id']}/sync").status_code == 201
+        assert sync.process_due(yctx["sync"], uuid4(), connectors=read) == {"succeeded": 1}
+    finally:
+        with yctx["admin"].begin() as c:
+            c.execute(text("DELETE FROM sync_runs WHERE source_id=:id"), {"id": b_source})
+            c.execute(text("DELETE FROM data_sources WHERE id=:id"), {"id": b_source})
+            c.execute(text("DELETE FROM memberships WHERE id=:m"), {"m": member_b})
+
+
 def test_nc_034_12_sync_role_is_bound_by_rls_and_column_grants(yctx):
     source = add_source(yctx)
     sync.FAKE_DATA[source["id"]] = sync.SourceData(source["verify_code"], [{"Mã": "SP1", "Tên": "x", "Giá": "1"}])

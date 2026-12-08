@@ -321,3 +321,18 @@
 | NC-034-07 | `one_app` ghi biz_*; tổ chức B đọc biz của A; dòng của B trỏ tới khách của A | 42501; 0 dòng; 23503 |
 | NC-034-08 | Xóa nguồn | Bản mã và key_id xóa ngay, audit đủ 3 sự kiện, GET → 404 |
 
+## ONE-034 PR2 — Bộ đồng bộ
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-034-09 | Role `one_sync`: thuộc tính, mật khẩu ngắn, chạy provision không phải superuser, đọc users/agents | Không superuser/BYPASSRLS/CREATEROLE; từ chối; từ chối; không có quyền |
+| NC-034-10 | Đồng bộ dòng lỗi (số lẻ, trùng mã, thiếu trường bắt buộc), đồng bộ lại | Bỏ qua và đếm theo lý do; audit không chứa giá trị; đồng bộ lại cập nhật, không nhân đôi |
+| NC-034-11 | Mã xác minh sai, của nguồn khác, hoặc mất mã khi đang active | `verify_failed`, không ghi gì, audit `source.verify_failed`; active → failed |
+| NC-034-12 | `one_sync` đọc/ghi chéo tổ chức, không đặt tổ chức; sửa mapping hoặc bản mã nguồn; ghi bảng ngân sách | 0 dòng; 42501 |
+| NC-034-13 | Mở bí mật sai khóa hoặc thiếu khóa riêng | `secret_error`, không ghi gì |
+| NC-034-14 | Hai worker claim cùng lần chạy; worker mất lease | Chỉ một claim; worker mất lease không ghi |
+| NC-034-15 | Kết nối tới localhost, RFC1918, 169.254.169.254, tên Docker, IP trực tiếp, http, cổng lạ, DNS trả IP nội bộ; DNS đổi giữa kiểm và kết nối | Từ chối; kết nối ghim IP đã kiểm |
+| NC-034-16 | Service sync có khóa model hoặc token GitHub trong môi trường | Từ chối khởi động |
+| NC-034-17 | Xóa sau 30 ngày khi nguồn khác còn tham chiếu | Dòng nguồn cũ bị xóa, tham chiếu thành NULL, audit `sync.purged` |
+| NC-034-18 | Xác minh bảng tính tổ chức khác đã giữ; sau khi tổ chức kia xóa nguồn | `verify_failed` như mã sai, không ghi, không giữ chỗ; sau đó xác minh được |
+
