@@ -1,6 +1,6 @@
 # ADR-0006 — Tự động hóa toàn bộ phòng ban: mức tự động, kênh ra ngoài, công cụ và thứ tự làm
 
-- Trạng thái: **Đề xuất, chờ Founder duyệt** (tài liệu thiết kế, chưa có code). Có hiệu lực khi PR được review độc lập PASS, Founder chốt các điểm ở mục "Điểm chờ Founder chốt" và PR merge.
+- Trạng thái: **Founder đồng ý nội dung** trong kênh dự án ngày 08/12/2026 lúc 22:58 (giờ VN): "đồng ý" (cả 7 điểm chốt theo đề xuất bên dưới). Có hiệu lực khi PR merge sau review độc lập PASS. Tài liệu thiết kế, chưa có code.
 - Ngày: 08/12/2026 · Ticket: ONE-045 (tài liệu) · Triển khai: ONE-046 trở đi (mục D9)
 - Liên quan: ADR-0001 (cách ly tenant, output model không tin cậy), ADR-0003 (dữ liệu chung, bộ kết nối chỉ đọc, bí mật sealed box), ADR-0004 (sổ cái của ONE), ADR-0005 (gửi email có chủ duyệt), `docs/automation/DEPARTMENTS.md` (quy trình chuẩn từng phòng ban), `docs/GOVERNANCE.md`
 
@@ -62,7 +62,7 @@ Thêm `kind` mới cho `data_sources`, agent vẫn **không gọi API ngoài**, 
 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 có hiệu lực 01/01/2026: dùng dữ liệu khách để quảng cáo/tiếp thị cần **đồng ý rõ ràng, có bằng chứng**, phải có **cơ chế từ chối nhận**, mức phạt tới 3 tỷ đồng hoặc theo doanh thu vi phạm. Gmail coi người gửi gần 5.000 thư/ngày là bulk sender: bắt buộc SPF, DKIM, DMARC và **hủy đăng ký một chạm** (RFC 8058) cho thư tiếp thị.
 
 Vì vậy gửi hàng loạt (email/Zalo) chỉ làm khi có:
-- Bảng **`contact_consents`** theo tổ chức: kênh, địa chỉ (mã hóa như bí mật, chỉ worker gửi đọc rõ), mục đích, nguồn và thời điểm đồng ý, bằng chứng, trạng thái (đồng ý / đã rút / bị trả về). Đây là thay đổi điểm chốt 1 của ADR-0003 (v1 không lưu email/SĐT) → **cần Founder chốt**.
+- Bảng **`contact_consents`** theo tổ chức: kênh, địa chỉ (mã hóa như bí mật, chỉ worker gửi đọc rõ), mục đích, nguồn và thời điểm đồng ý, bằng chứng, trạng thái (đồng ý / đã rút / bị trả về). Đây là thay đổi điểm chốt 1 của ADR-0003 (v1 không lưu email/SĐT) → Founder đã chốt (điểm 1).
 - Liên kết hủy nhận trong mọi thư/tin tiếp thị, header `List-Unsubscribe` + `List-Unsubscribe-Post`; xử lý tự động (mức A) và có hiệu lực ngay, tối đa 48 giờ.
 - Danh sách chặn dùng chung trong tổ chức: đã rút/bị trả về/báo spam → không bao giờ nằm trong lô sau.
 - Gửi qua nhà cung cấp có API (Brevo/Resend) với tên miền đã xác thực của khách; SMTP Gmail chỉ dùng cho thư lẻ (ADR-0005).
@@ -136,14 +136,14 @@ Founder (08/12/2026): tận dụng Codex CLI / Claude Code trên máy chủ cho 
 - *Bước 3 – máy chủ AI riêng (mức C, Founder duyệt chi):* khi đủ việc đạt ngưỡng và chi phí API cho các việc đó vượt khấu hao máy. Cấu hình định hướng: GPU 24–32 GB VRAM để chạy model 27–31B lượng tử hóa (ví dụ Qwen3.6-27B, Gemma 4 31B), RAM 64 GB, **tách khỏi Z2**. Việc cần suy luận sâu (Strategy, CEO, Auditor, review code) vẫn dùng model API.
 - Z2 (16 GB, không GPU) **không** nên chạy model local cùng app: model 4B chạy CPU chậm và chiếm RAM của app.
 
-## Điểm chờ Founder chốt
-1. **Lưu liên hệ khách có đồng ý** (D6): cho phép bảng `contact_consents` lưu email/SĐT đã mã hóa, chỉ dùng cho khách đã đồng ý. Thay điểm chốt 1 của ADR-0003. *Đề xuất: đồng ý, làm ở ONE-052.*
-2. **Email hàng loạt** (D6, ONE-053): mở rộng ADR-0005 từ "một approval một thư" sang "một approval = một nội dung + một danh sách đã lọc đồng ý (tối đa N người, xem trước toàn bộ danh sách)", qua Brevo API có idempotency. *Đề xuất: đồng ý, N mặc định 200/lô, hạn mức ngày giữ riêng.*
-3. **Facebook**: Meta yêu cầu app có quyền `pages_manage_posts`. Hai cách: (a) mỗi khách tự tạo app Meta của mình ở chế độ dùng riêng (nhanh, không cần Meta duyệt, mỗi khách mất ~30 phút thiết lập); (b) một app Office AI ONE chung qua App Review + xác minh doanh nghiệp (mất nhiều tuần, cần pháp nhân). *Đề xuất: (a) cho Thành Đức và 5 khách đầu, (b) khi có ≥ 5 khách trả tiền.*
-4. **Chi phí công cụ trả phí** (mức C, chủ tự mua): Zalo OA gói Tăng trưởng 2,5 triệu/năm (gói thấp hơn không có API); SePay/Casso theo gói; Brevo có gói miễn phí giới hạn thư/ngày. *Đề xuất: chưa mua gì cho tới khi tới ticket cần; mỗi khoản Founder duyệt riêng.*
-5. **Tách Customer Care thành agent thứ 12** (D7). *Đề xuất: đồng ý, làm ở ONE-054.*
-6. **CLI nội bộ** (D10): chạy thử trên Z2 với user riêng, chỉ đọc, ban đêm, 3 việc đầu; sau 2 tuần quyết định có chuyển sang máy riêng. *Đề xuất: đồng ý thử trên Z2; không cho CLI ghi code trên Z2.*
-7. **Thứ tự** D9. *Đề xuất: làm đợt 1 (ONE-046, 047, 048) ngay sau khi ADR được duyệt.*
+## Điểm chốt (Founder đồng ý cả 7 theo đề xuất, 08/12/2026 22:58 giờ VN)
+1. **Lưu liên hệ khách có đồng ý** (D6): cho phép bảng `contact_consents` lưu email/SĐT đã mã hóa, chỉ dùng cho khách đã đồng ý. Thay điểm chốt 1 của ADR-0003. *Đã chốt theo đề xuất: đồng ý, làm ở ONE-052.*
+2. **Email hàng loạt** (D6, ONE-053): mở rộng ADR-0005 từ "một approval một thư" sang "một approval = một nội dung + một danh sách đã lọc đồng ý (tối đa N người, xem trước toàn bộ danh sách)", qua Brevo API có idempotency. *Đã chốt theo đề xuất: đồng ý, N mặc định 200/lô, hạn mức ngày giữ riêng.*
+3. **Facebook**: Meta yêu cầu app có quyền `pages_manage_posts`. Hai cách: (a) mỗi khách tự tạo app Meta của mình ở chế độ dùng riêng (nhanh, không cần Meta duyệt, mỗi khách mất ~30 phút thiết lập); (b) một app Office AI ONE chung qua App Review + xác minh doanh nghiệp (mất nhiều tuần, cần pháp nhân). *Đã chốt theo đề xuất: (a) cho Thành Đức và 5 khách đầu, (b) khi có ≥ 5 khách trả tiền.*
+4. **Chi phí công cụ trả phí** (mức C, chủ tự mua): Zalo OA gói Tăng trưởng 2,5 triệu/năm (gói thấp hơn không có API); SePay/Casso theo gói; Brevo có gói miễn phí giới hạn thư/ngày. *Đã chốt theo đề xuất: chưa mua gì cho tới khi tới ticket cần; mỗi khoản Founder duyệt riêng.*
+5. **Tách Customer Care thành agent thứ 12** (D7). *Đã chốt theo đề xuất: đồng ý, làm ở ONE-054.*
+6. **CLI nội bộ** (D10): chạy thử trên Z2 với user riêng, chỉ đọc, ban đêm, 3 việc đầu; sau 2 tuần quyết định có chuyển sang máy riêng. *Đã chốt theo đề xuất: đồng ý thử trên Z2; không cho CLI ghi code trên Z2.*
+7. **Thứ tự** D9. *Đã chốt theo đề xuất: làm đợt 1 (ONE-046, 047, 048) ngay sau khi ADR được duyệt.*
 
 ## Phương án đã cân nhắc
 - **Dùng nền tảng tự động hóa có sẵn (n8n, Zapier, Make) làm lớp kết nối:** nhanh có kết nối, nhưng bí mật khách nằm ở hệ thống thứ ba, khó áp RLS/approval/hạn mức/audit của ONE, khó bán như một sản phẩm. Có thể dùng n8n tự host làm *công cụ thử nghiệm* cho Founder, không làm đường chính.
