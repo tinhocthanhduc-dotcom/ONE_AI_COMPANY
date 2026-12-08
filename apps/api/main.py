@@ -339,7 +339,7 @@ def create_unit(data: Unit, request: Request):
     return {"id": str(unit), "name": data.name, "status": "active"}
 
 
-AGENT_ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations")
+AGENT_ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering")
 MAX_AGENTS_PER_ORG = 50
 
 
@@ -495,8 +495,11 @@ def task_log(request, task_id, old, new):
 
 
 # Sales reads customer names (level R) and its drafts name customers; Operations shows cost prices and stock
-# value: admin+ like cost and control data. Marketing reads no customer or cost data.
-ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations"})
+# value; Strategy and Product read sales, margin and the books, Engineering the audit log and cost (ONE-041):
+# admin+ like cost and control data. Marketing reads no customer or cost data; it uses best-selling product
+# names only for an admin+ creator (ONE-041), and such reports are admin+ too.
+ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations", "strategy", "product", "engineering"})
+ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering")
 
 
 @app.post("/org/tasks")
@@ -582,8 +585,10 @@ def list_task_reports(task_id: UUID, request: Request):
             raise HTTPException(404, "Not found")
         return [dict(r) for r in c.execute(text("""SELECT id,task_id,task_run_id,agent_id,kind,report,
             CASE WHEN :hide THEN NULL ELSE actual_minor END AS actual_minor,created_at
-          FROM agent_reports WHERE task_id=:id AND NOT (:hide AND kind IN ('finance','audit','sales','operations'))
-          ORDER BY created_at,id LIMIT 100"""), {"id": task_id, "hide": hide_restricted}).mappings()]
+          FROM agent_reports WHERE task_id=:id AND NOT (:hide AND (kind = ANY(:restricted)
+            OR (kind = 'marketing' AND coalesce(report->>'uses_sales_data', 'false') <> 'false')))
+          ORDER BY created_at,id LIMIT 100"""), {"id": task_id, "hide": hide_restricted,
+                                              "restricted": list(ADMIN_ONLY_REPORT_KINDS)}).mappings()]
 
 
 @app.post("/org/tasks/{task_id}/transition")

@@ -226,7 +226,7 @@ def test_nc_015_12_reports_are_append_only_and_bound_to_the_run(rctx, monkeypatc
 def test_nc_015_13_other_roles_keep_the_email_handler(rctx, monkeypatch):
     ctx = rctx
     with ctx["admin"].begin() as c:
-        c.execute(text("UPDATE agents SET role_key='strategy' WHERE id=:id"), {"id": ctx["agent"]})
+        c.execute(text("UPDATE agents SET role_key='legal' WHERE id=:id"), {"id": ctx["agent"]})
     models = use_response(monkeypatch, VALID)
     _run, error = run_worker(ctx)
     assert error is None and reports(ctx) == [] and models == []
@@ -247,5 +247,5 @@ def test_downgrade_refuses_to_drop_reports(rctx, monkeypatch):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "agent reports would be lost" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "025_marketing_ops_reports"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "026_strategy_product_engineering"
         assert c.scalar(text("SELECT count(*) FROM agent_reports WHERE organization_id=:a"), ctx) == 1

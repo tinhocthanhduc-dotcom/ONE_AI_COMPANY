@@ -2,13 +2,14 @@
 // a plain value or null; route handlers turn null into ?error=input.
 import { isUuid } from "./api.mjs";
 
-export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations"];
+export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering"];
 // Approval types the web may decide: only those whose whole payload the page shows.
 // ONE-025: must match model_catalog.MODEL_KEYS in the API (the API is the authority).
 export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol"];
 export const WEB_DECIDABLE = ["ceo.subtask"];
 
-export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)" };
+export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)",
+  strategy: "Strategy (mục tiêu)", product: "Product (sản phẩm)", engineering: "Engineering (kỹ thuật)" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
 export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };
@@ -86,6 +87,9 @@ export function taskInput(role, form) {
   if (role === "sales") return salesInput(form);
   if (role === "marketing") return marketingInput(form);
   if (role === "operations") return operationsInput(form);
+  if (role === "strategy") return strategyInput(form);
+  if (role === "product") return productInput(form);
+  if (role === "engineering") return engineeringInput(form);
   return null;
 }
 
@@ -164,6 +168,51 @@ export function operationsInput(form, { asOf = true } = {}) {
   if (note === null) return null;
   if (note !== undefined) input.note = note;
   return input;
+}
+
+// ONE-041 Strategy, Product, Engineering: same names and limits as each agent's parse_input in the API.
+export const STRATEGY_HORIZONS = { month: "Tháng này", quarter: "Quý này" };
+
+function optionalAsOf(form, input) {
+  const raw = form.get("as_of");
+  if (raw === null || raw === "") return true;
+  const day = isoDate(raw);
+  if (!day) return false;
+  input.as_of = day;
+  return true;
+}
+
+function numbersAndFocus(form, input, numbers) {
+  for (const [name, low, high] of numbers) {
+    const value = optionalNumber(form, name, low, high);
+    if (value === null) return null;
+    if (value !== undefined) input[name] = value;
+  }
+  const focus = optionalText(form, "focus", 500);
+  if (focus === null) return null;
+  if (focus !== undefined) input.focus = focus;
+  return input;
+}
+
+export function strategyInput(form, { asOf = true } = {}) {
+  const input = {};
+  if (asOf && !optionalAsOf(form, input)) return null;
+  const horizon = form.get("horizon");
+  if (horizon !== null && horizon !== "") {
+    if (!(horizon in STRATEGY_HORIZONS)) return null;
+    input.horizon = horizon;
+  }
+  return numbersAndFocus(form, input, [["lookback_months", 1, 12], ["max_goals", 1, 5]]);
+}
+
+export function productInput(form, { asOf = true } = {}) {
+  const input = {};
+  if (asOf && !optionalAsOf(form, input)) return null;
+  return numbersAndFocus(form, input, [["review_days", 30, 365], ["max_ideas", 1, 10]]);
+}
+
+export function engineeringInput(form) {
+  return numbersAndFocus(form, {}, [["review_days", 7, 365], ["max_ideas", 1, 10]]);
 }
 
 // ONE-037 Sales: same names and limits as sales_agent.parse_input in the API (the API is the authority).

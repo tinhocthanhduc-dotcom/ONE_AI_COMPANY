@@ -85,7 +85,7 @@ class Draft(BaseModel):
     @classmethod
     def plain_text(cls, value):
         _no_digits(value)
-        if LINK.search(value):
+        if text_guard.has_link(value):
             raise ValueError("text must not contain links")
         return value
 
@@ -100,7 +100,7 @@ class SalesPlan(BaseModel):
     @classmethod
     def summary_text(cls, value):
         _no_digits(value)
-        if LINK.search(value):
+        if text_guard.has_link(value):
             raise ValueError("text must not contain links")
         return value
 
@@ -111,7 +111,7 @@ class SalesPlan(BaseModel):
             if not item or len(item) > 300:
                 raise ValueError("items must be 1-300 characters")
             _no_digits(item)
-            if LINK.search(item):
+            if text_guard.has_link(item):
                 raise ValueError("text must not contain links")
         return value
 

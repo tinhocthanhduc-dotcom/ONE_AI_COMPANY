@@ -10,15 +10,18 @@ from uuid import UUID, uuid4
 import audit
 import auditor_agent
 import ceo_agent
+import engineering_agent
 import finance_agent
 import marketing_agent
 import model_catalog
 import model_input
 import operations_agent
 import outbound
+import product_agent
 import research_agent
 import sales_agent
 import scheduler
+import strategy_agent
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from model_gateway import (
     ClaimedRun,
@@ -230,6 +233,9 @@ AGENT_RUNNERS = {
     sales_agent.ROLE_KEY: (sales_agent, "run_sales"),
     marketing_agent.ROLE_KEY: (marketing_agent, "run_marketing"),
     operations_agent.ROLE_KEY: (operations_agent, "run_operations"),
+    strategy_agent.ROLE_KEY: (strategy_agent, "run_strategy"),
+    product_agent.ROLE_KEY: (product_agent, "run_product"),
+    engineering_agent.ROLE_KEY: (engineering_agent, "run_engineering"),
 }
 
 

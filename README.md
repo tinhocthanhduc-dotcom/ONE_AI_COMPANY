@@ -151,9 +151,9 @@ Downgrade 008 từ chối khi còn binding agent trên task hoặc run để tr�
 
 1. Trong `.env` đặt `WORKER_MODEL_FAKE_HANDLER=1`, chạy `docker compose up -d --build --wait`, tạo tổ chức thử và owner theo `docs/ONBOARDING.md` (lệnh `python -m onboard`; đã có sẵn chính sách, 5 agent và ngân sách tháng).
 2. Mở `http://localhost:3000/login`, đăng nhập owner.
-3. **Agent**: lệnh onboard đã tạo sẵn Research, CEO, Finance, Auditor, Sales, Marketing, Operations (model giả); tổ chức tạo trước đó tự thêm agent còn thiếu ở trang Agent và đặt ngân sách cho nó.
+3. **Agent**: lệnh onboard đã tạo sẵn Research, CEO, Finance, Auditor, Sales, Marketing, Operations, Strategy, Product, Engineering (model giả); tổ chức tạo trước đó tự thêm agent còn thiếu ở trang Agent và đặt ngân sách cho nó.
 4. **Chi phí** (chỉ owner sửa): nếu lúc onboard để ngân sách 0 thì nâng hạn mức tháng này cho tổ chức và cho từng agent (hạn mức 0 hoặc thiếu một trong hai → agent không chạy). Sang tháng mới, tạo ngân sách tháng đó ở **Thiết lập**.
-5. **Giao task**: chọn agent, điền tiêu đề và nội dung (Research: câu hỏi; CEO: mục tiêu; Finance/Auditor: khoảng ngày; Sales: để trống là dùng mặc định, có thể nhập ưu đãi). Agent Sales chỉ soạn bản nháp tin nhắc và báo giá cho khách đến hạn mua lại; Marketing chỉ soạn bản nháp bài website/mạng xã hội; Operations chỉ cảnh báo hết hàng, sắp hết, chậm bán. Không agent nào gửi, đăng hay đặt hàng; chủ xem và tự làm. Task vào hàng đợi, worker chạy trong vài giây; tải lại trang task để xem báo cáo.
+5. **Giao task**: chọn agent, điền tiêu đề và nội dung (Research: câu hỏi; CEO: mục tiêu; Finance/Auditor: khoảng ngày; Sales: để trống là dùng mặc định, có thể nhập ưu đãi). Agent Sales chỉ soạn bản nháp tin nhắc và báo giá cho khách đến hạn mua lại; Marketing chỉ soạn bản nháp bài website/mạng xã hội; Operations chỉ cảnh báo hết hàng, sắp hết, chậm bán; Strategy đề xuất mục tiêu tháng/quý từ số liệu; Product đề xuất cải tiến sản phẩm/gói dịch vụ; Engineering đề xuất cải tiến kỹ thuật (không sửa code, không deploy). Không agent nào gửi, đăng hay đặt hàng; chủ xem và tự làm. Task vào hàng đợi, worker chạy trong vài giây; tải lại trang task để xem báo cáo.
 6. **Chờ duyệt**: task CEO tạo đề xuất task con; admin/owner duyệt → task con tự vào hàng đợi.
 
 Model giả không tốn tiền; chi phí hiển thị là số giả lập.
@@ -173,7 +173,7 @@ Tắt lại: đặt `ONE_REAL_MODELS=0` rồi `docker compose up -d`; task của
 
 ## Bộ đánh giá agent (ONE-027)
 
-19 tình huống thử Research, CEO, Finance, Auditor, Sales, Marketing, Operations (gồm lệnh chèn và dữ liệu nhạy cảm), chạy trong một tổ chức thử riêng có trần chi phí, không đụng dữ liệu tổ chức thật.
+25 tình huống thử Research, CEO, Finance, Auditor, Sales, Marketing, Operations, Strategy, Product, Engineering (gồm lệnh chèn và dữ liệu nhạy cảm), chạy trong một tổ chức thử riêng có trần chi phí, không đụng dữ liệu tổ chức thật.
 
 Trước tiên nạp chuỗi kết nối quản trị vào biến môi trường của phiên shell (mật khẩu gõ ẩn, không nằm trong lịch sử lệnh hay tham số lệnh `docker`; mặc định local là `local_bootstrap_only`, nếu đã đổi `POSTGRES_PASSWORD` trong `.env` thì gõ mật khẩu đó; tên DB lấy theo `POSTGRES_DB`, mặc định `one_local`):
 ```
