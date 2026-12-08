@@ -380,3 +380,11 @@
 | NC-036-04 | Hồ sơ đặt múi giờ UTC | Kỳ tính theo UTC (đơn 00:10 ngày 1/12 giờ VN vào tháng 11) |
 | NC-036-05 | Nguồn chậm, nguồn lỗi, file tải lên lâu, chờ xác minh, đã xóa | Đếm đúng; file tải lên không bị coi là chậm; nguồn đã xóa không tính |
 | NC-036-06 | Trang `/metrics` | Chỉ admin/owner; chỉ xem, không form POST; không HTML thô; không tên khách |
+
+## ONE-036 PR2 — Agent dùng số liệu
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-036-07 | Tên sản phẩm chứa lệnh chèn + SĐT + U+2028, kênh có ký tự bidi; Finance trích `sales.revenue_minor` | Prompt không có SĐT/ký tự điều khiển/tên khách; giá trị lưu lấy từ facts; `facts_source` có `biz_metrics` |
+| NC-036-08 | Finance trích khóa số liệu không tồn tại | Báo cáo bị từ chối, không lưu |
+| NC-036-09 | Tổ chức B âm kho, nguồn lỗi; sau đó A cũng vậy | A không thấy cờ của B; khi A có thì cờ `inventory_negative`, `data_source_failed` bật, model phải nêu, overall không được `ok` |
