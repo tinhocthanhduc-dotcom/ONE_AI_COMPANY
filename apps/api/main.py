@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import audit
+import business_profile
 import ceo_agent
 import cost_report
 import dev_dispatch
@@ -61,7 +62,7 @@ async def invalid_request(_request, _exc):
 
 @lru_cache(maxsize=1)
 def database_engine(url: str):
-    return create_engine(url, connect_args={"connect_timeout": 3}, pool_pre_ping=True)
+    return create_engine(url, connect_args={"connect_timeout": 3}, pool_pre_ping=True, hide_parameters=True)
 
 
 def engine():
@@ -672,6 +673,36 @@ def create_policy_version(data: PolicyCreate, request: Request):
 def get_current_policy(request: Request):
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
         row = c.execute(text("SELECT id,version,document,created_by,created_at FROM policy_versions ORDER BY version DESC LIMIT 1")).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    return dict(row)
+
+
+class ProfileCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: business_profile.ProfileDocument
+
+
+@app.post("/org/business-profile", status_code=201)
+@access("owner")
+def create_business_profile(data: ProfileCreate, request: Request):
+    s = request.state.session
+    document = data.document.model_dump()
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('profile:' || :org, 0))"), {"org": str(s["organization_id"])})
+        row = c.execute(text("""INSERT INTO business_profiles(id,organization_id,version,document,created_by)
+          SELECT :id,:org,coalesce(max(version),0)+1,CAST(:doc AS jsonb),:user FROM business_profiles RETURNING id,version,created_at"""),
+          {"id": uuid4(), "org": s["organization_id"], "doc": json.dumps(document, ensure_ascii=False), "user": s["user_id"]}).mappings().one()
+        audit.record(c, s["organization_id"], "business_profile.create", actor_id=s["user_id"], target_type="business_profile",
+                     target_id=row["id"], request=request, metadata={"version": row["version"]})
+    return dict(row)
+
+
+@app.get("/org/business-profile/current")
+@access("viewer")
+def get_business_profile(request: Request):
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        row = business_profile.current(c)
     if row is None:
         raise HTTPException(404, "Not found")
     return dict(row)

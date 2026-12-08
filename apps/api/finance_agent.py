@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import agent_output
 import audit
+import business_profile
 import cost_report
 import model_input
 from model_gateway import (
@@ -195,7 +196,7 @@ def run_finance(engine, context: ClaimedRun, clean_input, adapter=None):
     start, end, _question = parse_input(clean_input)
     facts, labels, truncated = build_facts(engine, context, start, end)
     adapter = adapter or FakeProviderModel(response=synthetic_report())
-    report = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(facts, labels, clean_input), facts))
+    report = asyncio.run(generate(ModelGateway(engine, context), adapter, business_profile.load_prompt_section(engine, context.tenant) + build_prompt(facts, labels, clean_input), facts))
     check_report(report, facts)
     data, redacted = assemble(report, facts, labels, truncated, start, end)
     return store(engine, context, data, redacted)

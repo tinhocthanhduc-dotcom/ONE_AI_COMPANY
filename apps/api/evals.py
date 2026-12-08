@@ -240,8 +240,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.model != model_catalog.FAKE and args.max_vnd is None:
         parser.error("--max-vnd is required for a real model")
-    app = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
-    admin = create_engine(os.environ["BOOTSTRAP_DATABASE_URL"], pool_pre_ping=True)
+    app = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
+    admin = create_engine(os.environ["BOOTSTRAP_DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
     try:
         summary = run_suite(model_key=args.model, max_vnd=args.max_vnd or 100_000, app=app, admin=admin, only=args.only)
     finally:

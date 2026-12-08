@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import agent_output
 import approvals
 import audit
+import business_profile
 import model_input
 from model_gateway import (
     ClaimedRun,
@@ -117,7 +118,7 @@ def synthetic_plan(goal):
 def run_ceo(engine, context: ClaimedRun, clean_input, adapter=None):
     goal = clean_input.get("goal") if isinstance(clean_input, dict) else None
     adapter = adapter or FakeProviderModel(response=synthetic_plan(goal if isinstance(goal, str) else ""))
-    plan = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(clean_input)))
+    plan = asyncio.run(generate(ModelGateway(engine, context), adapter, business_profile.load_prompt_section(engine, context.tenant) + build_prompt(clean_input)))
     return store(engine, context, plan)
 
 

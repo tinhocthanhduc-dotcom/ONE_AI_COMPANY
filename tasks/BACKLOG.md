@@ -34,5 +34,6 @@
 | ONE-030 | Trả nợ: API giới hạn hạn mức ngân sách như web, README không để mật khẩu DB trên dòng lệnh (#71) | Claude | Claude độc lập | 026, 027 | NC-030-01; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-031 | Quy trình chuẩn mở khách hàng mới: một lệnh tạo tổ chức, owner, chính sách, 4 agent, ngân sách; docs/ONBOARDING.md (#73) | Claude | Claude độc lập | 027, 030 | NC-031-01..08; không migration; ngoại lệ GOVERNANCE E2 |
 | ONE-032 | ADR-0003: hồ sơ doanh nghiệp, mô hình dữ liệu chung, bộ kết nối chỉ đọc cho mọi khách (#75) | Claude | Claude độc lập | 031 | Tài liệu thiết kế; cần Founder duyệt ADR trước khi code ONE-033+ |
+| ONE-033 | Hồ sơ doanh nghiệp theo tổ chức (ADR-0003 D1): bảng phiên bản, API, trang web, agent đọc hồ sơ; hide_parameters cho mọi engine (#77) | Claude | Claude độc lập | 031, 032 | NC-033-01..08; migration 017 (thêm bảng, không mất dữ liệu); ngoại lệ GOVERNANCE E2 |
 
 Từ 07/12/2026 (Founder quyết định): ticket mới có Writer = Claude, Reviewer = phiên Claude độc lập do Founder/điều phối viên giao (docs/GOVERNANCE.md mục A–B, F). Các dòng cũ giữ phân công lịch sử.

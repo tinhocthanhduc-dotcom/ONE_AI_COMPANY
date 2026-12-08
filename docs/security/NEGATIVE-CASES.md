@@ -295,3 +295,16 @@
 | NC-031-07 | Chuỗi kết nối là role không bypass RLS | Từ chối |
 | NC-031-08 | Truyền mật khẩu qua tham số; gõ hai lần không khớp; đầu vào sai | Tham số bị từ chối; không khớp → không ghi; đầu vào sai → từ chối trước khi hỏi mật khẩu |
 
+## ONE-033 — Hồ sơ doanh nghiệp
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-033-01 | Owner lưu hồ sơ 2 lần; viewer đọc; viewer lưu | Phiên bản 1, 2 + 2 audit; viewer đọc được bản 2; viewer lưu → 403 |
+| NC-033-02 | Trường lạ, quá dài, tiền tệ sai, múi giờ sai/đường dẫn, kiểu sai | 422, không ghi gì |
+| NC-033-03 | Tổ chức B đọc/ghi hồ sơ của A | Không thấy; INSERT cho A bị RLS chặn (42501) |
+| NC-033-04 | `one_app` UPDATE/DELETE hồ sơ; chèn phiên bản nhảy cóc | 42501; 23514 |
+| NC-033-05 | Hồ sơ chứa SĐT, email, lệnh chèn | Phần prompt ghi rõ là dữ liệu, SĐT/email bị lọc, có trần độ dài |
+| NC-033-06 | Agent chạy khi tổ chức có hồ sơ | Prompt bắt đầu bằng hồ sơ, trước task input |
+| NC-033-07 | Form web quá giới hạn hoặc không phải chữ | Từ chối trước khi gọi API; trường lạ không vào document |
+| NC-033-08 | Danh sách POST của web | Chỉ thêm đúng `/org/business-profile`; chỉ owner thấy form sửa |
+

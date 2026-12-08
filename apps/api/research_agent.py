@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import agent_output
 import audit
+import business_profile
 import model_input
 from model_gateway import (
     ClaimedRun,
@@ -138,5 +139,5 @@ def synthetic_report(question):
 def run_research(engine, context: ClaimedRun, clean_input, adapter=None):
     question = clean_input.get("question") if isinstance(clean_input, dict) else None
     adapter = adapter or FakeProviderModel(response=synthetic_report(question if isinstance(question, str) else ""))
-    report = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(clean_input)))
+    report = asyncio.run(generate(ModelGateway(engine, context), adapter, business_profile.load_prompt_section(engine, context.tenant) + build_prompt(clean_input)))
     return store(engine, context, report)
