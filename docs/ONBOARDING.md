@@ -125,3 +125,11 @@ Không cần biến môi trường mới: dùng cặp khóa bí mật nguồn c�
 1. **Cảnh báo:** khóa API KiotViet có toàn quyền (tạo đơn, sửa giá). Trong KiotViet: Thiết lập cửa hàng → Thiết lập kết nối API → tạo kết nối **riêng tên ONE**; khi ngừng dùng ONE thì xóa kết nối này.
 2. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn KiotViet → nhập tên gian hàng (phần đầu `xxx.kiotviet.vn`), Client ID, Mã bảo mật. Tạo Sản phẩm, Khách hàng trước, rồi Tồn kho, Hóa đơn, Công nợ. Bấm Đồng bộ ngay; lịch mặc định 60 phút là đủ (KiotViet cho 5.000 lượt đọc/giờ).
 3. Lỗi `provider_auth_failed` = sai Client ID/Mã bảo mật hoặc kết nối đã bị xóa; tạo kết nối mới trong KiotViet, xóa nguồn trên ONE rồi tạo lại (dữ liệu của nguồn cũ tự xóa sau 30 ngày).
+
+## Bật nguồn Sapo (ONE-048, cho từng khách)
+
+Không cần biến môi trường mới (dùng cặp khóa bí mật nguồn của bộ đồng bộ). ONE chỉ **đọc**.
+
+1. Trong quản trị Sapo: Ứng dụng → Ứng dụng riêng → tạo ứng dụng tên **ONE**, quyền **Chỉ đọc** cho Sản phẩm, Đơn hàng, Khách hàng; mọi quyền khác **Không cho phép**. Lưu API Key và Mật khẩu.
+2. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn Sapo → tên cửa hàng (phần đầu `xxx.mysapo.net`), API Key, Mật khẩu. Tạo Sản phẩm, Khách hàng trước, rồi Tồn kho, Đơn hàng. Bấm Đồng bộ ngay.
+3. `provider_auth_failed` = sai khóa hoặc ứng dụng đã xóa; `no_access` = thiếu quyền Chỉ đọc cho loại dữ liệu đó. Ngừng dùng ONE thì xóa ứng dụng riêng trong Sapo.

@@ -137,7 +137,7 @@ def _number(value):
     return value
 
 
-def _timestamp(value):
+def vn_timestamp(value):
     """KiotViet time as VN local 'YYYY-MM-DD HH:MM:SS'. Without a zone it is already VN time; with Z
     or an offset it is converted (#115 L4)."""
     if not isinstance(value, str):
@@ -222,7 +222,7 @@ def order_rows(items):
                           "product_external_id": _id(line.get("productId")), "quantity": quantity,
                           "unit_price": price, "line_total": total})
         status = item.get("statusValue")
-        rows.append({"external_id": order, "ordered_at": _timestamp(item.get("purchaseDate")),
+        rows.append({"external_id": order, "ordered_at": vn_timestamp(item.get("purchaseDate")),
                      "total": _money(item.get("total")), "discount": _money(item.get("discount")),
                      "customer_external_id": _id(item.get("customerId")),
                      "status": status if isinstance(status, str) else None, "channel": "kiotviet", "lines": lines})
