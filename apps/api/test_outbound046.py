@@ -121,9 +121,8 @@ def test_nc_046_01_connection_owner_only_secret_sealed(wctx):
     assert view["site_url"] == SITE and view["username"] == "one-author" and view["has_secret"] is True
     assert PASSWORD not in json.dumps(view) and PASSWORD not in json.dumps(ctx["admin2"].get("/org/channels").json())
     # one_app cannot read the ciphertext; the audit holds the host and key id only.
-    with pytest.raises(DBAPIError):
-        with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
-            c.execute(text("SELECT secret_ciphertext FROM channel_connections"))
+    with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        c.execute(text("SELECT secret_ciphertext FROM channel_connections"))
     events = audit_rows(ctx, "channel.set")
     assert len(events) == 1 and events[0]["metadata"]["host"] == "shop.example.com"
     assert PASSWORD not in json.dumps(events[0]["metadata"])
