@@ -15,6 +15,7 @@ import model_catalog
 import model_input
 import outbound
 import research_agent
+import sales_agent
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from model_gateway import (
     ClaimedRun,
@@ -223,6 +224,7 @@ AGENT_RUNNERS = {
     auditor_agent.ROLE_KEY: (auditor_agent, "run_audit"),
     finance_agent.ROLE_KEY: (finance_agent, "run_finance"),
     research_agent.ROLE_KEY: (research_agent, "run_research"),
+    sales_agent.ROLE_KEY: (sales_agent, "run_sales"),
 }
 
 

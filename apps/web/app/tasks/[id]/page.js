@@ -13,7 +13,7 @@ function Report({ view }) {
       <h2>{view.kind}: {view.title}</h2>
       <p><small>{view.badge} · chi phí: {view.cost} · {view.createdAt}</small></p>
       <p>{view.summary}</p>
-      <ul>{view.items.map((item, i) => <li key={i}><strong>{item.label}</strong> — {item.detail}</li>)}</ul>
+      <ul>{view.items.map((item, i) => <li key={i}><strong>{item.label}</strong> — <span style={{ whiteSpace: "pre-wrap" }}>{item.detail}</span></li>)}</ul>
       {view.sources.length ? (
         <>
           <h3>Nguồn</h3>

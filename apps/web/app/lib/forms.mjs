@@ -2,13 +2,13 @@
 // a plain value or null; route handlers turn null into ?error=input.
 import { isUuid } from "./api.mjs";
 
-export const AGENT_ROLES = ["research", "ceo", "finance", "auditor"];
+export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales"];
 // Approval types the web may decide: only those whose whole payload the page shows.
 // ONE-025: must match model_catalog.MODEL_KEYS in the API (the API is the authority).
 export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol"];
 export const WEB_DECIDABLE = ["ceo.subtask"];
 
-export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor" };
+export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
 export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };
@@ -83,7 +83,36 @@ export function taskInput(role, form) {
     if (question !== null && (typeof question !== "string" || question.length > 500)) return null;
     return question && question.trim() ? { from, to, question: question.trim() } : { from, to };
   }
+  if (role === "sales") return salesInput(form);
   return null;
+}
+
+// ONE-037 Sales: same names and limits as sales_agent.parse_input in the API (the API is the authority).
+const SALES_NUMBERS = [["lead_days", 0, 60], ["default_cycle_days", 7, 730], ["max_customers", 1, 15]];
+
+function salesInput(form) {
+  const input = {};
+  const asOf = form.get("as_of");
+  if (asOf !== null && asOf !== "") {
+    const day = isoDate(asOf);
+    if (!day) return null;
+    input.as_of = day;
+  }
+  for (const [name, low, high] of SALES_NUMBERS) {
+    const raw = form.get(name);
+    if (raw === null || raw === "") continue;
+    if (typeof raw !== "string" || !/^\d{1,4}$/.test(raw.trim())) return null;
+    const value = Number(raw.trim());
+    if (value < low || value > high) return null;
+    input[name] = value;
+  }
+  for (const [name, max] of [["offer", 200], ["note", 500]]) {
+    const raw = form.get(name);
+    if (raw === null) continue;
+    if (typeof raw !== "string" || raw.trim().length > max) return null;
+    if (raw.trim()) input[name] = raw.trim();
+  }
+  return input;
 }
 
 // ONE-033 business profile: same fields and limits as business_profile.ProfileDocument in the API.

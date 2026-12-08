@@ -77,8 +77,32 @@ function audit(report) {
   };
 }
 
-const KINDS = { research, ceo_plan: ceoPlan, finance, audit };
-const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor" };
+const SALES_KINDS = { due: "đã đến hạn", upcoming: "sắp đến hạn", lapsed: "lâu không mua" };
+
+function sales(report) {
+  const items = list(report.drafts).map((d) => {
+    const owed = number(d?.overdue_receivable_minor);
+    const quote = d?.quote && typeof d.quote === "object" ? formatVnd(d.quote.total_minor) : "không có";
+    return {
+      label: `${text(d?.customer_name) || "(không tên)"} · ${SALES_KINDS[d?.kind] || text(d?.kind)} · mua gần nhất ${text(d?.last_order_date)} · chu kỳ ${text(d?.cycle_days)} ngày`,
+      detail: [d?.subject ? `Tiêu đề: ${text(d.subject)}` : "", text(d?.message), `Báo giá: ${quote}`,
+        owed ? `Lưu ý: khách đang nợ quá hạn ${formatVnd(owed)}` : "", d?.next_step ? `Bước tiếp: ${text(d.next_step)}` : ""]
+        .filter(Boolean).join("\n"),
+    };
+  });
+  const total = number(report.candidates_total);
+  return {
+    title: `Khách cần chăm sóc ngày ${text(report.as_of)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.notes).map(text), ...(report.truncated ? [`Chỉ hiện ${items.length}/${total ?? "?"} khách; tăng số khách tối đa nếu cần.`] : [])],
+    badge: "BẢN NHÁP · CHƯA GỬI · chủ duyệt rồi tự gửi",
+  };
+}
+
+const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales };
+const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH" };
 
 export function reportView(row) {
   const report = row?.report && typeof row.report === "object" && !Array.isArray(row.report) ? row.report : {};
