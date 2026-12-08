@@ -73,7 +73,7 @@ Bảng chuẩn, mỗi dòng có `organization_id`, `source_id`, `external_id`, `
 
 ## Điểm Founder đã chốt (08/12/2026, "đồng ý cả 5")
 1. **Dữ liệu cá nhân khách hàng**: v1 **không lưu** SĐT, email, địa chỉ chi tiết.
-2. **Bí mật kết nối**: mã hóa AES-GCM trong DB, khóa `ONE_SECRETS_KEY` trong `.env` trên máy chủ (D5).
+2. **Bí mật kết nối**: mã hóa trong DB, khóa trong `.env` trên máy chủ. Sau review, cách làm cụ thể là **cặp khóa** (sealed box, D5): web/API chỉ có khóa công khai nên chỉ mã hóa được; khóa bí mật để giải mã chỉ nằm trong `.env` của service `sync`.
 3. **Nguồn đầu tiên**: Google Sheets + tải lên Excel/CSV.
 4. **Đồng bộ mặc định**: mỗi giờ, kèm nút "Đồng bộ ngay".
 5. **Lưu dữ liệu sau khi xóa nguồn hoặc khách ngừng dùng**: 30 ngày, rồi xóa.
