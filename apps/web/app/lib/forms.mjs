@@ -52,6 +52,15 @@ export function vnMonthStart(now = new Date()) {
   return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, "0")}-01`;
 }
 
+// "YYYY-MM" → { month, from, to } (whole calendar month), or null when invalid.
+export function monthRange(value) {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  const [y, m] = value.split("-").map(Number);
+  if (y < 2000 || y > 2100) return null;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { month: value, from: `${value}-01`, to: `${value}-${String(last).padStart(2, "0")}` };
+}
+
 export function vnToday(now = new Date()) {
   return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }

@@ -106,3 +106,36 @@ def test_nc_024_04_agent_cap_per_org(model_ctx, monkeypatch):
     with ctx["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM agents WHERE organization_id=:a"), ctx) == existing + 1
     assert __import__("main").MAX_AGENTS_PER_ORG == existing + 1  # patched value used by the endpoint
+
+
+def test_nc_026_01_concurrent_creates_never_pass_the_cap(model_ctx, monkeypatch):
+    """ONE-024 review follow-up: parallel creates are serialized per tenant, so the cap holds."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import main
+    from fastapi.testclient import TestClient
+    ctx = model_ctx
+    owner = sign_in(ctx)
+    with ctx["admin"].connect() as c:
+        existing = c.scalar(text("SELECT count(*) FROM agents WHERE organization_id=:a"), ctx)
+    monkeypatch.setattr(main, "MAX_AGENTS_PER_ORG", existing + 2)
+    record = main.audit.record
+
+    def slow_record(*args, **kwargs):
+        # Widen the window between the count and the commit so an unserialized create would overlap.
+        if args[2] == "agent.create":
+            time.sleep(0.2)
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(main.audit, "record", slow_record)
+    clients = [TestClient(main.app, base_url="https://testserver", cookies=dict(owner.cookies)) for _ in range(8)]
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            codes = sorted(pool.map(lambda client: client.post("/org/agents", json={"role_key": "research"}).status_code, clients))
+    finally:
+        for client in clients:
+            client.close()
+    assert codes == [201, 201] + [409] * 6
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM agents WHERE organization_id=:a"), ctx) == existing + 2
