@@ -23,8 +23,9 @@ export const OUTBOUND_ERRORS = {
   owner_marked_failed: "chủ xác nhận không gửi được", lease_expired: "worker dừng giữa chừng",
   // ONE-046 WordPress
   not_connected: "chưa kết nối WordPress", secret_unavailable: "không mở được mật khẩu ứng dụng (kiểm khóa kênh)",
-  role_too_broad: "user WordPress là Administrator: hãy dùng user Author/Editor riêng", redirect_refused: "địa chỉ site chuyển hướng: nhập đúng địa chỉ https cuối cùng",
+  role_too_broad: "user WordPress có quyền quản trị (Administrator hoặc quyền quản lý user/plugin): hãy dùng user Author/Editor riêng", redirect_refused: "địa chỉ site chuyển hướng: nhập đúng địa chỉ https cuối cùng",
   rest_unavailable: "site không mở REST API /wp-json", not_found: "không còn bài này trên site", schedule_passed: "đã quá giờ hẹn đăng, không đăng muộn",
+  connection_changed: "kết nối WordPress đã đổi sau khi duyệt: tạo lại yêu cầu đăng",
 };
 
 // ONE-046 (ADR-0006): WordPress posts from Marketing drafts. Same limits as outbound_wordpress.py.

@@ -67,14 +67,16 @@ def later(**delta):
 class FakeSite:
     """WordPress REST API double; records every request."""
 
-    def __init__(self, roles=("author",), create=None, posts=None):
+    def __init__(self, roles=("author",), create=None, posts=None, capabilities=None):
         self.roles, self.create, self.posts, self.requests = list(roles), create, posts or [], []
+        self.capabilities = {"edit_posts": True, "publish_posts": True, "upload_files": True, "author": True} \
+            if capabilities is None else capabilities
 
     def handler(self, request):
         self.requests.append(request)
         path = request.url.path
         if path == "/wp-json/wp/v2/users/me":
-            return httpx.Response(200, json={"id": 7, "roles": self.roles})
+            return httpx.Response(200, json={"id": 7, "roles": self.roles, "capabilities": self.capabilities})
         if path == "/wp-json/wp/v2/posts" and request.method == "POST":
             if self.create is not None:
                 return self.create(request)
@@ -319,7 +321,8 @@ def test_nc_046_14_withdraw_sets_draft_with_owner_approval(wctx, monkeypatch):
     result = ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw")
     assert result.status_code == 201
     approval = result.json()
-    assert approval["action_payload"] == {"op": "withdraw", "post_id": 101, "target_action_id": str(action["id"])}
+    assert approval["action_payload"] == {"op": "withdraw", "post_id": 101, "target_action_id": str(action["id"]),
+                                          "connection_id": action_connection(ctx)}
     assert approval["requested_by"] == str(ctx["agent"])
     assert ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw").status_code == 409
     assert decide(ctx["admin2"], approval["id"]).status_code == 403
@@ -358,3 +361,84 @@ def test_nc_046_16_pure_helpers():
     assert wp.daily_limit({}) == 10 and wp.daily_limit({"OUTBOUND_WORDPRESS_DAILY_LIMIT": "999"}) == 100
     assert wp.private_key({"ONE_CHANNEL_PRIVATE_KEY": "x"}) is None
     assert wp.private_key({"ONE_CHANNEL_PRIVATE_KEY": KEYS[1]}) == KEYS[1]
+
+
+def action_connection(ctx):
+    with ctx["admin"].connect() as c:
+        return str(c.scalar(text("SELECT id FROM channel_connections WHERE organization_id=:o AND deleted_at IS NULL"),
+                            {"o": ctx["a"]}))
+
+
+def test_nc_062_01_shortcodes_never_reach_the_site(wctx):
+    """Review #111 M1: [gallery], [embed] and plugin shortcodes in title or text are escaped."""
+    ctx = wctx
+    approved(ctx, title="Ưu đãi [contact-form-7 id=1]", body='Xem [gallery ids="1"]\n\n[embed]https://x.example/v[/embed]')
+    site = FakeSite()
+    assert run(ctx, site) == "sent"
+    body = json.loads(site.requests[-1].content)
+    for value in (body["title"], body["content"]):
+        assert "[" not in value and "]" not in value
+    assert body["title"] == "Ưu đãi &#91;contact-form-7 id=1&#93;"
+    assert "&#91;gallery ids=&quot;1&quot;&#93;" in body["content"]
+
+
+def test_nc_062_02_action_bound_to_its_connection(wctx):
+    """Review #111 L1: an approval for site A is never posted to, or withdrawn from, a new site B."""
+    ctx = wctx
+    assert connect(ctx["owner_client"]).status_code == 201
+    first = action_connection(ctx)
+    pending = prepare(ctx["admin2"], ctx).json()
+    assert pending["action_payload"]["connection_id"] == first
+    # Changed before the decision: the owner cannot approve it for the new site.
+    assert connect(ctx["owner_client"], site_url="https://other.example.com/").status_code == 201
+    assert decide(ctx["owner_client"], pending["id"]).status_code == 409
+    # Changed after the decision, before the worker: refused before any request.
+    approval = prepare(ctx["admin2"], ctx, title="Bài khác").json()
+    assert decide(ctx["owner_client"], approval["id"]).status_code == 200
+    assert connect(ctx["owner_client"], site_url="https://third.example.com/").status_code == 201
+    site = FakeSite()
+    assert run(ctx, site) == "failed" and site.requests == []
+    assert outbound_rows(ctx)[0]["last_error_code"] == "connection_changed"
+    # A payload without a connection is not a valid action.
+    with pytest.raises(ValueError):
+        wp.check_payload({k: v for k, v in approval["action_payload"].items() if k != "connection_id"})
+
+
+def test_nc_062_03_withdraw_only_on_the_publishing_site(wctx):
+    ctx = wctx
+    approved(ctx)
+    site = FakeSite()
+    assert run(ctx, site) == "sent"
+    action = outbound_rows(ctx)[0]
+    assert connect(ctx["owner_client"], site_url="https://other.example.com/").status_code == 201
+    assert ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw").status_code == 409
+
+
+@pytest.mark.parametrize("capabilities", [{"edit_posts": True, "edit_users": True}, {"manage_options": True},
+                                          {"install_plugins": True, "edit_posts": True}, None])
+def test_nc_062_04_admin_capabilities_refused_whatever_the_role(wctx, capabilities):
+    """Review #111 L2: a custom role (e.g. shop_manager with edit_users) is refused like an Administrator."""
+    ctx = wctx
+    approved(ctx)
+    site = FakeSite(roles=("shop_manager",), capabilities=capabilities if capabilities is not None else "missing")
+    assert run(ctx, site) == "failed"
+    assert [r.method for r in site.requests] == ["GET"]
+    assert outbound_rows(ctx)[0]["last_error_code"] == "role_too_broad"
+
+
+def test_nc_062_05_failed_withdrawal_can_be_approved_again(wctx):
+    """Review #111 L3: the same withdrawal is not blocked as a duplicate after it failed."""
+    ctx = wctx
+    approved(ctx)
+    site = FakeSite()
+    assert run(ctx, site) == "sent"
+    action = outbound_rows(ctx)[0]
+    first = ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw").json()
+    assert decide(ctx["owner_client"], first["id"]).status_code == 200
+    down = FakeSite(create=None)
+    down.handler = lambda r: (_ for _ in ()).throw(httpx.ConnectError("down", request=r))
+    assert run(ctx, down) == "failed"
+    second = ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw")
+    assert second.status_code == 201 and second.json()["action_hash"] == first["action_hash"]
+    assert decide(ctx["owner_client"], second.json()["id"]).status_code == 200
+    assert run(ctx, site) == "sent" and site.posts[0]["status"] == "draft"

@@ -132,8 +132,14 @@ def prepare(data: Prepare, request: Request):
 
 
 def has_connection(conn, channel):
-    return conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM channel_connections
-        WHERE channel=:channel AND status='active' AND deleted_at IS NULL)"""), {"channel": channel})
+    return connection_id(conn, channel) is not None
+
+
+def connection_id(conn, channel):
+    """The organization's live connection of a channel, as a string, or None."""
+    value = conn.scalar(text("""SELECT id FROM channel_connections
+        WHERE channel=:channel AND status='active' AND deleted_at IS NULL"""), {"channel": channel})
+    return None if value is None else str(value)
 
 
 def check_decision(conn, org, approval):
@@ -154,8 +160,12 @@ def check_decision(conn, org, approval):
             raise HTTPException(409, "Invalid approval payload") from None
         # Taking a post back is never blocked by the daily limit (ADR-0006 L2).
         counted = data["op"] == "publish"
-        if not has_connection(conn, wp.CHANNEL):
+        current = connection_id(conn, wp.CHANNEL)
+        if current is None:
             raise HTTPException(409, "No WordPress connection")
+        # Review #111 L1: approved for one site, never sent to another.
+        if current != data["connection_id"]:
+            raise HTTPException(409, "WordPress connection changed")
     # Serialise approvals of one organization so two at once cannot both pass the daily limit.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('outbound-limit:' || :org,0))"), {"org": str(org)})
     if counted:
@@ -167,8 +177,10 @@ def check_decision(conn, org, approval):
           {"tz": TIMEZONE, "channel": channel})
         if today >= limit:
             raise HTTPException(409, "Daily outbound limit reached")
+    # A failed withdrawal may be approved again (review #111 L3): setting draft is safe to repeat.
     if conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
-        WHERE a.action_type=:type AND a.action_hash=:hash AND o.created_at > now() - interval '24 hours')"""),
+        WHERE a.action_type=:type AND a.action_hash=:hash AND o.created_at > now() - interval '24 hours'
+        AND NOT (o.status='failed' AND a.action_payload->>'op'='withdraw'))"""),
         {"type": approval["action_type"], "hash": approval["action_hash"]}):
         raise HTTPException(409, "Duplicate outbound")
     # A post's slug is random, so its hash never repeats: compare title and text instead.
@@ -191,14 +203,15 @@ def prepare_wordpress(data: WordPressPrepare, request: Request):
     payload_text = {"op": "publish", "title": data.title.strip(), "body": data.body.replace("\r\n", "\n"),
                     "slug": wp.slugify(data.title.strip()),
                     "publish_at": wp.format_time(data.publish_at) if data.publish_at else None}
-    try:
-        wp.check_payload(payload_text)
-        wp.check_schedule(payload_text, now)
-    except ValueError:
-        raise HTTPException(422, "Invalid request") from None
     with tenant_transaction(_engine(), TenantContext(org)) as c:
-        if not has_connection(c, wp.CHANNEL):
+        payload_text["connection_id"] = connection_id(c, wp.CHANNEL)
+        if payload_text["connection_id"] is None:
             raise HTTPException(409, "No WordPress connection")
+        try:
+            wp.check_payload(payload_text)
+            wp.check_schedule(payload_text, now)
+        except ValueError:
+            raise HTTPException(422, "Invalid request") from None
         report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
           WHERE id=:id AND kind='marketing'"""), {"id": data.report_id}).mappings().first()
         if report is None:
@@ -246,7 +259,12 @@ def withdraw(action_id: UUID, request: Request):
             AND ((a.status='pending' AND a.expires_at>now()) OR o.status IN ('pending','sending','sent','needs_reconciliation')))"""),
             {"type": wp.ACTION_TYPE, "target": str(action_id)}):
             raise HTTPException(409, "Withdrawal already requested")
-        payload = {"op": "withdraw", "post_id": int(post_id), "target_action_id": str(action_id)}
+        # The withdrawal goes to the site the post was published on (review #111 L1).
+        target_connection = row["action_payload"].get("connection_id")
+        if target_connection != connection_id(c, wp.CHANNEL):
+            raise HTTPException(409, "WordPress connection changed")
+        payload = {"op": "withdraw", "post_id": int(post_id), "target_action_id": str(action_id),
+                   "connection_id": target_connection}
         approval = create_approval(c, org, row["task_id"], wp.ACTION_TYPE, payload,
                                    requested_by_type=row["requested_by_type"], requested_by=row["requested_by"],
                                    ttl_hours=TTL_HOURS)
