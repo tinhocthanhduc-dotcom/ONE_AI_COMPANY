@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Nav, Notice } from "../../lib/messages.js";
-import { ROLE_LABELS, vnToday } from "../../lib/forms.mjs";
+import { MARKETING_FORMATS, ROLE_LABELS, vnToday } from "../../lib/forms.mjs";
 import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
 
@@ -35,8 +35,20 @@ export default async function NewTask({ searchParams }) {
             <label>chu kỳ cho khách mới mua 1 lần <input name="default_cycle_days" type="number" min={7} max={730} /> ngày</label>{" "}
             <label>tối đa <input name="max_customers" type="number" min={1} max={15} placeholder="10" /> khách</label></p>
           <p><label>Sales: ưu đãi (chèn nguyên văn vào tin) <input name="offer" maxLength={200} size={50} /></label></p>
-          <p><label>Sales: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
-          <p><small>Agent Sales chỉ soạn bản nháp tin nhắc và báo giá; không gửi gì cho khách. Anh/chị xem và tự gửi.</small></p>
+          <p>Marketing: <label>chủ đề <input name="topic" maxLength={300} size={50} /></label>{" "}
+            {Object.entries(MARKETING_FORMATS).map(([value, label]) => (
+              <label key={value}><input type="checkbox" name="formats" value={value} defaultChecked /> {label}</label>))}{" "}
+            <label>tối đa <input name="max_drafts" type="number" min={1} max={5} placeholder="2" /> bài</label></p>
+          <p><label>Marketing: từ khóa SEO (cách nhau dấu phẩy, tối đa 10) <input name="keywords" maxLength={700} size={50} /></label>{" "}
+            <label>dựa vào sản phẩm bán chạy <select name="use_top_products" defaultValue="yes">
+              <option value="yes">Có</option><option value="no">Không</option></select></label></p>
+          <p>Operations / kho (để trống = mặc định; dùng chung ô &quot;tính đến ngày&quot; ở trên): <label>xét bán trong <input name="sales_days" type="number" min={7} max={365} placeholder="30" /> ngày</label>{" "}
+            <label>báo sắp hết khi đủ bán dưới <input name="cover_days" type="number" min={1} max={180} placeholder="14" /> ngày</label>{" "}
+            <label>gợi ý nhập đủ <input name="target_days" type="number" min={1} max={365} placeholder="30" /> ngày</label>{" "}
+            <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label>{" "}
+            <label>tối đa <input name="max_items" type="number" min={1} max={30} placeholder="20" /> mục</label></p>
+          <p><label>Sales / Marketing / Operations: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
+          <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho. Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
         </fieldset>
         <button type="submit">Giao và chạy</button>
       </form>

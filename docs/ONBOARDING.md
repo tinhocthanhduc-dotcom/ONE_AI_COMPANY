@@ -44,7 +44,7 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
 5. Gửi người chủ địa chỉ web, email đăng nhập và mật khẩu ban đầu qua kênh riêng (không gửi trong nhóm chung). Nhắc đổi mật khẩu khi có chức năng đổi mật khẩu.
 6. Người chủ đăng nhập web và kiểm tra:
    - **Hồ sơ**: điền ngành nghề, sản phẩm/dịch vụ, khách hàng mục tiêu, giọng văn (agent đọc hồ sơ này).
-   - **Agent**: có 5 agent Research, CEO, Finance, Auditor, Sales (Sales thêm từ ONE-037; tổ chức tạo trước đó thêm ở trang Agent).
+   - **Agent**: có 7 agent Research, CEO, Finance, Auditor, Sales, Marketing, Operations (Sales thêm từ ONE-037, Marketing và Operations từ ONE-040; tổ chức tạo trước đó thêm ở trang Agent).
    - **Chi phí**: nâng hạn mức tháng này cho tổ chức và cho agent cần dùng (đây là trần chi tiêu). Sang tháng mới, tạo ngân sách tháng đó ở **Thiết lập**.
    - **Giao task** thử một việc bằng model giả, xem báo cáo.
    - Chỉ khi cần model thật: bật theo README mục ONE-025 rồi đổi model cho từng agent (tốn tiền thật).

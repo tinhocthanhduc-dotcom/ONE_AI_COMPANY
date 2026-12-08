@@ -1,6 +1,6 @@
 // ONE-039 agent schedules: build the API body from the web form. Same names and limits as scheduler.py
 // (the API is the authority and checks everything again).
-import { field, oneOf } from "./forms.mjs";
+import { field, marketingInput, oneOf, operationsInput } from "./forms.mjs";
 
 export const CADENCES = ["daily", "weekly", "monthly"];
 export const PERIODS = ["yesterday", "last_7_days", "previous_month", "month_to_date"];
@@ -81,6 +81,15 @@ function template(role, form) {
       if (raw.trim()) input[name] = raw.trim();
     }
     return { input };
+  }
+  // ONE-040: same fields as giving the task by hand; operations gets as_of from the scheduler.
+  if (role === "marketing") {
+    const input = marketingInput(form);
+    return input ? { input } : null;
+  }
+  if (role === "operations") {
+    const input = operationsInput(form, { asOf: false });
+    return input ? { input } : null;
   }
   return null;
 }

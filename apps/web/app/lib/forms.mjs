@@ -2,13 +2,13 @@
 // a plain value or null; route handlers turn null into ?error=input.
 import { isUuid } from "./api.mjs";
 
-export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales"];
+export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations"];
 // Approval types the web may decide: only those whose whole payload the page shows.
 // ONE-025: must match model_catalog.MODEL_KEYS in the API (the API is the authority).
 export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol"];
 export const WEB_DECIDABLE = ["ceo.subtask"];
 
-export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH" };
+export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
 export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };
@@ -84,7 +84,86 @@ export function taskInput(role, form) {
     return question && question.trim() ? { from, to, question: question.trim() } : { from, to };
   }
   if (role === "sales") return salesInput(form);
+  if (role === "marketing") return marketingInput(form);
+  if (role === "operations") return operationsInput(form);
   return null;
+}
+
+// Optional whole numbers within limits: undefined when empty, null when invalid.
+function optionalNumber(form, name, low, high) {
+  const raw = form.get(name);
+  if (raw === null || raw === "") return undefined;
+  if (typeof raw !== "string" || !/^\d{1,4}$/.test(raw.trim())) return null;
+  const value = Number(raw.trim());
+  return value >= low && value <= high ? value : null;
+}
+
+function optionalText(form, name, max) {
+  const raw = form.get(name);
+  if (raw === null) return undefined;
+  if (typeof raw !== "string" || raw.trim().length > max) return null;
+  return raw.trim() || undefined;
+}
+
+// ONE-040 Marketing: same names and limits as marketing_agent.parse_input in the API (the API is the authority).
+export const MARKETING_FORMATS = { blog: "Bài website (SEO)", social: "Bài mạng xã hội" };
+
+export function marketingInput(form) {
+  const input = {};
+  const formats = form.getAll("formats");
+  if (formats.length) {
+    if (formats.some((f) => !(f in MARKETING_FORMATS)) || new Set(formats).size !== formats.length) return null;
+    input.formats = Object.keys(MARKETING_FORMATS).filter((f) => formats.includes(f));
+  }
+  for (const [name, low, high] of [["max_drafts", 1, 5], ["product_days", 7, 365]]) {
+    const value = optionalNumber(form, name, low, high);
+    if (value === null) return null;
+    if (value !== undefined) input[name] = value;
+  }
+  if ((input.formats?.length ?? 2) > (input.max_drafts ?? 2)) return null;
+  const keywords = optionalText(form, "keywords", 700);
+  if (keywords === null) return null;
+  if (keywords !== undefined) {
+    const list = keywords.split(",").map((k) => k.trim()).filter(Boolean);
+    if (list.length > 10 || list.some((k) => k.length > 60)) return null;
+    if (list.length) input.keywords = list;
+  }
+  const top = form.get("use_top_products");
+  if (top !== null && top !== "") {
+    if (top !== "yes" && top !== "no") return null;
+    input.use_top_products = top === "yes";
+  }
+  for (const [name, max] of [["topic", 300], ["note", 500]]) {
+    const value = optionalText(form, name, max);
+    if (value === null) return null;
+    if (value !== undefined) input[name] = value;
+  }
+  return input;
+}
+
+// ONE-040 Operations: same names and limits as operations_agent.parse_input in the API.
+export const OPERATIONS_NUMBERS = [["sales_days", 7, 365], ["cover_days", 1, 180], ["target_days", 1, 365], ["slow_days", 14, 730], ["max_items", 1, 30]];
+
+export function operationsInput(form, { asOf = true } = {}) {
+  const input = {};
+  if (asOf) {
+    const raw = form.get("as_of");
+    if (raw !== null && raw !== "") {
+      const day = isoDate(raw);
+      if (!day) return null;
+      input.as_of = day;
+    }
+  }
+  for (const [name, low, high] of OPERATIONS_NUMBERS) {
+    const value = optionalNumber(form, name, low, high);
+    if (value === null) return null;
+    if (value !== undefined) input[name] = value;
+  }
+  if ((input.target_days ?? 30) < (input.cover_days ?? 14)) return null;
+  const note = optionalText(form, "note", 500);
+  if (note === null) return null;
+  if (note !== undefined) input.note = note;
+  return input;
 }
 
 // ONE-037 Sales: same names and limits as sales_agent.parse_input in the API (the API is the authority).
