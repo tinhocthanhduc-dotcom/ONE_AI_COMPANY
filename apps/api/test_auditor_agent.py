@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import agent_output
 import auditor_agent
 import cost_report
 import pytest
@@ -18,6 +19,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
+
+ATTEMPTS = agent_output.OUTPUT_RETRIES + 1  # one correction allowed (ONE-028)
 
 budget_context = test_budget.budget_context
 context = test_budget.context
@@ -215,7 +218,7 @@ def test_nc_018_04_invalid_output_is_rejected(actx, monkeypatch, case, mutate):
     models = use_response(monkeypatch, response)
     run, error = run_worker(ctx)
     assert error is not None, case
-    assert reports(ctx) == [] and run_status(ctx, run).status == "failed" and models[0].calls == 1
+    assert reports(ctx) == [] and run_status(ctx, run).status == "failed" and models[0].calls == ATTEMPTS
 
 
 @pytest.mark.parametrize("value", [

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import agent_output
 import cost_report
 import finance_agent
 import pytest
@@ -17,6 +18,8 @@ from model_gateway import ClaimedRun, FakeProviderModel
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
+
+ATTEMPTS = agent_output.OUTPUT_RETRIES + 1  # one correction allowed (ONE-028)
 
 budget_context = test_budget.budget_context
 context = test_budget.context
@@ -163,7 +166,7 @@ def test_nc_017_invalid_output_is_rejected(fctx, monkeypatch, case, mutate):
     assert error is not None, case
     if case.startswith("nc_017_02"):
         assert isinstance(error, ValueError) and "unknown metric" in str(error)
-    assert reports(ctx) == [] and run_status(ctx, run).status == "failed" and models[0].calls == 1
+    assert reports(ctx) == [] and run_status(ctx, run).status == "failed" and models[0].calls == ATTEMPTS
 
 
 @pytest.mark.parametrize("value", [

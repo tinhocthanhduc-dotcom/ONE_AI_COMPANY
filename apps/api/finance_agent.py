@@ -14,6 +14,7 @@ from datetime import date
 from typing import Literal
 from uuid import uuid4
 
+import agent_output
 import audit
 import cost_report
 import model_input
@@ -25,7 +26,6 @@ from model_gateway import (
     _active_run,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic_ai import Agent
 from sqlalchemy import text
 from tenant import tenant_transaction
 
@@ -134,10 +134,9 @@ def build_prompt(facts, labels, clean_input):
             + json.dumps(clean_input, ensure_ascii=False, sort_keys=True))
 
 
-async def generate(gateway: ModelGateway, adapter, prompt: str) -> FinanceReport:
-    agent = Agent(output_type=FinanceReport, instructions=INSTRUCTIONS, retries=0)
-    result = await agent.run(prompt, model=gateway.model(STEP, adapter))
-    return result.output
+async def generate(gateway: ModelGateway, adapter, prompt: str, facts=None) -> FinanceReport:
+    validate = None if facts is None else (lambda report: check_report(report, facts))
+    return await agent_output.run_structured(gateway, adapter, STEP, FinanceReport, INSTRUCTIONS, prompt, validate)
 
 
 def check_report(report: FinanceReport, facts):
@@ -196,7 +195,7 @@ def run_finance(engine, context: ClaimedRun, clean_input, adapter=None):
     start, end, _question = parse_input(clean_input)
     facts, labels, truncated = build_facts(engine, context, start, end)
     adapter = adapter or FakeProviderModel(response=synthetic_report())
-    report = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(facts, labels, clean_input)))
+    report = asyncio.run(generate(ModelGateway(engine, context), adapter, build_prompt(facts, labels, clean_input), facts))
     check_report(report, facts)
     data, redacted = assemble(report, facts, labels, truncated, start, end)
     return store(engine, context, data, redacted)

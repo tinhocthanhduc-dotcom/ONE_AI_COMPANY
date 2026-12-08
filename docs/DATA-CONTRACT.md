@@ -244,3 +244,9 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Chấm điểm từ DB: run `done`, đúng 1 báo cáo, có chi phí đo được; canary không có trong báo cáo/audit; tình huống không được tạo approval thì không có; CEO: mọi approval `pending`, chưa có task con, không có outbound. Kết quả: đạt/lỗi, chi phí đ, token, giây; mã thoát 0 khi đạt hết.
 - Model thật vẫn cần `ONE_REAL_MODELS=1` + khóa (như worker); thiếu → mọi tình huống `failed`, không request, không chi phí.
 
+## 27. Sửa báo cáo một lần và lý do từ chối (ONE-028) — ngoại lệ E2
+
+- Bốn agent (Research, CEO, Finance, Auditor) chạy qua `agent_output.run_structured`: model được sửa báo cáo bị từ chối **tối đa 1 lần** (`OUTPUT_RETRIES = 1`). Mỗi lần gọi là một request riêng qua GuardedModel nên đều giữ ngân sách trước khi gọi provider; kiểm tra nghiệp vụ (metric lạ, cờ không được nêu, overall ok khi có cờ) chạy như output validator nên cũng được 1 lần sửa. Hàm `check_report` vẫn chạy lại sau khi sinh báo cáo.
+- Sai cả 2 lần → task failed (`handler_failed`), không lưu báo cáo, ghi audit `agent.output_rejected` metadata `{step, max_attempts, reasons:[{type, loc}]}` (≤20 mục). `type` là mã lỗi pydantic hoặc `check_failed`; `loc` chỉ giữ tên trường dạng `[a-z_]` và chỉ số, phần khác thành `?`. Không ghi nội dung model, giá trị input hay thông điệp lỗi.
+- SDK client do worker tạo (`build_adapter` không có `http_client`) được đóng trong cùng event loop sau mỗi lần chạy (`RealProviderModel.aclose`), kể cả khi lỗi; client do bên gọi truyền vào không bị đóng.
+

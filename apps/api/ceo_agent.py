@@ -11,6 +11,7 @@ import json
 from typing import Literal
 from uuid import UUID, uuid4
 
+import agent_output
 import approvals
 import audit
 import model_input
@@ -22,7 +23,6 @@ from model_gateway import (
     _active_run,
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_ai import Agent
 from sqlalchemy import text
 from tenant import tenant_transaction
 
@@ -63,9 +63,7 @@ def build_prompt(clean_input):
 
 
 async def generate(gateway: ModelGateway, adapter, prompt: str) -> CeoPlan:
-    agent = Agent(output_type=CeoPlan, instructions=INSTRUCTIONS, retries=0)
-    result = await agent.run(prompt, model=gateway.model(STEP, adapter))
-    return result.output
+    return await agent_output.run_structured(gateway, adapter, STEP, CeoPlan, INSTRUCTIONS, prompt)
 
 
 def store(engine, context: ClaimedRun, plan: CeoPlan):

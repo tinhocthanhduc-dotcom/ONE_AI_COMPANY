@@ -87,21 +87,24 @@ def build_adapter(model_key, *, env=None, http_client=None):
         raise ProviderDisabled("provider API key is not configured")
     # Local import: model_gateway imports this module at load time.
     from model_gateway import RealProviderModel
-    return RealProviderModel(spec, _inner_model(spec, key, http_client))
+    inner, sdk = _inner_model(spec, key, http_client)
+    # A caller-supplied http_client belongs to the caller; only close a client created here.
+    return RealProviderModel(spec, inner, sdk=sdk if http_client is None else None)
 
 
 def _inner_model(spec, key, http_client):
     # max_retries=0: the SDKs retry up to twice by default, and every attempt can be billed,
-    # while GuardedModel reserves budget for exactly one request. Retries belong to the task.
+    # while GuardedModel reserves budget for exactly one request. Output corrections (ONE-028)
+    # are new requests through GuardedModel, each reserved separately.
     if spec.provider == "anthropic":
         from anthropic import AsyncAnthropic
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
         sdk = AsyncAnthropic(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
-        return AnthropicModel(spec.model, provider=AnthropicProvider(anthropic_client=sdk))
+        return AnthropicModel(spec.model, provider=AnthropicProvider(anthropic_client=sdk)), sdk
     # Responses API: Chat Completions rejects tools (our structured output) on reasoning models.
     from openai import AsyncOpenAI
     from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.providers.openai import OpenAIProvider
     sdk = AsyncOpenAI(api_key=key, http_client=http_client, max_retries=0, timeout=TIMEOUT_SECONDS)
-    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(openai_client=sdk))
+    return OpenAIResponsesModel(spec.model, provider=OpenAIProvider(openai_client=sdk)), sdk
