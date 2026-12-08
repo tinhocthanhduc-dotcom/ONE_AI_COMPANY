@@ -41,12 +41,18 @@ export function allowedPost(path) {
   return typeof path === "string" && POST_PATH.test(path);
 }
 
-export async function apiPost(path, token, body, { idempotencyKey, headers = {} } = {}, fetcher = fetch, base = apiUrl()) {
-  if (!allowedPost(path)) throw new Error("path not allowed");
+// PATCH targets: only a budget's limit (owner, enforced by the API).
+const PATCH_PATH = new RegExp(`^/org/budgets/${ID}$`);
+
+export function allowedPatch(path) {
+  return typeof path === "string" && PATCH_PATH.test(path);
+}
+
+async function send(method, path, token, body, { idempotencyKey, headers = {} }, fetcher, base) {
   if (!validToken(token)) return { status: 401, body: null };
   try {
     const response = await fetcher(`${base}${path}`, {
-      method: "POST",
+      method,
       headers: {
         ...headers,
         authorization: `Bearer ${token}`,
@@ -64,6 +70,16 @@ export async function apiPost(path, token, body, { idempotencyKey, headers = {} 
   } catch {
     return { status: 502, body: null };
   }
+}
+
+export async function apiPost(path, token, body, options = {}, fetcher = fetch, base = apiUrl()) {
+  if (!allowedPost(path)) throw new Error("path not allowed");
+  return send("POST", path, token, body, options, fetcher, base);
+}
+
+export async function apiPatch(path, token, body, options = {}, fetcher = fetch, base = apiUrl()) {
+  if (!allowedPatch(path)) throw new Error("path not allowed");
+  return send("PATCH", path, token, body, options, fetcher, base);
 }
 
 // Pull the session token out of the API's Set-Cookie headers.

@@ -51,6 +51,7 @@ services:
       ONE_REAL_MODELS: ${ONE_REAL_MODELS:-0}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PYDANTIC_AI_NO_BANNER: "1"
       OUTBOUND_FAKE_HANDLER: ${OUTBOUND_FAKE_HANDLER:-0}
     depends_on:
       migrate:

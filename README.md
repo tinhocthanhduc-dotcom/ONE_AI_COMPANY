@@ -167,4 +167,6 @@ Mặc định mọi agent dùng model giả. Muốn dùng model thật (tốn ti
 3. Trên web, **Thiết lập**: đặt ngân sách tháng cho tổ chức và cho agent (đây là trần chi tiêu thật).
 4. **Agent** (chỉ owner): chọn model cho từng agent, bấm "Đổi model".
 
+Theo dõi chi tiêu và sửa hạn mức ở trang **Chi phí** (admin xem, owner sửa).
+
 Tắt lại: đặt `ONE_REAL_MODELS=0` rồi `docker compose up -d`; task của agent đang chọn model thật sẽ báo lỗi, không gọi nhà cung cấp. Giá và giới hạn: DATA-CONTRACT mục 24.

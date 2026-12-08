@@ -231,3 +231,9 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - **Bật/tắt (chỉ worker):** gọi model thật khi `ONE_REAL_MODELS=1` **và** có `ANTHROPIC_API_KEY`/`OPENAI_API_KEY` trong env worker. Thiếu → run `failed`, audit `model.provider_disabled` `{model_key, reason}`, không request mạng, không giữ ngân sách. OpenAI dùng Responses API.
 - Khóa API không vào repo, DB, audit hay API/web; Founder đặt trong `.env` trên máy chạy. compose không dùng `env_file`: mỗi service chỉ nhận biến khai báo riêng, khóa API chỉ vào `worker`.
 
+## 25. Trang Chi phí trên web (ONE-026) — ngoại lệ E2
+
+- `/costs` (admin+; vai trò khác thấy thông báo không có quyền, không gọi API chi phí): ngân sách kỳ hiện tại theo giờ VN (hạn mức, đã dùng, đang giữ, còn lại, trạng thái `ok|warning|exceeded|overrun`), chi tiêu một tháng (`?month=YYYY-MM`, sai → tháng hiện tại) theo model, agent, ngày từ `GET /org/cost-report` (mục 13); cảnh báo khi có lần gọi không rõ usage hoặc sổ ngân sách sai lệch.
+- Owner sửa hạn mức: form → `/actions/budget-limit` → `PATCH /org/budgets/{id}` `{limit_minor}` (1 – 1 tỷ đ; API kiểm owner và audit `budget.limit`). Web có danh sách PATCH riêng, chỉ đúng `/org/budgets/{uuid}`.
+- Tạo agent song song vẫn không vượt trần 50 (khóa advisory, mục 23) — có test tự động.
+

@@ -237,3 +237,12 @@
 | NC-025-12 | API trả 403 cho người không phải owner | Web hiện `?error=forbidden` |
 | NC-025-13 | Lần gọi đầu tới nhà cung cấp lỗi 500 hoặc đứt kết nối | SDK không tự thử lại (`max_retries=0`): đúng 1 request cho 1 lần giữ ngân sách |
 | NC-025-14 | Biến khóa API / `ONE_REAL_MODELS` trong compose | Chỉ service `worker` khai báo; không service nào dùng `env_file` |
+
+## ONE-026 — Trang Chi phí
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| NC-026-01 | 8 request tạo agent song song khi chỉ còn 2 chỗ | Đúng 2 × 201, 6 × 409, số agent = trần |
+| NC-026-02 | Web sửa hạn mức: 0, âm, thập phân, chữ, rỗng, > 1 tỷ, budget_id sai dạng, Origin lạ; API 403 | Không gọi API (`?error=input` / 403); 403 → `?error=forbidden` |
+| NC-026-03 | PATCH tới đường dẫn ngoài `/org/budgets/{uuid}` (clear-overrun, có query, agent); token sai dạng | Từ chối trước khi gọi; 401 không gọi |
+

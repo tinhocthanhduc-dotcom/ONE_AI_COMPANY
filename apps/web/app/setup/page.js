@@ -46,7 +46,7 @@ export default async function Setup({ searchParams }) {
         </select></label>{" "}
         <label>Ngân sách (đồng) <input name="limit" inputMode="numeric" pattern="[0-9]+" required /></label> <button type="submit">Tạo</button>
       </form>
-      <p><small>Model hiện là model giả: chi phí ghi nhận là số giả lập, không tốn tiền thật.</small></p>
+      <p><small>Agent dùng model giả thì chi phí là số giả lập; agent đã chọn model thật (trang Agent) thì trừ tiền thật. Xem và sửa mức ngân sách ở trang <a href="/costs">Chi phí</a>.</small></p>
     </main>
   );
 }
