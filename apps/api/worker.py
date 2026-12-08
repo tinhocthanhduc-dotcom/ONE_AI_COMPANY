@@ -16,6 +16,7 @@ import model_input
 import outbound
 import research_agent
 import sales_agent
+import scheduler
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from model_gateway import (
     ClaimedRun,
@@ -287,7 +288,21 @@ def main():
     model_enabled = os.environ.get("WORKER_MODEL_FAKE_HANDLER", "0") == "1"
     outbound_enabled = os.environ.get("OUTBOUND_FAKE_HANDLER", "0") == "1"
     channels = {"email": FakeIdempotent("email"), "zalo": FakeNoLookup("zalo"), "post": FakeLookupOnly("post")}
+    # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
+    schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     while True:
+        if schedules_enabled:
+            try:
+                due_orgs = scheduler.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("schedule discovery failed")
+                due_orgs = []
+            for org in due_orgs:
+                # One organization's failure must not hold back the others.
+                try:
+                    scheduler.run_due(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("schedule pass failed for organization %s", org)
         try:
             with engine.connect() as conn:
                 orgs = conn.execute(text("SELECT organization_id FROM worker_due_organizations()" )).scalars().all()

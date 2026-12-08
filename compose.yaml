@@ -74,6 +74,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       PYDANTIC_AI_NO_BANNER: "1"
       OUTBOUND_FAKE_HANDLER: ${OUTBOUND_FAKE_HANDLER:-0}
+      # ONE-039: lịch chạy agent (chỉ tạo task nội bộ). 0 = tắt.
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-1}
     depends_on:
       migrate:
         condition: service_completed_successfully

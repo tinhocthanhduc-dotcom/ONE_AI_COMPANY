@@ -33,6 +33,31 @@ def _budget_instant(conn):
     return conn.scalar(text("SELECT now()"))
 
 
+def available(conn, org, agent_id):
+    """True when a run of this agent could reserve now: same scopes and periods as reserve, none overrun or used up.
+
+    Read-only pre-check for the scheduler (ONE-039); reserve stays the authority for each call.
+    """
+    _tenant(conn, org)
+    agent = conn.execute(text("SELECT business_unit_id FROM agents WHERE id=:id AND status='active'"), {"id": agent_id}).mappings().first()
+    if agent is None:
+        return False
+    scopes = [("org", org)]
+    if agent["business_unit_id"] is not None:
+        scopes.append(("business_unit", agent["business_unit_id"]))
+    scopes.append(("agent", agent_id))
+    instant = _budget_instant(conn)
+    for scope, scope_id in scopes:
+        rows = conn.execute(text("""SELECT limit_minor,reserved_minor,spent_minor,overrun_at FROM budget_accounts
+          WHERE scope=:scope AND scope_id=:scope_id
+          AND ((period='day' AND period_start=(CAST(:instant AS timestamptz) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
+          OR (period='month' AND period_start=date_trunc('month',CAST(:instant AS timestamptz) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))"""),
+          {"scope": scope, "scope_id": scope_id, "instant": instant}).mappings().all()
+        if not rows or any(a["overrun_at"] is not None or a["reserved_minor"] + a["spent_minor"] >= a["limit_minor"] for a in rows):
+            return False
+    return True
+
+
 def reserve(conn, org, agent_id, call_id, amount, task_run_id, provider, model):
     _tenant(conn, org)
     _amount(amount)
