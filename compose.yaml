@@ -34,6 +34,8 @@ services:
       ONE_SECRETS_PUBLIC_KEY: ${ONE_SECRETS_PUBLIC_KEY:-}
       ONE_GOOGLE_SA_EMAIL: ${ONE_GOOGLE_SA_EMAIL:-}
       ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
+      # ONE-038: the organization of ONE itself; its owner keeps ONE's books. Empty = ledger off.
+      ONE_HOUSE_ORG_ID: ${ONE_HOUSE_ORG_ID:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]

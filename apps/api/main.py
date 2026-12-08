@@ -20,6 +20,7 @@ import cost_report
 import data_sources
 import dev_dispatch
 import file_reader
+import ledger_api
 import model_catalog
 import secret_box
 from approvals import (
@@ -1132,6 +1133,10 @@ async def contain_errors(request: Request, call_next):
         return JSONResponse({"detail": "Internal error", "request_id": request_id}, status_code=500,
                             headers={"X-Request-ID": request_id})
 
+
+# ONE's own ledger (ONE-038). Its routes carry the same access marker; they are added as plain routes
+# (not include_router, which nests them) so the security middleware matches them like every other route.
+app.router.routes.extend(ledger_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)
