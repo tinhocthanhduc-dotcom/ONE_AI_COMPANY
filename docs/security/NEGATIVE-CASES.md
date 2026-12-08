@@ -308,3 +308,16 @@
 | NC-033-07 | Form web quá giới hạn hoặc không phải chữ | Từ chối trước khi gọi API; trường lạ không vào document |
 | NC-033-08 | Danh sách POST của web | Chỉ thêm đúng `/org/business-profile`; chỉ owner thấy form sửa |
 
+## ONE-034 PR1 — Dữ liệu chung, nguồn dữ liệu, bí mật
+
+| Mã | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| NC-034-01 | Mở bản mã bằng sai tổ chức/nguồn, sai khóa, bản mã bị sửa | Từ chối |
+| NC-034-02 | `one_app` SELECT cột bản mã hoặc `SELECT *`; phản hồi API | 42501; API chỉ trả `has_secret`, không chứa bí mật; mã API không gọi hàm mở |
+| NC-034-03 | Chép bản mã sang nguồn khác | Mở bị từ chối |
+| NC-034-04 | Gắn cùng bảng tính 2 lần, hoặc từ tổ chức khác | 409 / 23505 dù RLS ẩn dòng; admin tạo nguồn → 403; viewer xem → 403 |
+| NC-034-05 | Mapping thiếu/thừa trường, trường SĐT, ký tự điều khiển; ID bảng tính sai; sheet `ONE_VERIFY`; bí mật cho Google Sheets; kind lạ | 422, không ghi gì |
+| NC-034-06 | Yêu cầu đồng bộ trùng, quá 6 lần/giờ, nguồn đã xóa hoặc của tổ chức khác; `one_app` sửa trạng thái lần đồng bộ | 409; 429; 404; 42501 |
+| NC-034-07 | `one_app` ghi biz_*; tổ chức B đọc biz của A; dòng của B trỏ tới khách của A | 42501; 0 dòng; 23503 |
+| NC-034-08 | Xóa nguồn | Bản mã và key_id xóa ngay, audit đủ 3 sự kiện, GET → 404 |
+

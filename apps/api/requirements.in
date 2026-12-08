@@ -9,3 +9,4 @@ psycopg[binary]==3.3.3
 argon2-cffi==25.1.0
 
 pydantic-ai-slim[anthropic,openai]==2.79.0
+pynacl==1.6.2

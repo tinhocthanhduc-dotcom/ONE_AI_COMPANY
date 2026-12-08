@@ -32,7 +32,9 @@ certifi==2026.11.20
     #   httpx
     #   requests
 cffi==2.0.0
-    # via argon2-cffi-bindings
+    # via
+    #   argon2-cffi-bindings
+    #   pynacl
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
@@ -115,6 +117,8 @@ pydantic-graph==2.79.0
     # via pydantic-ai-slim
 pygments==2.21.0
     # via pytest
+pynacl==1.6.2
+    # via -r apps/api/requirements.in
 pytest==9.2.0
     # via -r apps/api/requirements.in
 regex==2026.12.6

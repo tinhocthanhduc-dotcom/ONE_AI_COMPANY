@@ -354,4 +354,4 @@ def test_downgrade_refuses_to_drop_ceo_plans(cctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) CEO plans would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "017_business_profiles"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "018_biz_data"
