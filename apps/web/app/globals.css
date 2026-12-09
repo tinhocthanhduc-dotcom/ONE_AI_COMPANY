@@ -215,7 +215,9 @@ fieldset.field { padding: 10px 14px; flex-direction: row; flex-wrap: wrap; gap: 
   .fact-value { font-size: 22px; }
   .nav-toggle:checked ~ .nav-groups { display: block; }
   .nav-link { min-height: 44px; font-size: 15px; }
-  main, main:has(> nav.side) { margin-left: 0; padding: 0 16px 48px; }
+  main { padding: 0 16px 48px; }
+  main:has(> nav.side) { margin-left: 0; padding: 0 16px 48px; }
+  main.login { margin: 24px 16px; padding: 24px 20px; }
   main:has(> nav.side) > nav.side { margin: 0 -16px 20px; }
   h1 { font-size: 24px; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select { min-height: 44px; }

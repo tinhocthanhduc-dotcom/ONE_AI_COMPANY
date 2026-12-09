@@ -40,3 +40,14 @@ test("NC-075-03 home page: signed-out status page kept, board only for admin/own
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.match(readFileSync("app/tasks/page.js", "utf8"), /load\("\/org\/tasks\?limit=100&order=desc"\)/);
 });
+
+test("NC-075-04 viewer sees no approve/give-task buttons; phone login keeps its padding", () => {
+  const page = readFileSync("app/page.js", "utf8");
+  assert.match(page, /const canGive = admin \|\| role === "operator";/);
+  assert.match(page, /\{canGive \? <Link href="\/tasks\/new"/);
+  assert.match(page, /\{admin \? "Xem và duyệt" : "Xem"\}/);
+  assert.match(page, /admin \? "Agent xong trong 7 ngày" : `Đã xong trong/);
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.match(css, /main\.login \{ margin: 24px 16px; padding: 24px 20px; \}/);
+  assert.doesNotMatch(css, /main,\s*main:has\(/);
+});
