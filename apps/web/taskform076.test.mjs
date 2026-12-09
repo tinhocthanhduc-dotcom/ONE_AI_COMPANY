@@ -58,5 +58,12 @@ test("NC-076-04 page and action: agent id only as a checked UUID, form posts to 
 test("NC-077-03 viewer gets no task form (POST /org/tasks is operator+)", () => {
   const page = readFileSync("app/tasks/new/page.js", "utf8");
   assert.match(page, /const canGive = role === "operator" \|\| role === "admin" \|\| role === "owner";/);
-  assert.ok(page.indexOf("if (!canGive)") < page.indexOf('load("/org/agents")'));
+  // The viewer branch must exist, return early (before agents load), and render no form.
+  const guard = page.indexOf("if (!canGive) {");
+  const agents = page.indexOf('load("/org/agents")');
+  assert.ok(guard > 0 && agents > guard, "guard before agents load");
+  const branch = page.slice(guard, agents);
+  assert.match(branch, /return \(/);
+  assert.match(branch, /chỉ có quyền xem/);
+  assert.doesNotMatch(branch, /<form|formAction|\/actions\//);
 });

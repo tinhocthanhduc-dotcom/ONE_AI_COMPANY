@@ -1,7 +1,11 @@
 import { Nav, Notice } from "../lib/messages.js";
-import { MARKETING_FORMATS, ROLE_LABELS, STRATEGY_HORIZONS } from "../lib/forms.mjs";
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { ROLE_LABELS } from "../lib/forms.mjs";
+import { scheduleSpec } from "../lib/schedform.mjs";
+import { Field } from "../lib/TaskFields.js";
 import { text } from "../lib/report.mjs";
-import { OUTCOMES, PERIOD_LABELS, PERIODS, WEEKDAYS } from "../lib/schedule.mjs";
+import { OUTCOMES, PERIOD_LABELS, WEEKDAYS } from "../lib/schedule.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +20,7 @@ function local(iso) {
 }
 
 export default async function Schedules({ searchParams }) {
-  const { ok, error } = await searchParams;
+  const { ok, error, agent: agentParam, preset } = await searchParams;
   const me = await load("/me");
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
@@ -40,7 +44,8 @@ export default async function Schedules({ searchParams }) {
             gửi gì ra ngoài, không chi tiền. Không tạo task khi agent tạm dừng, chưa có hoặc hết ngân sách, task lần trước chưa
             xong, hoặc máy chủ trễ quá 12 giờ. Việc nhắc cũng vậy: đánh dấu xong task nhắc thì lần nhắc sau mới tạo. Giờ theo múi giờ trong Hồ sơ doanh nghiệp{tz ? ` (${text(tz)})` : ""}.
           </p>
-          <table>
+          {rows.length === 0 && schedules.status === 200 ? <p className="empty-box">Chưa có lịch nào. Thêm lịch bên dưới để agent tự chạy mỗi ngày, tuần hoặc tháng.</p> : null}
+          {rows.length ? <table>
             <thead><tr><th>Tên</th><th>Agent</th><th>Khi nào</th><th>Kỳ dữ liệu</th><th>Lần tới</th><th>Lần trước</th><th>Trạng thái</th><th /></tr></thead>
             <tbody>
               {rows.map((s) => (
@@ -54,63 +59,24 @@ export default async function Schedules({ searchParams }) {
                     {s.last_task_id ? <> · <a href={`/tasks/${text(s.last_task_id)}`}>xem task</a></> : null}</td>
                   <td>{STATUS[s.status] || text(s.status)}</td>
                   <td>
-                    <form method="post" action="/actions/schedule-status" style={{ display: "inline" }}>
+                    <form method="post" action="/actions/schedule-status" className="decide">
                       <input type="hidden" name="schedule_id" value={text(s.id)} />
                       <input type="hidden" name="status" value={s.status === "active" ? "paused" : "active"} />
                       <button type="submit">{s.status === "active" ? "Tạm dừng" : "Bật lại"}</button>
                     </form>{" "}
-                    <form method="post" action="/actions/schedule-status" style={{ display: "inline" }}>
+                    <form method="post" action="/actions/schedule-status" className="decide">
                       <input type="hidden" name="schedule_id" value={text(s.id)} />
                       <input type="hidden" name="status" value="deleted" />
-                      <button type="submit">Xóa</button>
+                      <button type="submit" className="btn-danger">Xóa</button>
                     </form>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table> : null}
 
-          <h2>Thêm lịch cho agent</h2>
-          <form method="post" action="/actions/schedule-create">
-            <p><label>Agent <select name="agent_id" required>
-              {active.map((a) => <option key={text(a.id)} value={text(a.id)}>{ROLE_LABELS[a.role_key] || text(a.role_key)} · {text(a.id).slice(0, 8)}</option>)}
-            </select></label>{" "}
-            <label>Tên lịch <input name="title" required maxLength={200} size={40} placeholder="Báo cáo Finance hằng ngày" /></label></p>
-            <p><label>Chu kỳ <select name="cadence" defaultValue="daily">
-              <option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option>
-            </select></label>{" "}
-            <label>vào <select name="weekday" defaultValue="1">{WEEKDAYS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label> (hằng tuần){" "}
-            <label>ngày <input name="month_day" type="number" min={1} max={28} defaultValue={1} /></label> (hằng tháng, 1–28){" "}
-            <label>lúc <input name="time" type="time" required defaultValue="08:00" /></label></p>
-            <p>Finance / Auditor: <label>kỳ dữ liệu <select name="period" defaultValue="yesterday">
-              {PERIODS.map((p) => <option key={p} value={p}>{PERIOD_LABELS[p]}</option>)}
-            </select></label>{" "}
-            <label>câu hỏi (không bắt buộc) <input name="question" maxLength={500} size={40} /></label></p>
-            <p>Research: dùng ô câu hỏi ở trên (bắt buộc). <label>CEO: mục tiêu <input name="goal" maxLength={500} size={40} /></label></p>
-            <p>Sales / CSKH (để trống = mặc định): <label>báo trước <input name="lead_days" type="number" min={0} max={60} placeholder="7" /> ngày</label>{" "}
-              <label>chu kỳ khách mua 1 lần <input name="default_cycle_days" type="number" min={7} max={730} /> ngày</label>{" "}
-              <label>tối đa <input name="max_customers" type="number" min={1} max={15} placeholder="10" /> khách</label>{" "}
-              <label>ưu đãi <input name="offer" maxLength={200} size={30} /></label></p>
-            <p>Marketing: <label>chủ đề <input name="topic" maxLength={300} size={30} /></label>{" "}
-              {Object.entries(MARKETING_FORMATS).map(([value, label]) => (
-                <label key={value}><input type="checkbox" name="formats" value={value} defaultChecked /> {label}</label>))}{" "}
-              <label>tối đa <input name="max_drafts" type="number" min={1} max={5} placeholder="2" /> bài</label>{" "}
-              <label>từ khóa (dấu phẩy) <input name="keywords" maxLength={700} size={30} /></label></p>
-            <p>Operations / kho (để trống = mặc định): <label>xét bán trong <input name="sales_days" type="number" min={7} max={365} placeholder="30" /> ngày</label>{" "}
-              <label>sắp hết khi đủ bán dưới <input name="cover_days" type="number" min={1} max={180} placeholder="14" /> ngày</label>{" "}
-              <label>gợi ý nhập đủ <input name="target_days" type="number" min={1} max={365} placeholder="30" /> ngày</label>{" "}
-              <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label></p>
-            <p><label>Sales / Marketing / Operations / Customer Care: ghi chú cho agent <input name="note" maxLength={500} size={40} /></label></p>
-            <p>Strategy: <label>mục tiêu cho <select name="horizon" defaultValue="month">
-              {Object.entries(STRATEGY_HORIZONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{" "}
-              <label>dựa trên <input name="lookback_months" type="number" min={1} max={12} placeholder="3" /> tháng</label>{" "}
-              <label>tối đa <input name="max_goals" type="number" min={1} max={5} placeholder="3" /> mục tiêu</label></p>
-            <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label> <label>số đánh giá Google tối đa <input name="max_reviews" type="number" min={0} max={30} placeholder="10" /></label> <label>số hội thoại Messenger tối đa <input name="max_chats" type="number" min={0} max={30} placeholder="15" /></label></p>
-            <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày</label>{" "}
-              <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label>{" "}
-              <label>trọng tâm <input name="focus" maxLength={500} size={30} /></label></p>
-            <button type="submit">Thêm lịch</button>
-          </form>
+          <h2 id="add">Thêm lịch cho agent</h2>
+          <AddSchedule agents={active} agentParam={agentParam} preset={preset === "1"} />
 
           {me.body?.ledger === true ? (
             <form method="post" action="/actions/schedule-create">
@@ -121,5 +87,76 @@ export default async function Schedules({ searchParams }) {
         </>
       ) : null}
     </main>
+  );
+}
+
+// ONE-078: step 1 = pick an agent, step 2 = only that agent's fields plus when to run.
+function AddSchedule({ agents, agentParam, preset }) {
+  const chosen = isUuid(agentParam) ? agents.find((a) => a.id === agentParam) : null;
+  const spec = chosen ? scheduleSpec(chosen.role_key) : null;
+  if (!chosen || !spec) {
+    const usable = agents.filter((a) => isUuid(a?.id) && scheduleSpec(a.role_key));
+    return (
+      <>
+        {agentParam ? <p role="alert">Agent này không còn hoạt động, chọn agent khác.</p> : null}
+        <p className="muted">Bước 1. Chọn agent cần chạy theo lịch.</p>
+        <div className="agent-grid">
+          {usable.map((a) => {
+            const s = scheduleSpec(a.role_key);
+            return (
+              <Link key={a.id} href={`/schedules?agent=${a.id}&preset=1#add`} className="agent-card">
+                <span className="agent-name">{s.name} · {text(a.id).slice(0, 8)}</span>
+                <span className="agent-desc">{s.preset ? `Gợi ý: ${s.preset.title}` : s.desc}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
+  const p = preset && spec.preset ? spec.preset : null;
+  const values = p ? p.values : {};
+  return (
+    <section className="panel step2" key={`${chosen.id}-${preset}`}>
+      <div className="panel-head">
+        <h3>Bước 2. Lịch cho {spec.name} · {text(chosen.id).slice(0, 8)}</h3>
+        <Link href="/schedules#add">Đổi agent</Link>
+      </div>
+      {spec.preset ? (
+        <nav aria-label="Mẫu có sẵn" className="chips">
+          <Link href={`/schedules?agent=${chosen.id}&preset=1#add`} className="chip" aria-current={p ? "true" : undefined}>Gợi ý: {spec.preset.title}</Link>
+          <Link href={`/schedules?agent=${chosen.id}#add`} className="chip" aria-current={p ? undefined : "true"}>Để trống</Link>
+        </nav>
+      ) : null}
+      <form method="post" action="/actions/schedule-create" className="stack">
+        <input type="hidden" name="agent_id" value={chosen.id} />
+        <label className="field wide">Tên lịch
+          <input name="title" required maxLength={200} defaultValue={p?.title || ""} placeholder="Ví dụ: Báo cáo Finance hằng ngày" />
+        </label>
+        <div className="field-grid">
+          <label className="field">Chu kỳ
+            <select name="cadence" defaultValue={p?.cadence || "daily"}>
+              <option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option>
+            </select>
+          </label>
+          <label className="field">Thứ (nếu hằng tuần)
+            <select name="weekday" defaultValue={p?.weekday || "1"}>{WEEKDAYS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </label>
+          <label className="field">Ngày (nếu hằng tháng)
+            <input name="month_day" type="number" min={1} max={28} defaultValue={p?.month_day || "1"} /><small>Từ 1 đến 28</small>
+          </label>
+          <label className="field">Lúc
+            <input name="time" type="time" required defaultValue={p?.time || "08:00"} />
+          </label>
+        </div>
+        <div className="field-grid">
+          {spec.fields.map((f) => <Field key={f.name} f={f} value={values[f.name]} formats={null} />)}
+        </div>
+        <div className="form-foot">
+          <button type="submit">Thêm lịch</button>
+          <span className="muted">Lịch chỉ tạo việc nội bộ, không gửi gì ra ngoài.</span>
+        </div>
+      </form>
+    </section>
   );
 }
