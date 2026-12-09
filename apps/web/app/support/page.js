@@ -1,0 +1,109 @@
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { Nav, Notice } from "../lib/messages.js";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+import { CATEGORIES, CHANNELS, PRIORITIES, minutes } from "../lib/support.mjs";
+
+export const dynamic = "force-dynamic";
+
+function vn(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+// ONE-054 (ADR-0006 D7): customer messages staff record from any channel, and answers the owner approved in advance.
+export default async function Support({ searchParams }) {
+  const { ok, error } = await searchParams;
+  const me = await load("/me");
+  const data = await load("/org/support");
+  const owner = me.body?.role === "owner";
+  const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
+  const m = body.metrics || {};
+  const tickets = Array.isArray(body.tickets) ? body.tickets.filter((t) => isUuid(t?.id)) : [];
+  const templates = Array.isArray(body.templates) ? body.templates.filter((t) => isUuid(t?.id)) : [];
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <h1>Chăm sóc khách hàng</h1>
+      <Notice ok={ok} error={error} />
+      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này (có tin nhắn của khách).</p> : null}
+      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {data.status === 200 ? (
+        <>
+          <p>Đang chờ trả lời: <strong>{Number(m.open) || 0}</strong> (quá hạn {Number(m.overdue) || 0}) · khiếu nại mở {Number(m.open_complaints) || 0} (quá hạn {Number(m.overdue_complaints) || 0}) · {Number(m.days) || 30} ngày qua: nhận {Number(m.received_recent) || 0}, đã trả lời {Number(m.answered_recent) || 0}, thời gian trả lời đầu (trung vị) {minutes(m.median_first_response_minutes)}</p>
+          <p><small>Agent Customer Care đọc tin đang chờ, phân loại và soạn trả lời để anh/chị xem (giao task ở trang Giao task hoặc đặt lịch). Agent chỉ đọc nội dung tin khi policy cho phép trường support_message; tên khách không bao giờ gửi cho model. Không có gì tự gửi cho khách.</small></p>
+          <h2>Ghi tin khách</h2>
+          <form method="post" action="/actions/support">
+            <input type="hidden" name="op" value="ticket" />
+            <p><label>Kênh <select name="channel" required>{Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
+              <label>Tên/nick khách (không bắt buộc) <input name="customer_label" maxLength={100} /></label>{" "}
+              <label>Loại <select name="category" defaultValue=""><option value="">(để agent phân loại)</option>{Object.entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
+              <label>Nhận lúc (giờ VN, trống = bây giờ) <input type="datetime-local" name="received_at" /></label></p>
+            <p><label>Nội dung tin<br /><textarea name="message" required maxLength={2000} rows={4} cols={70} /></label></p>
+            <p><small>Email và số điện thoại trong tin được che trước khi lưu.</small></p>
+            <button type="submit">Ghi tin</button>
+          </form>
+          <h2>Tin khách</h2>
+          {tickets.length === 0 ? <p>Chưa có tin nào.</p> : (
+            <table>
+              <thead><tr><th>Nhận lúc</th><th>Kênh</th><th>Khách</th><th>Nội dung</th><th>Loại · ưu tiên</th><th>Trạng thái</th><th></th></tr></thead>
+              <tbody>
+                {tickets.map((t) => (
+                  <tr key={t.id}>
+                    <td>{vn(t.received_at)}</td>
+                    <td>{CHANNELS[t.channel] || text(t.channel)}</td>
+                    <td>{text(t.customer_label)}</td>
+                    <td style={{ whiteSpace: "pre-wrap", maxWidth: "30em" }}>{text(t.message)}{t.reply ? <><br /><small>Đã trả lời: {text(t.reply)}</small></> : null}</td>
+                    <td>{CATEGORIES[t.category] || "chưa phân loại"} · {PRIORITIES[t.priority] || "—"}{t.due_at ? <><br /><small>hạn {vn(t.due_at)}</small></> : null}</td>
+                    <td>{t.status === "open" ? (t.overdue ? <strong>Quá hạn</strong> : "Chờ trả lời") : t.status === "answered" ? "Đã trả lời" : "Đã đóng"}</td>
+                    <td>
+                      {t.status === "open" ? (
+                        <form method="post" action="/actions/support">
+                          <input type="hidden" name="op" value="answer" />
+                          <input type="hidden" name="ticket_id" value={t.id} />
+                          <textarea name="reply" maxLength={2000} rows={2} cols={30} placeholder="Nội dung đã trả lời (không bắt buộc)" aria-label="Nội dung đã trả lời" />
+                          <br /><button type="submit">Đã trả lời</button>
+                        </form>
+                      ) : null}
+                      {t.status !== "closed" ? (
+                        <form method="post" action="/actions/support">
+                          <input type="hidden" name="op" value="close" />
+                          <input type="hidden" name="ticket_id" value={t.id} />
+                          <button type="submit">Đóng</button>
+                        </form>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <h2>Câu trả lời mẫu (chủ duyệt)</h2>
+          <p><small>Agent chỉ được trích nguyên văn các câu trả lời này cho giờ mở cửa, địa chỉ, chính sách, giá… Không sửa được: muốn đổi thì ngừng mẫu cũ và tạo mẫu mới.</small></p>
+          <ul>
+            {templates.map((q) => (
+              <li key={q.id}><strong>{text(q.topic)}</strong>: {text(q.question)}<br />→ {text(q.answer)} {q.status === "retired" ? <em>(đã ngừng)</em> : owner ? (
+                <form method="post" action="/actions/support" style={{ display: "inline" }}>
+                  <input type="hidden" name="op" value="retire" />
+                  <input type="hidden" name="template_id" value={q.id} />
+                  <button type="submit">Ngừng dùng</button>
+                </form>
+              ) : null}</li>
+            ))}
+          </ul>
+          {owner ? (
+            <form method="post" action="/actions/support">
+              <input type="hidden" name="op" value="template" />
+              <p><label>Chủ đề <input name="topic" required maxLength={80} placeholder="Giờ mở cửa" /></label>{" "}
+                <label>Câu hỏi <input name="question" required maxLength={300} size={50} /></label></p>
+              <p><label>Câu trả lời đã duyệt<br /><textarea name="answer" required maxLength={1500} rows={3} cols={70} /></label></p>
+              <button type="submit">Duyệt câu trả lời mẫu</button>
+            </form>
+          ) : <p>Chỉ chủ (owner) thêm hoặc ngừng câu trả lời mẫu.</p>}
+          <p><small>Báo cáo của agent Customer Care nằm ở <Link href="/tasks">trang task</Link>; trả lời qua email thì tạo yêu cầu gửi từ báo cáo, chủ duyệt mới gửi.</small></p>
+        </>
+      ) : null}
+    </main>
+  );
+}

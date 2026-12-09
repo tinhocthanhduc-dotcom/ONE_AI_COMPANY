@@ -19,7 +19,8 @@ def admin():
             users = c.execute(text("SELECT user_id FROM memberships WHERE organization_id=:o"), {"o": org}).scalars().all()
             for table in ("outbound_actions", "agent_reports", "approvals", "budget_reservations", "usage_ledger",
                           "budget_accounts", "task_runs", "tasks", "policy_versions", "agents", "audit_events",
-                          "biz_inventory", "biz_order_lines", "biz_orders", "biz_customers", "biz_products", "data_sources", "memberships"):
+                          "biz_inventory", "biz_order_lines", "biz_orders", "biz_customers", "biz_products", "data_sources",
+                          "support_tickets", "support_templates", "memberships"):
                 c.execute(text(f"DELETE FROM {table} WHERE organization_id=:o"), {"o": org})
             for user in users:
                 c.execute(text("DELETE FROM users WHERE id=:u"), {"u": user})

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import audit
 import biz_metrics
 import budget
+import customer_care_agent
 import engineering_agent
 import finance_agent
 import marketing_agent
@@ -44,6 +45,7 @@ ROLE_INPUT = {
     "strategy": frozenset({"horizon", "lookback_months", "max_goals", "focus"}),
     "product": frozenset({"review_days", "max_ideas", "focus"}),
     "engineering": frozenset({"review_days", "max_ideas", "focus"}),
+    "customer_care": frozenset({"max_tickets", "note"}),
 }
 REQUIRED_TEXT = {"research": "question", "ceo": "goal"}
 PERIODS = ("yesterday", "last_7_days", "previous_month", "month_to_date")
@@ -136,6 +138,8 @@ def build_input(role, template, period, slot_day):
         product_agent.parse_input(data)
     elif role == "engineering":
         engineering_agent.parse_input(data)
+    elif role == "customer_care":
+        customer_care_agent.parse_input(data)
     return data
 
 

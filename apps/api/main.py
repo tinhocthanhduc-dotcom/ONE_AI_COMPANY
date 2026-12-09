@@ -34,6 +34,7 @@ import sapo
 import scheduler
 import schedules_api
 import secret_box
+import support_api
 from approvals import (
     OUTBOUND_CHANNELS,
     create_approval,
@@ -347,7 +348,7 @@ def create_unit(data: Unit, request: Request):
     return {"id": str(unit), "name": data.name, "status": "active"}
 
 
-AGENT_ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering")
+AGENT_ROLES = ("research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering", "customer_care")
 MAX_AGENTS_PER_ORG = 50
 
 
@@ -506,8 +507,10 @@ def task_log(request, task_id, old, new):
 # value; Strategy and Product read sales, margin and the books, Engineering the audit log and cost (ONE-041):
 # admin+ like cost and control data. Marketing reads no customer or cost data; it uses best-selling product
 # names only for an admin+ creator (ONE-041), and such reports are admin+ too.
-ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations", "strategy", "product", "engineering"})
-ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering")
+# Customer Care (ONE-054) reads customer messages: admin+.
+ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations", "strategy", "product", "engineering",
+                                    "customer_care"})
+ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering", "customer_care")
 
 
 @app.post("/org/tasks")
@@ -1199,6 +1202,7 @@ app.router.routes.extend(content_plan.router.routes)
 app.router.routes.extend(bank_feed_api.router.routes)
 # ONE-052: consent register and the public one-click unsubscribe link.
 app.router.routes.extend(consents_api.router.routes)
+app.router.routes.extend(support_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

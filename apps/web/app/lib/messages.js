@@ -29,6 +29,11 @@ const OKS = {
   bulk_prepared: "Đã tạo yêu cầu gửi email hàng loạt. Chưa gửi gì: chủ (owner) xem danh sách và duyệt bên dưới.",
   brevo_connected: "Đã lưu kết nối Brevo (khóa API đã mã hóa, không hiển thị lại).",
   brevo_deleted: "Đã xóa kết nối Brevo.",
+  support_ticket_added: "Đã ghi tin khách (email/SĐT trong tin đã được che).",
+  support_answered: "Đã ghi đã trả lời khách.",
+  support_closed: "Đã đóng tin.",
+  support_template_added: "Đã duyệt câu trả lời mẫu. Agent Customer Care có thể trích nguyên văn.",
+  support_template_retired: "Đã ngừng câu trả lời mẫu.",
   consent_added: "Đã ghi người đồng ý nhận tin (địa chỉ đã mã hóa).",
   consent_imported: "Đã nhập danh sách. Dòng trùng hoặc sai định dạng bị bỏ qua; xem số lượng ở bảng bên dưới.",
   consent_withdrawn: "Đã ghi rút đồng ý. Người này sẽ không bao giờ nằm trong lô gửi.",
@@ -46,7 +51,7 @@ export function Nav({ role, ledger = false }) {
   return (
     <nav>
       <Link href="/tasks">Task</Link> · <Link href="/tasks/new">Giao task</Link> · <Link href="/approvals">Chờ duyệt</Link> · <Link href="/agents">Agent</Link> · <Link href="/profile">Hồ sơ</Link>
-      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link> · <Link href="/content-plan">Lịch nội dung</Link> · <Link href="/consents">Sổ đồng ý</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link></> : null}</> : null}
+      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link> · <Link href="/content-plan">Lịch nội dung</Link> · <Link href="/consents">Sổ đồng ý</Link> · <Link href="/support">CSKH</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link></> : null}</> : null}
       {role === "owner" ? <> · <Link href="/setup">Thiết lập</Link></> : null}
       <form method="post" action="/auth/logout" style={{ display: "inline", marginLeft: "1em" }}><button type="submit">Đăng xuất</button></form>
     </nav>

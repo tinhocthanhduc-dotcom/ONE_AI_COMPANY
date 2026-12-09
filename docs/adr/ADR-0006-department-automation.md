@@ -76,6 +76,7 @@ Sales (tìm khách, mua lại, báo giá) và Customer Care (trả lời câu h�
 - Đọc hộp thư đến khi có kênh nhận (Zalo OA webhook, Facebook Page messages, email hộp thư hỗ trợ, đánh giá Google Business Profile), phân loại (hỏi giá, đặt hàng, kỹ thuật, khiếu nại, khác), đánh độ ưu tiên, soạn trả lời **chờ duyệt** (mức B).
 - Trả lời câu hỏi lặp lại (giờ mở cửa, địa chỉ, chính sách đổi trả) **chỉ từ một bộ câu trả lời mẫu chủ đã duyệt trước**; chủ có thể bật riêng nhóm này sang tự gửi (mức A cho nội dung đã duyệt sẵn) trong giới hạn 24 giờ/48 giờ của nền tảng. Mặc định tắt.
 - Thước đo: thời gian phản hồi đầu, tỉ lệ giải quyết, số khiếu nại mở quá hạn.
+- **ONE-054 PR1 (thực hiện, DATA-CONTRACT §54):** hộp thư do nhân viên ghi (chưa có kênh nhận tự động), câu trả lời mẫu owner duyệt, agent `customer_care` phân loại + soạn nháp. Nội dung tin khách chỉ gửi model khi owner thêm `support_message` vào `model_allowed_r_fields`; tên khách không bao giờ gửi. Mọi trả lời chờ người: email qua `outbound.email` có chủ duyệt, kênh khác nhân viên tự gửi. Chế độ tự gửi theo mẫu (#107 M4) **chưa làm**, cần Founder chốt riêng.
 
 ### D8. Ngoài phạm vi (giữ mức C hoặc không làm)
 - Chạy quảng cáo trả tiền (Facebook/Google Ads): chỉ **đề xuất** ngân sách/nội dung; chủ tự bấm chi tiền trên nền tảng.
