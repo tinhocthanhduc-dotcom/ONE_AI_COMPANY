@@ -1,20 +1,28 @@
 """HTTP routes of ONE's own lead funnel (ONE-057 PR1, ADR-0006 D9, ADR-0004 D1).
 
-- /public/one/contact: public contact form of ONE (GET page, POST urlencoded). Only when ONE_HOUSE_ORG_ID
-  is set (else 404). Honeypot field, 5 posts a minute per IP, FORM_DAILY_CAP website leads a day.
+- /public/one/contact: public contact form of ONE (GET page, POST urlencoded). Only when ONE_HOUSE_ORG_ID,
+  ONE_PRIVACY_CONTACT and ONE_LEAD_RETENTION_MONTHS are set (else 404): the page shows the processing notice
+  (Law 91/2025) and each lead keeps the notice version it saw. Honeypot field, 5 posts a minute and
+  FORM_PER_IP_DAY leads a day per client address, FORM_DAILY_CAP website leads a day, optional Cloudflare
+  Turnstile (ONE_TURNSTILE_SITE_KEY + ONE_TURNSTILE_SECRET, fail closed).
 - /org/one-leads: the ONE organization only (others 404). admin+ list, add, move stage, set the next
   follow-up, record the form's marketing opt-in in the consent register; owner links a won lead to a
-  ledger customer. Audit never holds names or contact addresses.
+  ledger customer and erases a lead's personal fields on request. Audit never holds names or contact addresses.
 Nothing here sends anything: outreach goes through the owner-approved outbound flow.
 """
 import html
-from datetime import date
+import os
+import re
+import threading
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
 import audit
 import consents
+import egress
+import httpx
 import ledger
 import one_leads
 from client_ip import client_ip
@@ -30,7 +38,7 @@ router = APIRouter()
 FORM_PER_IP_MINUTE = 5
 MAX_FORM_BYTES = 8192
 COLUMNS = """id, business_name, contact_name, contact_channel, contact, source, industry, need, marketing_opt_in, stage,
-  stage_at, lost_reason, next_action_on, note, ledger_customer_id, consent_id, received_at"""
+  stage_at, lost_reason, next_action_on, note, ledger_customer_id, consent_id, received_at, form_version, erased_at"""
 
 
 def access(role):
@@ -87,7 +95,7 @@ class FollowUp(BaseModel):
 
 
 def _insert(c, org, user, *, business_name, contact_name, contact_value, source, industry, need, opt_in=False,
-            next_action_on=None, note=""):
+            next_action_on=None, note="", form_version=None):
     name = one_leads.clean(business_name, 200)
     if not name:
         raise one_leads.Invalid("business_name")
@@ -95,11 +103,12 @@ def _insert(c, org, user, *, business_name, contact_name, contact_value, source,
     need_text, hits = one_leads.mask(need, 1000)
     lead_id = uuid4()
     c.execute(text("""INSERT INTO one_leads(id, organization_id, business_name, contact_name, contact_channel, contact,
-        source, industry, need, marketing_opt_in, next_action_on, note, created_by)
-      VALUES (:id, :org, :name, :cname, :channel, :contact, :source, :industry, :need, :opt, :next, :note, :user)"""),
+        source, industry, need, marketing_opt_in, next_action_on, note, created_by, form_version)
+      VALUES (:id, :org, :name, :cname, :channel, :contact, :source, :industry, :need, :opt, :next, :note, :user, :fv)"""),
               {"id": lead_id, "org": org, "name": name, "cname": one_leads.clean(contact_name, 100), "channel": channel,
                "contact": address, "source": source, "industry": one_leads.clean(industry, 100), "need": need_text,
-               "opt": bool(opt_in), "next": next_action_on, "note": one_leads.mask(note, 1000)[0], "user": user})
+               "opt": bool(opt_in), "next": next_action_on, "note": one_leads.mask(note, 1000)[0], "user": user,
+               "fv": form_version})
     return lead_id, channel, hits
 
 
@@ -177,8 +186,8 @@ def follow_up(lead_id: UUID, data: FollowUp, request: Request):
     org, s = _house(request)
     with _tx(org) as c:
         row = _lead(c, lead_id)
-        if row["stage"] in ("won", "lost"):
-            raise HTTPException(409, "Lead is closed")
+        if row["stage"] in ("won", "lost") or row["erased_at"] is not None:
+            raise HTTPException(409, "Lead is closed or erased")
         note, hits = one_leads.mask(data.note, 1000)
         c.execute(text("UPDATE one_leads SET next_action_on=:next, note=:note, updated_by=:user WHERE id=:id"),
                   {"next": data.next_action_on, "note": note, "user": s["user_id"], "id": lead_id})
@@ -196,12 +205,13 @@ def record_consent(lead_id: UUID, request: Request):
         row = _lead(c, lead_id)
         if not row["marketing_opt_in"] or row["source"] != "website_form":
             raise HTTPException(409, "The lead did not opt in on the form")
-        if row["consent_id"] is not None:
-            raise HTTPException(409, "Already recorded")
+        if row["consent_id"] is not None or row["erased_at"] is not None:
+            raise HTTPException(409, "Already recorded or erased")
         try:
             consent_id, _hint = consents.insert(c, org, s["user_id"], row["contact_channel"], row["contact"],
                                                 row["business_name"], "website", row["received_at"],
-                                                one_leads.consent_evidence(row["received_at"], lead_id))
+                                                one_leads.consent_evidence(row["received_at"], lead_id,
+                                                                            row["form_version"] or "chưa ghi"))
         except consents.NotConfigured:
             raise HTTPException(503, "Consent register not configured") from None
         except consents.Invalid:
@@ -213,6 +223,23 @@ def record_consent(lead_id: UUID, request: Request):
         audit.record(c, org, "one_lead.consent", actor_id=s["user_id"], target_type="one_lead", target_id=lead_id,
                      request=request, metadata={"consent_id": str(consent_id)})
     return {"id": str(lead_id), "consent_id": str(consent_id)}
+
+
+@router.post("/org/one-leads/{lead_id}/erase")
+@access("owner")
+def erase_lead(lead_id: UUID, request: Request):
+    """Erasure on the person's request (Law 91/2025): contact name, address, need and note are blanked once.
+    The business name, stage history and any consent-register row stay; erase that row in the register too."""
+    org, s = _house(request)
+    with _tx(org) as c:
+        row = _lead(c, lead_id)
+        if row["erased_at"] is not None:
+            raise HTTPException(409, "Already erased")
+        c.execute(text("""UPDATE one_leads SET contact_name='', contact=:erased, need='', note='', erased_at=now(),
+            erased_by=:user, updated_by=:user WHERE id=:id"""), {"erased": one_leads.ERASED, "user": s["user_id"], "id": lead_id})
+        audit.record(c, org, "one_lead.erase", actor_id=s["user_id"], target_type="one_lead", target_id=lead_id,
+                     request=request, metadata={"had_consent": row["consent_id"] is not None})
+    return {"id": str(lead_id), "erased": True, "consent_id": str(row["consent_id"]) if row["consent_id"] else None}
 
 
 # ---------------------------------------------------------------- public contact form
@@ -229,21 +256,44 @@ FORM = """<h1>Liên hệ ONE</h1>
 <p><label>Ngành nghề<br><input name="industry" maxlength="100"></label></p>
 <p><label>Anh/chị cần gì?<br><textarea name="need" maxlength="1000" rows="4" cols="40"></textarea></label></p>
 <p style="display:none"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>
-<p><label><input type="checkbox" name="opt_in" value="1"> Tôi đồng ý nhận tin giới thiệu sản phẩm của ONE qua địa chỉ trên (có thể hủy bất cứ lúc nào).</label></p>
-<p><small>Thông tin chỉ dùng để liên hệ lại theo yêu cầu này; không chia sẻ cho bên khác.</small></p>
-<button type="submit">Gửi</button></form>"""
+<p><small>{notice}</small></p>
+<p><label><input type="checkbox" name="opt_in" value="1"> {consent}</label></p>
+{widget}<button type="submit">Gửi</button></form>"""
+TURNSTILE_HOST = "challenges.cloudflare.com"
+TURNSTILE_VERIFY = f"https://{TURNSTILE_HOST}/turnstile/v0/siteverify"
+SITE_KEY = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 THANKS = "<h1>Đã nhận thông tin</h1><p>Cảm ơn anh/chị. Chúng tôi sẽ liên hệ lại sớm.</p>"
 
 
-def _page(body, status=200):
+def turnstile_keys():
+    """(site key, secret) when both ONE_TURNSTILE_SITE_KEY and ONE_TURNSTILE_SECRET are set, else None."""
+    site = os.environ.get("ONE_TURNSTILE_SITE_KEY", "").strip()
+    secret = os.environ.get("ONE_TURNSTILE_SECRET", "").strip()
+    return (site, secret) if site and secret and SITE_KEY.match(site) else None
+
+
+def _page(body, status=200, turnstile=False):
+    csp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+    if turnstile:
+        csp += f"; script-src https://{TURNSTILE_HOST}; frame-src https://{TURNSTILE_HOST}"
     return HTMLResponse(PAGE.format(body=body), status_code=status,
-                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-                                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"})
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp})
 
 
-def _house_or_404():
+def _form_html():
+    texts = one_leads.form_texts()
+    keys = turnstile_keys()
+    widget = ""
+    if keys:
+        widget = (f'<script src="https://{TURNSTILE_HOST}/turnstile/v0/api.js" async defer></script>\n'
+                  f'<div class="cf-turnstile" data-sitekey="{html.escape(keys[0])}"></div>\n')
+    return FORM.format(notice=html.escape(texts[1]), consent=html.escape(texts[2]), widget=widget)
+
+
+def _open_form():
+    """The ONE organization, or 404 when no house organization or no privacy notice is configured."""
     house = ledger.house_org_id()
-    if house is None:
+    if house is None or one_leads.form_texts() is None:
         raise HTTPException(404, "Not found")
     return house
 
@@ -254,31 +304,66 @@ def _limited(request):
         raise HTTPException(429, "Too many requests")
 
 
+# Form leads per client address and Vietnam day; in memory (a restart forgets it; the daily cap still holds).
+_daily = {}
+_daily_lock = threading.Lock()
+
+
+def _take_daily(ip):
+    day = (datetime.now(UTC) + timedelta(hours=7)).date()
+    with _daily_lock:
+        for key in [k for k in _daily if k[1] != day]:
+            del _daily[key]
+        if len(_daily) >= 10000 and (ip, day) not in _daily:
+            return False
+        count = _daily.get((ip, day), 0)
+        if count >= one_leads.FORM_PER_IP_DAY:
+            return False
+        _daily[(ip, day)] = count + 1
+        return True
+
+
+def _turnstile_ok(token, ip, secret):
+    """Cloudflare's verdict on the widget token. Any error refuses (fail closed); the secret never leaves here."""
+    if not token or len(token) > 2048:
+        return False
+    try:
+        with egress.guarded_client([TURNSTILE_HOST], timeout=10.0) as client:
+            r = client.post(TURNSTILE_VERIFY, data={"secret": secret, "response": token, "remoteip": ip or "",
+                                                    "idempotency_key": str(uuid4())})
+        return r.status_code == 200 and r.json().get("success") is True
+    except (httpx.HTTPError, egress.EgressError, ValueError):
+        return False
+
+
 @router.get("/public/one/contact")
 @access("public")
 def contact_page(request: Request):
-    _house_or_404()
-    return _page(FORM)
+    _open_form()
+    return _page(_form_html(), turnstile=turnstile_keys() is not None)
 
 
 def _store_form(house, fields):
+    version, notice, consent = one_leads.form_texts()
     with _tx(house) as c:
         if one_leads.form_cap_reached(c):
             return "busy"
+        one_leads.save_form_version(c, house, version, notice, consent)
         lead_id, channel, hits = _insert(c, house, None, business_name=fields.get("business_name", ""),
                                          contact_name=fields.get("contact_name", ""),
                                          contact_value=fields.get("contact", ""), source="website_form",
                                          industry=fields.get("industry", ""), need=fields.get("need", ""),
-                                         opt_in=fields.get("opt_in") == "1")
+                                         opt_in=fields.get("opt_in") == "1", form_version=version)
         audit.record(c, house, "one_lead.form", actor_type="system", target_type="one_lead", target_id=lead_id,
-                     metadata={"channel": channel, "opt_in": fields.get("opt_in") == "1", "masked_values": hits})
+                     metadata={"channel": channel, "opt_in": fields.get("opt_in") == "1", "masked_values": hits,
+                               "form_version": version})
     return "ok"
 
 
 @router.post("/public/one/contact")
 @access("public")
 async def contact_submit(request: Request):
-    house = _house_or_404()
+    house = _open_form()
     _limited(request)
     raw = await request.body()
     if len(raw) > MAX_FORM_BYTES:
@@ -290,11 +375,18 @@ async def contact_submit(request: Request):
     fields = {k: v[0] for k, v in parsed.items() if isinstance(v, list) and v}
     if fields.get("website"):
         return _page(THANKS)  # honeypot: a bot filled the hidden field; store nothing, say nothing
+    ip = client_ip(request) or "unknown"
+    keys = turnstile_keys()
+    if keys and not await run_in_threadpool(_turnstile_ok, fields.get("cf-turnstile-response", ""), ip, keys[1]):
+        return _page("<h1>Chưa xác minh được</h1><p>Vui lòng tải lại trang và thử lại.</p>", 403)
+    if not _take_daily(ip):
+        return _page("<h1>Đã nhận đủ yêu cầu hôm nay</h1><p>Vui lòng thử lại vào ngày mai.</p>", 429)
     try:
         result = await run_in_threadpool(_store_form, house, fields)
     except one_leads.Invalid as exc:
         what = "email hoặc số điện thoại" if str(exc) == "contact" else "tên doanh nghiệp"
-        return _page(f"<h1>Chưa gửi được</h1><p>Vui lòng kiểm tra {html.escape(what)}.</p>" + FORM, 422)
+        return _page(f"<h1>Chưa gửi được</h1><p>Vui lòng kiểm tra {html.escape(what)}.</p>" + _form_html(), 422,
+                     turnstile=keys is not None)
     if result == "busy":
         return _page("<h1>Hệ thống đang bận</h1><p>Vui lòng thử lại sau.</p>", 503)
     return _page(THANKS)

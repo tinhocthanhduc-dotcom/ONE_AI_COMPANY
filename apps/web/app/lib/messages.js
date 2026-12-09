@@ -33,6 +33,7 @@ const OKS = {
   lead_stage: "Đã cập nhật giai đoạn.",
   lead_follow_up: "Đã lưu lịch liên hệ lại.",
   lead_consent: "Đã ghi đồng ý nhận tin vào sổ đồng ý.",
+  lead_erased: "Đã xóa dữ liệu cá nhân của khách tiềm năng.",
   einvoice_buyer: "Đã lưu thông tin người mua.",
   einvoice_ref: "Đã ghi số hóa đơn điện tử.",
   support_ticket_added: "Đã ghi tin khách (email/SĐT trong tin đã được che).",

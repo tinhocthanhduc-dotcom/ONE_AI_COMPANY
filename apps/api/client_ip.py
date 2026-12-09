@@ -11,6 +11,8 @@ import socket
 import time
 
 CLIENT_IP_HEADER = "x-one-client-ip"
+# ONE-064: Cloudflare Tunnel (cloudflared) passes the visitor's address here; believed only from a trusted peer.
+CF_IP_HEADER = "cf-connecting-ip"
 _cache = {"at": 0.0, "raw": None, "nets": (), "names": frozenset()}
 CACHE_SECONDS = 60
 
@@ -64,7 +66,9 @@ def is_trusted_proxy(peer):
 def client_ip(request):
     peer = request.client.host if request is not None and request.client else None
     if is_trusted_proxy(peer):
-        forwarded = _ip(request.headers.get(CLIENT_IP_HEADER, ""))
-        if forwarded is not None:
-            return str(forwarded)
+        # Cloudflare overwrites its header at the edge, so it wins over ours, which a visitor could send through the tunnel.
+        for header in (CF_IP_HEADER, CLIENT_IP_HEADER):
+            forwarded = _ip(request.headers.get(header, ""))
+            if forwarded is not None:
+                return str(forwarded)
     return peer

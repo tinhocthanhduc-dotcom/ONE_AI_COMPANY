@@ -4,6 +4,7 @@ import json
 from uuid import uuid4
 
 import one_leads
+import one_leads_api
 import pytest
 import secret_box
 from main import _buckets
@@ -24,11 +25,17 @@ FORM = {"business_name": "Nhà sách Ánh Dương", "contact_name": NAME, "conta
 def octx(lctx, monkeypatch):
     monkeypatch.setenv("ONE_CHANNEL_PUBLIC_KEY", KEYS[0])
     monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "h" * 40)
+    monkeypatch.setenv("ONE_PRIVACY_CONTACT", "privacy@example.invalid")
+    monkeypatch.setenv("ONE_LEAD_RETENTION_MONTHS", "24")
+    monkeypatch.delenv("ONE_TURNSTILE_SITE_KEY", raising=False)
+    monkeypatch.delenv("ONE_TURNSTILE_SECRET", raising=False)
+    monkeypatch.setattr(one_leads, "FORM_PER_IP_DAY", 1000)
     _buckets.clear()
+    one_leads_api._daily.clear()
     yield lctx
     with lctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("one_leads", "contact_consents"):
+        for table in ("one_leads", "contact_consents", "one_form_versions"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a,:b)"), lctx)
 
 
@@ -62,6 +69,8 @@ def test_nc_057_01_public_form_stores_masked_lead(octx):
         audit = json.dumps([r[0] for r in c.execute(text("SELECT metadata FROM audit_events WHERE organization_id=:a"), octx)],
                            ensure_ascii=False)
     assert "0912345678" not in audit and NAME not in audit and "Ánh Dương" not in audit
+    # Review #146 L2: the raw form the visitor typed must not appear either.
+    assert "912 345 678" not in audit and "+84" not in audit
 
 
 def test_nc_057_02_form_limits(octx, monkeypatch):

@@ -24,4 +24,8 @@ test("NC-057-W1 lead forms", () => {
   assert.equal(OPS.consent(form({ lead_id: "x" })), null);
   for (const path of ["/org/one-leads", `/org/one-leads/${ID}/stage`, `/org/one-leads/${ID}/follow-up`, `/org/one-leads/${ID}/consent`]) assert.ok(allowedPost(path), path);
   assert.ok(!allowedPost(`/org/one-leads/${ID}/delete`));
+  // ONE-064: erasure needs the explicit confirm field.
+  assert.deepEqual(OPS.erase(form({ lead_id: ID, confirm: "1" })), [`/org/one-leads/${ID}/erase`, {}, "lead_erased"]);
+  assert.equal(OPS.erase(form({ lead_id: ID })), null);
+  assert.ok(allowedPost(`/org/one-leads/${ID}/erase`));
 });
