@@ -28,6 +28,7 @@ import unicodedata
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
+import campaign
 import egress
 import httpx
 import secret_box
@@ -55,14 +56,14 @@ _BODY_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f  ]")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SITE_PATH = re.compile(r"^(?:/[A-Za-z0-9._~-]+)*$")
 USERNAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f  :]{1,60}$")
-PUBLISH_KEYS = {"op", "title", "body", "slug", "publish_at", "source", "connection_id"}
+PUBLISH_KEYS = {"campaign", "op", "title", "body", "slug", "publish_at", "source", "connection_id"}
 WITHDRAW_KEYS = {"op", "post_id", "target_action_id", "connection_id"}
 # Review #111 L2: a role by another name can still administer the site; these capabilities are refused.
 ADMIN_CAPABILITIES = frozenset({"manage_options", "edit_users", "create_users", "delete_users", "promote_users",
                                 "list_users", "install_plugins", "activate_plugins", "edit_plugins", "delete_plugins",
                                 "update_plugins", "install_themes", "switch_themes", "edit_themes", "update_core",
                                 "import", "export"})
-SOURCE_KEYS = {"report_id", "draft_index", "kind"}
+SOURCE_KEYS = {"report_id", "draft_index", "kind", "plan_item_id"}
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -150,6 +151,9 @@ def check_payload(payload):
     source = payload.get("source")
     if source is not None and (not isinstance(source, dict) or not set(source) <= SOURCE_KEYS):
         raise ValueError("invalid source")
+    # ONE-050 (ADR-0006 D5): the campaign code the post is measured by; older approvals have none.
+    if "campaign" in payload and campaign.check_code(payload["campaign"]) != payload["campaign"]:
+        raise ValueError("invalid campaign")
     return {"op": "publish", "title": title.strip(), "body": body, "slug": slug, "publish_at": publish_at,
             "connection_id": _connection_id(payload)}
 

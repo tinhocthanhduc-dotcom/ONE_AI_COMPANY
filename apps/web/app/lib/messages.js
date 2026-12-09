@@ -21,6 +21,8 @@ const OKS = {
   wp_prepared: "Đã tạo yêu cầu đăng WordPress. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
   wp_connected: "Đã lưu kết nối WordPress (mật khẩu ứng dụng đã mã hóa, không hiển thị lại).",
   wp_deleted: "Đã xóa kết nối WordPress.",
+  plan_created: "Đã lập lịch nội dung tháng. Chưa đăng gì: soạn bài từ báo cáo Marketing rồi chọn mục lịch.",
+  plan_changed: "Đã lưu mục lịch.",
   fb_prepared: "Đã tạo yêu cầu đăng Facebook. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
   fb_connected: "Đã lưu kết nối Facebook Page (token đã mã hóa, không hiển thị lại).",
   fb_deleted: "Đã xóa kết nối Facebook Page.",
@@ -37,7 +39,7 @@ export function Nav({ role, ledger = false }) {
   return (
     <nav>
       <Link href="/tasks">Task</Link> · <Link href="/tasks/new">Giao task</Link> · <Link href="/approvals">Chờ duyệt</Link> · <Link href="/agents">Agent</Link> · <Link href="/profile">Hồ sơ</Link>
-      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link></> : null}</> : null}
+      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link> · <Link href="/content-plan">Lịch nội dung</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link></> : null}</> : null}
       {role === "owner" ? <> · <Link href="/setup">Thiết lập</Link></> : null}
       <form method="post" action="/auth/logout" style={{ display: "inline", marginLeft: "1em" }}><button type="submit">Đăng xuất</button></form>
     </nav>

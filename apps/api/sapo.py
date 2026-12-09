@@ -188,7 +188,9 @@ def order_rows(items):
         rows.append({"external_id": order, "ordered_at": vn_timestamp(item.get("created_on")),
                      "total": _money(item.get("total_price")), "discount": _money(item.get("total_discounts")),
                      "customer_external_id": _id(customer.get("id")) if isinstance(customer, dict) else None,
-                     "status": status if isinstance(status, str) else None, "channel": "sapo", "lines": lines})
+                     "status": status if isinstance(status, str) else None, "channel": "sapo", "lines": lines,
+                     # ONE-050: the order note, reduced to a campaign code by sync.map_row (never stored).
+                     "campaign": item.get("note")})
     return rows
 
 
