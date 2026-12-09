@@ -33,6 +33,8 @@ const OKS = {
   lead_stage: "Đã cập nhật giai đoạn.",
   lead_follow_up: "Đã lưu lịch liên hệ lại.",
   lead_consent: "Đã ghi đồng ý nhận tin vào sổ đồng ý.",
+  einvoice_buyer: "Đã lưu thông tin người mua.",
+  einvoice_ref: "Đã ghi số hóa đơn điện tử.",
   support_ticket_added: "Đã ghi tin khách (email/SĐT trong tin đã được che).",
   support_answered: "Đã ghi đã trả lời khách.",
   support_closed: "Đã đóng tin.",
@@ -55,7 +57,7 @@ export function Nav({ role, ledger = false }) {
   return (
     <nav>
       <Link href="/tasks">Task</Link> · <Link href="/tasks/new">Giao task</Link> · <Link href="/approvals">Chờ duyệt</Link> · <Link href="/agents">Agent</Link> · <Link href="/profile">Hồ sơ</Link>
-      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/board">Bảng tuần</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link> · <Link href="/content-plan">Lịch nội dung</Link> · <Link href="/consents">Sổ đồng ý</Link> · <Link href="/support">CSKH</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link> · <Link href="/one-leads">Khách tiềm năng ONE</Link></> : null}</> : null}
+      {role === "admin" || role === "owner" ? <> · <Link href="/costs">Chi phí</Link> · <Link href="/metrics">Số liệu</Link> · <Link href="/board">Bảng tuần</Link> · <Link href="/sources">Nguồn dữ liệu</Link> · <Link href="/schedules">Lịch chạy</Link> · <Link href="/outbound">Gửi đi</Link> · <Link href="/channels">Kênh đăng</Link> · <Link href="/content-plan">Lịch nội dung</Link> · <Link href="/consents">Sổ đồng ý</Link> · <Link href="/support">CSKH</Link>{ledger ? <> · <Link href="/ledger">Sổ cái ONE</Link> · <Link href="/one-leads">Khách tiềm năng ONE</Link> · <Link href="/einvoice">Hóa đơn điện tử</Link></> : null}</> : null}
       {role === "owner" ? <> · <Link href="/setup">Thiết lập</Link></> : null}
       <form method="post" action="/auth/logout" style={{ display: "inline", marginLeft: "1em" }}><button type="submit">Đăng xuất</button></form>
     </nav>

@@ -38,3 +38,23 @@ export function formAction(handler) {
     return seeOther(result.error ? withParam(result.back, "error", result.error) : withParam(result.back, "ok", result.ok || "1"));
   };
 }
+
+// ONE-058: same checks as formAction, but the handler returns its own Response (a file download), or
+// { back, error } for a relative 303 back to the page.
+export function fileAction(handler) {
+  return async function POST(request) {
+    if (!sameOrigin(request)) return new NextResponse("Forbidden", { status: 403 });
+    const token = request.cookies.get(SESSION_COOKIE)?.value;
+    if (!validToken(token)) return seeOther("/login");
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return new NextResponse("Bad request", { status: 400 });
+    }
+    const result = await handler({ form, token });
+    if (result instanceof NextResponse) return result;
+    if (result.status === 401) return seeOther("/login");
+    return seeOther(withParam(result.back, "error", result.error || "api"));
+  };
+}
