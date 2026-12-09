@@ -19,3 +19,8 @@ test("NC-077-02 the type filter only narrows the list; unknown ?type shows every
   // Hidden payloads never feed the card title.
   assert.match(page, /if \(p\.hidden\) return "Nội dung chỉ admin\/owner xem được";/);
 });
+
+test("NC-078-03 approvals heading counts the filtered list when a filter is on", () => {
+  const page = readFileSync("app/approvals/page.js", "utf8");
+  assert.match(page, /filter \? `\$\{rows\.length\} việc chờ duyệt/);
+});
