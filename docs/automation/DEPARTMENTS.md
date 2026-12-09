@@ -21,7 +21,7 @@ Nhịp chung: lịch chạy (ONE-039) tạo task theo giờ hồ sơ → agent �
 | 6 | Đăng/hẹn giờ lên WordPress (`status=future`) | B | WordPress REST API + Application Password, user Author riêng | Cần ONE-046 |
 | 7 | Đăng/hẹn giờ lên Facebook Page (`scheduled_publish_time` 10 phút–30 ngày) | B | Graph API `/{page_id}/feed`, `pages_manage_posts` | Cần ONE-049 |
 | 8 | Gắn mã chiến dịch (UTM) vào mọi link | A | Code | Có (ONE-050; link Facebook về website) |
-| 9 | Đo sau 7/30 ngày: nhấp GSC theo trang, tương tác Facebook, đơn có mã | A | GSC, Facebook insights, `biz_orders` | GSC theo trang + đơn có mã: có (ONE-050); Facebook insights: PR2 |
+| 9 | Đo sau 7/30 ngày: nhấp GSC theo trang, tương tác Facebook, đơn có mã | A | GSC, Facebook insights, `biz_orders` | GSC theo trang + đơn có mã + tương tác Facebook: có (ONE-050) |
 | 10 | Chạy quảng cáo trả tiền | C | Chủ tự chi trên Meta/Google Ads; agent chỉ đề xuất | Ngoài phạm vi |
 
 **Thước đo:** số bài đăng đúng lịch; nhấp tự nhiên từ Google/tháng; từ khóa vào top 10; tương tác/bài; đơn có mã chiến dịch.

@@ -5,8 +5,8 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", fake: "Nguồn giả (thử nghiệm)" };
-const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", fake: "Nguồn giả (thử nghiệm)" };
+const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
 };
@@ -23,6 +23,7 @@ const RUN_ERRORS = {
   sheet_access_lost: "ONE mất quyền xem bảng tính (đã bỏ chia sẻ?).", provider_unavailable: "Google tạm thời không phản hồi, sẽ thử lại lần sau.",
   provider_auth_failed: "Tài khoản dịch vụ Google của máy chủ không đăng nhập được, báo quản trị.", response_too_large: "Bảng tính quá lớn.",
   service_account_invalid: "Khóa tài khoản dịch vụ trên máy chủ không hợp lệ, báo quản trị.", egress_refused: "Máy chủ chặn kết nối ra ngoài.",
+  token_not_page: "Token không phải token của đúng Page đã khai báo (token cá nhân hoặc Page khác).", no_access: "Token/khóa không đủ quyền đọc.",
   secret_error: "Không mở được thông tin kết nối.", connector_error: "Lỗi khi đọc nguồn.", kind_disabled: "Loại nguồn này chưa bật trên máy chủ.",
 };
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
@@ -70,7 +71,8 @@ export default async function Sources({ searchParams }) {
           {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -194,6 +196,24 @@ export default async function Sources({ searchParams }) {
               </form>
             </details>
           ))}
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Facebook Page (đo tương tác bài)</h2>
+          <ol>
+            <li>Dùng token Page có quyền <code>pages_read_engagement</code> và <code>read_insights</code> (cùng app Meta đã tạo cho kênh đăng). Nên tạo token riêng cho việc đọc.</li>
+            <li>Page ID là dãy số trong trang Giới thiệu của Page.</li>
+            <li>Tạo nguồn rồi bấm Đồng bộ ngay; nên đặt lịch 1 lần/ngày.</li>
+          </ol>
+          <p>ONE chỉ đọc bài của chính Page trong 90 ngày: lượt cảm xúc, bình luận, chia sẻ, lượt xem, lượt nhấp. Không đọc tên hay nội dung bình luận của người khác. Token được mã hóa, chỉ dịch vụ đồng bộ mở được (tách khỏi token dùng để đăng bài).</p>
+          <form method="post" action="/actions/source-create" autoComplete="off">
+            <input type="hidden" name="kind" value="facebook_page" />
+            <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Facebook Page" /></label></p>
+            <p><label>Page ID: <input name="page_id" maxLength={25} required inputMode="numeric" /></label></p>
+            <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
+            <button type="submit">Tạo nguồn</button>
+          </form>
         </section>
       ) : null}
       {owner ? (

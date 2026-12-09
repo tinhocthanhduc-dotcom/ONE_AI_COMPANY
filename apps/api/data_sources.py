@@ -9,14 +9,15 @@ import re
 import secrets as pysecrets
 from typing import Any, Literal
 
+import facebook_insights
 import gsc
 import kiotviet
 import sapo
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
@@ -31,9 +32,12 @@ FIELDS = {
     "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),
     # ONE-047: filled by the Search Console connector itself (identity mapping), never by a spreadsheet.
     "search_terms": ({"external_id", "date", "query", "page", "clicks", "impressions", "position"}, set()),
+    # ONE-050 PR2: filled by the Facebook Page connector itself (identity mapping), never by a spreadsheet.
+    "post_metrics": ({"external_id", "posted_at", "reactions", "comments", "shares"}, {"views", "clicks"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
+FACEBOOK_MAPPING = {name: name for name in FIELDS["post_metrics"][0] | FIELDS["post_metrics"][1]}
 # ONE-048: the KiotViet connector also produces canonical names; these are the fields it fills.
 KIOTVIET_FIELDS = {
     "products": ("external_id", "name", "code", "category", "unit", "price", "status"),
@@ -120,6 +124,19 @@ class SourceCreate(BaseModel):
             if self.secret is not None or self.config or self.mapping not in ({}, GSC_MAPPING):
                 raise ValueError("gsc uses the ONE service account and takes no secret, config or mapping")
             self.source_ref, self.mapping = prop, dict(GSC_MAPPING)
+            return self
+        # ONE-050 PR2: the Facebook Page read source fills post metrics only, and only it does (or fake).
+        if (self.kind == "facebook_page") != (self.entity == "post_metrics") and self.kind != "fake":
+            raise ValueError("facebook_page sources fill post_metrics, and only facebook_page does")
+        if self.kind == "facebook_page":
+            page_id = facebook_insights.check_page_id(self.config.get("page_id"))
+            if page_id is None or set(self.config) != {"page_id"}:
+                raise ValueError("facebook_page needs config.page_id (digits) and nothing else")
+            if self.source_ref is not None or self.mapping not in ({}, FACEBOOK_MAPPING):
+                raise ValueError("facebook_page takes no source_ref or mapping")
+            if self.secret is None or not facebook_insights.TOKEN.fullmatch(self.secret):
+                raise ValueError("facebook_page needs the Page access token as secret")
+            self.config, self.mapping = {"page_id": page_id}, dict(FACEBOOK_MAPPING)
             return self
         if self.kind == "kiotviet":
             if self.entity not in KIOTVIET_MAPPING:

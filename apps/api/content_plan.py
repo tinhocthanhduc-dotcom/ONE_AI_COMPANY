@@ -6,7 +6,8 @@
 - POST /org/content-plan/items/{id} (admin+): change the day, topic or keyword, or skip an item.
 - GET /org/content-plan?month=YYYY-MM (admin+, like metrics: revenue, best sellers, search terms): items with results computed here: approval and
   delivery state of the post prepared from the item, Search Console clicks/impressions of the post's
-  page (WordPress, by slug) 7 and 30 days after it went out, and orders carrying the item's code.
+  page (WordPress, by slug) 7 and 30 days after it went out, Facebook engagement of the post (PR2, from
+  the facebook_page read source) and orders carrying the item's code.
 
 "Orders with the code" is a sure match. Search clicks are the post's own page. Nothing here says a
 post caused a sale; the web page states that.
@@ -263,7 +264,7 @@ def _items(c, first):
     posts = {r["item"]: r for r in c.execute(text("""SELECT DISTINCT ON (a.action_payload->'source'->>'plan_item_id')
         a.action_payload->'source'->>'plan_item_id' AS item, a.id AS approval_id, a.status AS approval_status,
         a.action_payload->>'slug' AS slug, a.action_payload->>'publish_at' AS publish_at, a.expires_at < now() AS expired,
-        o.status AS delivery, o.updated_at AS delivered_at
+        o.status AS delivery, o.updated_at AS delivered_at, o.provider_message_id AS post_id
       FROM approvals a LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
       WHERE a.action_type IN ('outbound.wordpress', 'outbound.facebook_page') AND a.action_payload->>'op' = 'publish'
         AND a.action_payload->'source'->>'plan_item_id' = ANY(:ids)
@@ -275,6 +276,13 @@ def _items(c, first):
         AND o.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)
         AND NOT (o.status IS NOT NULL AND lower(normalize(btrim(o.status), NFC)) = ANY(:cancelled))
       GROUP BY 1"""), {"codes": codes, "cancelled": list(biz_metrics.CANCELLED)}).mappings()}
+    # ONE-050 PR2: engagement of the Facebook posts that went out, by the post id Facebook returned.
+    post_ids = [p["post_id"] for p in posts.values() if p["post_id"] and p["delivery"] == "sent"]
+    engagement = {r["external_id"]: r for r in c.execute(text("""SELECT DISTINCT ON (m.external_id) m.external_id,
+        m.reactions, m.comments, m.shares, m.views, m.clicks, m.synced_at
+      FROM biz_post_metrics m WHERE m.external_id = ANY(:ids)
+        AND m.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)
+      ORDER BY m.external_id, m.synced_at DESC"""), {"ids": post_ids}).mappings()} if post_ids else {}
     last_day = c.scalar(text("""SELECT max(day) FROM biz_search_terms t
       WHERE t.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"""))
     out = []
@@ -287,7 +295,9 @@ def _items(c, first):
                  "approval_id": str(post["approval_id"]) if post else None,
                  "orders_with_code": int(sold["orders"]) if sold else 0,
                  "revenue_with_code_minor": int(sold["revenue_minor"]) if sold else 0,
-                 "search": _search(c, post["slug"], went_out, last_day) if post and went_out and SLUG.fullmatch(post["slug"] or "") else None}
+                 "search": _search(c, post["slug"], went_out, last_day) if post and went_out and SLUG.fullmatch(post["slug"] or "") else None,
+                 "facebook": _engagement(engagement.get(post["post_id"])) if post and r["channel"] == "facebook_page" and went_out
+                 else None}
         out.append(item)
     return out
 
@@ -311,6 +321,14 @@ def _state(item, post):
     if post["approval_status"] == "pending":
         return ("expired" if post["expired"] else "awaiting_approval"), None
     return post["approval_status"], None
+
+
+def _engagement(row):
+    """Reactions, comments, shares (and views, clicks when Facebook still serves them) of one post, or None
+    until the Facebook Page read source has synced it."""
+    if row is None:
+        return None
+    return {k: row[k] for k in ("reactions", "comments", "shares", "views", "clicks")} | {"synced_at": row["synced_at"]}
 
 
 def _search(c, slug, went_out, last_day):

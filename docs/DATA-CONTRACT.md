@@ -475,7 +475,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Facebook `link?` (≤ 500): chỉ https, cổng 443, không user/mật khẩu, host = site WordPress đã kết nối (hoặc `www.`); bỏ `utm_*` cũ, thêm `utm_source=facebook&utm_medium=social&utm_campaign=<mã thường>`, nối vào cuối bài trước khi owner duyệt (owner thấy toàn văn).
 - Đơn có mã: trường tùy chọn `campaign` của `orders` (cột ghi chú Excel/Sheets; `description` hóa đơn KiotViet; `note` đơn Sapo) → `sync.map_row` chỉ giữ mã `ONE-XXXXXXXX` đầu tiên tìm thấy, ghi `biz_orders.extra = {"campaign": mã}`; ghi chú gốc không lưu. Nguồn KiotViet/Sapo tạo trước ONE-050 vẫn đọc mã (sync thêm trường khi chạy).
 - Kết quả trong `GET`: `state` (planned/skipped/awaiting_approval/approved/sent/failed/needs_reconciliation/rejected/expired), `went_out_on`, `orders_with_code` + `revenue_with_code_minor` (đơn không hủy của nguồn còn sống, cùng tổ chức), `search` (WordPress: nhấp/hiển thị GSC của trang có đường dẫn kết thúc bằng slug bài, cửa sổ 7 và 30 ngày từ ngày đăng; `complete=false` khi dữ liệu GSC chưa phủ hết cửa sổ). "Đơn có mã" là chắc chắn; trang web ghi rõ không suy ra nhân quả.
-- PR2 (sau): tương tác Facebook (insights, cần token đọc theo D3) và agent Marketing/Strategy đọc bảng kết quả.
+- PR2: xem §51. Agent Marketing/Strategy đọc bảng kết quả: ticket sau.
 
 ## 50. Tiền về tài khoản ONE qua SePay/Casso (ONE-051, ADR-0006 D4, #107 M3) — ngoại lệ E2 (webhook công khai, luồng tiền), migration 033
 
@@ -486,3 +486,11 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `GET /org/ledger/bank-transactions` (admin+); `POST …/{id}/assign {invoice_id}` (owner, ghi thu toàn bộ số tiền vào hóa đơn đã phát hành, vượt số còn nợ → 409); `POST …/{id}/ignore {reason}` (owner). Tổ chức khác → 404. Trang Sổ cái có mục "Tiền về tài khoản".
 - PR sau: tiền về cho tổ chức khách (khớp `biz_receivables`).
 
+## 51. Nguồn đọc Facebook Page – tương tác bài (ONE-050 PR2, ADR-0006 D3, D4, D5) — ngoại lệ E2 (nguồn mới, secret), migration 034
+
+- `data_sources.kind` thêm `facebook_page`, `entity` thêm `post_metrics`; ràng buộc `data_sources_facebook_shape`: facebook_page ⇔ post_metrics (trừ fake), `source_ref` NULL, luôn có bản mã token (trừ đã xóa). `config = {page_id}` (5–25 chữ số), mapping danh tính, secret = token Page (`[A-Za-z0-9_-]{40,500}`) niêm phong bằng `ONE_SECRETS_PUBLIC_KEY` – chỉ service sync mở; tách khỏi token kênh đăng (`ONE_CHANNEL_*`, §48).
+- Bảng `biz_post_metrics` (RLS, one_app chỉ SELECT, one_sync ghi): `external_id` = id bài `<page>_<post>`, `posted_at`, `reactions`, `comments`, `shares` (≥ 0), `views`, `clicks` (NULL = Graph không trả, không phải 0).
+- Connector (chỉ GET, `graph.facebook.com` v25.0, token ở header Bearer, không theo redirect): `GET /me` phải trả đúng Page ID (khác → `token_not_page`, không đọc gì thêm) → `GET /{page}/published_posts` 90 ngày (tối đa 500 bài, phân trang bằng cursor `after`) → `GET /{post}/insights?metric=post_media_view,post_clicks&period=lifetime` cho 60 bài mới nhất; Graph từ chối metric (mã 100) → NULL. Bài không mang tiền tố `<page_id>_` bị bỏ. Lỗi: 190/102 → `provider_auth_failed`, 10/200–299 → `no_access`, 4/17/32/613/429/5xx → `provider_unavailable`, 3xx → `redirect_refused`.
+- Sync: không xóa bài cũ hơn 90 ngày (giữ số cuối). Không đọc nội dung hay tên người bình luận.
+- `GET /org/content-plan`: mục Facebook đã đăng có `facebook = {reactions, comments, shares, views, clicks, synced_at}` theo `outbound_actions.provider_message_id` (nguồn còn sống, bản đồng bộ mới nhất), `null` khi chưa đồng bộ.
+- `post_impressions` bị Meta bỏ từ 15/11/2025 (thay bằng `post_media_view`); quyền cần: `pages_read_engagement`, `read_insights` (chưa thử với Page thật).
