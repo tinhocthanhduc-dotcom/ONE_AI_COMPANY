@@ -573,11 +573,12 @@ def create_task(data: TaskCreate, request: Request, response: Response,
 
 @app.get("/org/tasks")
 @access("viewer")
-def list_tasks(request: Request, state: str | None = None, limit: int = 50, offset: int = 0):
-    if not 1 <= limit <= 100 or offset < 0 or (state is not None and state not in TRANSITIONS):
+def list_tasks(request: Request, state: str | None = None, limit: int = 50, offset: int = 0, order: str = "asc"):
+    # ONE-075: order=desc lists the newest first (home page, task list); the default keeps the old order.
+    if not 1 <= limit <= 100 or offset < 0 or (state is not None and state not in TRANSITIONS) or order not in ("asc", "desc"):
         raise HTTPException(422, "Invalid filter")
     with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
-        return [task_view(row) for row in c.execute(text("SELECT * FROM tasks WHERE (CAST(:state AS text) IS NULL OR state=CAST(:state AS text)) ORDER BY created_at,id LIMIT :limit OFFSET :offset"), {"state": state, "limit": limit, "offset": offset}).mappings()]
+        return [task_view(row) for row in c.execute(text("SELECT * FROM tasks WHERE (CAST(:state AS text) IS NULL OR state=CAST(:state AS text)) ORDER BY " + ("created_at DESC,id DESC" if order == "desc" else "created_at,id") + " LIMIT :limit OFFSET :offset"), {"state": state, "limit": limit, "offset": offset}).mappings()]
 
 
 @app.get("/org/tasks/{task_id}")

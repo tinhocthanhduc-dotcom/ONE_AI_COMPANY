@@ -280,3 +280,17 @@ def test_user_claim_lease_covers_deadline(task_context, method, elapsed_minutes)
         assert client.get(url).json()["state"] == "ready"
         with ctx["admin"].connect() as c:
             assert c.execute(text("SELECT status,error_code FROM task_runs WHERE id=:id"), {"id": run["id"]}).one() == ("timed_out", "timeout")
+
+
+def test_nc_075_01_list_order(task_context):
+    """ONE-075: order=desc returns the newest first; default and asc keep the old order; other values 422."""
+    client = sign_in(task_context)
+    ids = [create(client, payload={"title": f"t{i}", "input": {}}).json()["id"] for i in range(3)]
+    with task_context["admin"].begin() as c:  # distinct, known creation times
+        for i, tid in enumerate(ids):
+            c.execute(text("UPDATE tasks SET created_at = now() - make_interval(mins => :m) WHERE id=:id"), {"m": 10 - i, "id": tid})
+    assert [t["id"] for t in client.get("/org/tasks").json()] == ids
+    assert [t["id"] for t in client.get("/org/tasks?order=asc").json()] == ids
+    assert [t["id"] for t in client.get("/org/tasks?order=desc&limit=2").json()] == ids[::-1][:2]
+    for bad in ("DESC", "random", "created_at", "desc;"):
+        assert client.get(f"/org/tasks?order={bad}").status_code == 422

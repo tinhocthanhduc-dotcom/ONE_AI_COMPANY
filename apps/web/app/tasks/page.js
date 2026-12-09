@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Tasks() {
   const me = await load("/me");
-  const { status, body } = await load("/org/tasks?limit=100");
+  const { status, body } = await load("/org/tasks?limit=100&order=desc");
   const tasks = status === 200 && Array.isArray(body) ? body : [];
   return (
     <main>
