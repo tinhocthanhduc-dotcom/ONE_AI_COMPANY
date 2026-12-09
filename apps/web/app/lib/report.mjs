@@ -79,7 +79,25 @@ function audit(report) {
 
 const SALES_KINDS = { due: "đã đến hạn", upcoming: "sắp đến hạn", lapsed: "lâu không mua" };
 
+function leadReplies(report) {
+  const items = list(report.drafts).map((d) => ({
+    label: `${text(d?.customer_name) || "(không tên)"} · gói ${text(d?.plan_code)} · ${formatVnd(d?.plan_price_minor)}/tháng`,
+    detail: [d?.subject ? `Tiêu đề: ${text(d.subject)}` : "", text(d?.message), d?.next_step ? `Bước tiếp: ${text(d.next_step)}` : ""]
+      .filter(Boolean).join("\n"),
+  }));
+  const skipped = number(report.skipped_blocked);
+  return {
+    title: "Trả lời khách tiềm năng của ONE",
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: skipped ? [`Bỏ qua ${skipped} khách vì địa chỉ đã từ chối nhận tin trong Sổ đồng ý.`] : [],
+    badge: "BẢN NHÁP · CHƯA GỬI · chủ duyệt mới gửi",
+  };
+}
+
 function sales(report) {
+  if (report?.mode === "one_leads") return leadReplies(report);
   const items = list(report.drafts).map((d) => {
     const owed = number(d?.overdue_receivable_minor);
     const quote = d?.quote && typeof d.quote === "object" ? formatVnd(d.quote.total_minor) : "không có";

@@ -16,6 +16,8 @@ from uuid import UUID
 
 import audit
 import campaign
+import consents
+import one_outreach
 import outbound_brevo as bulk
 import outbound_email
 import outbound_facebook as fb
@@ -142,6 +144,9 @@ def prepare(data: Prepare, request: Request):
           WHERE id=:id AND kind IN ('sales','marketing','customer_care')"""), {"id": data.report_id}).mappings().first()
         if report is None:
             raise HTTPException(404, "Not found")
+        # ONE-057 PR2: lead replies go through /org/one-leads/{id}/reply/prepare, which fills the address.
+        if isinstance(report["report"], dict) and report["report"].get("mode") == one_outreach.MODE:
+            raise HTTPException(409, "Use the lead reply flow")
         original = draft_text(report["kind"], report["report"], data.draft_index)
         if original is None:
             raise HTTPException(404, "Not found")
@@ -166,6 +171,26 @@ def prepare(data: Prepare, request: Request):
     return dict(row)
 
 
+def lead_reply_still_allowed(conn, to, lead_id):
+    """ONE-057 PR2: when the owner approves a lead reply, the lead must still be open, not erased, have the
+    same address, and the consent register must not block it. Raises HTTPException."""
+    try:
+        lead_id = str(UUID(str(lead_id)))
+    except ValueError:
+        raise HTTPException(409, "Invalid approval payload") from None
+    row = conn.execute(text("""SELECT contact, contact_channel FROM one_leads WHERE id = CAST(:id AS uuid)
+      AND erased_at IS NULL AND stage IN ('new', 'contacted', 'qualified', 'proposal')
+      AND source = ANY(CAST(:sources AS text[]))"""),
+      {"id": lead_id, "sources": list(one_outreach.REQUESTED_SOURCES)}).first()
+    if row is None or row.contact_channel != "email" or row.contact != to:
+        raise HTTPException(409, "Lead changed")
+    try:
+        if one_outreach.blocked(conn, to):
+            raise HTTPException(409, "Address blocked by the consent register")
+    except (consents.NotConfigured, consents.Invalid):
+        raise HTTPException(409, "Consent register not configured") from None
+
+
 def has_connection(conn, channel):
     return connection_id(conn, channel) is not None
 
@@ -186,6 +211,9 @@ def check_decision(conn, org, approval):
             outbound_email.check_payload(approval["action_payload"])
         except ValueError:
             raise HTTPException(409, "Invalid approval payload") from None
+        source = approval["action_payload"].get("source") or {}
+        if "lead_id" in source:
+            lead_reply_still_allowed(conn, approval["action_payload"]["to"], source["lead_id"])
     elif approval["action_type"] == wp.ACTION_TYPE:
         try:
             data = wp.check_payload(approval["action_payload"])

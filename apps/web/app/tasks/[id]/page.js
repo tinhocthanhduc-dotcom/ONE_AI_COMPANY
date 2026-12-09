@@ -4,6 +4,7 @@ import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
 import { MAX_BODY, MAX_BULK_BODY, MAX_BULK_SUBJECT, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, MAX_MESSENGER, facebookDrafts, messengerDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
+import { leadReplyDrafts } from "../../lib/leads.mjs";
 import { CHANNEL_LABELS, MAX_TOPIC, openItems, vnMonth } from "../../lib/contentplan.mjs";
 import { load } from "../../lib/session.js";
 
@@ -26,6 +27,34 @@ function Prepare({ row, taskId }) {
             <input type="hidden" name="draft_index" value={d.index} />
             <p><label>Email người nhận <input type="email" name="to" required maxLength={254} /></label></p>
             <p><label>Tiêu đề <input name="subject" defaultValue={d.subject} maxLength={MAX_SUBJECT} size={60} /></label></p>
+            <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_BODY} rows={8} cols={70} required /></label></p>
+            <button type="submit">Tạo yêu cầu gửi (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
+// ONE-057 PR2: admin/owner turn a reply to one of ONE's own leads into an e-mail request. The address comes from
+// the lead (never typed here); the consent register is checked; nothing is sent until an owner approves it.
+function PrepareLeadReply({ row, taskId }) {
+  const drafts = leadReplyDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Gửi trả lời khách tiềm năng</h3>
+      <p><small>Thư gửi tới đúng địa chỉ khách đã để lại; địa chỉ đã từ chối nhận tin sẽ bị chặn. Sửa nội dung nếu cần. Bấm tạo yêu cầu chỉ đưa thư vào trang Chờ duyệt; chủ (owner) duyệt mới gửi.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị gửi: {text(d.label)}</summary>
+          <form method="post" action="/actions/one-leads">
+            <input type="hidden" name="op" value="reply" />
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="lead_id" value={d.leadId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Tiêu đề <input name="subject" defaultValue={d.subject} maxLength={MAX_SUBJECT} size={60} required /></label></p>
             <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_BODY} rows={8} cols={70} required /></label></p>
             <button type="submit">Tạo yêu cầu gửi (chờ chủ duyệt)</button>
           </form>
@@ -231,7 +260,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /><PrepareBulk row={row} taskId={id} /><PrepareMessenger row={row} taskId={id} /></> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /><PrepareBulk row={row} taskId={id} /><PrepareMessenger row={row} taskId={id} /><PrepareLeadReply row={row} taskId={id} /></> : null}</Report>;
       })}
     </main>
   );

@@ -241,7 +241,8 @@ export function prepareBody(form) {
 export function sendableDrafts(row) {
   const fields = DRAFT_FIELDS[row?.kind];
   const drafts = row?.report && Array.isArray(row.report.drafts) ? row.report.drafts : [];
-  if (!fields || !isUuid(row?.id)) return [];
+  // ONE-057 PR2: lead replies have their own form (the API fills the lead's address).
+  if (!fields || !isUuid(row?.id) || row?.report?.mode === "one_leads") return [];
   return drafts.slice(0, 100).map((d, index) => {
     const subject = typeof d?.[fields[0]] === "string" ? d[fields[0]].slice(0, MAX_SUBJECT) : "";
     const body = typeof d?.[fields[1]] === "string" ? d[fields[1]].slice(0, MAX_BODY) : "";
