@@ -1,5 +1,4 @@
 """ONE-057 PR2: Sales agent replies to ONE's own leads (synthetic data, isolated PostgreSQL)."""
-# ruff: noqa: F811
 import json
 from datetime import date
 from uuid import uuid4
@@ -94,7 +93,7 @@ def test_nc_067_01_drafts_fill_prices_from_ledger_and_hide_names(octx, monkeypat
     lead(octx, contact="0912345678", channel="phone")  # no e-mail: owner calls
     lead(octx, contact="lost@example.com", stage="lost", lost_reason="Không cần")
     models = capture(monkeypatch)
-    run, error = tf.run_worker(octx)
+    _run, error = tf.run_worker(octx)
     assert error is None, error
     row = report(octx)
     data = row["report"]
