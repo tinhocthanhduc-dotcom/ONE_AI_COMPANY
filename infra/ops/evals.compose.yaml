@@ -1,0 +1,55 @@
+# ONE-059: bộ đánh giá agent (ONE-027) chạy đêm trên model giả, TÁCH HẲN khỏi ONE đang chạy (#107 M2).
+# Project compose riêng "one-evals": Postgres riêng trên tmpfs (mất khi dừng), mạng internal (không ra Internet,
+# không thấy container production), không khóa model, không đọc .env của ONE. Mật khẩu dưới đây chỉ dùng cho
+# DB tạm này, không mở cổng nào ra ngoài.
+# Chạy bởi one_ops.py check (ONE_OPS_EVALS=1): build → run --rm evals → down -v.
+# ONE_DIR (thư mục repo) và ONE_EVALS_OUT (thư mục kết quả, root 0700) do one_ops.py truyền vào.
+name: one-evals
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: one_evals
+      POSTGRES_USER: one_bootstrap
+      POSTGRES_PASSWORD: evals_tmp_bootstrap
+      ONE_OWNER_PASSWORD: evals_tmp_owner
+      ONE_APP_PASSWORD: evals_tmp_app
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ${ONE_DIR:?}/infra/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
+    networks: [evals]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U one_bootstrap -d one_evals"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  migrate:
+    build: ${ONE_DIR:?}/apps/api
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://one_owner:evals_tmp_owner@db:5432/one_evals
+    command: ["alembic", "upgrade", "head"]
+    networks: [evals]
+    depends_on:
+      db:
+        condition: service_healthy
+  evals:
+    build: ${ONE_DIR:?}/apps/api
+    command: ["python", "-m", "evals", "--model", "fake", "--out", "/out/evals.json"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://one_app:evals_tmp_app@db:5432/one_evals
+      BOOTSTRAP_DATABASE_URL: postgresql+psycopg://one_bootstrap:evals_tmp_bootstrap@db:5432/one_evals
+      ONE_REAL_MODELS: "0"
+      PYDANTIC_AI_NO_BANNER: "1"
+    volumes:
+      - ${ONE_EVALS_OUT:?}:/out
+    networks: [evals]
+    mem_limit: 1g
+    cpus: 1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+networks:
+  evals:
+    internal: true

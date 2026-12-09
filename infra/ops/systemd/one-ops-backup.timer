@@ -1,0 +1,9 @@
+[Unit]
+Description=ONE: sao luu Postgres luc 02:30 (gio Viet Nam)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target

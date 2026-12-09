@@ -162,3 +162,6 @@ Chỉ đọc biến động **tiền vào** tài khoản ngân hàng của ONE; 
 4. Hóa đơn ONE ghi rõ cho khách: nội dung chuyển khoản là **số hóa đơn** (VD `ONE-2026-0001`, viết liền `ONE20260001` cũng được) và chuyển **đúng số tiền còn nợ**. Khớp → tự ghi thu; không khớp → trang Sổ cái, mục Tiền về tài khoản, bấm Gán vào hóa đơn hoặc Bỏ qua (ghi lý do).
 5. Thử: SePay có "Giả lập giao dịch"/chế độ Test; xem trạng thái từ "Chờ xác nhận" sang "Tự ghi thu" sau vài giây (worker xác nhận lại với SePay).
 
+## Sao lưu và kiểm vận hành ban đêm (ONE-059, một lần cho mỗi máy chủ)
+
+Cài một lần: `cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh` (chạy lại sau `git pull` có đổi `infra/ops/`). Sao lưu 02:30, khôi phục thử + kiểm 03:15, kết quả `/var/lib/one-ops/latest.json`. Chi tiết và cách khôi phục thật: [docs/automation/OPS-NIGHTLY.md](automation/OPS-NIGHTLY.md).
