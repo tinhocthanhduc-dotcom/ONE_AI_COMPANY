@@ -12,9 +12,6 @@ the same brief is computed from a snapshot (not stored).
 import asyncio
 import json
 
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
-
 import agent_output
 import agent_store
 import biz_metrics
@@ -22,6 +19,8 @@ import briefing
 import business_profile
 import model_input
 from model_gateway import ClaimedRun, FakeProviderModel, ModelGateway
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 
 ROLE_KEY = "ceo"
 REPORT_KIND = "ceo_brief"

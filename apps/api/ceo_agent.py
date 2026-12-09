@@ -16,9 +16,6 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import text
-
 import agent_output
 import approvals
 import audit
@@ -33,6 +30,8 @@ from model_gateway import (
     RunUnavailable,
     _active_run,
 )
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from sqlalchemy import text
 from tenant import tenant_transaction
 
 ROLE_KEY = "ceo"

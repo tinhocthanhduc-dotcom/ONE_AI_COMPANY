@@ -2,10 +2,6 @@
 import json
 from datetime import date
 
-import pytest
-from pydantic import ValidationError
-from sqlalchemy import text
-
 import briefing
 import ceo_agent
 import ceo_brief
@@ -15,10 +11,13 @@ import finance_agent
 import marketing_agent
 import operations_agent
 import product_agent
+import pytest
 import sales_agent
 import scheduler
 import strategy_agent
 from main import engine
+from pydantic import ValidationError
+from sqlalchemy import text
 from test_auth import sign_in
 from test_budget import budget_context, context  # noqa: F401  (fixtures)
 from test_ceo_agent import (  # noqa: F401

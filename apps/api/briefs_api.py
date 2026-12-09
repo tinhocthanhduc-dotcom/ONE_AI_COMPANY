@@ -7,11 +7,10 @@ day). Read-only; nothing is sent outside and no model is called.
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
-
 import biz_metrics
 import briefing
 import ceo_brief
+from fastapi import APIRouter, HTTPException, Query, Request
 from tenant import TenantContext
 
 router = APIRouter(prefix="/org/briefs")

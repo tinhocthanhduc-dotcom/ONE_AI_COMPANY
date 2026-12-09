@@ -11,9 +11,6 @@ from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import text
-
 import audit
 import biz_metrics
 import budget
@@ -26,6 +23,8 @@ import operations_agent
 import product_agent
 import sales_agent
 import strategy_agent
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
 MAX_SCHEDULES = 50  # per organization, not counting deleted ones
