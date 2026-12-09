@@ -7,7 +7,7 @@ Nothing here sends a message.
 """
 import html
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -81,7 +81,8 @@ class ConsentImport(_Body):
 
 
 def _day(value):
-    if value > date.today() or value < date(2000, 1, 1):
+    # Review #132 L2: "today" is the Vietnamese calendar day, whatever the server clock's zone.
+    if value > datetime.now(consents.VN).date() or value < date(2000, 1, 1):
         raise HTTPException(422, "Invalid consent date")
     return consents.consent_time(value)
 
@@ -187,8 +188,8 @@ def erase_consent(consent_id: UUID, request: Request):
                 status_at = CASE WHEN status = 'granted' THEN now() ELSE status_at END,
                 status_via = CASE WHEN status = 'granted' THEN 'owner' ELSE status_via END,
                 address_sealed = NULL, address_key_id = NULL, address_hint = '', label = '',
-                erased_at = now(), erased_by = :user
-              WHERE id = :id"""), {"user": s["user_id"], "id": consent_id})
+                evidence = :evidence, erased_at = now(), erased_by = :user
+              WHERE id = :id"""), {"user": s["user_id"], "id": consent_id, "evidence": consents.ERASED_EVIDENCE})
             audit.record(c, org, "consent.erase", actor_id=s["user_id"], target_type="contact_consent",
                          target_id=consent_id, request=request)
     except DBAPIError as exc:

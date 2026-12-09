@@ -30,7 +30,7 @@ def approval_count(ctx):
 
 
 @pytest.mark.parametrize("action_type", ["outbound.email", "outbound.zalo", "outbound.post", "outbound.facebook",
-                                         "outbound.wordpress"])
+                                         "outbound.wordpress", "outbound.email_bulk"])
 def test_nc_061_01_users_cannot_request_outbound(octx, action_type):
     ctx = octx
     before = approval_count(ctx)

@@ -27,6 +27,8 @@ CHANNELS = ("email", "phone")
 SOURCES = ("form", "in_person", "phone_call", "website", "import", "other")
 MAX_IMPORT = 500
 MAX_LIST = 500
+# Review #132 L1: free-text evidence may name the person; erasure replaces it with this fixed text.
+ERASED_EVIDENCE = "Đã xóa theo yêu cầu của người được ghi"
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 PHONE = re.compile(r"^0[35789][0-9]{8}$")

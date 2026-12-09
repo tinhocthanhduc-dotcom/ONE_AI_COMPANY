@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
-import { MAX_BODY, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
+import { MAX_BODY, MAX_BULK_BODY, MAX_BULK_SUBJECT, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { CHANNEL_LABELS, MAX_TOPIC, openItems, vnMonth } from "../../lib/contentplan.mjs";
 import { load } from "../../lib/session.js";
@@ -67,6 +67,31 @@ function PrepareWordPress({ row, taskId, plan }) {
             <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
             <PlanSelect items={plan} channel="wordpress" />
             <button type="submit">Tạo yêu cầu đăng (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
+// ONE-053: admin/owner turn a Marketing draft into one bulk e-mail to every consenting person (≤200).
+function PrepareBulk({ row, taskId }) {
+  const drafts = postableDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Gửi email hàng loạt từ bản nháp</h3>
+      <p><small>Gửi tới mọi người trong Sổ đồng ý còn đồng ý nhận email (tối đa 200 người/lần; người tự đăng ký qua website chưa được gửi). Hệ thống tự thêm nhãn [QC] vào tiêu đề, thông tin cửa hàng và liên kết từ chối nhận ở cuối thư; mỗi người nhiều nhất 1 thư/24 giờ. Cần kết nối Brevo ở trang Kênh đăng.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị email hàng loạt: {text(d.title)}</summary>
+          <form method="post" action="/actions/bulk-prepare">
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Tiêu đề (không cần gõ [QC]) <input name="subject" defaultValue={d.title.slice(0, MAX_BULK_SUBJECT)} maxLength={MAX_BULK_SUBJECT} size={60} required /></label></p>
+            <p><label>Nội dung (văn bản thuần)<br /><textarea name="body" defaultValue={d.body.slice(0, MAX_BULK_BODY)} maxLength={MAX_BULK_BODY} rows={10} cols={70} required /></label></p>
+            <button type="submit">Tạo yêu cầu gửi email hàng loạt (chờ chủ duyệt)</button>
           </form>
         </details>
       ))}
@@ -177,7 +202,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /></> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /><PrepareBulk row={row} taskId={id} /></> : null}</Report>;
       })}
     </main>
   );

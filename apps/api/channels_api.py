@@ -9,6 +9,7 @@ import json
 from uuid import uuid4
 
 import audit
+import outbound_brevo as bulk
 import outbound_facebook as fb
 import outbound_wordpress as wp
 import secret_box
@@ -47,10 +48,22 @@ class FacebookConnection(BaseModel):
     access_token: str = Field(min_length=40, max_length=500, repr=False)
 
 
+class BrevoConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sender_email: str = Field(min_length=3, max_length=254)
+    sender_name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(min_length=8, max_length=20)
+    address: str = Field(min_length=1, max_length=200)
+    website: str = Field(default="", max_length=200)
+    api_key: str = Field(min_length=28, max_length=210, repr=False)
+
+
 def view(row):
     config = row["config"] if isinstance(row["config"], dict) else {}
     return {"id": str(row["id"]), "channel": row["channel"], "site_url": config.get("site_url"),
             "username": config.get("username"), "page_id": config.get("page_id"), "page_name": config.get("page_name"),
+            "sender_email": config.get("sender_email"), "sender_name": config.get("sender_name"),
+            "phone": config.get("phone"), "address": config.get("address"), "website": config.get("website"),
             "has_secret": row["secret_key_id"] is not None,
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
@@ -141,3 +154,22 @@ def set_facebook(data: FacebookConnection, request: Request):
 @access("owner")
 def delete_facebook(request: Request):
     return _delete(request, fb.CHANNEL)
+
+
+@router.post("/brevo", status_code=201)
+@access("owner")
+def set_brevo(data: BrevoConnection, request: Request):
+    """ONE-053: the organization's own Brevo account (API key sealed) and the sender identity that
+    Decree 91/2020 requires in every advertising e-mail."""
+    try:
+        config, key = bulk.check_connection(data.model_dump(exclude={"api_key"}), data.api_key)
+        secret_box.check_secret(key)
+    except (bulk.ConfigError, secret_box.SecretRejected):
+        raise HTTPException(422, "Invalid Brevo connection") from None
+    return _store(request, bulk.CHANNEL, config, key, {})
+
+
+@router.delete("/brevo")
+@access("owner")
+def delete_brevo(request: Request):
+    return _delete(request, bulk.CHANNEL)

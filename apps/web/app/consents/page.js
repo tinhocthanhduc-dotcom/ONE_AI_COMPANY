@@ -27,7 +27,7 @@ function Common() {
       <select name="channel" aria-label="Kênh">{Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>{" "}
       <select name="source" aria-label="Cách đồng ý">{Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>{" "}
       <label>Ngày đồng ý <input type="date" name="consent_on" required defaultValue={vnToday()} max={vnToday()} /></label>{" "}
-      <input name="evidence" required maxLength={500} placeholder="Bằng chứng (VD: phiếu đăng ký số 15, ghi âm cuộc gọi 10/12)" aria-label="Bằng chứng" size={50} />
+      <input name="evidence" required maxLength={500} placeholder="Bằng chứng, không ghi tên/SĐT (VD: phiếu đăng ký số 15)" aria-label="Bằng chứng" size={50} />
     </>
   );
 }

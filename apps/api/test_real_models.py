@@ -356,5 +356,5 @@ def test_downgrade_refuses_while_agents_use_real_models(budget_context):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "agents use real models" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "035_contact_consents"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "036_bulk_email"
         assert c.scalar(text("SELECT model_key FROM agents WHERE id=:id"), {"id": ctx["agent"]}) == LUNA
