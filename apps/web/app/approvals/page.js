@@ -46,7 +46,7 @@ export default async function Approvals({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>{all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"}</h1>
+      <h1>{filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"}</h1>
       <Notice ok={ok} error={error} />
       {all.length ? (
         <nav aria-label="Lọc theo loại" className="chips filter">
