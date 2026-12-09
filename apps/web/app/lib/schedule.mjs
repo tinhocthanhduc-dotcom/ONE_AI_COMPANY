@@ -55,6 +55,10 @@ function when(form) {
 
 // Template input per agent role; dates are filled in by the scheduler when it fires.
 function template(role, form) {
+  if (role === "ceo") {
+    const brief = form.get("brief");
+    if (brief === "morning" || brief === "evening") return { input: { brief } };
+  }
   if (role === "research" || role === "ceo") {
     const key = role === "research" ? "question" : "goal";
     const value = field(form, key);

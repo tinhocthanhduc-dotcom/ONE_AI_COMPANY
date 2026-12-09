@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { ESCALATION } from "../lib/cases.mjs";
 import { ROLE_LABELS, WEB_DECIDABLE } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -34,6 +35,10 @@ export default async function Approvals({ searchParams }) {
   const { ok, error, type } = await searchParams;
   const filter = Object.hasOwn(FILTERS, type) ? type : null;
   const me = await load("/me");
+  // ONE-083 (ADR-0007 C04): cases overdue three times wait for the owner too ("Chờ chủ"); admin+ only.
+  const exceptionsOnly = type === "exceptions";
+  const cases = ["admin", "owner"].includes(me.body?.role) ? await load("/org/cases?view=exceptions") : null;
+  const exceptions = cases?.status === 200 && Array.isArray(cases.body?.cases) ? cases.body.cases.filter((c) => isUuid(c?.id)) : [];
   const pending = await load("/org/approvals?status=pending&limit=100");
   const all = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : [];
   const rows = filter ? all.filter((r) => FILTERS[filter][1].includes(r.action_type)) : all;
@@ -48,15 +53,30 @@ export default async function Approvals({ searchParams }) {
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <h1>{filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"}</h1>
       <Notice ok={ok} error={error} />
-      {all.length ? (
+      {all.length || exceptions.length ? (
         <nav aria-label="Lọc theo loại" className="chips filter">
-          <Link href="/approvals" className="chip" aria-current={filter ? undefined : "true"}>Tất cả ({all.length})</Link>
+          <Link href="/approvals" className="chip" aria-current={filter || exceptionsOnly ? undefined : "true"}>Tất cả ({all.length})</Link>
+          {exceptions.length ? <Link href="/approvals?type=exceptions" className="chip" aria-current={exceptionsOnly ? "true" : undefined}>Ngoại lệ: Việc chờ chủ ({exceptions.length})</Link> : null}
           {Object.entries(FILTERS).map(([k, [label, types]]) => {
             const n = all.filter((r) => types.includes(r.action_type)).length;
             return n ? <Link key={k} href={`/approvals?type=${k}`} className="chip" aria-current={filter === k ? "true" : undefined}>{label} ({n})</Link> : null;
           })}
         </nav>
       ) : null}
+      {exceptionsOnly ? (
+        <>
+          <p>Việc quá hạn 3 lần, đã dừng nhắc và chờ anh/chị quyết: giao người khác, dời hạn hoặc đóng ở trang Việc.</p>
+          {exceptions.length === 0 ? <p className="empty-box">Không có Việc nào chờ chủ. <Link href="/approvals">Về danh sách chờ duyệt</Link></p> : null}
+          {exceptions.map((c) => (
+            <article key={c.id} className="approval-card">
+              <div className="card-meta"><span>{ESCALATION[c.escalation] || "Chờ chủ xử lý"}</span><span>{text(c.department_name || c.department)}</span></div>
+              <h2><Link href={`/cases/${c.id}`}>{text(c.title)}</Link></h2>
+              <p>Người phụ trách: {text(c.assignee_label) || "chưa giao"}</p>
+            </article>
+          ))}
+        </>
+      ) : null}
+      {exceptionsOnly ? null : <>
       {pending.status !== 200 ? <p role="alert">Không tải được danh sách (mã {pending.status}).</p> : null}
       {rows.length === 0 && pending.status === 200 ? <p className="empty-box">Không có việc nào chờ duyệt{filter ? " ở mục này" : ""}. Agent soạn xong sẽ hiện ở đây. <Link href="/">Về trang chủ</Link></p> : null}
       {rows.map((r) => {
@@ -154,6 +174,7 @@ export default async function Approvals({ searchParams }) {
           </article>
         );
       })}
+      </>}
     </main>
   );
 }

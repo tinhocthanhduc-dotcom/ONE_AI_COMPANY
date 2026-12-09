@@ -11,9 +11,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import text
+
 import audit
 import biz_metrics
 import budget
+import ceo_brief
 import customer_care_agent
 import engineering_agent
 import finance_agent
@@ -22,8 +26,6 @@ import operations_agent
 import product_agent
 import sales_agent
 import strategy_agent
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
 MAX_SCHEDULES = 50  # per organization, not counting deleted ones
@@ -36,7 +38,7 @@ PERIOD_ROLES = frozenset({"finance", "auditor"})
 # Template keys each agent role takes from a schedule; dates are filled in when the schedule fires.
 ROLE_INPUT = {
     "research": frozenset({"question"}),
-    "ceo": frozenset({"goal"}),
+    "ceo": frozenset({"goal", "brief"}),
     "finance": frozenset({"question"}),
     "auditor": frozenset({"question"}),
     "sales": frozenset({"lead_days", "default_cycle_days", "max_customers", "offer", "note", "one_leads", "max_leads"}),
@@ -93,6 +95,8 @@ def validate_template(role, template, period):
     if (role in PERIOD_ROLES) != (period is not None):
         raise ValueError("finance and auditor need a period; other agents take none")
     field = REQUIRED_TEXT.get(role)
+    if role == "ceo" and "brief" in template:
+        field = None  # ONE-083: a brief summary takes no goal (checked by ceo_brief.parse_input below)
     if field is not None:
         value = template.get(field)
         if not isinstance(value, str) or not value.strip() or len(value) > 500:
@@ -140,6 +144,8 @@ def build_input(role, template, period, slot_day):
         engineering_agent.parse_input(data)
     elif role == "customer_care":
         customer_care_agent.parse_input(data)
+    elif role == "ceo" and "brief" in data:
+        ceo_brief.parse_input(data)
     return data
 
 

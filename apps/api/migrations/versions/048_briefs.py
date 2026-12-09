@@ -1,8 +1,8 @@
 """ONE-082 (ADR-0007 C04 PR1): the CEO's morning brief and end-of-day wrap-up, computed by code.
 
 - daily_briefs: one stored brief per organization, day (Vietnam time) and kind (morning 07:45, evening 17:30).
-  Written once by the worker (or the first time someone asks after the hour); never changed or deleted, so the
-  owner can look back at what the company knew that morning.
+  Written once by the worker (BRIEFS_ENABLED); the API only reads it or computes a live copy without storing.
+  Never changed or deleted, so the owner can look back at what the company knew that morning.
 - brief_due_organizations(kind): active organizations whose brief of that kind for today is due and missing.
 """
 from alembic import op
