@@ -195,6 +195,20 @@ fieldset.field { padding: 10px 14px; flex-direction: row; flex-wrap: wrap; gap: 
 .form-foot { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid #e8edeb; }
 .form-foot button { min-height: 46px; padding: 0 22px; font-size: 15px; }
 
+/* ---------- Chờ duyệt (ONE-077) ---------- */
+.chips.filter { margin-bottom: 16px; }
+.approval-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 14px; margin-bottom: 16px; }
+.approval-card h2 { font-size: 18px; margin: 4px 0 10px; line-height: 1.35; }
+.approval-card ul { padding-left: 20px; font-size: 14.5px; color: var(--ink-2); }
+.card-meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+pre.content-box { font-family: inherit; font-size: 15px; line-height: 1.6; background: var(--bg); border: 0; border-radius: 10px; padding: 14px 16px; max-width: 76ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-foot { margin: 8px 0 12px; }
+form.decide { display: inline-flex; margin: 0 10px 4px 0; }
+.btn-big { min-height: 46px; padding: 0 26px; font-size: 15px; }
+.btn-danger { min-height: 46px; background: var(--surface); color: var(--danger); border-color: #e3b8b3; }
+.btn-danger:hover { background: var(--danger-soft); color: var(--danger); }
+.empty-box { background: var(--surface); border: 1px dashed var(--line-strong); border-radius: 12px; padding: 24px; text-align: center; max-width: none; }
+
 /* ---------- Login ---------- */
 .login { max-width: 420px; margin: 64px auto; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .login h1 { font-size: 24px; }
