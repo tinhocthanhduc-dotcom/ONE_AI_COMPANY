@@ -266,7 +266,17 @@ function customerCare(report) {
         .filter(Boolean).join("\n"),
     });
   }
+  // ONE-066: Messenger replies go out only after an owner approves them, inside the 24-hour window.
+  for (const d of list(report.chat_drafts)) {
+    items.push({
+      label: `[Messenger · ${CARE_CATEGORIES[d?.category] || text(d?.category)}] ${text(d?.ref)} · ưu tiên ${CARE_PRIORITIES[d?.priority] || text(d?.priority)}${d?.needs_owner ? " · CẦN CHỦ XEM" : ""}`,
+      detail: [text(d?.reply), list(d?.templates).length ? `Mẫu đã dùng: ${list(d.templates).map(text).join(", ")}` : "",
+        d?.reason ? `Ghi chú: ${text(d.reason)}` : "", "Tạo yêu cầu gửi Messenger bên dưới; chủ duyệt mới gửi, chỉ trong 24 giờ từ tin cuối của khách."]
+        .filter(Boolean).join("\n"),
+    });
+  }
   const r = m.reviews && typeof m.reviews === "object" ? m.reviews : null;
+  const ms = m.messenger && typeof m.messenger === "object" ? m.messenger : null;
   return {
     title: `Trả lời khách (bản nháp) ${text(report.as_of).slice(0, 10)}`,
     summary: text(report.summary),
@@ -274,7 +284,8 @@ function customerCare(report) {
     sources: [],
     notes: [...list(report.notes).map(text),
       `Đang chờ: ${qty(m.open ?? 0)} (quá hạn ${qty(m.overdue ?? 0)}), khiếu nại mở ${qty(m.open_complaints ?? 0)}`,
-      ...(r ? [`Đánh giá Google ${qty(r.days ?? 90)} ngày: ${qty(r.total ?? 0)} đánh giá, chưa trả lời ${qty(r.unanswered ?? 0)} (từ 3 sao trở xuống ${qty(r.unanswered_low ?? 0)})`] : [])],
+      ...(r ? [`Đánh giá Google ${qty(r.days ?? 90)} ngày: ${qty(r.total ?? 0)} đánh giá, chưa trả lời ${qty(r.unanswered ?? 0)} (từ 3 sao trở xuống ${qty(r.unanswered_low ?? 0)})`] : []),
+      ...(ms ? [`Messenger đang chờ: ${qty(ms.waiting ?? 0)} (còn trong 24 giờ ${qty(ms.window_open ?? 0)}, quá 24 giờ ${qty(ms.window_closed ?? 0)}: trả lời trực tiếp trong Meta Business Suite)`] : [])],
     badge: "BẢN NHÁP · không tự gửi cho khách",
   };
 }

@@ -24,6 +24,7 @@ import audit
 import campaign
 import data_sources
 import facebook_insights
+import facebook_messenger
 import file_reader
 import google_reviews
 import gsc
@@ -94,7 +95,8 @@ def upload_connector(source, _secret):
 CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector(),
               "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector(),
               "sapo": sapo.make_connector(), "facebook_page": facebook_insights.make_connector(),
-              "google_business": google_reviews.make_connector()}
+              "google_business": google_reviews.make_connector(),
+              "facebook_messenger": facebook_messenger.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -224,6 +226,34 @@ def _review_state(value):
     return value
 
 
+def _conversation_ref(value):
+    if facebook_messenger.check_psid(value) is None:
+        raise ValueError("bad_value")
+    return value
+
+
+def _conversation_id(value):
+    if facebook_messenger.check_conversation_id(value) is None:
+        raise ValueError("bad_value")
+    return value
+
+
+def _conversation_message(value):
+    """ONE-066: e-mail addresses, phone numbers and other level-R values are masked before storing."""
+    if value is None:
+        return None
+    masked, _hits = model_input._clean_text(clean_text(value, facebook_messenger.MAX_MESSAGE) or "")
+    return masked.strip()[:facebook_messenger.MAX_MESSAGE] or None
+
+
+# The Messenger connector hands typed values too.
+CONVERSATION_PARSERS = {"external_id": _conversation_id, "customer_ref": _conversation_ref,
+                        "last_customer_at": _review_time, "last_page_at": _review_time,
+                        "message": _conversation_message}
+# Conversations whose customer has not written for this long are deleted.
+CONVERSATION_KEEP_DAYS = 30
+
+
 # The Business Profile connector hands typed values (no spreadsheet text to parse).
 REVIEW_PARSERS = {"reviewed_at": _review_time, "replied_at": _review_time, "rating": _review_rating,
                   "replied": _review_flag, "comment": _review_comment, "reply_state": _review_state}
@@ -243,6 +273,8 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
         elif entity == "reviews" and canonical in REVIEW_PARSERS:
             out[canonical] = REVIEW_PARSERS[canonical](value)
+        elif entity == "conversations":
+            out[canonical] = CONVERSATION_PARSERS[canonical](value)
         elif canonical in ("ordered_at", "snapshot_at", "posted_at"):
             out[canonical] = parse_timestamp(value)
         elif canonical in ("due_date", "date"):
@@ -340,6 +372,11 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "rating": v["rating"], "comment": v.get("comment"), "replied": replied,
                 "replied_at": v.get("replied_at") if replied else None,
                 "reply_state": v.get("reply_state") if replied else None})
+    elif entity == "conversations":
+        if v["last_customer_at"] is None:
+            return "bad_date"
+        _upsert(conn, "biz_conversations", org, source_id, {k: v.get(k) for k in (
+                "external_id", "customer_ref", "last_customer_at", "last_page_at", "message")})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -532,6 +569,11 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             # ONE-055: a review the reviewer deleted goes, but only after a complete read (fewer than the cap).
             removed = (remove_missing(c, "reviews", source["id"], seen)
                        if trusted and counts["received"] < google_reviews.MAX_REVIEWS else 0)
+        elif source["entity"] == "conversations":
+            # ONE-066: each read covers the last 7 days; a conversation goes 30 days after the customer last wrote.
+            removed = c.execute(text("""DELETE FROM biz_conversations WHERE source_id=:s
+              AND last_customer_at < now() - make_interval(days => :d)"""),
+                                {"s": source["id"], "d": CONVERSATION_KEEP_DAYS}).rowcount
         elif source["entity"] == "search_terms":
             # ONE-047: each read covers recent days only; older days stay until 16 months old.
             removed = c.execute(text("DELETE FROM biz_search_terms WHERE source_id=:s AND day < CURRENT_DATE - :d"),
@@ -550,7 +592,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
                  "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
                  "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics",
-                 "reviews": "biz_reviews"}
+                 "reviews": "biz_reviews", "conversations": "biz_conversations"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
@@ -582,7 +624,7 @@ def purge(engine, org):
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
         for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
-                      "biz_post_metrics", "biz_reviews"):
+                      "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:
             audit.record(c, org, "sync.purged", actor_type="system", target_type="organization", target_id=org,

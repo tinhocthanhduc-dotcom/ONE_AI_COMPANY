@@ -7,7 +7,7 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)", "outbound.facebook_message": "Trả lời tin nhắn Messenger" };
 
 // ONE-046: publish time as Vietnam time for the owner.
 function vnTime(iso) {
@@ -15,7 +15,7 @@ function vnTime(iso) {
   if (!d || Number.isNaN(d.getTime())) return null;
   return `${new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")} (giờ VN)`;
 }
-const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing" };
+const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing", customer_care: "Customer Care" };
 
 export default async function Approvals({ searchParams }) {
   const { ok, error } = await searchParams;
@@ -85,6 +85,17 @@ export default async function Approvals({ searchParams }) {
                   </ul>
                   <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
                   <p><small>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
+                </>
+              )
+            ) : r.action_type === "outbound.facebook_message" ? (
+              p.hidden ? <p>Nội dung tin chỉ admin/owner xem được.</p> : (
+                <>
+                  <ul>
+                    <li>Trả lời một khách đã nhắn Page (tin của khách xem ở trang <Link href="/support">CSKH</Link>, mục Messenger)</li>
+                    {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
+                  </ul>
+                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
+                  <p><small>Duyệt = cho phép gửi đúng tin trên cho khách đó qua Messenger của Page, một lần. Chỉ gửi được trước giờ hết hạn (24 giờ từ tin cuối của khách). Nếu báo xung đột: chưa kết nối Facebook, đã hết cửa sổ 24 giờ, đủ hạn mức tin/ngày hoặc tin giống hệt đã gửi cho khách này trong 24 giờ.</small></p>
                 </>
               )
             ) : r.action_type === "outbound.email_bulk" ? (

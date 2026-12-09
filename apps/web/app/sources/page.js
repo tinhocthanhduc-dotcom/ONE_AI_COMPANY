@@ -5,8 +5,8 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", fake: "Nguồn giả (thử nghiệm)" };
-const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", fake: "Nguồn giả (thử nghiệm)" };
+const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google", conversations: "Hội thoại Messenger" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
 };
@@ -71,9 +71,10 @@ export default async function Sources({ searchParams }) {
           {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
+          {s.kind === "facebook_messenger" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc tin (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" || s.kind === "google_business" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -211,6 +212,24 @@ export default async function Sources({ searchParams }) {
           <form method="post" action="/actions/source-create" autoComplete="off">
             <input type="hidden" name="kind" value="facebook_page" />
             <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Facebook Page" /></label></p>
+            <p><label>Page ID: <input name="page_id" maxLength={25} required inputMode="numeric" /></label></p>
+            <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
+            <button type="submit">Tạo nguồn</button>
+          </form>
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Facebook Messenger (tin khách nhắn Page)</h2>
+          <ol>
+            <li>Trong app Meta của cửa hàng, xin quyền <code>pages_messaging</code>, <code>pages_read_engagement</code>, <code>pages_manage_metadata</code> ở mức Advanced Access (cần App Review và xác minh doanh nghiệp; nếu chưa có, chỉ đọc được tin của người có vai trò trên Page).</li>
+            <li>Tạo token Page bằng tài khoản có quyền Tin nhắn trên Page. Kênh đăng Facebook (trang Kênh đăng) phải dùng token của cùng Page có quyền <code>pages_messaging</code> thì mới gửi trả lời được.</li>
+            <li>Tạo nguồn rồi bấm Đồng bộ ngay; nên đặt lịch 15 phút/lần vì khách chỉ được trả lời trong 24 giờ.</li>
+          </ol>
+          <p>ONE đọc hội thoại có tin mới trong 7 ngày: giờ tin cuối của khách và của Page, nội dung các tin khách gửi sau lần Page trả lời cuối (số điện thoại, email bị che khi lưu). Không lưu tên khách. Agent Customer Care soạn nháp; chủ duyệt từng tin mới gửi. Hội thoại khách không nhắn thêm 30 ngày bị xóa. Token được mã hóa, chỉ dịch vụ đồng bộ mở được.</p>
+          <form method="post" action="/actions/source-create" autoComplete="off">
+            <input type="hidden" name="kind" value="facebook_messenger" />
+            <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Messenger" /></label></p>
             <p><label>Page ID: <input name="page_id" maxLength={25} required inputMode="numeric" /></label></p>
             <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
             <button type="submit">Tạo nguồn</button>

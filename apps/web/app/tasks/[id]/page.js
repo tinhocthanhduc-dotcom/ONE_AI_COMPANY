@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
-import { MAX_BODY, MAX_BULK_BODY, MAX_BULK_SUBJECT, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
+import { MAX_BODY, MAX_BULK_BODY, MAX_BULK_SUBJECT, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, MAX_MESSENGER, facebookDrafts, messengerDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { CHANNEL_LABELS, MAX_TOPIC, openItems, vnMonth } from "../../lib/contentplan.mjs";
 import { load } from "../../lib/session.js";
@@ -126,6 +126,35 @@ function PrepareFacebook({ row, taskId, plan }) {
   );
 }
 
+function vnShort(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+// ONE-066: admin/owner turn a Customer Care chat draft into a Messenger reply; nothing is sent until an owner approves it.
+function PrepareMessenger({ row, taskId }) {
+  const drafts = messengerDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Trả lời Messenger từ bản nháp</h3>
+      <p><small>Văn bản thuần, tối đa {MAX_MESSENGER} ký tự. Chỉ gửi được trong 24 giờ từ tin cuối của khách (quy định của Meta); yêu cầu tự hết hạn khi hết giờ. Cần kết nối Facebook ở trang Kênh đăng.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị trả lời {text(d.ref)}{d.closes ? ` (hạn ${vnShort(d.closes)})` : ""}</summary>
+          <form method="post" action="/actions/messenger-prepare">
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Nội dung<br /><textarea name="message" defaultValue={d.message} maxLength={MAX_MESSENGER} rows={6} cols={70} required /></label></p>
+            <button type="submit">Tạo yêu cầu trả lời Messenger (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
 function Report({ view, children }) {
   return (
     <article>
@@ -202,7 +231,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /><PrepareBulk row={row} taskId={id} /></> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /><PrepareBulk row={row} taskId={id} /><PrepareMessenger row={row} taskId={id} /></> : null}</Report>;
       })}
     </main>
   );

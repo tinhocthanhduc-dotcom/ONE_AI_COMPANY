@@ -25,6 +25,7 @@ import data_sources
 import dev_dispatch
 import einvoice_api
 import facebook_insights
+import facebook_messenger
 import file_reader
 import google_reviews
 import kiotviet
@@ -826,7 +827,11 @@ def data_source_connectors(request: Request):
             # ONE-050 PR2: the Page's own token, read only (posts, reactions, comments, shares, views).
             "facebook_page": {"post_days": facebook_insights.POST_DAYS, "metrics": list(facebook_insights.METRICS)},
             # ONE-055: the customer's own approved OAuth client + a manager's refresh token; read only.
-            "google_business": {"scope": google_reviews.SCOPE, "max_reviews": google_reviews.MAX_REVIEWS}}
+            "google_business": {"scope": google_reviews.SCOPE, "max_reviews": google_reviews.MAX_REVIEWS},
+            # ONE-066: the Page's own token with pages_messaging; read only (replies go out via owner approval).
+            "facebook_messenger": {"conversation_days": facebook_messenger.CONVERSATION_DAYS,
+                                   "max_conversations": facebook_messenger.MAX_CONVERSATIONS,
+                                   "window_hours": int(facebook_messenger.WINDOW.total_seconds() // 3600)}}
 
 
 @app.get("/org/data-sources/{source_id}")
@@ -855,6 +860,8 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
             raise HTTPException(422, "Sapo secret must be api_key:api_secret")
         if row["kind"] == "facebook_page" and not facebook_insights.TOKEN.fullmatch(data.secret):
             raise HTTPException(422, "Facebook secret must be a Page access token")
+        if row["kind"] == "facebook_messenger" and not facebook_messenger.TOKEN.fullmatch(data.secret):
+            raise HTTPException(422, "Messenger secret must be a Page access token")
         if row["kind"] == "google_business" and google_reviews.parse_secret(data.secret) is None:
             raise HTTPException(422, "Google Business secret must be {client_id, client_secret, refresh_token}")
         c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),

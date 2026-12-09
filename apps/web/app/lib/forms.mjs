@@ -8,7 +8,8 @@ export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "m
 export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol", "local:openai-compatible"];
 // ONE-042: the web shows every field of an e-mail (recipient, subject, body), so an owner can decide it here.
 // ONE-046: a WordPress post (title, text, publish time) or its withdrawal is shown whole too.
-export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk"];
+export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk",
+  "outbound.facebook_message"];
 
 export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)",
   strategy: "Strategy (mục tiêu)", product: "Product (sản phẩm)", engineering: "Engineering (kỹ thuật)",
@@ -224,6 +225,9 @@ export function careInput(form) {
   const reviews = optionalNumber(form, "max_reviews", 0, 30);
   if (reviews === null) return null;
   if (reviews !== undefined) input.max_reviews = reviews;
+  const chats = optionalNumber(form, "max_chats", 0, 30);
+  if (chats === null) return null;
+  if (chats !== undefined) input.max_chats = chats;
   const note = optionalText(form, "note", 500);
   if (note === null) return null;
   if (note !== undefined) input.note = note;
@@ -450,6 +454,15 @@ export function googleBusinessSource(form) {
       || !GBP_CLIENT_SECRET.test(clientSecret) || !GBP_REFRESH.test(refresh)) return null;
   return { kind: "google_business", entity: "reviews", name, source_ref: `accounts/${account}/locations/${location}`,
     secret: JSON.stringify({ client_id: clientId, client_secret: clientSecret, refresh_token: refresh }) };
+}
+
+// ONE-066: Messenger conversations of the Page, read with the Page's own token (pages_messaging).
+export function messengerSource(form) {
+  const name = field(form, "name", 100);
+  const pageId = String(form.get("page_id") || "").trim();
+  const token = String(form.get("access_token") || "").trim();
+  if (!name || !HEADER_TEXT.test(name) || !FB_PAGE_ID.test(pageId) || !FB_TOKEN.test(token)) return null;
+  return { kind: "facebook_messenger", entity: "conversations", name, config: { page_id: pageId }, secret: token };
 }
 
 export function facebookSource(form) {

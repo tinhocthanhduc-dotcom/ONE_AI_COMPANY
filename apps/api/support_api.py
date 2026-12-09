@@ -10,6 +10,8 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import audit
+import customer_care_agent
+import outbound_messenger
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -68,8 +70,17 @@ def overview(request: Request):
         templates = [dict(r) for r in c.execute(text("""SELECT id, topic, question, answer, status, approved_at, retired_at
           FROM support_templates ORDER BY status, topic, approved_at LIMIT 200""")).mappings()]
         # ONE-055: Google reviews still waiting for the business's reply (masked comment, never the reviewer).
+        # ONE-066: Messenger conversations waiting for the Page (masked text, never the customer's id or name).
+        chats = [{"id": str(r["id"]), "message": r["message"], "last_customer_at": r["last_customer_at"],
+                  "window_closes_at": outbound_messenger.window_closes(r["last_customer_at"]),
+                  "window_open": r["window_open"]} for r in c.execute(text(f"""SELECT c.id, c.message,
+            c.last_customer_at, c.last_customer_at + make_interval(secs => :window) > now() AS window_open
+          FROM biz_conversations c WHERE {customer_care_agent.CHAT_WAITING}
+          ORDER BY c.last_customer_at DESC, c.id LIMIT 50"""),
+            {"window": outbound_messenger.WINDOW.total_seconds()}).mappings()]
         return {"metrics": support.metrics(c), "tickets": tickets, "templates": templates,
-                "review_metrics": support.review_metrics(c), "reviews": support.unanswered_reviews(c, 50)}
+                "review_metrics": support.review_metrics(c), "reviews": support.unanswered_reviews(c, 50),
+                "messenger_metrics": customer_care_agent.chat_metrics(c), "chats": chats}
 
 
 @router.post("/tickets", status_code=201)

@@ -24,6 +24,8 @@ export default async function Support({ searchParams }) {
   const templates = Array.isArray(body.templates) ? body.templates.filter((t) => isUuid(t?.id)) : [];
   const rm = body.review_metrics && typeof body.review_metrics === "object" ? body.review_metrics : null;
   const reviews = Array.isArray(body.reviews) ? body.reviews.filter((r) => isUuid(r?.id)) : [];
+  const mm = body.messenger_metrics && typeof body.messenger_metrics === "object" ? body.messenger_metrics : null;
+  const chats = Array.isArray(body.chats) ? body.chats.filter((c) => isUuid(c?.id)) : [];
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -81,6 +83,19 @@ export default async function Support({ searchParams }) {
               </tbody>
             </table>
           )}
+          <h2>Messenger đang chờ trả lời</h2>
+          {mm ? <p>Đang chờ: <strong>{Number(mm.waiting) || 0}</strong> · còn trong {Number(mm.window_hours) || 24} giờ: {Number(mm.window_open) || 0} · quá {Number(mm.window_hours) || 24} giờ: {Number(mm.window_closed) || 0} (Meta không cho Page trả lời tự động nữa, trả lời trực tiếp trong Meta Business Suite)</p> : null}
+          {chats.length === 0 ? <p>Không có hội thoại nào đang chờ (hoặc chưa kết nối nguồn Facebook Messenger ở trang Nguồn dữ liệu).</p> : (
+            <table>
+              <thead><tr><th>Tin cuối của khách</th><th>Hạn trả lời</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
+              <tbody>
+                {chats.map((c) => (
+                  <tr key={c.id}><td>{vn(c.last_customer_at)}</td><td>{c.window_open ? vn(c.window_closes_at) : <strong>Đã quá 24 giờ</strong>}</td><td style={{ whiteSpace: "pre-wrap", maxWidth: "30em" }}>{text(c.message) || "(không có chữ, có thể là ảnh)"}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p><small>Agent Customer Care soạn nháp trả lời (nội dung tin chỉ gửi cho model khi policy cho phép trường support_message; tên và mã khách không bao giờ gửi). Từ báo cáo, admin tạo yêu cầu gửi; chủ duyệt mới gửi qua Messenger của Page.</small></p>
           <h2>Đánh giá Google chưa trả lời</h2>
           {rm ? <p>{Number(rm.days) || 90} ngày qua: {Number(rm.total) || 0} đánh giá, trung bình {rm.average_rating == null ? "—" : `${Number(rm.average_rating).toLocaleString("vi-VN")} sao`} · chưa trả lời {Number(rm.unanswered) || 0} (từ 3 sao trở xuống {Number(rm.unanswered_low) || 0}){Number(rm.replies_rejected) ? ` · ${Number(rm.replies_rejected)} trả lời bị Google từ chối` : ""}</p> : null}
           {reviews.length === 0 ? <p>Không có đánh giá nào đang chờ (hoặc chưa kết nối nguồn Google Business Profile ở trang Nguồn dữ liệu).</p> : (
