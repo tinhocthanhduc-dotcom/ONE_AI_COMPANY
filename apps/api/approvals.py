@@ -6,7 +6,7 @@ from uuid import uuid4
 from sqlalchemy import text
 
 OUTBOUND_CHANNELS = {"outbound.email": "email", "outbound.zalo": "zalo", "outbound.post": "post",
-                     "outbound.wordpress": "wordpress"}
+                     "outbound.wordpress": "wordpress", "outbound.facebook_page": "facebook_page"}
 
 
 def json_size_ok(value, limit=32768):

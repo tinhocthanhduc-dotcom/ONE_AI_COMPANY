@@ -41,6 +41,8 @@ services:
       # ONE-046: số bài WordPress chủ được duyệt mỗi ngày; khóa công khai để niêm phong mật khẩu ứng dụng
       # WordPress (API chỉ mã hóa, không mở được).
       OUTBOUND_WORDPRESS_DAILY_LIMIT: ${OUTBOUND_WORDPRESS_DAILY_LIMIT:-10}
+      # ONE-049: số bài Facebook Page chủ được duyệt mỗi ngày (cùng khóa công khai kênh để niêm phong token Page).
+      OUTBOUND_FACEBOOK_DAILY_LIMIT: ${OUTBOUND_FACEBOOK_DAILY_LIMIT:-10}
       ONE_CHANNEL_PUBLIC_KEY: ${ONE_CHANNEL_PUBLIC_KEY:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
@@ -89,6 +91,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       # ONE-046 (ADR-0006): đăng WordPress bài đã duyệt. Mặc định TẮT. Khóa bí mật kênh CHỈ ở worker.
       OUTBOUND_WORDPRESS_ENABLED: ${OUTBOUND_WORDPRESS_ENABLED:-0}
+      # ONE-049: đăng Facebook Page bài đã duyệt. Mặc định TẮT.
+      OUTBOUND_FACEBOOK_ENABLED: ${OUTBOUND_FACEBOOK_ENABLED:-0}
       ONE_CHANNEL_PRIVATE_KEY: ${ONE_CHANNEL_PRIVATE_KEY:-}
       # ONE-039: lịch chạy agent (chỉ tạo task nội bộ). 0 = tắt.
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-1}

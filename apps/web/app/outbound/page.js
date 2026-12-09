@@ -33,21 +33,21 @@ export default async function Outbound({ searchParams }) {
                 <td>{text(r.decided_at || r.created_at)}</td>
                 <td>{text(r.channel)}</td>
                 <td>{text(r.recipient)}</td>
-                <td>{text(r.subject)}{r.channel === "wordpress" && /^\d{1,15}$/.test(r.provider_message_id || "") ? ` · bài #${r.provider_message_id}` : ""}{r.publish_at ? ` · hẹn ${text(r.publish_at)}` : ""}</td>
+                <td>{text(r.subject)}{r.channel === "wordpress" && /^\d{1,15}$/.test(r.provider_message_id || "") ? ` · bài #${r.provider_message_id}` : ""}{r.channel === "facebook_page" && /^\d{5,25}_\d{1,25}$/.test(r.provider_message_id || "") ? ` · bài ${r.provider_message_id}` : ""}{r.publish_at ? ` · hẹn ${text(r.publish_at)}` : ""}</td>
                 <td>{OUTBOUND_STATUS[r.status] || text(r.status)}{r.attempts ? ` · ${Number(r.attempts)} lần thử` : ""}</td>
                 <td>{r.last_error_code ? OUTBOUND_ERRORS[r.last_error_code] || text(r.last_error_code) : ""}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>task</Link></> : null}</td>
                 <td>
-                  {r.channel === "wordpress" && r.op === "publish" && r.status === "sent" && admin ? (
+                  {(r.channel === "wordpress" || r.channel === "facebook_page") && r.op === "publish" && r.status === "sent" && admin ? (
                     <form method="post" action="/actions/outbound-withdraw" style={{ display: "inline", marginRight: "0.5em" }}>
                       <input type="hidden" name="action_id" value={r.id} />
-                      <button type="submit">Gỡ bài (về nháp)</button>
+                      <button type="submit">{r.channel === "wordpress" ? "Gỡ bài (về nháp)" : "Xóa bài trên Facebook (chờ duyệt)"}</button>
                     </form>
                   ) : null}
                   {r.status === "needs_reconciliation" && owner ? ["sent", "failed"].map((result) => (
                     <form key={result} method="post" action="/actions/outbound-reconcile" style={{ display: "inline", marginRight: "0.5em" }}>
                       <input type="hidden" name="action_id" value={r.id} />
                       <input type="hidden" name="result" value={result} />
-                      <button type="submit">{result === "sent" ? (r.channel === "wordpress" ? "Đã thấy bài trên WordPress" : "Đã thấy trong hộp thư Đã gửi") : "Không thấy, ghi không gửi được"}</button>
+                      <button type="submit">{result === "sent" ? (r.channel === "wordpress" ? "Đã thấy bài trên WordPress" : r.channel === "facebook_page" ? "Đã thấy bài trên Facebook" : "Đã thấy trong hộp thư Đã gửi") : "Không thấy, ghi không gửi được"}</button>
                     </form>
                   )) : null}
                 </td>

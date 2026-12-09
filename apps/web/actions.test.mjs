@@ -53,7 +53,7 @@ test("NC-023-07 form input is validated before any API call", () => {
 
 test("NC-023-08 every action route is a formAction (Origin + session checks), relative redirects only", () => {
   const dirs = readdirSync("app/actions");
-  assert.deepEqual(dirs.sort(), ["agent-create", "agent-model", "agent-status", "approval-decide", "budget-create", "budget-limit", "channel-wordpress", "channel-wordpress-delete", "ledger", "outbound-prepare", "outbound-reconcile", "outbound-withdraw", "policy-create", "profile-save", "schedule-create", "schedule-status", "source-create", "source-delete", "source-sync", "source-upload", "task-create", "task-transition", "wordpress-prepare"]);
+  assert.deepEqual(dirs.sort(), ["agent-create", "agent-model", "agent-status", "approval-decide", "budget-create", "budget-limit", "channel-facebook", "channel-facebook-delete", "channel-wordpress", "channel-wordpress-delete", "facebook-prepare", "ledger", "outbound-prepare", "outbound-reconcile", "outbound-withdraw", "policy-create", "profile-save", "schedule-create", "schedule-status", "source-create", "source-delete", "source-sync", "source-upload", "task-create", "task-transition", "wordpress-prepare"]);
   for (const dir of dirs) {
     const source = readFileSync(`app/actions/${dir}/route.js`, "utf8");
     assert.match(source, /export const POST = formAction\(/, dir);

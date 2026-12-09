@@ -109,6 +109,15 @@ Chỉ bài chủ (owner) đã duyệt mới được đăng. Mặc định tắt
 4. Trên web ONE, owner vào **Kênh đăng**, nhập địa chỉ site (https, không bị chuyển hướng), user và mật khẩu ứng dụng.
 5. Thử: mở một báo cáo Marketing → Chuẩn bị đăng (hẹn giờ ≥ 10 phút) → owner duyệt ở Chờ duyệt → xem trang Gửi đi và trang Bài viết trên WordPress (bài ở mục Đã lên lịch). Gỡ bằng nút Gỡ bài (bài về nháp).
 
+## Bật đăng Facebook Page (ONE-049)
+
+Dùng chung cặp khóa kênh của WordPress (mục trên). Mặc định tắt.
+
+1. Máy chủ: trong `.env` đặt `OUTBOUND_FACEBOOK_ENABLED=1` (cần sẵn `ONE_CHANNEL_PUBLIC_KEY`/`ONE_CHANNEL_PRIVATE_KEY`), rồi `docker compose up -d --wait`.
+2. Mỗi khách, bằng tài khoản quản trị Page: developers.facebook.com → Tạo ứng dụng (Doanh nghiệp) riêng, để chế độ phát triển (không cần Meta duyệt). Graph API Explorer → chọn app → quyền `pages_show_list`, `pages_manage_posts`, `pages_read_engagement` → lấy token người dùng → đổi sang token dài hạn (Access Token Debugger → Extend) → gọi `me/accounts` lấy **Page access token** (token Page từ token dài hạn không hết hạn).
+3. Web ONE, owner → Kênh đăng → Facebook Page: dán Page ID + Page access token.
+4. Thử: báo cáo Marketing → Chuẩn bị đăng Facebook (hẹn ≥ 20 phút) → owner duyệt → kiểm mục Bài đã lên lịch trên Page. Xóa bài bằng nút trên trang Gửi đi (cần duyệt). Token bị thu hồi/đổi mật khẩu Facebook → lỗi `auth_failed`, nhập lại token.
+
 ## Bật Google Search Console (ONE-047, một lần cho mỗi máy chủ)
 
 Dùng chung tài khoản dịch vụ của Google Sheets (mục trên). Chỉ đọc, không tốn phí.

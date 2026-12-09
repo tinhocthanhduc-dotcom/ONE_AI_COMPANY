@@ -17,7 +17,9 @@ class RejectedDelivery(Exception):
                        "not_connected", "secret_unavailable", "role_too_broad", "redirect_refused",
                        "rest_unavailable", "not_found", "schedule_passed",
                        # review #111 L1
-                       "connection_changed"})
+                       "connection_changed",
+                       # ONE-049 Facebook Page
+                       "token_not_page", "permission_missing", "rate_limited"})
 
     def __init__(self, code="rejected"):
         super().__init__(code)
