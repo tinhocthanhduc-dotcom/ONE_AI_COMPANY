@@ -25,6 +25,7 @@ import data_sources
 import dev_dispatch
 import facebook_insights
 import file_reader
+import google_reviews
 import kiotviet
 import ledger
 import ledger_api
@@ -820,7 +821,9 @@ def data_source_connectors(request: Request):
             # ONE-048 PR2: a Sapo private app with read-only access to products, orders and customers.
             "sapo": {"entities": list(data_sources.SAPO_FIELDS), "order_days": sapo.ORDER_DAYS, "domain": sapo.DOMAIN},
             # ONE-050 PR2: the Page's own token, read only (posts, reactions, comments, shares, views).
-            "facebook_page": {"post_days": facebook_insights.POST_DAYS, "metrics": list(facebook_insights.METRICS)}}
+            "facebook_page": {"post_days": facebook_insights.POST_DAYS, "metrics": list(facebook_insights.METRICS)},
+            # ONE-055: the customer's own approved OAuth client + a manager's refresh token; read only.
+            "google_business": {"scope": google_reviews.SCOPE, "max_reviews": google_reviews.MAX_REVIEWS}}
 
 
 @app.get("/org/data-sources/{source_id}")
@@ -849,6 +852,8 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
             raise HTTPException(422, "Sapo secret must be api_key:api_secret")
         if row["kind"] == "facebook_page" and not facebook_insights.TOKEN.fullmatch(data.secret):
             raise HTTPException(422, "Facebook secret must be a Page access token")
+        if row["kind"] == "google_business" and google_reviews.parse_secret(data.secret) is None:
+            raise HTTPException(422, "Google Business secret must be {client_id, client_secret, refresh_token}")
         c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
                   {"ct": sealed, "kid": key_id, "id": source_id})
         audit.record(c, org, "source.secret_set", actor_id=s["user_id"], target_type="data_source", target_id=source_id,

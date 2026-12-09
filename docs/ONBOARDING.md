@@ -203,3 +203,10 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
 3. Cho agent đọc nội dung tin (nội dung tin sẽ gửi cho nhà cung cấp model): owner tạo policy mới có `"model_allowed_r_fields": ["support_message"]`. Không bật thì agent chỉ tính số liệu.
 4. Giao task cho agent hoặc đặt lịch (ví dụ hằng ngày 8:00). Báo cáo có bản nháp trả lời từng tin; trả lời qua email → **Tạo yêu cầu gửi** (chủ duyệt), kênh khác → nhân viên tự gửi rồi bấm **Đã trả lời** ở trang CSKH.
 
+### Đánh giá Google Business Profile (ONE-055)
+
+1. Điều kiện của Google: hồ sơ doanh nghiệp đã xác minh trên 60 ngày, có website. Khách tạo project Google Cloud riêng, gửi form xin quyền Business Profile API (Google duyệt vài ngày; trước khi duyệt mọi lệnh đọc báo `no_access`), bật My Business API.
+2. Trong project đó tạo OAuth client; người quản lý hồ sơ cấp quyền `https://www.googleapis.com/auth/business.manage` một lần để lấy refresh token.
+3. Trang **Nguồn dữ liệu** (owner) → **Thêm nguồn Google Business Profile**: Account ID, Location ID, client ID, client secret, refresh token → Đồng bộ ngay; lịch 1 lần/ngày.
+4. Trang **CSKH** hiện đánh giá chưa trả lời. Agent Customer Care soạn nháp (mặc định chỉ dựa vào số sao; muốn agent đọc nội dung đánh giá thì policy thêm `review_comment` vào `model_allowed_r_fields`). Chủ kiểm tra rồi tự dán trả lời trên Google; ONE chưa tự đăng.
+

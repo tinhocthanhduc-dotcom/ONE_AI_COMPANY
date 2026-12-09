@@ -105,7 +105,7 @@ export default async function Schedules({ searchParams }) {
               {Object.entries(STRATEGY_HORIZONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{" "}
               <label>dựa trên <input name="lookback_months" type="number" min={1} max={12} placeholder="3" /> tháng</label>{" "}
               <label>tối đa <input name="max_goals" type="number" min={1} max={5} placeholder="3" /> mục tiêu</label></p>
-            <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label></p>
+            <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label> <label>số đánh giá Google tối đa <input name="max_reviews" type="number" min={0} max={30} placeholder="10" /></label></p>
             <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày</label>{" "}
               <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label>{" "}
               <label>trọng tâm <input name="focus" maxLength={500} size={30} /></label></p>
