@@ -145,7 +145,7 @@ def test_nc_052_05_input_rules(cctx):
     for body in (
         {"address": "not-an-email"}, {"address": "a..b@example.invalid"}, {"channel": "phone", "address": "0212345678"},
         {"channel": "phone", "address": "091234567"}, {"evidence": "   "},
-        {"consent_on": (datetime.now(consents.VN).date() + timedelta(days=1)).isoformat()}  # VN day (API rule), {"source": "bought_list"}, {"channel": "zalo"},
+        {"consent_on": (datetime.now(consents.VN).date() + timedelta(days=1)).isoformat()}, {"source": "bought_list"}, {"channel": "zalo"},
     ):
         assert add(client, **body).status_code == 422, body
     assert db_rows(cctx) == []
