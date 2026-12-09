@@ -1,6 +1,6 @@
 # ADR-0007 — Từ bộ công cụ thành công ty tự vận hành: mô hình điều hành, "Việc" theo quy trình, tự quyền theo rủi ro, trí nhớ và nhân viên người
 
-- Trạng thái: **Đề xuất – chờ Founder chốt 9 điểm (mục "Điểm chờ chốt")**. Tài liệu thiết kế, chưa có code. Có hiệu lực khi Founder chốt và PR merge sau review độc lập PASS.
+- Trạng thái: **Founder đồng ý nội dung** trên thẻ quyết định trong kênh dự án ngày 09/12/2026 lúc 21:57 (giờ VN): "Đồng ý cả 9 theo đề xuất". Điểm 2: câu hỏi THANHDUC-APP đã có phiếu sửa máy/hợp đồng mực chưa vẫn mở, trả lời trước C07/C08. Điểm 3 chỉ là đồng ý làm C11 để xét, A+ chưa có hiệu lực. Có hiệu lực khi PR merge sau review độc lập PASS. Tài liệu thiết kế, chưa có code.
 - Ngày: 09/12/2026 · Ticket: ONE-072 (tài liệu) · Triển khai: các đợt ở mục D10
 - Đi kèm: `docs/company/OPERATING-MODEL.md` (sơ đồ tổ chức, nhiệm vụ và công việc từng phòng ban, nhịp điều hành ngày/tuần/tháng), `docs/company/PROCESSES.md` (quy trình nghiệp vụ từng bước, ai làm gì, đầu vào/đầu ra, điểm chủ duyệt, bàn giao)
 - Liên quan: ADR-0001 (cách ly tenant, output model không tin cậy), ADR-0003 (dữ liệu chung, nguồn chỉ đọc), ADR-0004 (sổ cái của ONE), ADR-0005 (gửi ra ngoài có chủ duyệt), ADR-0006 (mức A/B/C, kênh ra ngoài chung, quy trình phòng ban), `docs/GOVERNANCE.md`, issue #107 (M4 tự gửi theo mẫu chưa chốt)
@@ -127,7 +127,7 @@ Nguyên tắc: (1) vòng ra tiền trước, (2) nền dùng chung trước vòn
 
 Ước lượng: đợt 1 khoảng 4 PR, mỗi đợt sau 3–4 PR. Sau đợt 2 đã có vòng "thu nợ" và "mua lại" chạy thật ở Thành Đức để đo.
 
-## Điểm chờ chốt (đề xuất của Claude)
+## Điểm chốt (Founder đồng ý cả 9 theo đề xuất, 09/12/2026 21:57 giờ VN)
 1. **Việc (`cases`) + quy trình bằng code** trên PostgreSQL + worker hiện có, không thêm công cụ workflow ngoài. — Đề xuất: đồng ý.
 2. **Phạm vi nghiệp vụ lõi (D8):** ONE giữ phiếu sửa máy, lịch mực định kỳ, đề xuất nhập hàng, việc nhân viên; đơn/kho/hóa đơn vẫn ở phần mềm nguồn. Nếu THANHDUC-APP đã có phiếu sửa máy/hợp đồng mực thì đọc từ đó. — Cần anh cho biết THANHDUC-APP có hai phần này chưa.
 3. **Mức A+ (D5):** cho phép tự gửi **chỉ theo mẫu đã duyệt, điền bằng code**, có hạn mức và cầu dao, mặc định tắt. Chốt ở đây **chỉ là đồng ý làm C11 (PR sửa luật) để xét**, chưa phải đồng ý A+; A+ chỉ có hiệu lực khi anh duyệt PR C11 kèm SHA. — Đề xuất: đồng ý làm C11.
