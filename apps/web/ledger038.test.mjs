@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { allowedPost } from "./app/lib/api.mjs";
 import { OPS } from "./app/lib/ledger.mjs";
+import { navGroups } from "./app/lib/nav.mjs";
 
 const ID = "3e18aa97-3a6a-40eb-8343-0e7a1f2d6b23";
 
@@ -59,10 +60,13 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
   assert.match(page, /if \(r\.status === 404\) \{\n\s+return \(<main><Nav role=\{role\} ledger=\{me\.body\?\.ledger === true\} \/><h1>Không tìm thấy<\/h1>/);
   const route = readFileSync("app/actions/ledger/route.js", "utf8");
   assert.match(route, /Object\.hasOwn\(OPS, op\)/);
-  const nav = readFileSync("app/lib/messages.js", "utf8");
+  const hrefs = (role, ledger) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
   // The menu entry shows only in the ONE organization (/me says ledger: true) and only to admin/owner.
   // ONE-057: the ONE organization's lead funnel sits next to its ledger, behind the same flag.
-  assert.match(nav, /\{ledger \? <> · <Link href="\/ledger">Sổ cái ONE<\/Link> · <Link href="\/one-leads">Khách tiềm năng ONE<\/Link> · <Link href="\/einvoice">Hóa đơn điện tử<\/Link><\/> : null\}/);
+  for (const href of ["/ledger", "/one-leads", "/einvoice"]) {
+    assert.ok(hrefs("owner", true).includes(href) && hrefs("admin", true).includes(href), href);
+    assert.ok(!hrefs("owner", false).includes(href) && !hrefs("operator", true).includes(href), href);
+  }
   for (const file of ["app/ledger/page.js", "app/tasks/page.js", "app/costs/page.js"]) {
     assert.match(readFileSync(file, "utf8"), /<Nav role=\{[^}]+\} ledger=\{me\.body\?\.ledger === true\} \/>/, file);
   }
