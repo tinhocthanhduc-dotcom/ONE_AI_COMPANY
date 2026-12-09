@@ -166,6 +166,17 @@ def test_nc_067_04_reply_goes_to_the_lead_address_after_owner_approval(octx, mon
     owner = sign_in(octx, "owner")
     decided = owner.post(f"/org/approvals/{created.json()['id']}/decide", json={"decision": "approved"})
     assert decided.status_code == 200, decided.text
+    # Review #162: after an approved reply, no new draft until the stage moves on.
+    with tenant_transaction(engine(), TenantContext(octx["a"])) as c:
+        assert one_outreach.lead_rows(c, 10) == []
+    assert owner.post(f"/org/one-leads/{first}/stage", json={"stage": "contacted"}).status_code == 200
+    with tenant_transaction(engine(), TenantContext(octx["a"])) as c:
+        assert [str(r["id"]) for r in one_outreach.lead_rows(c, 10)] == [str(first)]
+
+
+def test_plan_notes_promise_only_what_exists():
+    notes = " ".join(one_outreach.PLAN_NOTES.values()).lower()
+    assert "google business posts" not in notes and "twelve" not in notes
 
 
 def test_nc_067_05_generic_prepare_and_other_leads_are_refused(octx, monkeypatch):

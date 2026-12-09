@@ -60,8 +60,8 @@ PLAN_NOTES = {
     "KHOIDAU": "4 AI departments (sales, customer care, finance, operations), one data source, three users; "
                "for a shop with one to five staff.",
     "TANGTRUONG": "8 AI departments (adds marketing, auditor, research, CEO), three data sources, e-mail campaigns, "
-                  "website, Facebook and Google Business posts after owner approval, ten users; for an SME with "
-                  "five to twenty staff.",
+                  "website and Facebook posts after owner approval, reply drafts for Google reviews that the owner "
+                  "posts, ten users; for an SME with five to twenty staff.",
     "DOANHNGHIEP": "All eleven AI departments, any listed data source, local model option, weekly review, "
                    "twenty-five users; for an SME with twenty to fifty staff.",
 }
@@ -148,8 +148,13 @@ def lead_rows(conn, limit):
       WHERE stage IN ('new', 'contacted', 'qualified', 'proposal') AND contact_channel = 'email'
         AND erased_at IS NULL AND source = ANY(CAST(:sources AS text[]))
         AND (next_action_on IS NULL OR next_action_on <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
-        AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.action_type = 'outbound.email' AND a.status = 'pending'
-          AND a.expires_at > now() AND a.action_payload->'source'->>'lead_id' = one_leads.id::text)
+        AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.action_type = 'outbound.email'
+          AND a.action_payload->'source'->>'lead_id' = one_leads.id::text
+          AND ((a.status = 'pending' AND a.expires_at > now())
+            -- Review #162: once a reply was approved, wait for the owner to move the stage or set a later
+            -- follow-up day before drafting again.
+            OR (a.status = 'approved' AND a.decided_at >= GREATEST(one_leads.stage_at,
+              coalesce(CAST(one_leads.next_action_on AS timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh', one_leads.stage_at)))))
       ORDER BY (stage = 'new') DESC, received_at, id LIMIT :limit"""),
       {"sources": list(REQUESTED_SOURCES), "limit": limit}).mappings().all()
 
