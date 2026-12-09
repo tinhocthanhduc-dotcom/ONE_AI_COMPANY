@@ -54,3 +54,9 @@ test("NC-076-04 page and action: agent id only as a checked UUID, form posts to 
   const route = readFileSync("app/actions/task-create/route.js", "utf8");
   assert.match(route, /const back = agentId \? `\/tasks\/new\?agent=\$\{agentId\}` : "\/tasks\/new";/);
 });
+
+test("NC-077-03 viewer gets no task form (POST /org/tasks is operator+)", () => {
+  const page = readFileSync("app/tasks/new/page.js", "utf8");
+  assert.match(page, /const canGive = role === "operator" \|\| role === "admin" \|\| role === "owner";/);
+  assert.ok(page.indexOf("if (!canGive)") < page.indexOf('load("/org/agents")'));
+});
