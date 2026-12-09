@@ -1,0 +1,53 @@
+# Bảng giá Office AI ONE
+
+Founder chốt ngày 09/12/2026. Áp dụng cho khách ký từ ngày này. Giá chưa gồm VAT. Đổi giá là một thay đổi có review như mọi tài liệu khác.
+
+## Ba gói
+
+| | Khởi đầu | Tăng trưởng | Doanh nghiệp |
+| --- | --- | --- | --- |
+| Mã gói trong Sổ cái ONE | `KHOIDAU` | `TANGTRUONG` | `DOANHNGHIEP` |
+| Dành cho | Cửa hàng, 1–5 nhân viên | SME 5–20 nhân viên, có web/fanpage | SME 20–50 nhân viên, nhiều kênh |
+| Giá tháng | 1.490.000 đ | 3.490.000 đ | 6.990.000 đ |
+| Giá năm (trả 10 tháng) | 14.900.000 đ | 34.900.000 đ | 69.900.000 đ |
+| Phí cài đặt một lần | 3.000.000 đ | 6.000.000 đ | 12.000.000 đ |
+| Agent | 4: Sales, Customer Care, Finance, Operations | 8: thêm Marketing, Auditor, Research, CEO | Đủ 12 |
+| Lượt chạy agent/tháng | 200 (Haiku) | 600 (Haiku + Sonnet cho báo cáo tuần) | 1.500 (chọn model, có model tại chỗ) |
+| Ngân sách model tháng đặt cho tổ chức khách | 200.000 đ | 700.000 đ | 1.800.000 đ |
+| Nguồn dữ liệu | 1 | 3 | Không giới hạn trong danh mục |
+| Kênh gửi ra (chủ duyệt) | Email SMTP | + Brevo hàng loạt, WordPress, Facebook, Google Business Profile, tiền về SePay/Casso | + Zalo OA khi có, kênh làm riêng |
+| Người dùng | 3 | 10 | 25 |
+| Hỗ trợ | Zalo/email, giờ hành chính | + 1 buổi rà soát/tháng | + 1 buổi/tuần, xử lý trong ngày |
+
+Mua thêm: 100 lượt chạy = 200.000 đ; 1 nguồn dữ liệu = 300.000 đ/tháng.
+
+Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Hiện hệ thống chưa đếm lượt theo gói: giới hạn được giữ bằng **ngân sách model tháng** của tổ chức khách (trang Chi phí) và chỉ tạo những agent thuộc gói. Phí kênh bên thứ ba (Brevo, SePay/Casso, Zalo OA) do khách tự đăng ký và tự trả.
+
+Phí cài đặt gồm: tạo tổ chức, hồ sơ doanh nghiệp, nối nguồn dữ liệu, đặt lịch agent, 1–2 buổi hướng dẫn chủ. Ghi bằng một hóa đơn riêng trong Sổ cái ONE.
+
+## Ưu đãi khách sáng lập (10 khách đầu)
+
+- Giảm 50% trong 6 tháng đầu, miễn phí cài đặt.
+- Giữ giá cũ 12 tháng nếu sau này tăng giá.
+- Đổi lại: cho phép dùng tên làm câu chuyện mẫu, 30 phút góp ý mỗi tháng.
+- Hoàn tiền tháng đầu nếu không hài lòng.
+
+Trong Sổ cái ONE: đăng ký gói với giá tháng riêng (giá gói × 50%); hết 6 tháng thì kết thúc đăng ký đó và mở đăng ký mới theo giá gói.
+
+## Thành Đức
+
+Khách thử đầu tiên. Gói Tăng trưởng, giá tháng 0 đ trong thời gian thử, để sổ cái vẫn đo được chi phí thật.
+
+## Giả định đằng sau giá
+
+Ước tính, cần chỉnh sau 1 tháng chạy model thật:
+
+- 1 lượt: 15.000 token vào, 2.000 token ra, +30% cho lần sửa báo cáo → Haiku ~880 đ, Sonnet ~1.760 đ (giá trong `apps/api/model_catalog.py`, 27.000 đ/USD).
+- Chi phí cố định ONE ~6 triệu/tháng; giờ hỗ trợ 200.000 đ.
+- Biên gộp 60–68% khi khách dùng hết lượt, 74–76% khi dùng 40%.
+- Hòa vốn tiền mặt ở 3 khách; thêm công chủ 20 triệu/tháng cần ~13 khách (tỷ lệ 50/40/10 giữa 3 gói).
+
+## Chưa chốt
+
+- Pháp nhân xuất hóa đơn cho khách của ONE.
+- Thời điểm Thành Đức chuyển sang trả phí.
