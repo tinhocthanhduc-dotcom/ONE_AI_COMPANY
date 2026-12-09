@@ -18,6 +18,13 @@ function searchCell(search) {
   });
 }
 
+function facebookCell(fb) {
+  if (!fb) return null;
+  const extra = [fb.views === null || fb.views === undefined ? null : `${number(fb.views)} lượt xem`,
+    fb.clicks === null || fb.clicks === undefined ? null : `${number(fb.clicks)} nhấp`].filter(Boolean).join(" · ");
+  return <div>Facebook: {number(fb.reactions)} cảm xúc · {number(fb.comments)} bình luận · {number(fb.shares)} chia sẻ{extra ? ` · ${extra}` : ""}</div>;
+}
+
 export default async function ContentPlan({ searchParams }) {
   const { ok, error, month: asked } = await searchParams;
   const month = validMonth(asked) ? asked : vnMonth();
@@ -44,7 +51,7 @@ export default async function ContentPlan({ searchParams }) {
       </p>
       {items.length ? (
         <table>
-          <thead><tr><th>Ngày</th><th>Kênh</th><th>Chủ đề</th><th>Mã</th><th>Trạng thái</th><th>Google (trang bài)</th><th>Đơn có mã</th>{admin ? <th>Sửa</th> : null}</tr></thead>
+          <thead><tr><th>Ngày</th><th>Kênh</th><th>Chủ đề</th><th>Mã</th><th>Trạng thái</th><th>Kết quả bài</th><th>Đơn có mã</th>{admin ? <th>Sửa</th> : null}</tr></thead>
           <tbody>
             {items.map((i) => (
               <tr key={text(i.id)}>
@@ -53,7 +60,7 @@ export default async function ContentPlan({ searchParams }) {
                 <td>{text(i.topic)}{i.keyword ? <div>từ khóa: {text(i.keyword)}</div> : null}</td>
                 <td><code>{text(i.campaign)}</code></td>
                 <td>{STATE_LABELS[i.state] || text(i.state)}</td>
-                <td>{searchCell(i.search)}</td>
+                <td>{i.channel === "facebook_page" ? (facebookCell(i.facebook) || (i.went_out_on ? "chưa có số (cần nguồn Facebook Page)" : "—")) : searchCell(i.search)}</td>
                 <td>{number(i.orders_with_code)} đơn · {formatVnd(i.revenue_with_code_minor)}</td>
                 {admin ? (
                   <td>

@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import audit
 import campaign
 import data_sources
+import facebook_insights
 import file_reader
 import gsc
 import kiotviet
@@ -90,7 +91,7 @@ def upload_connector(source, _secret):
 
 CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector(),
               "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector(),
-              "sapo": sapo.make_connector()}
+              "sapo": sapo.make_connector(), "facebook_page": facebook_insights.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -183,7 +184,7 @@ TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300
                # ONE-047 search terms (text of strangers' searches and page addresses: data only)
                "query": 500, "page": 1000}
 MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
-COUNTS = {"clicks", "impressions"}
+COUNTS = {"clicks", "impressions", "reactions", "comments", "shares", "views"}
 # Search Console keeps 16 months; older search term rows are dropped.
 SEARCH_TERMS_DAYS = 486
 
@@ -198,7 +199,7 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_minor(value)
         elif canonical == "quantity":
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
-        elif canonical in ("ordered_at", "snapshot_at"):
+        elif canonical in ("ordered_at", "snapshot_at", "posted_at"):
             out[canonical] = parse_timestamp(value)
         elif canonical in ("due_date", "date"):
             out[canonical] = parse_date(value)
@@ -280,6 +281,13 @@ def write_row(conn, org, source_id, entity, v, cache):
         _upsert(conn, "biz_search_terms", org, source_id, {"external_id": v["external_id"], "day": v["date"],
                 "query": v["query"], "page": v["page"], "clicks": v["clicks"], "impressions": v["impressions"],
                 "position": v["position"]})
+    elif entity == "post_metrics":
+        counts = [v.get(k) for k in ("reactions", "comments", "shares", "views", "clicks")]
+        if any(c is not None and c > 2**31 - 1 for c in counts):
+            return "bad_number"
+        _upsert(conn, "biz_post_metrics", org, source_id, {"external_id": v["external_id"], "posted_at": v["posted_at"],
+                "reactions": v["reactions"], "comments": v["comments"], "shares": v["shares"],
+                "views": v.get("views"), "clicks": v.get("clicks")})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -465,6 +473,9 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         if source["kind"] in SHOP_KINDS and source["entity"] == "orders":
             # ONE-048: each read covers the last 90 days of orders; older orders stay.
             removed = 0
+        elif source["entity"] == "post_metrics":
+            # ONE-050 PR2: each read covers the last 90 days; older posts keep their last figures.
+            removed = 0
         elif source["entity"] == "search_terms":
             # ONE-047: each read covers recent days only; older days stay until 16 months old.
             removed = c.execute(text("DELETE FROM biz_search_terms WHERE source_id=:s AND day < CURRENT_DATE - :d"),
@@ -482,7 +493,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
                  "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
-                 "search_terms": "biz_search_terms"}
+                 "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
@@ -513,7 +524,8 @@ def purge(engine, org):
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
-        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms"):
+        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+                      "biz_post_metrics"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:
             audit.record(c, org, "sync.purged", actor_type="system", target_type="organization", target_id=org,

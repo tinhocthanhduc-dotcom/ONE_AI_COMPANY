@@ -411,3 +411,16 @@ export function sapoSource(form) {
   if (!SAPO_STORE.test(store) || !SAPO_PART.test(key) || !SAPO_PART.test(secret)) return null;
   return { kind: "sapo", entity, name, config: { store }, secret: `${key}:${secret}` };
 }
+
+// ONE-050 PR2: Facebook Page read source (post engagement). The Page's own token, sealed by the API with
+// the source key; only the sync service opens it (separate from the posting connection).
+const FB_PAGE_ID = /^\d{5,25}$/;
+const FB_TOKEN = /^[A-Za-z0-9_-]{40,500}$/;
+export function facebookSource(form) {
+  const name = field(form, "name", 100);
+  const pageId = String(form.get("page_id") || "").trim();
+  const token = String(form.get("access_token") || "").trim();
+  if (!name || !HEADER_TEXT.test(name) || !FB_PAGE_ID.test(pageId) || !FB_TOKEN.test(token)) return null;
+  return { kind: "facebook_page", entity: "post_metrics", name, config: { page_id: pageId }, secret: token };
+}
+

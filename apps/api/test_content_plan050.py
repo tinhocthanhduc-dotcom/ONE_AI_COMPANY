@@ -30,7 +30,7 @@ from test_outbound049 import connect as connect_fb
 from test_outbound049 import prepare as prepare_fb
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
-BIZ = ("biz_order_lines", "biz_orders", "biz_products", "biz_search_terms")
+BIZ = ("biz_order_lines", "biz_orders", "biz_products", "biz_search_terms", "biz_post_metrics")
 
 
 def next_month():

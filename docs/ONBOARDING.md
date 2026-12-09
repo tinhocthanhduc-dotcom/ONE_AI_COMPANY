@@ -148,7 +148,8 @@ Không cần biến môi trường mới (dùng cặp khóa bí mật nguồn c�
 1. Trang **Lịch nội dung** → chọn tháng → nhập số bài website và Facebook mỗi tuần → Lập lịch. Hệ thống tự chia ngày, lấy chủ đề từ từ khóa Google (nếu đã nối Search Console) và sản phẩm bán chạy. Sửa ngày/chủ đề hoặc bỏ qua từng mục.
 2. Giao task Marketing, mở báo cáo → khi soạn bài WordPress/Facebook chọn **Mục lịch nội dung**. Bài Facebook có thể thêm link tới website của mình, hệ thống gắn mã chiến dịch (UTM).
 3. Đơn có mã: dặn nhân viên ghi mã `ONE-…` vào ghi chú hóa đơn KiotViet/Sapo (hoặc cột ghi chú trong file Excel/Sheets, chọn cột đó ở ô "Ghi chú" khi tạo nguồn). Chỉ mã được lưu, ghi chú không lưu.
-4. Sau 7/30 ngày xem cột Google (trang bài) và Đơn có mã trên trang Lịch nội dung.
+4. Tương tác Facebook: Nguồn dữ liệu → Thêm nguồn Facebook Page (Page ID + token Page có quyền `pages_read_engagement`, `read_insights`), lịch 1 lần/ngày.
+5. Sau 7/30 ngày xem cột Kết quả bài và Đơn có mã trên trang Lịch nội dung.
 
 ## Bật ghi nhận tiền về qua SePay/Casso (ONE-051, chỉ tổ chức ONE)
 

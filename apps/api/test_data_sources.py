@@ -14,7 +14,7 @@ from test_auth import context, sign_in  # noqa: F401  (fixture)
 SHEET = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-xy"
 PRODUCTS = {"kind": "google_sheets", "entity": "products", "name": "Bảng sản phẩm", "source_ref": SHEET,
             "config": {"sheet": "SanPham"}, "mapping": {"external_id": "Mã", "name": "Tên", "price": "Giá"}}
-BIZ = ("biz_search_terms", "biz_receivables", "biz_inventory", "biz_order_lines", "biz_orders", "biz_customers", "biz_products")
+BIZ = ("biz_post_metrics", "biz_search_terms", "biz_receivables", "biz_inventory", "biz_order_lines", "biz_orders", "biz_customers", "biz_products")
 
 
 @pytest.fixture
