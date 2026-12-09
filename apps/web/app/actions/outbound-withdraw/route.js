@@ -3,7 +3,7 @@ import { errorCode, formAction } from "../../lib/action.mjs";
 import { forwardIpHeader } from "../../lib/clientip.mjs";
 import { uuid } from "../../lib/forms.mjs";
 
-// ONE-046 (ADR-0006 L2): ask to take a WordPress post back to draft. An owner approves it.
+// ONE-046/049 (ADR-0006 L2): ask to take a post back (WordPress: to draft; Facebook: deleted). An owner approves it.
 export const POST = formAction(async ({ form, token, headers }) => {
   const back = "/outbound";
   const id = uuid(form, "action_id");

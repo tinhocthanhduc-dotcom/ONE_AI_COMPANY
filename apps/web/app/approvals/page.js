@@ -7,7 +7,7 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page" };
 
 // ONE-046: publish time as Vietnam time for the owner.
 function vnTime(iso) {
@@ -68,6 +68,19 @@ export default async function Approvals({ searchParams }) {
                   </ul>
                   <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
                   <p><small>Duyệt = cho phép đăng đúng bài trên lên WordPress của cửa hàng (hẹn giờ thì WordPress tự đăng đúng giờ). Đổi ý sau khi đã đẩy lên: vào trang Gửi đi bấm Gỡ bài. Nếu báo xung đột: chưa kết nối WordPress, giờ đăng còn dưới 10 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
+                </>
+              )
+            ) : r.action_type === "outbound.facebook_page" ? (
+              p.hidden ? <p>Nội dung bài chỉ admin/owner xem được.</p> : p.op === "withdraw" ? (
+                <p><strong>Xóa</strong> bài Facebook {text(p.post_id)} khỏi Page (Facebook không có nháp, không khôi phục được). Duyệt = worker xóa bài này.</p>
+              ) : (
+                <>
+                  <ul>
+                    <li>Đăng lúc: {p.publish_at ? vnTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
+                    {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
+                  </ul>
+                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
+                  <p><small>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}

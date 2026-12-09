@@ -21,6 +21,9 @@ const OKS = {
   wp_prepared: "Đã tạo yêu cầu đăng WordPress. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
   wp_connected: "Đã lưu kết nối WordPress (mật khẩu ứng dụng đã mã hóa, không hiển thị lại).",
   wp_deleted: "Đã xóa kết nối WordPress.",
+  fb_prepared: "Đã tạo yêu cầu đăng Facebook. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
+  fb_connected: "Đã lưu kết nối Facebook Page (token đã mã hóa, không hiển thị lại).",
+  fb_deleted: "Đã xóa kết nối Facebook Page.",
   withdraw_requested: "Đã tạo yêu cầu gỡ bài (chuyển về nháp). Chủ (owner) duyệt ở trang Chờ duyệt.",
 };
 

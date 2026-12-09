@@ -1,6 +1,7 @@
 """Owner-managed connections of outbound channels (ONE-046, ADR-0006 D3).
 
-The owner enters the WordPress site, a dedicated Author/Editor user and its application password.
+The owner enters the WordPress site, a dedicated Author/Editor user and its application password,
+or (ONE-049) the Facebook Page id and a Page access token from the customer's own Meta app.
 The API seals the password with ONE_CHANNEL_PUBLIC_KEY (it cannot open it) and never returns it;
 only the worker, which holds ONE_CHANNEL_PRIVATE_KEY, opens it while sending an approved action.
 """
@@ -8,6 +9,7 @@ import json
 from uuid import uuid4
 
 import audit
+import outbound_facebook as fb
 import outbound_wordpress as wp
 import secret_box
 from fastapi import APIRouter, HTTPException, Request
@@ -38,10 +40,18 @@ class WordPressConnection(BaseModel):
     app_password: str = Field(min_length=16, max_length=200, repr=False)
 
 
+class FacebookConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page_id: str = Field(min_length=5, max_length=25)
+    page_name: str = Field(default="", max_length=100)
+    access_token: str = Field(min_length=40, max_length=500, repr=False)
+
+
 def view(row):
     config = row["config"] if isinstance(row["config"], dict) else {}
     return {"id": str(row["id"]), "channel": row["channel"], "site_url": config.get("site_url"),
-            "username": config.get("username"), "has_secret": row["secret_key_id"] is not None,
+            "username": config.get("username"), "page_id": config.get("page_id"), "page_name": config.get("page_name"),
+            "has_secret": row["secret_key_id"] is not None,
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
 
@@ -60,46 +70,74 @@ def _retire(c, channel):
         {"channel": channel}).scalars().all()
 
 
+def _store(request, channel, config, secret, audit_meta):
+    s = request.state.session
+    org, connection_id = s["organization_id"], uuid4()
+    try:
+        sealed, key_id = secret_box.seal(secret_box.public_key_from_env(KEY_ENV), org, connection_id, secret)
+    except secret_box.SecretError:
+        raise HTTPException(503, "Secret storage not configured") from None
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('channels:' || :org, 0))"), {"org": str(org)})
+        replaced = _retire(c, channel)
+        c.execute(text("""INSERT INTO channel_connections(id,organization_id,channel,config,secret_ciphertext,secret_key_id,created_by)
+          VALUES (:id,:org,:channel,CAST(:config AS jsonb),:ct,:kid,:user)"""),
+          {"id": connection_id, "org": org, "channel": channel, "ct": sealed, "kid": key_id, "user": s["user_id"],
+           "config": json.dumps(config, ensure_ascii=False)})
+        audit.record(c, org, "channel.set", actor_id=s["user_id"], target_type="channel_connection",
+                     target_id=connection_id, request=request,
+                     metadata={"channel": channel, "key_id": key_id, "replaced": len(replaced)} | audit_meta)
+        row = c.execute(text("SELECT id,channel,config,secret_key_id,created_at,updated_at FROM channel_connections WHERE id=:id"),
+                        {"id": connection_id}).mappings().one()
+    return view(row)
+
+
+def _delete(request, channel):
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('channels:' || :org, 0))"), {"org": str(org)})
+        removed = _retire(c, channel)
+        if not removed:
+            raise HTTPException(404, "Not found")
+        audit.record(c, org, "channel.delete", actor_id=s["user_id"], target_type="channel_connection",
+                     target_id=removed[0], request=request, metadata={"channel": channel})
+    return {"deleted": True}
+
+
 @router.post("/wordpress", status_code=201)
 @access("owner")
 def set_wordpress(data: WordPressConnection, request: Request):
-    s = request.state.session
-    org, connection_id = s["organization_id"], uuid4()
     try:
         site_url, host, username = wp.check_site(data.site_url, data.username)
         password = data.app_password.strip()
         secret_box.check_secret(password)
     except (wp.ConfigError, secret_box.SecretRejected):
         raise HTTPException(422, "Invalid request") from None
-    try:
-        sealed, key_id = secret_box.seal(secret_box.public_key_from_env(KEY_ENV), org, connection_id, password)
-    except secret_box.SecretError:
-        raise HTTPException(503, "Secret storage not configured") from None
-    with tenant_transaction(_engine(), TenantContext(org)) as c:
-        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('channels:' || :org, 0))"), {"org": str(org)})
-        replaced = _retire(c, wp.CHANNEL)
-        c.execute(text("""INSERT INTO channel_connections(id,organization_id,channel,config,secret_ciphertext,secret_key_id,created_by)
-          VALUES (:id,:org,:channel,CAST(:config AS jsonb),:ct,:kid,:user)"""),
-          {"id": connection_id, "org": org, "channel": wp.CHANNEL, "ct": sealed, "kid": key_id, "user": s["user_id"],
-           "config": json.dumps({"site_url": site_url, "username": username}, ensure_ascii=False)})
-        audit.record(c, org, "channel.set", actor_id=s["user_id"], target_type="channel_connection",
-                     target_id=connection_id, request=request,
-                     metadata={"channel": wp.CHANNEL, "host": host, "key_id": key_id, "replaced": len(replaced)})
-        row = c.execute(text("SELECT id,channel,config,secret_key_id,created_at,updated_at FROM channel_connections WHERE id=:id"),
-                        {"id": connection_id}).mappings().one()
-    return view(row)
+    return _store(request, wp.CHANNEL, {"site_url": site_url, "username": username}, password, {"host": host})
 
 
 @router.delete("/wordpress")
 @access("owner")
 def delete_wordpress(request: Request):
-    s = request.state.session
-    org = s["organization_id"]
-    with tenant_transaction(_engine(), TenantContext(org)) as c:
-        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('channels:' || :org, 0))"), {"org": str(org)})
-        removed = _retire(c, wp.CHANNEL)
-        if not removed:
-            raise HTTPException(404, "Not found")
-        audit.record(c, org, "channel.delete", actor_id=s["user_id"], target_type="channel_connection",
-                     target_id=removed[0], request=request, metadata={"channel": wp.CHANNEL})
-    return {"deleted": True}
+    return _delete(request, wp.CHANNEL)
+
+
+@router.post("/facebook", status_code=201)
+@access("owner")
+def set_facebook(data: FacebookConnection, request: Request):
+    """ONE-049: the Page id and its Page access token (sealed; only the worker opens it)."""
+    name = " ".join(data.page_name.split())
+    try:
+        page_id, token = fb.check_connection(data.page_id, data.access_token)
+        if name and not fb.PAGE_NAME.fullmatch(name):
+            raise fb.ConfigError("invalid page name")
+    except fb.ConfigError:
+        raise HTTPException(422, "Invalid request") from None
+    return _store(request, fb.CHANNEL, {"page_id": page_id, "page_name": name or None}, token, {"page_id": page_id})
+
+
+@router.delete("/facebook")
+@access("owner")
+def delete_facebook(request: Request):
+    return _delete(request, fb.CHANNEL)

@@ -16,6 +16,7 @@ from uuid import UUID
 
 import audit
 import outbound_email
+import outbound_facebook as fb
 import outbound_wordpress as wp
 from approvals import OUTBOUND_CHANNELS, action_hash, create_approval
 from fastapi import APIRouter, HTTPException, Request
@@ -74,6 +75,15 @@ class WordPressPrepare(BaseModel):
     title: str = Field(min_length=1, max_length=wp.MAX_TITLE)
     body: str = Field(min_length=1, max_length=wp.MAX_BODY)
     # Empty = publish as soon as the owner approves; otherwise 10 minutes to 30 days ahead.
+    publish_at: AwareDatetime | None = None
+
+
+class FacebookPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_id: UUID
+    draft_index: int = Field(ge=0, le=99)
+    message: str = Field(min_length=1, max_length=fb.MAX_MESSAGE)
+    # Empty = post as soon as the owner approves; otherwise 20 minutes to 29 days ahead.
     publish_at: AwareDatetime | None = None
 
 
@@ -166,11 +176,24 @@ def check_decision(conn, org, approval):
         # Review #111 L1: approved for one site, never sent to another.
         if current != data["connection_id"]:
             raise HTTPException(409, "WordPress connection changed")
+    elif approval["action_type"] == fb.ACTION_TYPE:
+        try:
+            data = fb.check_payload(approval["action_payload"])
+            if data["op"] == "publish":
+                fb.check_schedule(data, datetime.now(UTC))
+        except ValueError:
+            raise HTTPException(409, "Invalid approval payload") from None
+        counted = data["op"] == "publish"
+        current = connection_id(conn, fb.CHANNEL)
+        if current is None:
+            raise HTTPException(409, "No Facebook connection")
+        if current != data["connection_id"]:
+            raise HTTPException(409, "Facebook connection changed")
     # Serialise approvals of one organization so two at once cannot both pass the daily limit.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('outbound-limit:' || :org,0))"), {"org": str(org)})
     if counted:
         # ONE-046 (ADR-0006 D2): one daily limit per channel; withdrawals are not counted.
-        limit = wp.daily_limit(os.environ) if channel == wp.CHANNEL else outbound_email.daily_limit(os.environ)
+        limit = {wp.CHANNEL: wp.daily_limit, fb.CHANNEL: fb.daily_limit}.get(channel, outbound_email.daily_limit)(os.environ)
         today = conn.scalar(text("""SELECT count(*) FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
           WHERE o.channel=:channel AND a.action_payload->>'op' IS DISTINCT FROM 'withdraw'
           AND o.created_at >= (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)"""),
@@ -190,6 +213,13 @@ def check_decision(conn, org, approval):
         AND a.action_payload->>'body'=:body AND o.created_at > now() - interval '24 hours')"""),
         {"type": wp.ACTION_TYPE, "title": approval["action_payload"]["title"],
          "body": approval["action_payload"]["body"]}):
+        raise HTTPException(409, "Duplicate outbound")
+    # The nonce makes each Facebook request unique: compare the text instead.
+    if approval["action_type"] == fb.ACTION_TYPE and counted and conn.scalar(text("""SELECT EXISTS(
+        SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
+        WHERE a.action_type=:type AND a.action_payload->>'op'='publish' AND a.action_payload->>'message'=:message
+        AND o.status <> 'failed' AND o.created_at > now() - interval '24 hours')"""),
+        {"type": fb.ACTION_TYPE, "message": approval["action_payload"]["message"]}):
         raise HTTPException(409, "Duplicate outbound")
 
 
@@ -239,39 +269,90 @@ def prepare_wordpress(data: WordPressPrepare, request: Request):
     return dict(row)
 
 
+@router.post("/facebook/prepare", status_code=201)
+@access("admin")
+def prepare_facebook(data: FacebookPrepare, request: Request):
+    """ONE-049: one Marketing draft -> a pending outbound.facebook_page approval. Nothing is posted here."""
+    s = request.state.session
+    org = s["organization_id"]
+    now = datetime.now(UTC)
+    payload_text = {"op": "publish", "message": data.message.replace("\r\n", "\n").strip(),
+                    "publish_at": fb.format_time(data.publish_at) if data.publish_at else None, "nonce": fb.new_nonce()}
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        payload_text["connection_id"] = connection_id(c, fb.CHANNEL)
+        if payload_text["connection_id"] is None:
+            raise HTTPException(409, "No Facebook connection")
+        try:
+            fb.check_payload(payload_text)
+            fb.check_schedule(payload_text, now)
+        except ValueError:
+            raise HTTPException(422, "Invalid request") from None
+        report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
+          WHERE id=:id AND kind='marketing'"""), {"id": data.report_id}).mappings().first()
+        if report is None:
+            raise HTTPException(404, "Not found")
+        original = draft_text(report["kind"], report["report"], data.draft_index)
+        if original is None:
+            raise HTTPException(404, "Not found")
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND status='pending'
+            AND expires_at>now() AND action_payload->>'op'='publish' AND action_payload->>'message'=:message)"""),
+            {"type": fb.ACTION_TYPE, "message": payload_text["message"]}):
+            raise HTTPException(409, "Duplicate request")
+        payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
+                                             "kind": report["kind"]}}
+        row = create_approval(c, org, report["task_id"], fb.ACTION_TYPE, payload, requested_by_type="agent",
+                              requested_by=report["agent_id"], ttl_hours=fb.approval_ttl_hours(payload, now))
+        if row is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.prepare", actor_id=s["user_id"], target_type="approval", target_id=row["id"],
+                     request=request, metadata={"action_type": fb.ACTION_TYPE, "report_id": str(report["id"]),
+                                                "report_kind": report["kind"], "draft_index": data.draft_index,
+                                                "edited": payload_text["message"] != original[1],
+                                                "scheduled": payload_text["publish_at"] is not None,
+                                                "body_chars": len(payload_text["message"])})
+    return dict(row)
+
+
 @router.post("/{action_id}/withdraw", status_code=201)
 @access("admin")
 def withdraw(action_id: UUID, request: Request):
-    """ADR-0006 L2: ask to take a posted or scheduled WordPress post back to draft. An owner approves it."""
+    """ADR-0006 L2: ask to take a posted or scheduled post back (WordPress: to draft; Facebook: deleted).
+    An owner approves it."""
     s = request.state.session
     org = s["organization_id"]
     with tenant_transaction(_engine(), TenantContext(org)) as c:
         row = c.execute(text("""SELECT o.id,o.status,o.channel,o.provider_message_id,a.task_id,a.action_payload,
             a.requested_by_type,a.requested_by FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
           WHERE o.id=:id"""), {"id": action_id}).mappings().first()
-        if row is None or row["channel"] != wp.CHANNEL or row["action_payload"].get("op") != "publish":
+        if row is None or row["channel"] not in (wp.CHANNEL, fb.CHANNEL) or row["action_payload"].get("op") != "publish":
             raise HTTPException(404, "Not found")
+        module = wp if row["channel"] == wp.CHANNEL else fb
         post_id = row["provider_message_id"]
-        if row["status"] != "sent" or not post_id or not post_id.isdigit() or len(post_id) > 15:
+        if row["status"] != "sent" or not post_id:
+            raise HTTPException(409, "Not posted")
+        if module is wp and (not post_id.isdigit() or len(post_id) > 15):
+            raise HTTPException(409, "Not posted")
+        if module is fb and not fb.POST_ID.fullmatch(post_id):
             raise HTTPException(409, "Not posted")
         if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals a LEFT JOIN outbound_actions o ON o.approval_id=a.id
             WHERE a.action_type=:type AND a.action_payload->>'target_action_id'=:target
             AND ((a.status='pending' AND a.expires_at>now()) OR o.status IN ('pending','sending','sent','needs_reconciliation')))"""),
-            {"type": wp.ACTION_TYPE, "target": str(action_id)}):
+            {"type": module.ACTION_TYPE, "target": str(action_id)}):
             raise HTTPException(409, "Withdrawal already requested")
-        # The withdrawal goes to the site the post was published on (review #111 L1).
+        # The withdrawal goes to the site or Page the post was published on (review #111 L1).
         target_connection = row["action_payload"].get("connection_id")
-        if target_connection != connection_id(c, wp.CHANNEL):
-            raise HTTPException(409, "WordPress connection changed")
-        payload = {"op": "withdraw", "post_id": int(post_id), "target_action_id": str(action_id),
-                   "connection_id": target_connection}
-        approval = create_approval(c, org, row["task_id"], wp.ACTION_TYPE, payload,
+        if target_connection != connection_id(c, module.CHANNEL):
+            raise HTTPException(409, "WordPress connection changed" if module is wp else "Facebook connection changed")
+        payload = {"op": "withdraw", "post_id": int(post_id) if module is wp else post_id,
+                   "target_action_id": str(action_id), "connection_id": target_connection}
+        approval = create_approval(c, org, row["task_id"], module.ACTION_TYPE, payload,
                                    requested_by_type=row["requested_by_type"], requested_by=row["requested_by"],
                                    ttl_hours=TTL_HOURS)
         if approval is None:
             raise HTTPException(409, "No policy version")
         audit.record(c, org, "outbound.withdraw_request", actor_id=s["user_id"], target_type="outbound_action",
-                     target_id=action_id, request=request, metadata={"approval_id": str(approval["id"])})
+                     target_id=action_id, request=request,
+                     metadata={"approval_id": str(approval["id"]), "channel": module.CHANNEL})
     return dict(approval)
 
 
@@ -284,8 +365,9 @@ def list_outbound(request: Request, limit: int = 50, offset: int = 0):
         rows = c.execute(text("""SELECT o.id,o.approval_id,o.channel,o.status,o.attempts,o.last_error_code,o.delivery_mode,
             o.created_at,o.updated_at,a.task_id,a.decided_at,a.action_type,o.provider_message_id,
             a.action_payload->>'op' AS op,a.action_payload->>'publish_at' AS publish_at,
-            coalesce(a.action_payload->>'to', CASE WHEN o.channel='wordpress' THEN 'WordPress' END) AS recipient,
-            coalesce(a.action_payload->>'subject', a.action_payload->>'title',
+            coalesce(a.action_payload->>'to', CASE WHEN o.channel='wordpress' THEN 'WordPress'
+                     WHEN o.channel='facebook_page' THEN 'Facebook' END) AS recipient,
+            coalesce(a.action_payload->>'subject', a.action_payload->>'title', left(a.action_payload->>'message', 80),
                      CASE WHEN a.action_payload->>'op'='withdraw' THEN 'Gỡ bài #' || (a.action_payload->>'post_id') END) AS subject
           FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
           ORDER BY o.created_at DESC,o.id LIMIT :limit OFFSET :offset"""), {"limit": limit, "offset": offset}).mappings()

@@ -18,6 +18,7 @@ import model_input
 import operations_agent
 import outbound
 import outbound_email
+import outbound_facebook
 import outbound_wordpress
 import product_agent
 import research_agent
@@ -309,7 +310,11 @@ def main():
     wp_key = outbound_wordpress.private_key() if outbound_wordpress.enabled() else None
     if outbound_wordpress.enabled() and wp_key is None:
         LOGGER.error("outbound wordpress disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
-    outbound_enabled = bool(channels) or wp_key is not None
+    # ONE-049: Facebook Page, only with OUTBOUND_FACEBOOK_ENABLED=1 and the same channel private key.
+    fb_key = outbound_wordpress.private_key() if outbound_facebook.enabled() else None
+    if outbound_facebook.enabled() and fb_key is None:
+        LOGGER.error("outbound facebook disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
+    outbound_enabled = bool(channels) or wp_key is not None or fb_key is not None
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     while True:
@@ -343,6 +348,8 @@ def main():
                     org_channels = dict(channels)
                     if wp_key is not None:
                         org_channels["wordpress"] = outbound_wordpress.WordPressChannel(engine, org, wp_key)
+                    if fb_key is not None:
+                        org_channels["facebook_page"] = outbound_facebook.FacebookPageChannel(engine, org, fb_key)
                     outbound.process_next(engine, org, worker_id, org_channels, lease_seconds=lease)
                 else:
                     with tenant_transaction(engine, TenantContext(org)) as conn:

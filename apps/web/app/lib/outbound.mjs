@@ -25,7 +25,11 @@ export const OUTBOUND_ERRORS = {
   not_connected: "chưa kết nối WordPress", secret_unavailable: "không mở được mật khẩu ứng dụng (kiểm khóa kênh)",
   role_too_broad: "user WordPress có quyền quản trị (Administrator hoặc quyền quản lý user/plugin): hãy dùng user Author/Editor riêng", redirect_refused: "địa chỉ site chuyển hướng: nhập đúng địa chỉ https cuối cùng",
   rest_unavailable: "site không mở REST API /wp-json", not_found: "không còn bài này trên site", schedule_passed: "đã quá giờ hẹn đăng, không đăng muộn",
-  connection_changed: "kết nối WordPress đã đổi sau khi duyệt: tạo lại yêu cầu đăng",
+  connection_changed: "kết nối kênh đã đổi sau khi duyệt: tạo lại yêu cầu đăng",
+  // ONE-049 Facebook Page
+  token_not_page: "token không phải token của Page (đang dùng token cá nhân): lấy lại Page access token",
+  permission_missing: "token thiếu quyền pages_manage_posts / pages_read_engagement",
+  rate_limited: "Facebook đang giới hạn tần suất: thử lại sau",
 };
 
 // ONE-046 (ADR-0006): WordPress posts from Marketing drafts. Same limits as outbound_wordpress.py.
@@ -84,6 +88,41 @@ export function wordpressConnectionBody(form) {
   if (!username || LINE_CONTROLS.test(username) || username.includes(":")) return null;
   if (!password || password.length < 16 || LINE_CONTROLS.test(password)) return null;
   return { site_url: site, username, app_password: password };
+}
+
+// ONE-049 (ADR-0006): Facebook Page posts. Same limits as outbound_facebook.py.
+export const MAX_FB_MESSAGE = 5000;
+
+// Form → API body for POST /org/outbound/facebook/prepare, or null. Empty time = post on approval.
+export function facebookBody(form) {
+  const reportId = form.get("report_id");
+  const index = form.get("draft_index");
+  const raw = text(form, "message", MAX_FB_MESSAGE);
+  const when = form.get("publish_at");
+  if (!isUuid(reportId) || typeof index !== "string" || !/^\d{1,2}$/.test(index)) return null;
+  const message = raw === null ? null : raw.replace(/\r\n?/g, "\n").trim();
+  if (!message || BODY_CONTROLS.test(message)) return null;
+  let publishAt = null;
+  if (typeof when === "string" && when !== "") {
+    publishAt = vnLocalToIso(when);
+    if (!publishAt) return null;
+  }
+  return { report_id: reportId, draft_index: Number(index), message, publish_at: publishAt };
+}
+
+// Marketing drafts as one Facebook text each: title, blank line, body (cut to the limit).
+export function facebookDrafts(row) {
+  return postableDrafts(row).map((d) => ({ index: d.index, title: d.title, message: `${d.title}\n\n${d.body}`.slice(0, MAX_FB_MESSAGE) }));
+}
+
+export function facebookConnectionBody(form) {
+  const pageId = text(form, "page_id", 25)?.trim();
+  const name = text(form, "page_name", 100)?.trim() || "";
+  const token = text(form, "access_token", 500)?.trim();
+  if (!pageId || !/^\d{5,25}$/.test(pageId)) return null;
+  if (LINE_CONTROLS.test(name) || /[<>]/.test(name)) return null;
+  if (!token || !/^[A-Za-z0-9_-]{40,500}$/.test(token)) return null;
+  return { page_id: pageId, page_name: name, access_token: token };
 }
 
 function text(form, name, max) {

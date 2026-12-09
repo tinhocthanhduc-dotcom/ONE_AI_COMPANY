@@ -44,7 +44,8 @@ test("NC-046-W3 connection form needs https host, a plain user and a long passwo
 
 test("NC-046-W4 only the new endpoints are added; WordPress is decided by the owner on the web", () => {
   for (const path of ["/org/outbound/wordpress/prepare", `/org/outbound/${ID}/withdraw`, "/org/channels/wordpress"]) assert.ok(allowedPost(path), path);
-  for (const path of ["/org/channels", "/org/channels/facebook", `/org/outbound/${ID}/publish`, "/org/outbound/wordpress"]) {
+  // ONE-049 adds /org/channels/facebook (see facebook049.test.mjs).
+  for (const path of ["/org/channels", "/org/channels/other", `/org/outbound/${ID}/publish`, "/org/outbound/wordpress"]) {
     assert.equal(allowedPost(path), false, path);
   }
   assert.ok(allowedDelete("/org/channels/wordpress"));

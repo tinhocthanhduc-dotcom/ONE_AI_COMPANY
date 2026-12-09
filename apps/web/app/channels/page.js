@@ -4,13 +4,14 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-// ONE-046 (ADR-0006 D3): where approved posts go. The owner enters the organization's own WordPress.
+// ONE-046/049 (ADR-0006 D3): where approved posts go: the organization's own WordPress and Facebook Page.
 export default async function Channels({ searchParams }) {
   const { ok, error } = await searchParams;
   const me = await load("/me");
   const list = await load("/org/channels");
   const rows = list.status === 200 && Array.isArray(list.body) ? list.body : [];
   const wp = rows.find((r) => r?.channel === "wordpress");
+  const fb = rows.find((r) => r?.channel === "facebook_page");
   const owner = me.body?.role === "owner";
   return (
     <main>
@@ -45,6 +46,32 @@ export default async function Channels({ searchParams }) {
           ) : null}
         </>
       ) : <p>Chỉ chủ (owner) thêm hoặc đổi kết nối.</p>}
+      <h2>Facebook Page</h2>
+      {fb ? (
+        <p>Đang kết nối: Page <strong>{text(fb.page_name || fb.page_id)}</strong> (ID {text(fb.page_id)}) · token đã lưu (mã hóa, không hiển thị lại) · cập nhật {text(fb.updated_at)}</p>
+      ) : <p>Chưa kết nối.</p>}
+      <p><small>Chỉ bài chủ đã duyệt mới được đăng. Kênh mặc định tắt trên máy chủ (OUTBOUND_FACEBOOK_ENABLED). Gỡ bài trên Facebook = <strong>xóa</strong> bài (Facebook không có nháp), cũng cần chủ duyệt.</small></p>
+      {owner ? (
+        <>
+          <h3>{fb ? "Thay kết nối" : "Kết nối Facebook Page"}</h3>
+          <ol>
+            <li>Vào developers.facebook.com bằng tài khoản quản trị Page → Tạo ứng dụng (loại Doanh nghiệp) riêng cho cửa hàng, để ở chế độ phát triển (không cần Meta duyệt).</li>
+            <li>Mở Graph API Explorer → chọn ứng dụng đó → xin quyền <strong>pages_show_list, pages_manage_posts, pages_read_engagement</strong> → lấy token người dùng, đổi sang token dài hạn, rồi lấy <strong>Page access token</strong> của Page (mục me/accounts).</li>
+            <li>Dán Page ID và Page access token bên dưới. Hệ thống kiểm token đúng là token của Page trước mỗi lần đăng; token cá nhân sẽ bị từ chối.</li>
+          </ol>
+          <form method="post" action="/actions/channel-facebook" autoComplete="off">
+            <p><label>Page ID <input name="page_id" required maxLength={25} pattern="[0-9]{5,25}" defaultValue={fb?.page_id || ""} /></label></p>
+            <p><label>Tên Page (để nhận biết) <input name="page_name" maxLength={100} defaultValue={fb?.page_name || ""} /></label></p>
+            <p><label>Page access token <input name="access_token" type="password" required minLength={40} maxLength={500} /></label></p>
+            <button type="submit">Lưu kết nối</button>
+          </form>
+          {fb ? (
+            <form method="post" action="/actions/channel-facebook-delete">
+              <p><label>Gõ XOA để xóa kết nối <input name="confirm" maxLength={10} /></label> <button type="submit">Xóa kết nối</button></p>
+            </form>
+          ) : null}
+        </>
+      ) : null}
     </main>
   );
 }

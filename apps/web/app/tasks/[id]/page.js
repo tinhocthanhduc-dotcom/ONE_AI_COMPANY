@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
-import { MAX_BODY, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
+import { MAX_BODY, MAX_FB_MESSAGE, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { load } from "../../lib/session.js";
 
@@ -53,6 +53,31 @@ function PrepareWordPress({ row, taskId }) {
             <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_WP_BODY} rows={12} cols={70} required /></label></p>
             <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
             <button type="submit">Tạo yêu cầu đăng (chờ chủ duyệt)</button>
+          </form>
+        </details>
+      ))}
+    </>
+  );
+}
+
+// ONE-049: admin/owner turn a Marketing draft into a Facebook Page post; nothing is posted until an owner approves it.
+function PrepareFacebook({ row, taskId }) {
+  const drafts = facebookDrafts(row);
+  if (!drafts.length) return null;
+  return (
+    <>
+      <h3>Đăng Facebook Page từ bản nháp</h3>
+      <p><small>Văn bản thuần, tối đa {MAX_FB_MESSAGE} ký tự. Để trống giờ đăng = đăng ngay khi chủ duyệt; nếu hẹn giờ thì cách hiện tại 20 phút đến 29 ngày (giờ Việt Nam). Cần kết nối Facebook ở trang Kênh đăng.</small></p>
+      {drafts.map((d) => (
+        <details key={d.index}>
+          <summary>Chuẩn bị đăng Facebook: {text(d.title)}</summary>
+          <form method="post" action="/actions/facebook-prepare">
+            <input type="hidden" name="task_id" value={taskId} />
+            <input type="hidden" name="report_id" value={row.id} />
+            <input type="hidden" name="draft_index" value={d.index} />
+            <p><label>Nội dung<br /><textarea name="message" defaultValue={d.message} maxLength={MAX_FB_MESSAGE} rows={10} cols={70} required /></label></p>
+            <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
+            <button type="submit">Tạo yêu cầu đăng Facebook (chờ chủ duyệt)</button>
           </form>
         </details>
       ))}
@@ -129,7 +154,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} /></> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} /><PrepareFacebook row={row} taskId={id} /></> : null}</Report>;
       })}
     </main>
   );
