@@ -105,7 +105,7 @@ Nguyên tắc xếp: (1) việc giúp khách hiện có mua lại/thu được t
 | 4 | ONE-056 | CEO/Auditor | **Bảng điều hành tuần**: CEO gom KPI mọi phòng, Auditor kiểm số và cờ | Chủ nhìn một trang thay vì 11 báo cáo  PR1 (DATA-CONTRACT §56): bảng do code tính + kiểm số, 3 việc nên làm theo luật; không gọi model |
 | 2 | ONE-059 | Engineering | **Runner CLI nội bộ** (`one-runner`, container, chỉ đọc) cho 3 việc: evals đêm, tóm tắt log lỗi, kiểm sao lưu | Bớt việc vận hành tay; rẻ; theo D10 |
 | 4 | ONE-060 | Engineering | ModelGateway nhận **model local kiểu OpenAI-compatible** + bộ eval tiếng Việt việc đơn giản | Chuẩn bị máy chủ AI riêng, đo trước khi mua |
-| 5 | ONE-057 | Sales (của ONE) | **Phễu khách tiềm năng** cho chính ONE: form website, nguồn lead, trạng thái, soạn tiếp cận chờ duyệt | ONE tự tìm khách cho chính mình (mục tiêu dự án) |
+| 5 | ONE-057 | Sales (của ONE) | **Phễu khách tiềm năng** cho chính ONE: form website, nguồn lead, trạng thái, soạn tiếp cận chờ duyệt | ONE tự tìm khách cho chính mình (mục tiêu dự án)  PR1 (DATA-CONTRACT §57): bảng lead + form công khai + phễu; PR2: agent soạn tiếp cận chờ duyệt (sau khi chốt gói/giá) |
 | 5 | ONE-058 | Finance | Bản nháp **hóa đơn điện tử** xuất file cho phần mềm hóa đơn (mức C) | Bớt nhập tay; phát hành vẫn do người làm |
 
 Mỗi ticket có issue riêng, writer Claude, review độc lập, phần lớn thuộc ngoại lệ E2 (luồng dữ liệu ra ngoài, secret). Ticket mở kênh gửi thật nào cũng **mặc định tắt**; bật thật là việc vận hành Founder tự làm.

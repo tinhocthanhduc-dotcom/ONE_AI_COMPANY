@@ -30,6 +30,7 @@ import kiotviet
 import ledger
 import ledger_api
 import model_catalog
+import one_leads_api
 import outbound_api
 import sapo
 import scheduler
@@ -1222,6 +1223,8 @@ app.router.routes.extend(bank_feed_api.router.routes)
 # ONE-052: consent register and the public one-click unsubscribe link.
 app.router.routes.extend(consents_api.router.routes)
 app.router.routes.extend(support_api.router.routes)
+# ONE-057: ONE's own lead funnel and public contact form.
+app.router.routes.extend(one_leads_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

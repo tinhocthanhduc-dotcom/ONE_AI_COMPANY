@@ -203,6 +203,10 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
 3. Cho agent đọc nội dung tin (nội dung tin sẽ gửi cho nhà cung cấp model): owner tạo policy mới có `"model_allowed_r_fields": ["support_message"]`. Không bật thì agent chỉ tính số liệu.
 4. Giao task cho agent hoặc đặt lịch (ví dụ hằng ngày 8:00). Báo cáo có bản nháp trả lời từng tin; trả lời qua email → **Tạo yêu cầu gửi** (chủ duyệt), kênh khác → nhân viên tự gửi rồi bấm **Đã trả lời** ở trang CSKH.
 
+### Khách tiềm năng của chính ONE (ONE-057)
+
+Chỉ ở tổ chức ONE. Trang **Khách tiềm năng ONE** theo dõi phễu (mới → đã liên hệ → phù hợp → đề xuất → chốt/không thành). Form công khai ở `/public/one/contact` của API: muốn khách bên ngoài gửi được thì thêm đường `/public/one/` vào Cloudflare Tunnel (như `/webhooks/bank/`) và nên đặt Rate limiting rule. Khách tick đồng ý nhận tin → bấm **Ghi vào sổ đồng ý** trước khi gửi tin tiếp thị.
+
 ### Bảng điều hành tuần (ONE-056)
 
 Trang **Bảng tuần** (admin/owner): một trang tổng hợp 7 ngày qua so với tuần trước, kèm kiểm số tự động và 3 việc nên làm. Nên đặt lịch agent Auditor hằng tuần (ví dụ thứ Hai 7:00) để bảng có cờ Auditor mới nhất.
