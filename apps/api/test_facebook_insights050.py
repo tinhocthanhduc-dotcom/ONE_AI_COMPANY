@@ -11,7 +11,14 @@ import sync
 from main import engine
 from sqlalchemy import text
 from test_auth import context, sign_in  # noqa: F401  (fixture)
-from test_content_plan050 import create, month_text, next_month, pctx, row, source  # noqa: F401  (fixture)
+from test_content_plan050 import (  # noqa: F401  (fixture)
+    create,
+    month_text,
+    next_month,
+    pctx,
+    row,
+    source,
+)
 from test_outbound042 import decide
 from test_outbound046 import actx, wctx  # noqa: F401  (fixtures)
 from test_outbound049 import FakeGraph
