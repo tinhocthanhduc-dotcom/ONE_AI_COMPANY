@@ -1,6 +1,6 @@
 # Bảng giá Office AI ONE
 
-Founder chốt ngày 09/12/2026. Áp dụng cho khách ký từ ngày này. Giá chưa gồm VAT. Đổi giá là một thay đổi có review như mọi tài liệu khác.
+Founder chốt ngày 09/12/2026 (ticket ONE-068). Áp dụng cho khách ký từ ngày này. Giá chưa gồm VAT. Đổi giá là một thay đổi có review như mọi tài liệu khác.
 
 ## Ba gói
 
@@ -13,7 +13,7 @@ Founder chốt ngày 09/12/2026. Áp dụng cho khách ký từ ngày này. Giá
 | Phí cài đặt một lần | 3.000.000 đ | 6.000.000 đ | 12.000.000 đ |
 | Agent | 4: Sales, Customer Care, Finance, Operations | 8: thêm Marketing, Auditor, Research, CEO | Đủ 11 (thêm Strategy, Product, Engineering) |
 | Lượt chạy agent/tháng | 200 (Haiku) | 600 (Haiku + Sonnet cho báo cáo tuần) | 1.500 (chọn model, có model tại chỗ) |
-| Ngân sách model tháng đặt cho tổ chức khách | 200.000 đ | 700.000 đ | 1.800.000 đ |
+| Ngân sách model tháng đặt cho tổ chức khách | 50.000 đ | 400.000 đ | 1.000.000 đ |
 | Nguồn dữ liệu | 1 | 3 | Không giới hạn trong danh mục |
 | Kênh gửi ra (chủ duyệt) | Email SMTP | + Brevo hàng loạt, WordPress, Facebook, Messenger | + Zalo OA khi có, kênh làm riêng |
 | Kênh đọc / soạn nháp | Excel/Sheets, KiotViet/Sapo | + tiền về SePay/Casso, Google Search Console, đánh giá Google Business Profile (agent soạn nháp trả lời, chủ tự đăng) | như Tăng trưởng |
@@ -22,7 +22,7 @@ Founder chốt ngày 09/12/2026. Áp dụng cho khách ký từ ngày này. Giá
 
 Mua thêm: 100 lượt chạy = 200.000 đ; 1 nguồn dữ liệu = 300.000 đ/tháng.
 
-Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Hiện hệ thống chưa đếm lượt theo gói: giới hạn được giữ bằng **ngân sách model tháng** của tổ chức khách (trang Chi phí) và chỉ tạo những agent thuộc gói. Phí kênh bên thứ ba (Brevo, SePay/Casso, Zalo OA) do khách tự đăng ký và tự trả.
+Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Hiện hệ thống **chưa đếm lượt theo gói**, chưa chặn số người dùng và số nguồn: ngân sách model tháng của tổ chức khách (trang Chi phí) chỉ chặn chi phí, không chặn đúng số lượt (Haiku rẻ nên ngân sách đủ cho nhiều lượt hơn gói). Chủ chỉ tạo những agent thuộc gói và theo dõi số lượt trên trang Chi phí. Đếm lượt theo gói là ticket sau. Phí kênh bên thứ ba (Brevo, SePay/Casso, Zalo OA) do khách tự đăng ký và tự trả.
 
 Phí cài đặt gồm: tạo tổ chức, hồ sơ doanh nghiệp, nối nguồn dữ liệu, đặt lịch agent, 1–2 buổi hướng dẫn chủ. Ghi bằng một hóa đơn riêng trong Sổ cái ONE.
 
@@ -43,10 +43,10 @@ Khách thử đầu tiên. Gói Tăng trưởng, giá tháng 0 đ trong thời g
 
 Ước tính, cần chỉnh sau 1 tháng chạy model thật:
 
-- 1 lượt: 15.000 token vào, 2.000 token ra, +30% cho lần sửa báo cáo → Haiku ~880 đ, Sonnet ~1.760 đ (giá trong `apps/api/model_catalog.py`, 27.000 đ/USD).
+- 1 lượt: 15.000 token vào, 2.000 token ra, +30% cho lần sửa báo cáo → Haiku ~88 đ (0,10/0,50 USD mỗi triệu token), Sonnet ~1.760 đ (2/10 USD) theo `apps/api/model_catalog.py`, 27.000 đ/USD.
 - Chi phí cố định ONE ~6 triệu/tháng; giờ hỗ trợ 200.000 đ.
-- Biên gộp 60–68% khi khách dùng hết lượt, 74–76% khi dùng 40%.
-- Hòa vốn tiền mặt ở 3 khách; thêm công chủ 20 triệu/tháng cần ~13 khách (tỷ lệ 50/40/10 giữa 3 gói).
+- Biên gộp 72–79% khi khách dùng hết lượt, 79–80% khi dùng 40%.
+- Hòa vốn tiền mặt ở 3 khách; thêm công chủ 20 triệu/tháng cần ~12 khách (tỷ lệ 50/40/10 giữa 3 gói).
 
 ## Chưa chốt
 
