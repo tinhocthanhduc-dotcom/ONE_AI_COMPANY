@@ -11,11 +11,12 @@ Founder chốt ngày 09/12/2026. Áp dụng cho khách ký từ ngày này. Giá
 | Giá tháng | 1.490.000 đ | 3.490.000 đ | 6.990.000 đ |
 | Giá năm (trả 10 tháng) | 14.900.000 đ | 34.900.000 đ | 69.900.000 đ |
 | Phí cài đặt một lần | 3.000.000 đ | 6.000.000 đ | 12.000.000 đ |
-| Agent | 4: Sales, Customer Care, Finance, Operations | 8: thêm Marketing, Auditor, Research, CEO | Đủ 12 |
+| Agent | 4: Sales, Customer Care, Finance, Operations | 8: thêm Marketing, Auditor, Research, CEO | Đủ 11 (thêm Strategy, Product, Engineering) |
 | Lượt chạy agent/tháng | 200 (Haiku) | 600 (Haiku + Sonnet cho báo cáo tuần) | 1.500 (chọn model, có model tại chỗ) |
 | Ngân sách model tháng đặt cho tổ chức khách | 200.000 đ | 700.000 đ | 1.800.000 đ |
 | Nguồn dữ liệu | 1 | 3 | Không giới hạn trong danh mục |
-| Kênh gửi ra (chủ duyệt) | Email SMTP | + Brevo hàng loạt, WordPress, Facebook, Google Business Profile, tiền về SePay/Casso | + Zalo OA khi có, kênh làm riêng |
+| Kênh gửi ra (chủ duyệt) | Email SMTP | + Brevo hàng loạt, WordPress, Facebook, Messenger | + Zalo OA khi có, kênh làm riêng |
+| Kênh đọc / soạn nháp | Excel/Sheets, KiotViet/Sapo | + tiền về SePay/Casso, Google Search Console, đánh giá Google Business Profile (agent soạn nháp trả lời, chủ tự đăng) | như Tăng trưởng |
 | Người dùng | 3 | 10 | 25 |
 | Hỗ trợ | Zalo/email, giờ hành chính | + 1 buổi rà soát/tháng | + 1 buổi/tuần, xử lý trong ngày |
 
