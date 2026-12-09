@@ -178,3 +178,20 @@ Cần cặp khóa kênh (mục "Bật đăng WordPress", bước 1) để mã h�
 3. Khách gọi báo không muốn nhận → bấm **Rút đồng ý**. Khách yêu cầu xóa dữ liệu → owner bấm **Xóa dữ liệu** (gõ XOA).
 4. Liên kết hủy nhận nằm ở `/unsubscribe/...` của API; khi bật gửi email hàng loạt (ONE-053) cần mở đường này ra Internet cùng cách với webhook tiền về (Cloudflare Tunnel chỉ cho path `^/unsubscribe/` và `^/webhooks/bank/`, kèm quy tắc giới hạn số lần gọi của Cloudflare).
 
+## Bật email hàng loạt qua Brevo (ONE-053)
+
+Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Founder đã đánh giá chuyển dữ liệu cá nhân ra nước ngoài (Brevo đặt máy chủ ở EU, Luật 91/2025) và đã mua gói Brevo phù hợp (khoản chi cần Founder duyệt).
+
+1. Brevo: tạo tài khoản của khách, xác minh tên miền gửi (SPF, DKIM, DMARC) và địa chỉ người gửi; SMTP & API → tạo khóa API riêng cho ONE.
+2. Mở đường hủy nhận ra Internet: Cloudflare Tunnel tới api chỉ cho path `^/unsubscribe/` (và `^/webhooks/bank/` nếu dùng), thêm quy tắc giới hạn số lần gọi của Cloudflare.
+3. `.env` trên Z2 (thay tên miền thật), rồi khởi động lại:
+   ```
+   cat >> .env <<'EOF2'
+   OUTBOUND_BREVO_ENABLED=1
+   OUTBOUND_BREVO_DAILY_LIMIT=200
+   ONE_PUBLIC_BASE_URL=https://one.ten-mien-cua-ban.vn
+   EOF2
+   docker compose up -d --wait
+   ```
+4. Web ONE → **Kênh đăng** → Email hàng loạt (Brevo) (owner): nhập email/tên người gửi, điện thoại, địa chỉ, website, khóa API.
+5. Trong báo cáo Marketing → **Chuẩn bị email hàng loạt** → owner xem danh sách (đã che) + nội dung ở **Chờ duyệt** → Duyệt. Kết quả từng người: trang **Gửi đi**.

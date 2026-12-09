@@ -19,7 +19,9 @@ class RejectedDelivery(Exception):
                        # review #111 L1
                        "connection_changed",
                        # ONE-049 Facebook Page
-                       "token_not_page", "permission_missing", "rate_limited"})
+                       "token_not_page", "permission_missing", "rate_limited",
+                       # ONE-053 Brevo bulk e-mail
+                       "quota_exceeded", "provider_unavailable", "time_budget"})
 
     def __init__(self, code="rejected"):
         super().__init__(code)

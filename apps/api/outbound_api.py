@@ -16,6 +16,7 @@ from uuid import UUID
 
 import audit
 import campaign
+import outbound_brevo as bulk
 import outbound_email
 import outbound_facebook as fb
 import outbound_wordpress as wp
@@ -91,6 +92,16 @@ class FacebookPrepare(BaseModel):
     plan_item_id: UUID | None = None
     # ONE-050: a link to the organization's own website (the connected WordPress site), UTM added.
     link: str | None = Field(default=None, max_length=campaign.MAX_LINK)
+
+
+class BulkPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_id: UUID
+    draft_index: int = Field(ge=0, le=99)
+    subject: str = Field(min_length=1, max_length=bulk.MAX_SUBJECT - len(bulk.LABEL) - 1)
+    body: str = Field(min_length=1, max_length=bulk.MAX_BODY)
+    # Empty = every eligible person, if there are at most 200 of them.
+    consent_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=bulk.MAX_RECIPIENTS)
 
 
 class Reconcile(BaseModel):
@@ -195,9 +206,27 @@ def check_decision(conn, org, approval):
             raise HTTPException(409, "No Facebook connection")
         if current != data["connection_id"]:
             raise HTTPException(409, "Facebook connection changed")
+    elif approval["action_type"] == bulk.ACTION_TYPE:
+        try:
+            data = bulk.check_payload(approval["action_payload"])
+        except ValueError:
+            raise HTTPException(409, "Invalid approval payload") from None
+        current = connection_id(conn, bulk.CHANNEL)
+        if current is None:
+            raise HTTPException(409, "No Brevo connection")
+        if current != data["connection_id"]:
+            raise HTTPException(409, "Brevo connection changed")
     # Serialise approvals of one organization so two at once cannot both pass the daily limit.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('outbound-limit:' || :org,0))"), {"org": str(org)})
-    if counted:
+    if channel == bulk.CHANNEL:
+        # ONE-053: the Brevo limit counts people, not batches.
+        today = conn.scalar(text("""SELECT coalesce(sum(jsonb_array_length(a.action_payload->'consent_ids')), 0)
+          FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id WHERE o.channel=:channel
+          AND o.created_at >= (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)"""),
+          {"tz": TIMEZONE, "channel": channel})
+        if today + len(approval["action_payload"]["consent_ids"]) > bulk.daily_limit(os.environ):
+            raise HTTPException(409, "Daily outbound limit reached")
+    elif counted:
         # ONE-046 (ADR-0006 D2): one daily limit per channel; withdrawals are not counted.
         limit = {wp.CHANNEL: wp.daily_limit, fb.CHANNEL: fb.daily_limit}.get(channel, outbound_email.daily_limit)(os.environ)
         today = conn.scalar(text("""SELECT count(*) FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
@@ -363,6 +392,88 @@ def prepare_facebook(data: FacebookPrepare, request: Request):
     return dict(row)
 
 
+def eligible_consents(c, wanted):
+    """Sorted ids of people who may get a bulk e-mail now, or HTTPException. `wanted` None = all of them."""
+    rows = c.execute(text("""SELECT id::text FROM contact_consents WHERE channel='email' AND status='granted'
+      AND erased_at IS NULL AND purpose='marketing' AND NOT (source = ANY(CAST(:excluded AS text[])))
+      AND (CAST(:wanted AS uuid[]) IS NULL OR id = ANY(CAST(:wanted AS uuid[])))
+      ORDER BY created_at, id LIMIT :cap"""),
+      {"excluded": list(bulk.EXCLUDED_SOURCES), "wanted": None if wanted is None else [str(x) for x in wanted],
+       "cap": bulk.MAX_RECIPIENTS + 1}).scalars().all()
+    if wanted is not None and set(rows) != {str(x) for x in wanted}:
+        raise HTTPException(422, "Recipients not eligible")
+    if len(rows) > bulk.MAX_RECIPIENTS:
+        raise HTTPException(422, "Too many recipients")
+    if not rows:
+        raise HTTPException(409, "No eligible recipients")
+    return sorted(rows)
+
+
+@router.post("/email-bulk/prepare", status_code=201)
+@access("admin")
+def prepare_bulk(data: BulkPrepare, request: Request):
+    """ONE-053: one Marketing draft + up to 200 consenting people -> one pending outbound.email_bulk
+    approval (Founder point 2). Nothing is sent here."""
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        connection = c.execute(text("""SELECT id, config FROM channel_connections
+            WHERE channel=:channel AND status='active' AND deleted_at IS NULL"""), {"channel": bulk.CHANNEL}).mappings().first()
+        if connection is None:
+            raise HTTPException(409, "No Brevo connection")
+        try:
+            sender = bulk.check_sender(connection["config"])
+        except bulk.ConfigError:
+            raise HTTPException(409, "No Brevo connection") from None
+        report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
+          WHERE id=:id AND kind='marketing'"""), {"id": data.report_id}).mappings().first()
+        if report is None:
+            raise HTTPException(404, "Not found")
+        original = draft_text(report["kind"], report["report"], data.draft_index)
+        if original is None:
+            raise HTTPException(404, "Not found")
+        source = {"report_id": str(report["id"]), "draft_index": data.draft_index, "kind": report["kind"]}
+        payload = {"subject": bulk.labelled(data.subject), "body": data.body.replace("\r\n", "\n").strip(),
+                   "footer": bulk.footer(sender), "consent_ids": eligible_consents(c, data.consent_ids),
+                   "connection_id": str(connection["id"]), "source": source}
+        try:
+            bulk.check_payload(payload)
+        except ValueError:
+            raise HTTPException(422, "Invalid request") from None
+        digest = action_hash(bulk.ACTION_TYPE, payload)
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND action_hash=:hash
+            AND status='pending' AND expires_at>now())"""), {"type": bulk.ACTION_TYPE, "hash": digest}):
+            raise HTTPException(409, "Duplicate request")
+        row = create_approval(c, org, report["task_id"], bulk.ACTION_TYPE, payload, requested_by_type="agent",
+                              requested_by=report["agent_id"], ttl_hours=TTL_HOURS)
+        if row is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.prepare", actor_id=s["user_id"], target_type="approval", target_id=row["id"],
+                     request=request, metadata={"action_type": bulk.ACTION_TYPE, "report_id": str(report["id"]),
+                                                "report_kind": report["kind"], "draft_index": data.draft_index,
+                                                "edited": (data.subject.strip(), payload["body"]) != original,
+                                                "recipients": len(payload["consent_ids"]),
+                                                "picked": data.consent_ids is not None,
+                                                "body_chars": len(payload["body"])})
+    return dict(row)
+
+
+@router.get("/{action_id}/recipients")
+@access("admin")
+def bulk_recipients(action_id: UUID, request: Request):
+    """ONE-053: result per person of one bulk e-mail (masked address only)."""
+    with tenant_transaction(_engine(), TenantContext(request.state.session["organization_id"])) as c:
+        if c.scalar(text("SELECT channel FROM outbound_actions WHERE id=:id"), {"id": action_id}) != bulk.CHANNEL:
+            raise HTTPException(404, "Not found")
+        rows = c.execute(text("""SELECT r.consent_id, r.status, r.error_code, r.updated_at, k.address_hint, k.label
+          FROM bulk_email_recipients r JOIN contact_consents k ON k.id = r.consent_id
+          WHERE r.action_id=:id ORDER BY r.created_at, r.consent_id"""), {"id": action_id}).mappings().all()
+    counts = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    return {"counts": counts, "items": [dict(r) for r in rows]}
+
+
 @router.post("/{action_id}/withdraw", status_code=201)
 @access("admin")
 def withdraw(action_id: UUID, request: Request):
@@ -416,7 +527,8 @@ def list_outbound(request: Request, limit: int = 50, offset: int = 0):
             o.created_at,o.updated_at,a.task_id,a.decided_at,a.action_type,o.provider_message_id,
             a.action_payload->>'op' AS op,a.action_payload->>'publish_at' AS publish_at,
             coalesce(a.action_payload->>'to', CASE WHEN o.channel='wordpress' THEN 'WordPress'
-                     WHEN o.channel='facebook_page' THEN 'Facebook' END) AS recipient,
+                     WHEN o.channel='facebook_page' THEN 'Facebook'
+                     WHEN o.channel='brevo' THEN jsonb_array_length(a.action_payload->'consent_ids') || ' người nhận' END) AS recipient,
             coalesce(a.action_payload->>'subject', a.action_payload->>'title', left(a.action_payload->>'message', 80),
                      CASE WHEN a.action_payload->>'op'='withdraw' THEN 'Gỡ bài #' || (a.action_payload->>'post_id') END) AS subject
           FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id

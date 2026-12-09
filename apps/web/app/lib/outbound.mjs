@@ -30,6 +30,9 @@ export const OUTBOUND_ERRORS = {
   token_not_page: "token không phải token của Page (đang dùng token cá nhân): lấy lại Page access token",
   permission_missing: "token thiếu quyền pages_manage_posts / pages_read_engagement",
   rate_limited: "Facebook đang giới hạn tần suất: thử lại sau",
+  // ONE-053 Brevo
+  quota_exceeded: "tài khoản Brevo hết lượt gửi (cần mua thêm)", provider_unavailable: "Brevo lỗi liên tiếp, đã dừng lô",
+  time_budget: "hết thời gian một lượt gửi, phần còn lại bỏ qua",
 };
 
 // ONE-046 (ADR-0006): WordPress posts from Marketing drafts. Same limits as outbound_wordpress.py.
@@ -146,6 +149,42 @@ export function facebookConnectionBody(form) {
   if (LINE_CONTROLS.test(name) || /[<>]/.test(name)) return null;
   if (!token || !/^[A-Za-z0-9_-]{40,500}$/.test(token)) return null;
   return { page_id: pageId, page_name: name, access_token: token };
+}
+
+// ONE-053 (ADR-0006 D6): bulk marketing e-mail through Brevo. Same limits as outbound_brevo.py; the API
+// adds the "[QC]" label, the sender block and the opt-out line, and picks every consenting person (≤200).
+export const MAX_BULK_SUBJECT = 145;
+export const MAX_BULK_BODY = 5000;
+
+export function bulkBody(form) {
+  const reportId = form.get("report_id");
+  const index = form.get("draft_index");
+  const subject = text(form, "subject", MAX_BULK_SUBJECT)?.trim();
+  const raw = text(form, "body", MAX_BULK_BODY);
+  if (!isUuid(reportId) || typeof index !== "string" || !/^\d{1,2}$/.test(index)) return null;
+  if (!subject || LINE_CONTROLS.test(subject)) return null;
+  const body = raw === null ? null : raw.replace(/\r\n?/g, "\n").trim();
+  if (!body || BODY_CONTROLS.test(body)) return null;
+  return { report_id: reportId, draft_index: Number(index), subject, body };
+}
+
+// Sender identity required in every advertising e-mail (Decree 91/2020 Art. 19) + the Brevo API key.
+export function brevoConnectionBody(form) {
+  const value = (name, max) => text(form, name, max)?.trim() ?? null;
+  const body = { sender_email: value("sender_email", 254), sender_name: value("sender_name", 100), phone: value("phone", 20),
+    address: value("address", 200), website: value("website", 200) ?? "", api_key: value("api_key", 210) };
+  if (!validEmail(body.sender_email) || !body.sender_name || /[<>"]/.test(body.sender_name)) return null;
+  if (!body.phone || !/^\+?[0-9 .-]{8,20}$/.test(body.phone) || !body.address || /[<>]/.test(body.address)) return null;
+  if (body.website && !/^https?:\/\/[^\s<>]+$/.test(body.website)) return null;
+  if (!body.api_key || !/^xkeysib-[A-Za-z0-9-]{20,200}$/.test(body.api_key)) return null;
+  if ([body.sender_name, body.address, body.website].some((v) => LINE_CONTROLS.test(v))) return null;
+  return body;
+}
+
+// "brevo:12/15" (provider_message_id of a batch) -> "đã gửi 12/15 người".
+export function bulkSummary(value) {
+  const m = /^brevo:(\d{1,3})\/(\d{1,3})$/.exec(value || "");
+  return m ? `đã gửi ${m[1]}/${m[2]} người` : "";
 }
 
 function text(form, name, max) {

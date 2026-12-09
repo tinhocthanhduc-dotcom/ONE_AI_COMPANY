@@ -1,11 +1,13 @@
 """ONE-052 consent register: synthetic addresses (example.invalid, fake numbers) in isolated PostgreSQL only."""
 # Fixtures are imported from test_auth, so pytest arguments shadow the imports.
 # ruff: noqa: F811
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from uuid import uuid4
 
 import consents
 import pytest
 import secret_box
+from fastapi import HTTPException
 from main import _buckets, engine
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
@@ -101,8 +103,41 @@ def test_nc_052_04_erase_wipes_contact_keeps_suppression(cctx):
     assert owner.post(f"/org/consents/{consent_id}/erase").status_code == 409
     (row,) = db_rows(cctx)
     assert row["address_sealed"] is None and row["address_key_id"] is None and row["address_hint"] == "" and row["label"] == ""
-    assert row["status"] == "withdrawn" and row["erased_by"] == cctx["owner"] and row["evidence"]
+    assert row["status"] == "withdrawn" and row["erased_by"] == cctx["owner"]
+    # Review #132 L1: the free-text evidence may name the person: replaced by a fixed text.
+    assert row["evidence"] == consents.ERASED_EVIDENCE
     assert add(owner).status_code == 409
+
+
+def test_nc_052_11_evidence_changes_only_by_erasure(cctx):
+    client = sign_in(cctx)
+    consent_id = add(client).json()["id"]
+    for evidence in ("Sửa lại", consents.ERASED_EVIDENCE):
+        with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(cctx["a"])) as c:
+            c.execute(text("UPDATE contact_consents SET evidence=:e WHERE id=:id"), {"e": evidence, "id": consent_id})
+    with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(cctx["a"])) as c:
+        c.execute(text("""UPDATE contact_consents SET address_sealed=NULL, address_key_id=NULL, address_hint='', label='',
+          status='withdrawn', status_at=now(), status_via='owner', evidence='Khác', erased_at=now(), erased_by=:u
+          WHERE id=:id"""), {"u": cctx["owner"], "id": consent_id})
+
+
+def test_nc_052_12_mac_bound_to_organization_and_vn_today(cctx, monkeypatch):
+    # Review #132 L3: the same consent id under another organization gets another MAC.
+    consent_id = uuid4()
+    assert consents.unsubscribe_mac(cctx["a"], consent_id) != consents.unsubscribe_mac(cctx["b"], consent_id)
+    assert not consents.check_unsubscribe(cctx["b"], consent_id, consents.unsubscribe_mac(cctx["a"], consent_id))
+    # Review #132 L2: the consent date may be today in Vietnam even while the UTC day is still yesterday.
+    import consents_api
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 9, 6, 30, tzinfo=consents.VN).astimezone(tz) if tz else datetime(2026, 12, 8, 23, 30)
+
+    monkeypatch.setattr(consents_api, "datetime", Clock)
+    assert consents_api._day(date(2026, 12, 9))
+    with pytest.raises(HTTPException):
+        consents_api._day(date(2026, 12, 10))
 
 
 def test_nc_052_05_input_rules(cctx):
