@@ -1,0 +1,18 @@
+[Unit]
+Description=ONE: sao luu Postgres hang dem (ONE-059)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=ONE_DIR=@ONE_DIR@
+EnvironmentFile=-/etc/one-ops.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/one-ops/one_ops.py backup
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full

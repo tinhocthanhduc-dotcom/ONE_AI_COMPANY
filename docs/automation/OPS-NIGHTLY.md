@@ -1,0 +1,52 @@
+# Kiểm vận hành ban đêm (ONE-059 PR1)
+
+Script cố định `infra/ops/one_ops.py`, **không dùng model**, chạy bằng systemd root trên máy chủ ONE (Z2). Theo ADR-0006 D10 và điều kiện M1/M2 của #107.
+
+| Giờ (VN) | Unit | Việc |
+| --- | --- | --- |
+| 02:30 | `one-ops-backup` | `pg_dump -Fc` trong container `db` → `/var/backups/one/one-YYYYMMDD-HHMMSS.dump` (thư mục 0700, file 0600), giữ 14 ngày, không bao giờ xóa bản mới nhất |
+| 03:15 | `one-ops-check` | Khôi phục bản mới nhất vào DB tạm `one_restore_check` rồi xóa; đếm lỗi log 24 giờ; dung lượng đĩa; trạng thái container; nguồn dữ liệu lỗi/ngừng; evals model giả |
+
+## Cài (một lần, và chạy lại sau mỗi lần `git pull` có đổi `infra/ops/`)
+```
+cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh
+```
+Script được chép vào `/usr/local/lib/one-ops/` (root sở hữu). systemd chạy bản chép, không chạy file trong repo.
+
+Chạy thử ngay, không chờ đêm:
+```
+sudo systemctl start one-ops-backup && sudo systemctl start one-ops-check; cat /var/lib/one-ops/latest.json
+```
+
+## Đọc kết quả
+`/var/lib/one-ops/latest.json` (và `report-YYYYMMDD.json`, giữ 30 ngày):
+- `ok`, `failed_checks`: kiểm nào hỏng (sao lưu cũ hơn 26 giờ, khôi phục lỗi, đĩa ≥ 85%, container không chạy/không khỏe, evals tụt, không đọc được log).
+- `attention`: có lỗi log, nguồn khách lỗi/ngừng đồng bộ — cần xem nhưng không phải máy hỏng.
+- `consecutive_failures`: số đêm hỏng liên tiếp (PR2: ≥ 3 thì báo chủ).
+- `checks.restore.revision_matches`: bản sao lưu cùng phiên bản migration với DB đang chạy.
+
+File chỉ có **số, mã từ danh sách cố định, đạt/không đạt, thời điểm**. `validate_report` chặn mọi chuỗi khác trước khi ghi: không dòng log, không tên khách, không nội dung DB. Mã lỗi log chỉ lấy tên exception trong danh sách cho phép và tên logger `one.*` có trong mã nguồn; còn lại gộp thành `other`.
+
+Nhật ký systemd:
+```
+systemctl list-timers 'one-ops-*' --no-pager; journalctl -u one-ops-check -n 20 --no-pager
+```
+
+## Evals tách biệt
+`infra/ops/evals.compose.yaml`: project compose riêng `one-evals`, Postgres riêng trên tmpfs, mạng `internal` (không ra Internet, không thấy container production), không khóa model, không đọc `.env`. Chạy xong `down -v`. Chỉ chạy model giả (miễn phí): kiểm luồng worker + bộ lọc vẫn đúng sau mỗi lần cập nhật. Evals model thật vẫn chạy tay theo ONE-027.
+
+## Khôi phục thật khi cần (Founder làm, có mất dữ liệu sau thời điểm sao lưu)
+```
+cd ~/ONE_AI_COMPANY && docker compose stop api worker sync web
+sudo ls -1 /var/backups/one/
+sudo cat /var/backups/one/<tên file>.dump | docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error'
+docker compose up -d --wait
+```
+
+## Giới hạn đã biết
+- Bản sao lưu nằm **cùng máy** Z2: hỏng đĩa là mất cả DB lẫn bản sao. Nên chép thêm ra ổ/ máy khác (việc Founder quyết, có thể tốn tiền lưu trữ). Bản dump có dữ liệu khách và bí mật đã niêm phong, chỉ root đọc.
+- `MemoryMax` của unit giới hạn script; `pg_dump`/`pg_restore` chạy trong container `db` nên dùng RAM của container đó. Khôi phục thử nhân đôi dung lượng DB trong vài giây rồi xóa.
+- Giờ trong `OnCalendar` theo `Asia/Ho_Chi_Minh` (systemd ≥ 235).
+
+## PR2 (chưa làm)
+User `one-runner` (không sudo, không nhóm docker) + rootless Podman + Claude Code/Codex CLI **chỉ đọc** `latest.json`, egress qua proxy allowlist, khóa API riêng có trần; nhập kết quả vào ONE (Engineering của tổ chức ONE) và ghi chi phí.

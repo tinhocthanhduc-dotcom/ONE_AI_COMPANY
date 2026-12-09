@@ -1,0 +1,19 @@
+[Unit]
+Description=ONE: kiem van hanh hang dem - khoi phuc thu, log, dia, evals (ONE-059)
+Requires=docker.service
+After=docker.service one-ops-backup.service
+
+[Service]
+Type=oneshot
+Environment=ONE_DIR=@ONE_DIR@
+Environment=ONE_OPS_EVALS=1
+EnvironmentFile=-/etc/one-ops.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/one-ops/one_ops.py check
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=1G
+UMask=0022
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full

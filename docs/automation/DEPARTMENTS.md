@@ -117,7 +117,8 @@ Nhịp chung: lịch chạy (ONE-039) tạo task theo giờ hồ sơ → agent �
 | # | Bước | Mức | Trạng thái |
 | --- | --- | --- | --- |
 | 1 | Chỉ số vận hành (task, sync, lịch, chi phí) và đề xuất kỹ thuật | A | Có (ONE-041) |
-| 2 | CLI chạy không người (Claude Code / Codex) cho evals đêm, tóm tắt log lỗi, kiểm sao lưu | A | Cần ONE-059 (ADR-0006 D10) |
+| 2 | Sao lưu đêm, khôi phục thử, đếm lỗi log, evals model giả — script cố định không model ([OPS-NIGHTLY.md](OPS-NIGHTLY.md)) | A | Có (ONE-059 PR1) |
+| 2b | CLI chạy không người (Claude Code / Codex) chỉ đọc kết quả kiểm đêm, tóm tắt cho Engineering | A | Cần ONE-059 PR2 (ADR-0006 D10) |
 | 3 | Soạn nháp ticket từ đề xuất | A | Cần ONE-059 |
 | 4 | Viết code, review, merge | theo GOVERNANCE | Claude viết + review độc lập |
 | 5 | Deploy production | C | Founder |

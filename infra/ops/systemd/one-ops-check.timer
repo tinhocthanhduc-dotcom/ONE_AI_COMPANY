@@ -1,0 +1,9 @@
+[Unit]
+Description=ONE: kiem van hanh luc 03:15 (gio Viet Nam)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target
