@@ -54,6 +54,9 @@ const OKS = {
   case_noted: "Đã ghi chú.",
   case_assigned: "Đã giao lại.",
   case_cancelled: "Đã hủy Việc.",
+  goal_set: "Đã lưu mục tiêu tháng.",
+  kpi_target_set: "Đã đặt chỉ tiêu (chủ đặt, lần chia sau không ghi đè).",
+  kpi_split: "CEO đã chia mục tiêu thành chỉ tiêu từng phòng. Chỉ tiêu anh/chị tự đặt được giữ nguyên.",
   withdraw_requested: "Đã tạo yêu cầu gỡ bài (chuyển về nháp). Chủ (owner) duyệt ở trang Chờ duyệt.",
 };
 
