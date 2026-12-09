@@ -30,6 +30,7 @@ import facebook_messenger
 import file_reader
 import google_reviews
 import kiotviet
+import kpis_api
 import ledger
 import ledger_api
 import model_catalog
@@ -1238,6 +1239,7 @@ app.router.routes.extend(one_leads_api.router.routes)
 app.router.routes.extend(einvoice_api.router.routes)
 # ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
 app.router.routes.extend(cases_api.router.routes)
+app.router.routes.extend(kpis_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

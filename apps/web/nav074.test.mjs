@@ -6,9 +6,9 @@ import { activeHref, navGroups } from "./app/lib/nav.mjs";
 const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
 
 // The flat menu before ONE-074, per role: the grouped menu must show exactly the same links (plus "/").
-// ONE-073 added "/cases" (Việc) for admin/owner.
+// ONE-073 added "/cases" (Việc) and ONE-079 "/goals" (Mục tiêu & KPI) for admin/owner.
 const OLD_ALL = ["/tasks", "/tasks/new", "/approvals", "/agents", "/profile"];
-const OLD_ADMIN = [...OLD_ALL, "/costs", "/metrics", "/board", "/cases", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
+const OLD_ADMIN = [...OLD_ALL, "/costs", "/metrics", "/board", "/cases", "/goals", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
 const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
 
 test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {

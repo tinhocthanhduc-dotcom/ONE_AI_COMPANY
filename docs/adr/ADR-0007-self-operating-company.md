@@ -108,7 +108,7 @@ Nguyên tắc: (1) vòng ra tiền trước, (2) nền dùng chung trước vòn
 | Đợt | Mã | Việc | Ghi chú |
 | --- | --- | --- | --- |
 | 1 – Nền điều hành | C01 (ONE-073, #171) | `cases` + `case_events` + bộ máy chạy quy trình (`case_tick`) + trang **Việc** (danh sách, dòng thời gian) | Migration mới; chưa quy trình nghiệp vụ nào, chỉ quy trình thử |
-| 1 | C02 | **Mục tiêu tháng + KPI phòng ban**: bảng `goals`, `kpi_targets`; hàm KPI bằng code cho 12 phòng | Chủ nhập mục tiêu; CEO chia theo công thức |
+| 1 | C02 (ONE-079, #181) | **Mục tiêu tháng + KPI phòng ban**: bảng `goals`, `kpi_targets`; hàm KPI bằng code cho 12 phòng | Chủ nhập mục tiêu; CEO chia theo công thức |
 | 1 | C03 | **Nhân viên người**: phòng/kỹ năng cho membership, "Việc của tôi", nhận/xong/bằng chứng, nhắc + leo thang, thông báo chỉ trên web | Ảnh lưu `artifacts`, hạn lưu theo D6; chỉ dùng trong mạng cửa hàng (điểm 8) |
 | 1 | C04 | **Bản tin sáng + chốt ngày** của CEO (code tính, agent tóm tắt), trang Chờ duyệt lọc ngoại lệ | Mở rộng `SUBTASK_ROLES` cho mọi phòng |
 | 2 – Vòng ra tiền | C05 | Quy trình **P6 Thu nợ** khép kín (nhắc 3 lần, hứa trả, khớp tiền về, leo thang) | Vòng đầu tiên chạy thật ở Thành Đức |
