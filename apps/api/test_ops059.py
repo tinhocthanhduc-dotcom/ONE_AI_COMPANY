@@ -310,3 +310,9 @@ def test_timeout_is_reported_as_code(tmp_path):
 
     result = one_ops.Ops(_config(tmp_path), runner=slow, now=lambda: NOW).backup()
     assert result["ok"] is False and result["error"] == "timeout"
+
+
+def test_known_loggers_skip_test_files(tmp_path):
+    (tmp_path / "real.py").write_text('import logging\nLOG = logging.getLogger("one.real")\n')
+    (tmp_path / "test_real.py").write_text('import logging\nLOG = logging.getLogger("one.planted")\n')
+    assert one_ops.known_loggers(tmp_path) == frozenset({"one.real"})

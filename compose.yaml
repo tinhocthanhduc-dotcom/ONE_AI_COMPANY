@@ -111,6 +111,10 @@ services:
       BANKFEED_CASSO_ENABLED: ${BANKFEED_CASSO_ENABLED:-0}
       BANKFEED_SEPAY_API_TOKEN: ${BANKFEED_SEPAY_API_TOKEN:-}
       BANKFEED_CASSO_API_TOKEN: ${BANKFEED_CASSO_API_TOKEN:-}
+      # ONE-059: bản kiểm vận hành đêm (infra/ops) cho agent Engineering của tổ chức ONE. Chỉ đọc.
+      ONE_OPS_REPORT: /ops/latest.json
+    volumes:
+      - ${ONE_OPS_DIR:-/var/lib/one-ops}:/ops:ro
       # ONE-052/053: cùng khóa băm để worker tạo liên kết hủy nhận trong thư.
       ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
     depends_on:
