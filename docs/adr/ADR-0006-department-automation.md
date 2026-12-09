@@ -130,6 +130,8 @@ Founder (08/12/2026): tận dụng Codex CLI / Claude Code trên máy chủ cho 
 
 **ONE-059 PR1 (đã làm, đáp ứng M1 phần script):** `infra/ops/one_ops.py` chạy bằng **unit systemd root** với mã cố định (chép vào `/usr/local/lib/one-ops`, không chạy từ repo), `MemoryMax`, `TimeoutStartSec`, IO idle. Sao lưu `pg_dump -Fc`, khôi phục thử vào DB tạm rồi xóa, log che thành số đếm theo mã trong danh sách cho phép; JSON đầu ra chỉ có số/mã/đạt-không đạt, `validate_report` chặn chuỗi khác. Evals model giả chạy trong project compose riêng: **Postgres riêng trên tmpfs, mạng `internal`, không khóa model** (M2 phần evals). Phần CLI (user `one-runner`, rootless Podman, proxy egress allowlist) làm ở PR2 và chỉ đọc file JSON này. Hướng dẫn: `docs/automation/OPS-NIGHTLY.md`.
 
+**ONE-059 PR2 – Founder chọn 09/12/2026 (thay điểm 6 phần CLI trên Z2):** agent Engineering của **tổ chức ONE** đọc `latest.json` (worker mount chỉ đọc `/ops`, `ops_report.py` kiểm lại, chỉ số `ops.*`), báo cáo trên web, chi phí vào sổ chi phí AI sẵn có. **Không cài CLI trên Z2** lúc này; CLI không người (user `one-runner`, không quyền ghi repo, không nhóm docker) để dành khi có máy chạy riêng hoặc model tại chỗ (ONE-060).
+
 **Chạy trên Z2 hay máy riêng — cân nhắc lại:** trước đây khuyên không chạy agent viết code trên Z2. Giữ nguyên với việc **ghi code**. Việc **chỉ đọc** theo cách gọi trên chạy được trên Z2, nhưng rủi ro còn lại:
 1. Z2 có 16 GB RAM và đang chạy app Thành Đức + Postgres + ONE; mỗi phiên CLI kèm chạy test có thể chiếm 1–2 GB → app chậm giờ cao điểm. Chỉ chạy ban đêm, một phiên một lúc, có trần RAM.
 2. Log và dữ liệu đưa cho CLI có thể chứa câu lừa (prompt injection) khiến CLI chạy lệnh lạ; chặn bằng chỉ-đọc, danh sách lệnh cho phép và container không mạng nội bộ.

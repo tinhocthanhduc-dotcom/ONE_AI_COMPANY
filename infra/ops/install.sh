@@ -1,7 +1,9 @@
 #!/bin/sh
 # ONE-059: cài kiểm vận hành ban đêm trên máy chủ (chạy bằng sudo từ thư mục repo).
-# Chép script vào /usr/local/lib/one-ops (root sở hữu): systemd chạy bản đã chép, không chạy file trong repo,
-# nên người sửa được repo không đổi được mã chạy bằng root. Cập nhật mã = chạy lại lệnh này sau git pull.
+# Chép script vào /usr/local/lib/one-ops (root sở hữu): systemd chạy bản đã chép, không chạy file trong repo.
+# Lưu ý: unit root vẫn dùng compose.yaml, Dockerfile và infra/init-roles.sh của repo (docker compose exec/build),
+# nên ai ghi được thư mục repo vẫn ảnh hưởng việc root/docker làm. Chỉ người đã có quyền docker (tương đương root)
+# mới được ghi repo trên máy chủ. Cập nhật mã = chạy lại lệnh này sau git pull.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "Can chay bang sudo: sudo sh infra/ops/install.sh" >&2; exit 1; }
 ONE_DIR=$(cd "$(dirname "$0")/../.." && pwd -P)
