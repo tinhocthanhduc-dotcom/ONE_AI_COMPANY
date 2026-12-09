@@ -7,7 +7,7 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)" };
 
 // ONE-046: publish time as Vietnam time for the owner.
 function vnTime(iso) {
@@ -24,6 +24,10 @@ export default async function Approvals({ searchParams }) {
   const rows = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : [];
   const admin = ["admin", "owner"].includes(me.body?.role);
   const owner = me.body?.role === "owner";
+  // ONE-053 (Founder point 2): the owner sees the whole list of a bulk e-mail, masked, before approving.
+  const bulkRows = admin && rows.some((r) => r.action_type === "outbound.email_bulk")
+    ? await load("/org/consents?channel=email&status=granted") : null;
+  const hints = new Map((Array.isArray(bulkRows?.body?.items) ? bulkRows.body.items : []).map((k) => [k.id, k]));
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -81,6 +85,25 @@ export default async function Approvals({ searchParams }) {
                   </ul>
                   <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
                   <p><small>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
+                </>
+              )
+            ) : r.action_type === "outbound.email_bulk" ? (
+              p.hidden ? <p>Nội dung thư chỉ admin/owner xem được.</p> : (
+                <>
+                  <ul>
+                    <li>Số người nhận: <strong>{Array.isArray(p.consent_ids) ? p.consent_ids.length : 0}</strong> (lấy từ Sổ đồng ý lúc tạo; ai rút đồng ý trước giờ gửi sẽ được bỏ qua)</li>
+                    <li>Tiêu đề: <strong>{text(p.subject)}</strong></li>
+                    {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
+                  </ul>
+                  <details>
+                    <summary>Xem danh sách người nhận (đã che)</summary>
+                    <ol>{(Array.isArray(p.consent_ids) ? p.consent_ids : []).map((id) => {
+                      const k = hints.get(id);
+                      return <li key={String(id)}>{k ? `${text(k.address_hint)}${k.label ? ` · ${text(k.label)}` : ""}` : "(đã rút đồng ý hoặc không hiển thị, sẽ bị bỏ qua nếu không còn đồng ý)"}</li>;
+                    })}</ol>
+                  </details>
+                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}{"\n\n--\n"}{text(p.footer)}{"\n\n"}Bạn nhận thư này vì đã đồng ý nhận tin… Để từ chối nhận mọi thư quảng cáo, mở liên kết: (liên kết riêng của từng người)</pre>
+                  <p><small>Duyệt = cho phép gửi đúng thư trên, mỗi người một thư, qua tài khoản Brevo của cửa hàng. Nếu báo xung đột: chưa kết nối Brevo, kết nối đã đổi, hoặc vượt hạn mức số người nhận/ngày.</small></p>
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}

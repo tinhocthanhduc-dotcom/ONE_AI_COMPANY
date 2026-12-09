@@ -18,6 +18,7 @@ import model_catalog
 import model_input
 import operations_agent
 import outbound
+import outbound_brevo
 import outbound_email
 import outbound_facebook
 import outbound_wordpress
@@ -315,7 +316,14 @@ def main():
     fb_key = outbound_wordpress.private_key() if outbound_facebook.enabled() else None
     if outbound_facebook.enabled() and fb_key is None:
         LOGGER.error("outbound facebook disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
-    outbound_enabled = bool(channels) or wp_key is not None or fb_key is not None
+    brevo_key = outbound_wordpress.private_key() if outbound_brevo.enabled() else None
+    brevo_url = outbound_brevo.public_base_url()
+    if outbound_brevo.enabled() and (brevo_key is None or brevo_url is None):
+        LOGGER.error("outbound brevo disabled: ONE_CHANNEL_PRIVATE_KEY or ONE_PUBLIC_BASE_URL missing or invalid")
+        brevo_key = None
+    # A batch must finish inside the lease: stop sending a minute before it ends.
+    brevo_budget = max(30, min(outbound_brevo.BUDGET_SECONDS, lease - 60))
+    outbound_enabled = bool(channels) or wp_key is not None or fb_key is not None or brevo_key is not None
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -359,6 +367,9 @@ def main():
                         org_channels["wordpress"] = outbound_wordpress.WordPressChannel(engine, org, wp_key)
                     if fb_key is not None:
                         org_channels["facebook_page"] = outbound_facebook.FacebookPageChannel(engine, org, fb_key)
+                    if brevo_key is not None:
+                        org_channels["brevo"] = outbound_brevo.BrevoChannel(engine, org, brevo_key, brevo_url,
+                                                                            budget_seconds=brevo_budget)
                     outbound.process_next(engine, org, worker_id, org_channels, lease_seconds=lease)
                 else:
                     with tenant_transaction(engine, TenantContext(org)) as conn:

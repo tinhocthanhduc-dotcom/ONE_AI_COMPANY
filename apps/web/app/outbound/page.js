@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
-import { OUTBOUND_ERRORS, OUTBOUND_STATUS } from "../lib/outbound.mjs";
+import { OUTBOUND_ERRORS, OUTBOUND_STATUS, bulkSummary } from "../lib/outbound.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -33,7 +33,7 @@ export default async function Outbound({ searchParams }) {
                 <td>{text(r.decided_at || r.created_at)}</td>
                 <td>{text(r.channel)}</td>
                 <td>{text(r.recipient)}</td>
-                <td>{text(r.subject)}{r.channel === "wordpress" && /^\d{1,15}$/.test(r.provider_message_id || "") ? ` · bài #${r.provider_message_id}` : ""}{r.channel === "facebook_page" && /^\d{5,25}_\d{1,25}$/.test(r.provider_message_id || "") ? ` · bài ${r.provider_message_id}` : ""}{r.publish_at ? ` · hẹn ${text(r.publish_at)}` : ""}</td>
+                <td>{text(r.subject)}{r.channel === "wordpress" && /^\d{1,15}$/.test(r.provider_message_id || "") ? ` · bài #${r.provider_message_id}` : ""}{r.channel === "facebook_page" && /^\d{5,25}_\d{1,25}$/.test(r.provider_message_id || "") ? ` · bài ${r.provider_message_id}` : ""}{r.channel === "brevo" && bulkSummary(r.provider_message_id) ? ` · ${bulkSummary(r.provider_message_id)}` : ""}{r.publish_at ? ` · hẹn ${text(r.publish_at)}` : ""}</td>
                 <td>{OUTBOUND_STATUS[r.status] || text(r.status)}{r.attempts ? ` · ${Number(r.attempts)} lần thử` : ""}</td>
                 <td>{r.last_error_code ? OUTBOUND_ERRORS[r.last_error_code] || text(r.last_error_code) : ""}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>task</Link></> : null}</td>
                 <td>

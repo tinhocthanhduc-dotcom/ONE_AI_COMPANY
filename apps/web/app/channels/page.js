@@ -12,6 +12,7 @@ export default async function Channels({ searchParams }) {
   const rows = list.status === 200 && Array.isArray(list.body) ? list.body : [];
   const wp = rows.find((r) => r?.channel === "wordpress");
   const fb = rows.find((r) => r?.channel === "facebook_page");
+  const brevo = rows.find((r) => r?.channel === "brevo");
   const owner = me.body?.role === "owner";
   return (
     <main>
@@ -67,6 +68,34 @@ export default async function Channels({ searchParams }) {
           </form>
           {fb ? (
             <form method="post" action="/actions/channel-facebook-delete">
+              <p><label>Gõ XOA để xóa kết nối <input name="confirm" maxLength={10} /></label> <button type="submit">Xóa kết nối</button></p>
+            </form>
+          ) : null}
+        </>
+      ) : null}
+      <h2>Email hàng loạt (Brevo)</h2>
+      {brevo ? (
+        <p>Đang kết nối: gửi từ <strong>{text(brevo.sender_name)}</strong> &lt;{text(brevo.sender_email)}&gt; · ĐT {text(brevo.phone)} · {text(brevo.address)}{brevo.website ? ` · ${text(brevo.website)}` : ""} · khóa API đã lưu (mã hóa, không hiển thị lại) · cập nhật {text(brevo.updated_at)}</p>
+      ) : <p>Chưa kết nối.</p>}
+      <p><small>Chỉ thư chủ đã duyệt mới được gửi, chỉ tới người còn đồng ý trong Sổ đồng ý, tối đa 200 người/lần. Kênh mặc định tắt trên máy chủ (OUTBOUND_BREVO_ENABLED). Tên, điện thoại, email, địa chỉ, website dưới đây được in ở cuối mỗi thư theo Nghị định 91/2020.</small></p>
+      {owner ? (
+        <>
+          <h3>{brevo ? "Thay kết nối" : "Kết nối Brevo"}</h3>
+          <ol>
+            <li>Tạo tài khoản Brevo của cửa hàng, xác minh tên miền gửi (SPF, DKIM, DMARC) và địa chỉ người gửi.</li>
+            <li>Vào SMTP &amp; API → API keys → tạo khóa riêng cho ONE (bắt đầu bằng xkeysib-).</li>
+          </ol>
+          <form method="post" action="/actions/channel-brevo" autoComplete="off">
+            <p><label>Email người gửi (đã xác minh trên Brevo) <input name="sender_email" type="email" required maxLength={254} defaultValue={brevo?.sender_email || ""} /></label></p>
+            <p><label>Tên người gửi <input name="sender_name" required maxLength={100} defaultValue={brevo?.sender_name || ""} /></label></p>
+            <p><label>Điện thoại <input name="phone" required maxLength={20} defaultValue={brevo?.phone || ""} /></label></p>
+            <p><label>Địa chỉ <input name="address" required maxLength={200} size={60} defaultValue={brevo?.address || ""} /></label></p>
+            <p><label>Website (không bắt buộc) <input name="website" type="url" maxLength={200} defaultValue={brevo?.website || ""} /></label></p>
+            <p><label>Khóa API Brevo <input name="api_key" type="password" required minLength={28} maxLength={210} /></label></p>
+            <button type="submit">Lưu kết nối</button>
+          </form>
+          {brevo ? (
+            <form method="post" action="/actions/channel-brevo-delete">
               <p><label>Gõ XOA để xóa kết nối <input name="confirm" maxLength={10} /></label> <button type="submit">Xóa kết nối</button></p>
             </form>
           ) : null}
