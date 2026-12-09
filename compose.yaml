@@ -86,7 +86,7 @@ services:
       ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
       # ONE-067: host:port of customer databases the operator allows (read-only PostgreSQL sources).
       ONE_PG_SOURCE_HOSTS: ${ONE_PG_SOURCE_HOSTS:-}
-      ONE_PG_SOURCE_SSLMODE: ${ONE_PG_SOURCE_SSLMODE:-prefer}
+      ONE_PG_SOURCE_SSLMODE: ${ONE_PG_SOURCE_SSLMODE:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

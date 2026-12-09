@@ -140,13 +140,46 @@ def split_credentials(secret):
     return match.group(1), match.group(2)
 
 
+def local_networks(route_file="/proc/net/route"):
+    """IPv4 networks this container is directly attached to (its Docker networks), from the kernel's
+    routing table: routes without a gateway, except the default route."""
+    networks = []
+    try:
+        with open(route_file) as fh:
+            lines = fh.read().splitlines()[1:]
+    except OSError:
+        return networks
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 8 or parts[2] != "00000000" or parts[1] == "00000000":
+            continue
+        try:
+            dest = ipaddress.IPv4Address(int(parts[1], 16).to_bytes(4, "little"))
+            mask = ipaddress.IPv4Address(int(parts[7], 16).to_bytes(4, "little"))
+            networks.append(ipaddress.IPv4Network(f"{dest}/{mask}", strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def sslmode(address, networks=None):
+    """ONE_PG_SOURCE_SSLMODE when the operator set it; otherwise TLS is required, except for a database on
+    a network sync is directly attached to (a Docker network on the same server), where prefer is used."""
+    configured = os.environ.get("ONE_PG_SOURCE_SSLMODE", "").strip()
+    if configured in ("prefer", "require", "verify-ca", "verify-full"):
+        return configured
+    ip = ipaddress.ip_address(address)
+    networks = local_networks() if networks is None else networks
+    return "prefer" if ip.version == 4 and any(ip in n for n in networks) else "require"
+
+
 def connect(host, address, port, database, role, password):
     """A libpq connection pinned to the checked address; sessions default to read only."""
     import psycopg
     return psycopg.connect(
         host=host, hostaddr=address, port=port, dbname=database, user=role, password=password,
         connect_timeout=CONNECT_TIMEOUT, application_name="one-sync",
-        sslmode=os.environ.get("ONE_PG_SOURCE_SSLMODE", "prefer"),
+        sslmode=sslmode(address),
         options=f"-c default_transaction_read_only=on -c statement_timeout={STATEMENT_TIMEOUT_MS} "
                 "-c idle_in_transaction_session_timeout=60000",
         autocommit=False)
@@ -180,6 +213,21 @@ def read(conn, entity, fields):
                  OR has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')))""")
         if cur.fetchone()[0]:
             raise PgSourceError("role_can_write")
+        # Review #160 L1: no CREATE (or ownership) on a schema, no sequence it may advance or set,
+        # and no membership in the predefined roles that reach files, programs or other sessions.
+        cur.execute("""SELECT EXISTS (SELECT 1 FROM pg_namespace n
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+              AND n.nspname NOT LIKE 'pg_temp%'
+              AND (has_schema_privilege(n.oid, 'CREATE') OR pg_has_role(current_user, n.nspowner, 'USAGE')))
+          OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+              -- CASE: the planner may test the privilege before the relkind filter.
+              AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(c.oid, 'USAGE, UPDATE') ELSE false END)
+          OR EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname IN ('pg_write_server_files', 'pg_execute_server_program',
+              'pg_read_server_files', 'pg_signal_backend', 'pg_write_all_data', 'pg_checkpoint')
+              AND pg_has_role(current_user, r.oid, 'MEMBER'))""")
+        if cur.fetchone()[0]:
+            raise PgSourceError("role_can_write")
         cur.execute(sql.SQL("SELECT * FROM {}.{} LIMIT %s").format(sql.Identifier(SCHEMA), sql.Identifier(entity)),
                     (MAX_ROWS + 1,))
         names = [d.name for d in cur.description]
@@ -197,7 +245,7 @@ ERRORS = {"28P01": "provider_auth_failed", "28000": "provider_auth_failed", "3D0
           "42P01": "no_view", "3F000": "no_view", "42501": "no_access", "57014": "provider_timeout",
           "25006": "no_access"}
 CONNECT_ERRORS = (("authentication failed", "provider_auth_failed"), ("no pg_hba.conf entry", "no_access"),
-                  ("does not exist", "no_database"))
+                  ('role "', "provider_auth_failed"), ("does not exist", "no_database"))
 
 
 def make_connector(connect_factory=None, allowed=None, own=None):
