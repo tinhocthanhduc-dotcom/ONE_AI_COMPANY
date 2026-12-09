@@ -25,6 +25,7 @@ router = APIRouter()
 LOGGER = logging.getLogger("one.bank_feed")
 WEBHOOK_PER_MINUTE = 120
 WEBHOOK_PER_IP_MINUTE = 60
+REFUSED_AUDIT_PER_MINUTE = 10
 
 
 def access(role):
@@ -51,17 +52,22 @@ def _receive(provider, raw, headers, ip):
     if not bank_feed.enabled(provider) or house is None or secret is None or account is None:
         raise HTTPException(404, "Not found")
     allowed = _main().allowed
-    if not allowed(("bank-webhook", provider), WEBHOOK_PER_MINUTE) or not allowed(("bank-webhook-ip", ip), WEBHOOK_PER_IP_MINUTE):
+    # Per address first; only correctly signed requests count toward the provider's limit, so unsigned
+    # traffic cannot use up the real webhook's allowance (review #125 L4).
+    if not allowed(("bank-webhook-ip", ip), WEBHOOK_PER_IP_MINUTE):
         raise HTTPException(429, "Too many requests")
     engine = _main().engine()
     try:
         bank_feed.VERIFY[provider](raw, headers, secret)
     except bank_feed.Rejected as exc:
-        with tenant_transaction(engine, TenantContext(house)) as c:
-            audit.record(c, house, "bank_feed.webhook_refused", actor_type="system",
-                         metadata={"provider": provider, "reason": str(exc)})
+        if allowed(("bank-webhook-refused-audit", provider), REFUSED_AUDIT_PER_MINUTE):
+            with tenant_transaction(engine, TenantContext(house)) as c:
+                audit.record(c, house, "bank_feed.webhook_refused", actor_type="system",
+                             metadata={"provider": provider, "reason": str(exc)})
         LOGGER.info("bank webhook refused")
         raise HTTPException(401, "Unauthorized") from None
+    if not allowed(("bank-webhook", provider), WEBHOOK_PER_MINUTE):
+        raise HTTPException(429, "Too many requests")
     try:
         body = json.loads(raw)
         txn = bank_feed.parse(provider, body)

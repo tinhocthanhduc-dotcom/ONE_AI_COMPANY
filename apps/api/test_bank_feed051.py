@@ -9,6 +9,7 @@ import time
 from uuid import uuid4
 
 import bank_feed
+import bank_feed_api
 import httpx
 import pytest
 from main import _buckets, engine
@@ -230,6 +231,10 @@ def test_nc_051_08_provider_confirmation(bctx):
     content = f"{inv['number']} CK"
     for txn in (41, 42, 43, 44, 45):
         assert sepay_post(client, sepay_body(txn_id=txn, content=content)).status_code == 200
+    # 42 has already been asked for until the last not-found attempt.
+    with bctx["admin"].begin() as c:
+        c.execute(text("UPDATE bank_transactions SET confirm_attempts=:n WHERE provider_txn_id='42'"),
+                  {"n": bank_feed.NOT_FOUND_ATTEMPTS - 1})
     fake = FakeClient({"41": sepay_api(41, amount=1_000_000, content=content),   # different amount
                        "42": None,                                                # unknown to the provider
                        "43": sepay_api(43, content=content, out=2_000_000),       # not incoming
@@ -292,6 +297,8 @@ def test_nc_051_11_roles_and_other_organizations(bctx, monkeypatch):
     admin = as_role(bctx, "admin")
     assert len(admin.get("/org/ledger/bank-transactions").json()) == 1
     assert admin.post(f"/org/ledger/bank-transactions/{row['id']}/ignore", json={"reason": "x"}).status_code == 403
+    inv_id = admin.get("/org/ledger/invoices").json()[0]["id"]
+    assert admin.post(f"/org/ledger/bank-transactions/{row['id']}/assign", json={"invoice_id": inv_id}).status_code == 403
     operator = as_role(bctx, "operator")
     assert operator.get("/org/ledger/bank-transactions").status_code == 403
     owner = sign_in(bctx)
@@ -367,3 +374,44 @@ def test_invoice_numbers_variants():
     assert bank_feed.invoice_numbers("PHONE20260012") == []
     assert bank_feed.invoice_numbers("ONE-2026-0012345") == []
     assert bank_feed.invoice_numbers("ＯＮＥ２０２６００１２") == ["ONE-2026-0012"]
+
+
+def test_nc_051_15_not_found_is_asked_again_before_rejecting(bctx):
+    """Review #125 L3: the provider's API can lag behind its webhook."""
+    inv = open_invoice(bctx)
+    assert sepay_post(bctx["client"], sepay_body(txn_id=101, content=inv["number"])).status_code == 200
+    for attempt in range(1, bank_feed.NOT_FOUND_ATTEMPTS):
+        assert process(bctx, FakeClient({"101": None}))["retry"] == 1
+        (row,) = rows(bctx)
+        assert row["status"] == "received" and row["confirm_attempts"] == attempt
+        with bctx["admin"].begin() as c:
+            c.execute(text("UPDATE bank_transactions SET next_attempt_at=now() WHERE provider_txn_id='101'"))
+    # Now the provider has it: recorded on the next pass.
+    assert process(bctx, FakeClient({"101": sepay_api(101, content=inv["number"])}))["matched"] == 1
+    assert len(payments(bctx)) == 1
+
+
+def test_nc_051_16_unsigned_flood_does_not_block_signed_webhooks(bctx, monkeypatch):
+    """Review #125 L4: bad requests from many addresses neither use the provider allowance nor flood audit."""
+    client = bctx["client"]
+    # Each request appears to come from the address in this test header.
+    monkeypatch.setattr(bank_feed_api, "client_ip", lambda request: request.headers.get("x-test-ip", "198.51.100.1"))
+    _buckets.clear()
+    for i in range(bank_feed_api.WEBHOOK_PER_MINUTE + 5):
+        response = client.post("/webhooks/bank/sepay", content=b"{}",
+                               headers={"x-sepay-timestamp": "1", "x-test-ip": f"203.0.113.{i % 250}"})
+        assert response.status_code in (401, 429)
+    assert sepay_post(client, sepay_body(txn_id=111, content="x")).status_code == 200
+    with bctx["admin"].connect() as c:
+        refused = c.scalar(text("SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='bank_feed.webhook_refused'"), bctx)
+    assert refused == bank_feed_api.REFUSED_AUDIT_PER_MINUTE
+    _buckets.clear()
+
+
+def test_nc_051_17_providers_off_without_settings():
+    """Review #125 L2: unset means off."""
+    assert bank_feed.enabled("sepay", {}) is False and bank_feed.enabled("casso", {}) is False
+    assert bank_feed.any_enabled({}) is False
+    assert bank_feed.enabled("sepay", {"BANKFEED_SEPAY_ENABLED": "true"}) is False
+    assert bank_feed.webhook_secret("sepay", {}) is None and bank_feed.account_number({}) is None
+
