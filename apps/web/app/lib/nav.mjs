@@ -5,7 +5,7 @@
 export function navGroups(role, ledger = false) {
   const admin = role === "admin" || role === "owner";
   const groups = [
-    { title: "Tổng quan", items: [["/", "Trang chủ"], admin && ["/board", "Bảng tuần"]] },
+    { title: "Tổng quan", items: [["/", "Trang chủ"], admin && ["/board", "Bảng tuần"], admin && ["/cases", "Việc"]] },
     { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     { title: "Agent", items: [["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
     { title: "Kinh doanh", items: [admin && ["/metrics", "Số liệu bán hàng"], admin && ["/support", "Chăm sóc khách"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },

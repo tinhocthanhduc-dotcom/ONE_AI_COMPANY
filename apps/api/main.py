@@ -16,6 +16,7 @@ import audit
 import bank_feed_api
 import biz_metrics
 import business_profile
+import cases_api
 import ceo_agent
 import channels_api
 import consents_api
@@ -1235,6 +1236,8 @@ app.router.routes.extend(support_api.router.routes)
 # ONE-057: ONE's own lead funnel and public contact form.
 app.router.routes.extend(one_leads_api.router.routes)
 app.router.routes.extend(einvoice_api.router.routes)
+# ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
+app.router.routes.extend(cases_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

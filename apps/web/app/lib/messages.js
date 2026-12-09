@@ -49,6 +49,11 @@ const OKS = {
   consent_imported: "Đã nhập danh sách. Dòng trùng hoặc sai định dạng bị bỏ qua; xem số lượng ở bảng bên dưới.",
   consent_withdrawn: "Đã ghi rút đồng ý. Người này sẽ không bao giờ nằm trong lô gửi.",
   consent_erased: "Đã xóa địa chỉ và tên; chỉ giữ dấu để không liên hệ lại.",
+  case_created: "Đã tạo Việc.",
+  case_moved: "Đã chuyển bước.",
+  case_noted: "Đã ghi chú.",
+  case_assigned: "Đã giao lại.",
+  case_cancelled: "Đã hủy Việc.",
   withdraw_requested: "Đã tạo yêu cầu gỡ bài (chuyển về nháp). Chủ (owner) duyệt ở trang Chờ duyệt.",
 };
 

@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import audit
 import auditor_agent
 import bank_feed
+import cases
 import ceo_agent
 import customer_care_agent
 import engineering_agent
@@ -333,6 +334,8 @@ def main():
     outbound_enabled = bool(channels) or wp_key is not None or fb_key is not None or brevo_key is not None
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
+    # ONE-073 (ADR-0007 C01): reminders, escalation and data checks of open cases; internal only.
+    cases_enabled = os.environ.get("CASES_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
     # Off unless a provider is enabled; API tokens live only on the worker.
     bank_client = bank_feed.api_client() if bank_feed.any_enabled() else None
@@ -354,6 +357,17 @@ def main():
                     scheduler.run_due(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("schedule pass failed for organization %s", org)
+        if cases_enabled:
+            try:
+                case_orgs = cases.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("case discovery failed")
+                case_orgs = []
+            for org in case_orgs:
+                try:
+                    cases.run_due(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("case pass failed for organization %s", org)
         try:
             with engine.connect() as conn:
                 orgs = conn.execute(text("SELECT organization_id FROM worker_due_organizations()" )).scalars().all()
