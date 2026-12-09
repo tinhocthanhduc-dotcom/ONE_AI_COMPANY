@@ -272,3 +272,57 @@ def test_nc_049_12_outbound_facebook_is_system_only(wctx):  # noqa: F811
         result = client.post("/org/approvals", json={"task_id": ctx["task"], "action_type": "outbound.facebook_page",
                                                      "action_payload": {"op": "publish"}})
         assert result.status_code == 403
+
+
+def test_nc_049_13_facebook_daily_limit_is_its_own(wctx, monkeypatch):  # noqa: F811
+    # Review #120 L1: Facebook counts against OUTBOUND_FACEBOOK_DAILY_LIMIT, not the e-mail limit.
+    ctx = wctx
+    monkeypatch.setenv("OUTBOUND_FACEBOOK_DAILY_LIMIT", "1")
+    monkeypatch.setenv("OUTBOUND_DAILY_LIMIT", "30")
+    assert connect(ctx["owner_client"]).status_code == 201
+    first = prepare(ctx["admin2"], ctx).json()
+    second = prepare(ctx["admin2"], ctx, message="Bài khác hẳn").json()
+    assert decide(ctx["owner_client"], first["id"]).status_code == 200
+    assert decide(ctx["owner_client"], second["id"]).status_code == 409
+    monkeypatch.setenv("OUTBOUND_FACEBOOK_DAILY_LIMIT", "5")
+    assert decide(ctx["owner_client"], second["id"]).status_code == 200
+
+
+def test_nc_049_14_same_message_within_24h_is_duplicate(wctx, monkeypatch):  # noqa: F811
+    # Review #120 L2: the nonce changes the hash, so the same text is caught by comparing the message.
+    ctx = wctx
+    monkeypatch.setenv("OUTBOUND_FACEBOOK_DAILY_LIMIT", "5")
+    assert connect(ctx["owner_client"]).status_code == 201
+    first = prepare(ctx["admin2"], ctx).json()
+    assert decide(ctx["owner_client"], first["id"]).status_code == 200
+    again = prepare(ctx["admin2"], ctx)
+    assert again.status_code == 201, again.text
+    assert decide(ctx["owner_client"], again.json()["id"]).status_code == 409
+    # A failed post does not block sending the same text again.
+    assert run(ctx, FakeGraph(me_status=400)) == "failed"
+    assert decide(ctx["owner_client"], again.json()["id"]).status_code == 200
+
+
+@pytest.mark.parametrize("feed_status, expected", [(200, "sent"), (400, "needs_reconciliation")])
+def test_nc_049_15_ambiguous_withdraw_needs_readable_page(wctx, feed_status, expected):  # noqa: F811
+    # Review #120 L3: code 100 also means "missing permissions"; only trust it when the Page is still readable.
+    ctx = wctx
+    approved(ctx, publish_at=later(days=1))
+    graph = FakeGraph()
+    assert run(ctx, graph) == "sent"
+    action = outbound_rows(ctx)[0]
+    approval = ctx["admin2"].post(f"/org/outbound/{action['id']}/withdraw").json()
+    assert decide(ctx["owner_client"], approval["id"]).status_code == 200
+
+    def lost(request):
+        graph.posts.pop(request.url.path.rsplit("/", 1)[1], None)
+        return httpx.Response(502, json={})
+    graph.delete = lost
+    original = graph.handler
+
+    def handler(request):
+        if request.method == "GET" and request.url.path == f"/v25.0/{PAGE}/feed" and feed_status != 200:
+            return httpx.Response(feed_status, json={"error": {"code": 100, "error_subcode": 33}})
+        return original(request)
+    graph.handler = handler
+    assert run(ctx, graph) == expected

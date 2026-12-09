@@ -303,7 +303,15 @@ class FacebookPageChannel:
             check = client.get(url, params={"fields": "id"})
         except httpx.HTTPError:
             raise UnknownDelivery() from None
-        if check.status_code in (400, 404) and _error_code(check) in (100, None):
+        # Graph answers code 100 both for a deleted post and for one the token can no longer read
+        # (review #120 L3): only call it gone when the same token can still read this Page's posts.
+        if check.status_code not in (400, 404) or _error_code(check) != 100:
+            raise UnknownDelivery()
+        try:
+            readable = client.get(f"{GRAPH}/{page_id}/feed", params={"fields": "id", "limit": "1"})
+        except httpx.HTTPError:
+            raise UnknownDelivery() from None
+        if readable.status_code == 200:
             return data["post_id"]
         raise UnknownDelivery()
 
