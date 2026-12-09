@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { allowedPost } from "./app/lib/api.mjs";
 import { AI_COST_REMINDER, clock, scheduleBody } from "./app/lib/schedule.mjs";
+import { navGroups } from "./app/lib/nav.mjs";
 
 const ID = "3e18aa97-3a6a-40eb-8343-0e7a1f2d6b23";
 const agent = (role_key, status = "active") => ({ id: ID, role_key, status });
@@ -47,6 +48,6 @@ test("NC-039-W2 only the schedule endpoints are added; the reminder is fixed and
     cadence: "monthly", month_day: 1, hour: 8, minute: 0 });
   const page = readFileSync(new URL("./app/schedules/page.js", import.meta.url), "utf8");
   assert.match(page, /me\.body\?\.ledger === true/); // the reminder button only in the ONE organization
-  const nav = readFileSync(new URL("./app/lib/messages.js", import.meta.url), "utf8");
-  assert.match(nav, /role === "admin" \|\| role === "owner" \? <> · .*\/schedules/);
+  const hrefs = (role) => navGroups(role).flatMap((g) => g.items.map((i) => i.href));
+  assert.ok(hrefs("admin").includes("/schedules") && !hrefs("operator").includes("/schedules"));
 });

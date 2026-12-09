@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export default async function Login({ searchParams }) {
   const { error } = await searchParams;
   return (
-    <main>
+    <main className="login">
       <h1>Đăng nhập {BRAND_NAME}</h1>
       {error ? <p role="alert">Sai email hoặc mật khẩu, hoặc API không phản hồi.</p> : null}
       <form method="post" action="/auth/login">

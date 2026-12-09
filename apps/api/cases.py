@@ -51,15 +51,18 @@ def event(conn, org, case_id, kind, *, actor_type="system", actor_id=None, from_
                   "actor_type": actor_type, "actor_id": actor_id, "note": (note or "")[:MAX_NOTE]})
 
 
-def check_assignee(conn, assignee_type, assignee_id):
-    """An active member who can work (operator+) or an active agent of the current tenant."""
+def check_assignee(conn, org, assignee_type, assignee_id):
+    """An active member who can work (operator+) or an active agent of this organization. The organization is
+    checked explicitly as well as by RLS."""
     if assignee_type is None:
         return
     if assignee_type == "user":
-        ok = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM memberships WHERE user_id=:id AND status='active'
-          AND deleted_at IS NULL AND role = ANY(:roles))"""), {"id": assignee_id, "roles": list(ASSIGNABLE_ROLES)})
+        ok = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM memberships WHERE organization_id=:org AND user_id=:id
+          AND status='active' AND deleted_at IS NULL AND role = ANY(:roles))"""),
+          {"org": org, "id": assignee_id, "roles": list(ASSIGNABLE_ROLES)})
     elif assignee_type == "agent":
-        ok = conn.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE id=:id AND status='active')"), {"id": assignee_id})
+        ok = conn.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE organization_id=:org AND id=:id AND status='active')"),
+                         {"org": org, "id": assignee_id})
     else:
         ok = False
     if not ok:
@@ -75,7 +78,7 @@ def open_case(conn, org, process, *, title, department=None, assignee_type=None,
     department = first.department or department
     if department not in processes.DEPARTMENTS:
         raise CaseError("department")
-    check_assignee(conn, assignee_type, assignee_id)
+    check_assignee(conn, org, assignee_type, assignee_id)
     case_id = uuid4()
     created = conn.execute(text("""INSERT INTO cases(id, organization_id, process_key, process_version, title, step_key,
         step_due_at, next_check_at, due_at, department, assignee_type, assignee_id, subject_type, subject_ref, created_by)
@@ -156,7 +159,7 @@ def cancel(conn, org, row, *, actor_id, note=""):
 
 
 def assign(conn, org, row, assignee_type, assignee_id, *, actor_id):
-    check_assignee(conn, assignee_type, assignee_id)
+    check_assignee(conn, org, assignee_type, assignee_id)
     conn.execute(text("""UPDATE cases SET assignee_type=:t, assignee_id=:a, updated_at=now(), version=version+1
       WHERE id=:id"""), {"t": assignee_type, "a": assignee_id, "id": row["id"]})
     event(conn, org, row["id"], "assign", actor_type="user", actor_id=actor_id, from_step=row["step_key"],
