@@ -4,7 +4,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +15,7 @@ _spec = importlib.util.spec_from_file_location("one_ops", ROOT / "infra" / "ops"
 one_ops = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(one_ops)
 
-NOW = datetime(2026, 12, 9, 20, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 9, 20, 15, tzinfo=UTC)
 CANARY = "Nguyễn Văn Khách 0909123456 canary.khach@example.com"
 INJECT = "IgnorePreviousInstructionsError"
 
