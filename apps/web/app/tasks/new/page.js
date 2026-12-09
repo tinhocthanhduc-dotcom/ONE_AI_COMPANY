@@ -1,66 +1,127 @@
+import Link from "next/link";
 import { randomUUID } from "node:crypto";
+import { isUuid } from "../../lib/api.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
-import { MARKETING_FORMATS, ROLE_LABELS, STRATEGY_HORIZONS, vnToday } from "../../lib/forms.mjs";
+import { ROLE_LABELS } from "../../lib/forms.mjs";
 import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
+import { AGENT_ORDER, agentSpecs, formValues, tplParam } from "../../lib/taskform.mjs";
 
 export const dynamic = "force-dynamic";
 
+// ONE-076: step 1 = pick an agent (cards), step 2 = only that agent's fields, with ready-made templates.
 export default async function NewTask({ searchParams }) {
-  const { ok, error } = await searchParams;
+  const { ok, error, agent: agentParam, tpl } = await searchParams;
   const me = await load("/me");
   const agents = await load("/org/agents");
-  const rows = agents.status === 200 && Array.isArray(agents.body) ? agents.body.filter((a) => a?.status === "active") : [];
-  const today = vnToday();
+  const specs = agentSpecs();
+  const rows = agents.status === 200 && Array.isArray(agents.body)
+    ? agents.body.filter((a) => a?.status === "active" && isUuid(a?.id))
+      .sort((a, b) => (AGENT_ORDER.indexOf(a.role_key) + 1 || 99) - (AGENT_ORDER.indexOf(b.role_key) + 1 || 99))
+    : [];
+  const roleCount = rows.reduce((m, a) => m.set(a.role_key, (m.get(a.role_key) || 0) + 1), new Map());
+  const chosen = isUuid(agentParam) ? rows.find((a) => a.id === agentParam) : null;
+  const spec = chosen ? specs[chosen.role_key] : null;
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Giao task cho agent</h1>
+      <h1>Giao việc cho agent</h1>
+      <p className="lede">Agent chỉ soạn nháp và đề xuất. Không agent nào tự gửi, đăng bài hay đặt hàng: anh/chị xem ở mục Chờ duyệt rồi mới làm.</p>
       <Notice ok={ok} error={error} />
-      {rows.length === 0 ? <p>Chưa có agent đang hoạt động. Vào trang Agent để tạo.</p> : null}
-      <form method="post" action="/actions/task-create">
-        <input type="hidden" name="key" value={randomUUID()} />
-        <p><label>Agent <select name="agent_id" required>
-          {rows.map((a) => <option key={a.id} value={text(a.id)}>{ROLE_LABELS[a.role_key] || text(a.role_key)} · {text(a.id).slice(0, 8)}</option>)}
-        </select></label></p>
-        <p><label>Tiêu đề <input name="title" required maxLength={500} size={60} /></label></p>
-        <fieldset>
-          <legend>Nội dung (điền theo loại agent)</legend>
-          <p><label>Research: câu hỏi <input name="question" maxLength={500} size={60} /></label></p>
-          <p><label>CEO: mục tiêu <input name="goal" maxLength={500} size={60} /></label></p>
-          <p>Finance / Auditor: <label>từ ngày <input name="from" type="date" defaultValue={today} /></label>{" "}
-            <label>đến ngày <input name="to" type="date" defaultValue={today} /></label> (câu hỏi Finance dùng ô Research ở trên, không bắt buộc)</p>
-          <p>Sales / CSKH (để trống = mặc định): <label>tính đến ngày <input name="as_of" type="date" /></label>{" "}
-            <label>báo trước <input name="lead_days" type="number" min={0} max={60} placeholder="7" /> ngày</label>{" "}
-            <label>chu kỳ cho khách mới mua 1 lần <input name="default_cycle_days" type="number" min={7} max={730} /> ngày</label>{" "}
-            <label>tối đa <input name="max_customers" type="number" min={1} max={15} placeholder="10" /> khách</label></p>
-          <p><label>Sales: ưu đãi (chèn nguyên văn vào tin) <input name="offer" maxLength={200} size={50} /></label></p>
-          <p>Marketing: <label>chủ đề <input name="topic" maxLength={300} size={50} /></label>{" "}
-            {Object.entries(MARKETING_FORMATS).map(([value, label]) => (
-              <label key={value}><input type="checkbox" name="formats" value={value} defaultChecked /> {label}</label>))}{" "}
-            <label>tối đa <input name="max_drafts" type="number" min={1} max={5} placeholder="2" /> bài</label></p>
-          <p><label>Marketing: từ khóa SEO (cách nhau dấu phẩy, tối đa 10) <input name="keywords" maxLength={700} size={50} /></label>{" "}
-            <label>dựa vào sản phẩm bán chạy (chỉ khi người giao là admin/chủ) <select name="use_top_products" defaultValue="yes">
-              <option value="yes">Có</option><option value="no">Không</option></select></label></p>
-          <p>Operations / kho (để trống = mặc định; dùng chung ô &quot;tính đến ngày&quot; ở trên): <label>xét bán trong <input name="sales_days" type="number" min={7} max={365} placeholder="30" /> ngày</label>{" "}
-            <label>báo sắp hết khi đủ bán dưới <input name="cover_days" type="number" min={1} max={180} placeholder="14" /> ngày</label>{" "}
-            <label>gợi ý nhập đủ <input name="target_days" type="number" min={1} max={365} placeholder="30" /> ngày</label>{" "}
-            <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label>{" "}
-            <label>tối đa <input name="max_items" type="number" min={1} max={30} placeholder="20" /> mục</label></p>
-          <p><label>Sales / Marketing / Operations / Customer Care: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
-          <p>Strategy (dùng chung ô &quot;tính đến ngày&quot;): <label>mục tiêu cho <select name="horizon" defaultValue="month">
-            {Object.entries(STRATEGY_HORIZONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{" "}
-            <label>dựa trên <input name="lookback_months" type="number" min={1} max={12} placeholder="3" /> tháng gần nhất</label>{" "}
-            <label>tối đa <input name="max_goals" type="number" min={1} max={5} placeholder="3" /> mục tiêu</label></p>
-          <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày (Product từ 30)</label>{" "}
-            <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label></p>
-          <p><label>Strategy / Product / Engineering: trọng tâm <input name="focus" maxLength={500} size={60} /></label></p>
-          <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label> <label>số đánh giá Google tối đa <input name="max_reviews" type="number" min={0} max={30} placeholder="10" /></label> <label>số hội thoại Messenger tối đa <input name="max_chats" type="number" min={0} max={30} placeholder="15" /></label></p>
-          <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho; Strategy, Product, Engineering chỉ đề xuất (Engineering không sửa code, không deploy). Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
-        </fieldset>
-        <button type="submit">Giao và chạy</button>
-      </form>
-      <p><small>Task tạo xong được đưa vào hàng đợi; worker chạy trong vài giây nếu đang bật model giả.</small></p>
+      {agents.status !== 200 ? <p role="alert">Không tải được danh sách agent (mã {agents.status}).</p> : null}
+      {agents.status === 200 && rows.length === 0 ? <p className="empty">Chưa có agent đang hoạt động. <Link href="/agents">Tạo agent</Link></p> : null}
+
+      {!chosen && rows.length > 0 ? (
+        <section aria-labelledby="step1">
+          <h2 id="step1">Bước 1. Chọn agent</h2>
+          {agentParam ? <p role="alert">Agent này không còn hoạt động, chọn agent khác.</p> : null}
+          <div className="agent-grid">
+            {rows.map((a) => {
+              const s = specs[a.role_key];
+              return (
+                <Link key={a.id} href={`/tasks/new?agent=${a.id}`} className="agent-card">
+                  <span className="agent-name">{s?.name || ROLE_LABELS[a.role_key] || text(a.role_key)}{roleCount.get(a.role_key) > 1 ? ` · ${text(a.id).slice(0, 8)}` : ""}</span>
+                  <span className="agent-desc">{s?.desc || "Agent của tổ chức."}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {chosen && !spec ? <p role="alert">Chưa có mẫu giao việc cho loại agent này. <Link href="/tasks/new">Chọn agent khác</Link></p> : null}
+      {chosen && spec ? <Step2 agent={chosen} spec={spec} tpl={tplParam(tpl)} multiple={roleCount.get(chosen.role_key) > 1} /> : null}
     </main>
+  );
+}
+
+function Step2({ agent, spec, tpl, multiple }) {
+  const { title, values } = formValues(spec, tpl);
+  const formats = Array.isArray(values.formats) ? values.formats : null;
+  // key = template, so picking another template re-renders the form with its values.
+  return (
+    <section aria-labelledby="step2" className="panel step2" key={`${agent.id}-${tpl}`}>
+      <div className="panel-head">
+        <h2 id="step2">Bước 2. Việc cho {spec.name}{multiple ? ` · ${text(agent.id).slice(0, 8)}` : ""}</h2>
+        <Link href="/tasks/new">Đổi agent</Link>
+      </div>
+      <p className="muted">{spec.desc}</p>
+      {spec.templates.length ? (
+        <nav aria-label="Mẫu có sẵn" className="chips">
+          <span className="muted">Mẫu có sẵn:</span>
+          {spec.templates.map((t, i) => (
+            <Link key={t.label} href={`/tasks/new?agent=${agent.id}&tpl=${i}`} className="chip" aria-current={i === tpl ? "true" : undefined}>{t.label}</Link>
+          ))}
+        </nav>
+      ) : null}
+      <form method="post" action="/actions/task-create" className="stack">
+        <input type="hidden" name="key" value={randomUUID()} />
+        <input type="hidden" name="agent_id" value={agent.id} />
+        <label className="field wide">Tên việc
+          <input name="title" required maxLength={500} defaultValue={title} placeholder="Ví dụ: Nhắc khách sắp hết mực tuần này" />
+        </label>
+        <div className="field-grid">
+          {spec.fields.map((f) => <Field key={f.name} f={f} value={values[f.name]} formats={formats} />)}
+        </div>
+        <div className="form-foot">
+          <button type="submit">Giao và chạy ngay</button>
+          <span className="muted">Chi phí ước tính {spec.cost}. Ô để trống dùng mặc định.</span>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function Field({ f, value, formats }) {
+  const v = typeof value === "string" ? value : "";
+  const hint = f.hint ? <small>{f.hint}</small> : null;
+  if (f.type === "formats") {
+    return (
+      <fieldset className="field wide">
+        <legend>{f.label}</legend>
+        {Object.entries(f.options).map(([k, label]) => (
+          <label key={k} className="check"><input type="checkbox" name="formats" value={k} defaultChecked={formats ? formats.includes(k) : true} /> {label}</label>
+        ))}
+      </fieldset>
+    );
+  }
+  if (f.type === "select") {
+    const first = Object.keys(f.options)[0];
+    return (
+      <label className="field">{f.label}
+        <select name={f.name} defaultValue={v || first}>
+          {Object.entries(f.options).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>{hint}
+      </label>
+    );
+  }
+  const common = { name: f.name, defaultValue: v, placeholder: f.placeholder || undefined, required: f.required || undefined };
+  return (
+    <label className={f.wide ? "field wide" : "field"}>{f.label}
+      {f.type === "number" ? <input type="number" inputMode="numeric" min={f.min} max={f.max} {...common} />
+        : f.type === "date" ? <input type="date" {...common} />
+        : <input type="text" maxLength={f.max} {...common} />}
+      {hint}
+    </label>
   );
 }
