@@ -1,5 +1,7 @@
 # Quy trình chuẩn từng phòng ban (Office AI ONE)
 
+> Bổ sung 09/12/2026 (ADR-0007): nhiệm vụ, công việc theo nhịp và KPI từng phòng ban ở `docs/company/OPERATING-MODEL.md`; quy trình nghiệp vụ đầu–cuối (thu nợ, sửa máy, mực định kỳ, nhập hàng…) ở `docs/company/PROCESSES.md`. Tài liệu này giữ vai trò danh mục bước tự động hóa và công cụ.
+
 Đi kèm ADR-0006. Mức: **A** tự làm (chỉ ghi nội bộ) · **B** chờ owner duyệt rồi hệ thống làm · **C** chủ/người thật làm ngoài hệ thống. "Có" = đã có trong code đến ONE-044; "Cần" = ticket đề xuất (ADR-0006 D9).
 
 Nhịp chung: lịch chạy (ONE-039) tạo task theo giờ hồ sơ → agent đọc số liệu do code tính → báo cáo/bản nháp → chủ duyệt các việc mức B trên trang Chờ duyệt → worker thực hiện → kết quả đồng bộ về → agent tuần sau đọc kết quả.
