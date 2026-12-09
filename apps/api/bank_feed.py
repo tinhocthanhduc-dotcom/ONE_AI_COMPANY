@@ -34,6 +34,9 @@ MAX_BODY = 16384
 WINDOW_SECONDS = 300
 MAX_CONTENT = 500
 MAX_ATTEMPTS = 12
+# A transaction the provider's API does not show yet (its webhook can run ahead of it) is asked again
+# with backoff before it is rejected (review #125 L3).
+NOT_FOUND_ATTEMPTS = 5
 BATCH = 20
 API_HOSTS = {"sepay": "my.sepay.vn", "casso": "oauth.casso.vn"}
 # ONE-YYYY-NNNN; banks often drop the hyphens or turn them into spaces/dots.
@@ -330,6 +333,12 @@ def process(engine, house, client, env=None, now=None):
                     c.execute(text("""UPDATE bank_transactions SET confirm_attempts=:a, next_attempt_at=now() + :wait
                       WHERE id=:id"""), {"a": attempts, "wait": _backoff(attempts), "id": row["id"]})
                     counts["retry"] += 1
+                continue
+            if remote is None and row["confirm_attempts"] + 1 < NOT_FOUND_ATTEMPTS:
+                attempts = row["confirm_attempts"] + 1
+                c.execute(text("""UPDATE bank_transactions SET confirm_attempts=:a, next_attempt_at=now() + :wait
+                  WHERE id=:id"""), {"a": attempts, "wait": _backoff(attempts), "id": row["id"]})
+                counts["retry"] += 1
                 continue
             if not confirms(row, remote):
                 c.execute(text("""UPDATE bank_transactions SET status='rejected', reason=:r,
