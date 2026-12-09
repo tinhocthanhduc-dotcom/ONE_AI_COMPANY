@@ -1,13 +1,14 @@
 // Main menu, grouped by what the owner does. Visibility rules are the same as the old flat menu:
-// everyone signed in: tasks, approvals, agents, profile; admin/owner: the rest;
+// everyone signed in: tasks, approvals, agents, profile; operator and up: give a task; admin/owner: the rest;
 // the ONE organization (/me says ledger: true) and admin/owner: its ledger, leads and e-invoices;
 // owner only: setup. The API still enforces every permission; the menu only hides links.
 export function navGroups(role, ledger = false) {
   const admin = role === "admin" || role === "owner";
+  const canGive = admin || role === "operator"; // POST /org/tasks is operator+ (ONE-077: hidden for viewers)
   const groups = [
     { title: "Tổng quan", items: [["/", "Trang chủ"], admin && ["/board", "Bảng tuần"], admin && ["/cases", "Việc"]] },
     { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
-    { title: "Agent", items: [["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
+    { title: "Agent", items: [canGive && ["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
     { title: "Kinh doanh", items: [admin && ["/metrics", "Số liệu bán hàng"], admin && ["/support", "Chăm sóc khách"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Marketing", items: [admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"]] },
     { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },

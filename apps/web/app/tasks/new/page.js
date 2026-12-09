@@ -13,6 +13,17 @@ export const dynamic = "force-dynamic";
 export default async function NewTask({ searchParams }) {
   const { ok, error, agent: agentParam, tpl } = await searchParams;
   const me = await load("/me");
+  const role = me.body?.role;
+  const canGive = role === "operator" || role === "admin" || role === "owner"; // POST /org/tasks is operator+
+  if (!canGive) {
+    return (
+      <main>
+        <Nav role={role} ledger={me.body?.ledger === true} />
+        <h1>Giao việc cho agent</h1>
+        <p className="empty">Tài khoản của anh/chị chỉ có quyền xem, không giao việc được. <Link href="/tasks">Xem việc đã giao</Link></p>
+      </main>
+    );
+  }
   const agents = await load("/org/agents");
   const specs = agentSpecs();
   const rows = agents.status === 200 && Array.isArray(agents.body)

@@ -16,12 +16,27 @@ function vnTime(iso) {
   return `${new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")} (giờ VN)`;
 }
 const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing", customer_care: "Customer Care" };
+// ONE-077: filter chips on top of the cards (?type=); only narrows what is shown.
+const FILTERS = { msg: ["Tin gửi khách", ["outbound.email", "outbound.facebook_message"]], post: ["Bài đăng", ["outbound.wordpress", "outbound.facebook_page"]],
+  bulk: ["Email hàng loạt", ["outbound.email_bulk"]], task: ["Việc con", ["ceo.subtask"]] };
+
+// A one-line heading for the card from the payload (hidden payloads show no content).
+function cardTitle(type, p) {
+  if (p.hidden) return "Nội dung chỉ admin/owner xem được";
+  if (type === "outbound.wordpress" && p.op === "withdraw") return `Gỡ bài WordPress #${Number(p.post_id)}`;
+  if (type === "outbound.facebook_page" && p.op === "withdraw") return "Xóa bài Facebook";
+  if (type === "outbound.facebook_message") return "Trả lời khách trên Messenger";
+  const t = text(p.title || p.subject || "").replace(/\s+/g, " ").trim();
+  return t ? (t.length > 140 ? `${t.slice(0, 139)}…` : t) : ACTIONS[type] || "Yêu cầu duyệt";
+}
 
 export default async function Approvals({ searchParams }) {
-  const { ok, error } = await searchParams;
+  const { ok, error, type } = await searchParams;
+  const filter = Object.hasOwn(FILTERS, type) ? type : null;
   const me = await load("/me");
   const pending = await load("/org/approvals?status=pending&limit=100");
-  const rows = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : [];
+  const all = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : [];
+  const rows = filter ? all.filter((r) => FILTERS[filter][1].includes(r.action_type)) : all;
   const admin = ["admin", "owner"].includes(me.body?.role);
   const owner = me.body?.role === "owner";
   // ONE-053 (Founder point 2): the owner sees the whole list of a bulk e-mail, masked, before approving.
@@ -31,15 +46,25 @@ export default async function Approvals({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Chờ duyệt</h1>
+      <h1>{all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"}</h1>
       <Notice ok={ok} error={error} />
+      {all.length ? (
+        <nav aria-label="Lọc theo loại" className="chips filter">
+          <Link href="/approvals" className="chip" aria-current={filter ? undefined : "true"}>Tất cả ({all.length})</Link>
+          {Object.entries(FILTERS).map(([k, [label, types]]) => {
+            const n = all.filter((r) => types.includes(r.action_type)).length;
+            return n ? <Link key={k} href={`/approvals?type=${k}`} className="chip" aria-current={filter === k ? "true" : undefined}>{label} ({n})</Link> : null;
+          })}
+        </nav>
+      ) : null}
       {pending.status !== 200 ? <p role="alert">Không tải được danh sách (mã {pending.status}).</p> : null}
-      {rows.length === 0 && pending.status === 200 ? <p>Không có việc chờ duyệt.</p> : null}
+      {rows.length === 0 && pending.status === 200 ? <p className="empty-box">Không có việc nào chờ duyệt{filter ? " ở mục này" : ""}. Agent soạn xong sẽ hiện ở đây. <Link href="/">Về trang chủ</Link></p> : null}
       {rows.map((r) => {
         const p = r.action_payload && typeof r.action_payload === "object" ? r.action_payload : {};
         return (
-          <article key={r.id} id={r.id}>
-            <h2>{ACTIONS[r.action_type] || text(r.action_type)}</h2>
+          <article key={r.id} id={r.id} className="approval-card">
+            <div className="card-meta"><span>{ACTIONS[r.action_type] || text(r.action_type)}</span>{vnTime(r.created_at) ? <span>Tạo {vnTime(r.created_at)}</span> : null}</div>
+            <h2>{cardTitle(r.action_type, p)}</h2>
             {r.action_type === "ceo.subtask" ? (
               <ul>
                 <li>Tiêu đề: {text(p.title)}</li>
@@ -55,7 +80,7 @@ export default async function Approvals({ searchParams }) {
                     <li>Tiêu đề: {text(p.subject) || "(trống, hệ thống dùng tiêu đề mặc định)"}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
+                  <pre className="content-box">{text(p.body)}</pre>
                   <p><small>Duyệt = cho phép gửi thật đúng nội dung trên, một lần (khi kênh email đang bật). Muốn sửa thì từ chối rồi chuẩn bị lại từ báo cáo. Nếu báo xung đột: đã đủ hạn mức thư/ngày, thư giống hệt đã gửi trong 24 giờ, hoặc nội dung không hợp lệ.</small></p>
                 </>
               )
@@ -70,7 +95,7 @@ export default async function Approvals({ searchParams }) {
                     <li>Đường dẫn: {text(p.slug)}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}</pre>
+                  <pre className="content-box">{text(p.body)}</pre>
                   <p><small>Duyệt = cho phép đăng đúng bài trên lên WordPress của cửa hàng (hẹn giờ thì WordPress tự đăng đúng giờ). Đổi ý sau khi đã đẩy lên: vào trang Gửi đi bấm Gỡ bài. Nếu báo xung đột: chưa kết nối WordPress, giờ đăng còn dưới 10 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
                 </>
               )
@@ -83,7 +108,7 @@ export default async function Approvals({ searchParams }) {
                     <li>Đăng lúc: {p.publish_at ? vnTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
+                  <pre className="content-box">{text(p.message)}</pre>
                   <p><small>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
                 </>
               )
@@ -94,7 +119,7 @@ export default async function Approvals({ searchParams }) {
                     <li>Trả lời một khách đã nhắn Page (tin của khách xem ở trang <Link href="/support">CSKH</Link>, mục Messenger)</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.message)}</pre>
+                  <pre className="content-box">{text(p.message)}</pre>
                   <p><small>Duyệt = cho phép gửi đúng tin trên cho khách đó qua Messenger của Page, một lần. Chỉ gửi được trước giờ hết hạn (24 giờ từ tin cuối của khách). Nếu báo xung đột: chưa kết nối Facebook, đã hết cửa sổ 24 giờ, đủ hạn mức tin/ngày hoặc tin giống hệt đã gửi cho khách này trong 24 giờ.</small></p>
                 </>
               )
@@ -113,17 +138,17 @@ export default async function Approvals({ searchParams }) {
                       return <li key={String(id)}>{k ? `${text(k.address_hint)}${k.label ? ` · ${text(k.label)}` : ""}` : "(đã rút đồng ý hoặc không hiển thị, sẽ bị bỏ qua nếu không còn đồng ý)"}</li>;
                     })}</ol>
                   </details>
-                  <pre style={{ whiteSpace: "pre-wrap", border: "1px solid #ccc", padding: "0.5em" }}>{text(p.body)}{"\n\n--\n"}{text(p.footer)}{"\n\n"}Bạn nhận thư này vì đã đồng ý nhận tin… Để từ chối nhận mọi thư quảng cáo, mở liên kết: (liên kết riêng của từng người)</pre>
+                  <pre className="content-box">{text(p.body)}{"\n\n--\n"}{text(p.footer)}{"\n\n"}Bạn nhận thư này vì đã đồng ý nhận tin… Để từ chối nhận mọi thư quảng cáo, mở liên kết: (liên kết riêng của từng người)</pre>
                   <p><small>Duyệt = cho phép gửi đúng thư trên, mỗi người một thư, qua tài khoản Brevo của cửa hàng. Nếu báo xung đột: chưa kết nối Brevo, kết nối đã đổi, hoặc vượt hạn mức số người nhận/ngày.</small></p>
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
-            <p><small>Hết hạn: {text(r.expires_at)} · {isUuid(r.task_id) ? <Link href={`/tasks/${r.task_id}`}>task gốc</Link> : null}</small></p>
+            <p className="card-foot"><small>Hết hạn: {vnTime(r.expires_at) || text(r.expires_at)}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
             {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : admin ? ["approved", "rejected"].map((d) => (
-              <form key={d} method="post" action="/actions/approval-decide" style={{ display: "inline", marginRight: "1em" }}>
+              <form key={d} method="post" action="/actions/approval-decide" className="decide">
                 <input type="hidden" name="approval_id" value={r.id} />
                 <input type="hidden" name="decision" value={d} />
-                <button type="submit">{d === "approved" ? "Duyệt" : "Từ chối"}</button>
+                <button type="submit" className={d === "approved" ? "btn-big" : "btn-danger"}>{d === "approved" ? "Duyệt" : "Từ chối"}</button>
               </form>
             )) : <p>Chỉ admin/owner duyệt được.</p>}
           </article>
