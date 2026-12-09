@@ -24,7 +24,7 @@ export default async function ContentPlan({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
-  const plan = role && role !== "viewer" ? await load(`/org/content-plan?month=${month}`) : { status: 403, body: null };
+  const plan = admin ? await load(`/org/content-plan?month=${month}`) : { status: 403, body: null };
   const items = plan.status === 200 && Array.isArray(plan.body?.items) ? plan.body.items : [];
   const months = [-1, 0, 1, 2].map((n) => vnMonth(new Date(), n));
   return (
@@ -35,7 +35,7 @@ export default async function ContentPlan({ searchParams }) {
       <p>
         {months.map((m) => <span key={m}>{m === month ? <strong>{m}</strong> : <a href={`/content-plan?month=${m}`}>{m}</a>} </span>)}
       </p>
-      {plan.status === 403 ? <p role="alert">Vai trò của anh/chị không xem được lịch nội dung.</p> : null}
+      {plan.status === 403 ? <p role="alert">Chỉ admin và chủ xem được lịch nội dung (có doanh thu theo chiến dịch).</p> : null}
       {plan.status !== 200 && plan.status !== 403 ? <p role="alert">Không tải được lịch (mã {plan.status}).</p> : null}
       <p>
         Mỗi mục có một mã chiến dịch (ONE-…). Khi soạn bài từ báo cáo Marketing, chọn mục lịch để bài mang mã đó. Kết quả do hệ

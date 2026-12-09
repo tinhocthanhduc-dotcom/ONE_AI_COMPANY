@@ -4,7 +4,7 @@
   posts a week, spread over the remaining days, with Search Console opportunity keywords and
   best-selling products as topics. No model, nothing leaves the system.
 - POST /org/content-plan/items/{id} (admin+): change the day, topic or keyword, or skip an item.
-- GET /org/content-plan?month=YYYY-MM (operator+): items with results computed here: approval and
+- GET /org/content-plan?month=YYYY-MM (admin+, like metrics: revenue, best sellers, search terms): items with results computed here: approval and
   delivery state of the post prepared from the item, Search Console clicks/impressions of the post's
   page (WordPress, by slug) 7 and 30 days after it went out, and orders carrying the item's code.
 
@@ -241,7 +241,7 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
 
 
 @router.get("")
-@access("operator")
+@access("admin")
 def get_plan(request: Request, month: str = Query(min_length=7, max_length=7)):
     org = request.state.session["organization_id"]
     try:

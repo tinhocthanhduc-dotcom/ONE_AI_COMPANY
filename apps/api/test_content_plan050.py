@@ -1,5 +1,6 @@
 """ONE-050 (ADR-0006 D5): monthly content calendar, campaign codes, UTM links and results computed by code."""
 import json
+import threading
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -11,7 +12,8 @@ import outbound
 import pytest
 import sapo
 import sync
-from main import engine
+from fastapi.testclient import TestClient
+from main import app, engine
 from sqlalchemy import text
 from test_outbound042 import decide
 from test_outbound046 import (  # noqa: F401  (fixtures)
@@ -136,7 +138,7 @@ def test_nc_050_02_create_plan_by_code_with_clean_topics(pctx):
     got = ctx["owner_client"].get(f"/org/content-plan?month={month_text(first)}")
     assert got.status_code == 200 and [i["id"] for i in got.json()["items"]] == [i["id"] for i in items]
     assert content_plan.create_plan.required_role == "admin" and content_plan.change_item.required_role == "admin"
-    assert content_plan.get_plan.required_role == "operator"
+    assert content_plan.get_plan.required_role == "admin"  # review #122 M1: revenue, best sellers, search terms
 
 
 def test_nc_050_03_change_item(pctx):
@@ -286,3 +288,27 @@ def test_nc_050_09_old_shop_mapping_still_accepted():
     assert data_sources._without_campaign(data_sources.KIOTVIET_MAPPING["orders"]) == old
     assert "campaign" in data_sources.SAPO_MAPPING["orders"] and "campaign" in data_sources.FIELDS["orders"][1]
     assert PAGE and FakeGraph and KEYS  # fixtures module loaded
+
+
+def test_nc_050_10_parallel_prepares_fill_an_item_once(pctx):
+    # Review #122 L1: the item row lock serialises prepares; exactly one post per item.
+    ctx = pctx
+    item = create(ctx["admin2"], next_month(), web=1, fb=0).json()["items"][0]
+    assert connect_wp(ctx["owner_client"]).status_code == 201
+    n = 6
+    clients = [TestClient(app, base_url="https://testserver", cookies=ctx["admin2"].cookies) for _ in range(n)]
+    barrier = threading.Barrier(n)
+    codes = [None] * n
+
+    def run(i):
+        barrier.wait()
+        codes[i] = prepare_wp(clients[i], ctx, plan_item_id=item["id"], title=f"Bài {i}").status_code
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    for client in clients:
+        client.close()
+    assert sorted(codes) == [201] + [409] * (n - 1), codes
