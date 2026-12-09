@@ -5,7 +5,7 @@ import { isUuid } from "./api.mjs";
 export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering", "customer_care"];
 // Approval types the web may decide: only those whose whole payload the page shows.
 // ONE-025: must match model_catalog.MODEL_KEYS in the API (the API is the authority).
-export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol"];
+export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol", "local:openai-compatible"];
 // ONE-042: the web shows every field of an e-mail (recipient, subject, body), so an owner can decide it here.
 // ONE-046: a WordPress post (title, text, publish time) or its withdrawal is shown whole too.
 export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk"];
