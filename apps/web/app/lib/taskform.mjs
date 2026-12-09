@@ -1,7 +1,7 @@
 // ONE-076: "Giao việc" in two steps. Step 1 picks an agent; step 2 shows only that agent's fields.
 // Field names and limits are the ones taskInput() in forms.mjs reads (the API is still the authority);
 // templates only pre-fill the form, nothing is sent until the owner presses the button.
-import { MARKETING_FORMATS, STRATEGY_HORIZONS, vnToday } from "./forms.mjs";
+import { CEO_MODES, MARKETING_FORMATS, STRATEGY_HORIZONS, vnToday } from "./forms.mjs";
 
 const dayShift = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
@@ -83,9 +83,11 @@ export function agentSpecs(today = vnToday()) {
       templates: [{ label: "Soát tuần trước", values: r.week }, { label: "Soát tháng trước", values: r.month }],
     },
     ceo: {
-      name: "CEO", desc: "Chia một mục tiêu thành việc cho các agent. Việc con cần chủ duyệt.", cost: "khoảng 2.000 đ",
-      fields: [txt("goal", "Mục tiêu", 500, "Ví dụ: Thu hết công nợ quá 30 ngày trong tháng này")],
+      name: "CEO", desc: "Chia một mục tiêu thành việc cho các phòng (việc con cần chủ duyệt), hoặc tóm tắt bản tin trong ngày.", cost: "khoảng 2.000 đ",
+      fields: [{ name: "brief", label: "Việc của CEO", type: "select", options: CEO_MODES },
+        txt("goal", "Mục tiêu (khi chia việc)", 500, "Ví dụ: Thu hết công nợ quá 30 ngày trong tháng này")],
       templates: [
+        { label: "Tóm tắt bản tin sáng", values: { brief: "morning" } },
         { label: "Tăng khách mua lại mực", values: { goal: "Tăng 20% khách mua lại mực trong tháng tới" } },
         { label: "Thu công nợ quá hạn", values: { goal: "Thu hết công nợ quá 30 ngày trong tháng này" } },
       ],

@@ -142,7 +142,7 @@ def test_nc_016_03_subtask_runs_through_the_research_agent(cctx, monkeypatch):
 
 
 @pytest.mark.parametrize("case, mutate", [
-    ("nc_016_04_role_not_allowed", lambda p: p["subtasks"][0].update(role_key="finance")),
+    ("nc_016_04_role_not_allowed", lambda p: p["subtasks"][0].update(role_key="dev")),
     ("nc_016_04_ceo_role_recursion", lambda p: p["subtasks"][0].update(role_key="ceo")),
     ("nc_016_05_too_many_subtasks", lambda p: p.update(subtasks=[p["subtasks"][0]] * 9)),
     ("nc_016_05_no_subtasks", lambda p: p.update(subtasks=[])),
@@ -354,4 +354,4 @@ def test_downgrade_refuses_to_drop_ceo_plans(cctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) CEO plans would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "048_briefs"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "049_ceo_brief"

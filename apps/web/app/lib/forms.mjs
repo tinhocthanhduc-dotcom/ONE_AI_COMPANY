@@ -77,6 +77,9 @@ export function taskInput(role, form) {
     return question ? { question } : null;
   }
   if (role === "ceo") {
+    // ONE-083: "brief" asks the CEO to summarize today's brief instead of splitting a goal.
+    const brief = form.get("brief");
+    if (brief === "morning" || brief === "evening") return { brief };
     const goal = field(form, "goal");
     return goal ? { goal } : null;
   }
@@ -177,6 +180,8 @@ export function operationsInput(form, { asOf = true } = {}) {
 
 // ONE-041 Strategy, Product, Engineering: same names and limits as each agent's parse_input in the API.
 export const STRATEGY_HORIZONS = { month: "Tháng này", quarter: "Quý này" };
+// ONE-083: what the CEO agent does; "" splits the goal into subtasks.
+export const CEO_MODES = { "": "Chia mục tiêu thành việc cho các phòng", morning: "Tóm tắt bản tin sáng", evening: "Tóm tắt chốt ngày" };
 
 function optionalAsOf(form, input) {
   const raw = form.get("as_of");

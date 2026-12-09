@@ -16,6 +16,7 @@ const PRESETS = {
   auditor: { title: "Soát số liệu tuần", cadence: "weekly", weekday: "1", time: "07:00", values: { period: "last_7_days" } },
   strategy: { title: "Mục tiêu tháng", cadence: "monthly", month_day: "1", time: "08:00", values: { horizon: "month" } },
   product: { title: "Đề xuất sản phẩm hằng tháng", cadence: "monthly", month_day: "2", time: "08:00", values: {} },
+  ceo: { title: "CEO tóm tắt bản tin sáng", cadence: "daily", time: "08:00", values: { brief: "morning" } },
   engineering: { title: "Rà kỹ thuật hằng tháng", cadence: "monthly", month_day: "3", time: "08:00", values: {} },
 };
 

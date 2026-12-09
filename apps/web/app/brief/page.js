@@ -32,6 +32,20 @@ function CaseList({ title, items }) {
   );
 }
 
+// ONE-083: the CEO agent's words about this brief (AI, no figures); the figures below stay from code.
+function Summary({ s }) {
+  if (!s || typeof s !== "object" || !text(s.headline)) return null;
+  const focus = Array.isArray(s.focus) ? s.focus.filter((f) => f && typeof f === "object") : [];
+  return (
+    <section className="panel" aria-label="CEO tóm tắt">
+      <h2>CEO tóm tắt: {text(s.headline)}</h2>
+      <p>{text(s.summary)}</p>
+      {focus.length ? <ol>{focus.map((f, i) => <li key={i}><strong>{text(f.label)}</strong> {text(f.why)}</li>)}</ol> : null}
+      <p className="row-meta">Do agent CEO (AI) viết lúc {vn(s.created_at)}; không chứa số liệu, số liệu xem bên dưới.</p>
+    </section>
+  );
+}
+
 function Count({ label, value }) {
   return <li>{label}: <strong>{Number(value) || 0}</strong></li>;
 }
@@ -61,6 +75,7 @@ export default async function Brief({ searchParams }) {
       {b ? (
         <>
           <p className="row-meta">{live ? "Tính lúc này, không lưu." : `Ngày ${text(b.day)} · lập lúc ${vn(b.stored_at)}`} Số liệu do hệ thống tính, không qua AI, không gửi đi đâu.</p>
+          {!live ? <Summary s={data.body?.summary} /> : null}
           {actions.length ? (<section className="panel"><h2>Nên làm</h2><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></section>) : <p>Không có việc cần anh/chị xử lý.</p>}
           {kind === "morning" ? (
             <>
