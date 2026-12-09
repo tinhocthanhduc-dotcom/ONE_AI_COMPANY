@@ -38,7 +38,7 @@ export default async function Approvals({ searchParams }) {
       {rows.map((r) => {
         const p = r.action_payload && typeof r.action_payload === "object" ? r.action_payload : {};
         return (
-          <article key={r.id}>
+          <article key={r.id} id={r.id}>
             <h2>{ACTIONS[r.action_type] || text(r.action_type)}</h2>
             {r.action_type === "ceo.subtask" ? (
               <ul>

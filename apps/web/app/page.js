@@ -1,9 +1,127 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { apiOnline } from "./health.mjs";
+import { SESSION_COOKIE, isUuid } from "./lib/api.mjs";
+import { FLAG_LABELS } from "./lib/board.mjs";
 import { BRAND_NAME } from "./lib/brand.mjs";
+import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
+import { Nav } from "./lib/messages.js";
+import { formatVnd, text } from "./lib/report.mjs";
+import { load } from "./lib/session.js";
 export const dynamic = "force-dynamic";
 
+// Signed out: the API status page (compose healthcheck and CI read it). Signed in: "Hôm nay" (ONE-075).
 export default async function Home() {
-  const online = await apiOnline(process.env.API_URL || "http://localhost:8000");
-  return <main><h1>{BRAND_NAME}</h1><p>API: {online ? "Đang phản hồi" : "Không kết nối được hoặc phản hồi không hợp lệ"}</p><p>Trạng thái tại thời điểm tải trang. Health chỉ kiểm tra tiến trình API, không kiểm tra cơ sở dữ liệu.</p><p><Link href="/tasks">Xem task và báo cáo agent</Link></p></main>;
+  if (!(await cookies()).get(SESSION_COOKIE)?.value) {
+    const online = await apiOnline(process.env.API_URL || "http://localhost:8000");
+    return <main><h1>{BRAND_NAME}</h1><p>API: {online ? "Đang phản hồi" : "Không kết nối được hoặc phản hồi không hợp lệ"}</p><p>Trạng thái tại thời điểm tải trang. Health chỉ kiểm tra tiến trình API, không kiểm tra cơ sở dữ liệu.</p><p><Link href="/login" className="btn">Đăng nhập</Link></p></main>;
+  }
+  return <Today />;
+}
+
+async function Today() {
+  const me = await load("/me");
+  const role = me.body?.role;
+  const admin = role === "admin" || role === "owner";
+  const [pending, tasks, board] = await Promise.all([
+    load("/org/approvals?status=pending&limit=100"),
+    load("/org/tasks?limit=8&order=desc"),
+    admin ? load("/org/board/weekly") : Promise.resolve(null),
+  ]);
+  const approvals = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : null;
+  const recent = tasks.status === 200 && Array.isArray(tasks.body) ? tasks.body.filter((t) => isUuid(t?.id)) : null;
+  const b = board?.status === 200 && board.body && typeof board.body === "object" ? board.body : null;
+  const flags = Array.isArray(b?.flags) ? b.flags.slice(0, 8) : [];
+  const actions = Array.isArray(b?.next_actions) ? b.next_actions.slice(0, 3) : [];
+  const percent = budgetPercent(b);
+  return (
+    <main>
+      <Nav role={role} ledger={me.body?.ledger === true} />
+      <div className="page-head">
+        <div>
+          <p className="page-date">{vnDateLine()}</p>
+          <h1>{greeting(approvals?.length)}</h1>
+        </div>
+        <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link>
+      </div>
+
+      <section className="facts" aria-label="Tóm tắt">
+        <Link href="/approvals" className="fact">
+          <span className="fact-label">Chờ duyệt</span>
+          <span className={approvals?.length ? "fact-value warn" : "fact-value"}>{approvals ? approvals.length : "–"}</span>
+          <span className="fact-note">{approvals ? "Bấm để xem và duyệt" : "Không tải được"}</span>
+        </Link>
+        {admin ? (
+          <Link href="/board" className="fact">
+            <span className="fact-label">Cảnh báo tuần này</span>
+            <span className={flags.length ? "fact-value danger" : "fact-value"}>{b ? flags.length : "–"}</span>
+            <span className="fact-note">{b ? (flags.length ? "Xem bảng tuần" : "Không có cờ nào") : "Không tải được bảng tuần"}</span>
+          </Link>
+        ) : null}
+        {admin ? (
+          <Link href="/costs" className="fact">
+            <span className="fact-label">Chi phí AI tháng này</span>
+            <span className="fact-value">{b ? formatVnd(b.costs?.month_spent_minor) : "–"}</span>
+            {percent !== null ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.min(percent, 100)}%` }} className={percent >= 80 ? "meter-bar warn" : "meter-bar"} /></span> : null}
+            <span className="fact-note">{percent !== null ? `Đã dùng ${percent}% hạn mức tháng` : "Chưa có hạn mức tháng"}</span>
+          </Link>
+        ) : null}
+        <Link href="/tasks" className="fact">
+          <span className="fact-label">Agent xong trong 7 ngày</span>
+          <span className="fact-value">{b && Number.isInteger(b.agents?.done) ? b.agents.done : recent ? recent.filter((t) => t.state === "done").length : "–"}</span>
+          <span className="fact-note">{b && Number.isInteger(b.agents?.failed) && b.agents.failed > 0 ? `${b.agents.failed} lượt lỗi` : "Xem việc đã giao"}</span>
+        </Link>
+      </section>
+
+      <div className="home-cols">
+        <section className="panel home-main" aria-labelledby="h-approvals">
+          <div className="panel-head"><h2 id="h-approvals">Việc chờ duyệt</h2><Link href="/approvals">Xem tất cả</Link></div>
+          {approvals === null ? <p role="alert">Không tải được danh sách chờ duyệt (mã {pending.status}).</p> : null}
+          {approvals?.length === 0 ? <p className="empty">Không có việc nào chờ duyệt. Agent soạn xong sẽ hiện ở đây.</p> : null}
+          <ul className="rows">
+            {(approvals || []).slice(0, 5).map((r) => {
+              const a = approvalLine(r);
+              return (
+                <li key={r.id} className="row">
+                  <div className="row-text">
+                    <span className="row-meta">{a.kind}{vnShort(r.created_at) ? ` · ${vnShort(r.created_at)}` : ""}</span>
+                    <span className="row-title">{a.title}</span>
+                    {a.to ? <span className="row-meta">Gửi tới {a.to}</span> : null}
+                  </div>
+                  <Link href={`/approvals#${r.id}`} className="btn">Xem và duyệt</Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <div className="home-side">
+          {admin ? (
+            <section className="panel" aria-labelledby="h-alerts">
+              <div className="panel-head"><h2 id="h-alerts">Cảnh báo</h2><Link href="/board">Bảng tuần</Link></div>
+              {!b ? <p className="empty">Không tải được bảng tuần (mã {board?.status}).</p> : flags.length === 0 ? <p className="empty">Tuần này không có cờ nào.</p> : (
+                <ul className="alerts">{flags.map((f) => <li key={text(f?.key)}>{FLAG_LABELS[f?.key] || text(f?.key)}</li>)}</ul>
+              )}
+              {actions.length ? (<><h3>Nên làm</h3><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a)}</li>)}</ol></>) : null}
+            </section>
+          ) : null}
+          <section className="panel" aria-labelledby="h-recent">
+            <div className="panel-head"><h2 id="h-recent">Việc agent gần đây</h2><Link href="/tasks">Tất cả</Link></div>
+            {recent === null ? <p role="alert">Không tải được (mã {tasks.status}).</p> : recent.length === 0 ? <p className="empty">Chưa giao việc nào. <Link href="/tasks/new">Giao việc đầu tiên</Link></p> : (
+              <ul className="rows compact">
+                {recent.map((t) => (
+                  <li key={t.id} className="row">
+                    <div className="row-text">
+                      <Link href={`/tasks/${t.id}`} className="row-title">{text(t.title) || "(không tên)"}</Link>
+                      <span className="row-meta">{TASK_STATES[t.state] || text(t.state)}{vnShort(t.created_at) ? ` · ${vnShort(t.created_at)}` : ""}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
 }
