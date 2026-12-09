@@ -6,7 +6,7 @@
 - Liên quan: ADR-0001 (cách ly tenant, output model không tin cậy), ADR-0003 (dữ liệu chung, nguồn chỉ đọc), ADR-0004 (sổ cái của ONE), ADR-0005 (gửi ra ngoài có chủ duyệt), ADR-0006 (mức A/B/C, kênh ra ngoài chung, quy trình phòng ban), `docs/GOVERNANCE.md`, issue #107 (M4 tự gửi theo mẫu chưa chốt)
 
 ## Bối cảnh
-Đến ONE-071, Office AI ONE có 12 agent chạy theo lịch, 9 kênh/nguồn kết nối, trang duyệt, Bảng tuần, sổ cái ONE. Founder (09/12/2026) nhận xét: **"để vận hành một công ty thì như vậy chưa đủ, giống một bộ công cụ hỗ trợ"**, và yêu cầu mô hình điều hành có **quy trình từng bước rõ ràng, nhiệm vụ và công việc của từng phòng ban**.
+Đến ONE-071, Office AI ONE có 11 agent chạy theo lịch, 9 kênh/nguồn kết nối, trang duyệt, Bảng tuần, sổ cái ONE. Founder (09/12/2026) nhận xét: **"để vận hành một công ty thì như vậy chưa đủ, giống một bộ công cụ hỗ trợ"**, và yêu cầu mô hình điều hành có **quy trình từng bước rõ ràng, nhiệm vụ và công việc của từng phòng ban**.
 
 Chẩn đoán (đối chiếu code `main` @ 45329ae):
 
@@ -32,7 +32,7 @@ Nói gọn: ONE đang có **nhân viên soạn nháp**, chưa có **bộ máy đ
   - **Tài chính – Kiểm soát:** Finance, Auditor.
   - **Chiến lược – Phát triển:** Strategy, Research, Product, Engineering.
 - Mỗi phòng có: **chức năng**, **nhiệm vụ thường kỳ** (ngày/tuần/tháng), **quy trình phụ trách**, **KPI** tính bằng code, **quyền tự quyền** theo D5, và **người chịu trách nhiệm** (agent + nhân viên người nếu có).
-- Thêm agent thứ 13 `service` (Dịch vụ kỹ thuật) vì sửa máy/mực định kỳ có nhịp, KPI và bàn giao khác Operations. Doanh nghiệp không có dịch vụ thì không bật.
+- Thêm agent thứ 12 `service` (code hiện có 11 role, `main.py` `AGENT_ROLES`) (Dịch vụ kỹ thuật) vì sửa máy/mực định kỳ có nhịp, KPI và bàn giao khác Operations. Doanh nghiệp không có dịch vụ thì không bật.
 
 ### D2. Đơn vị điều hành trung tâm là **"Việc"** (bảng `cases`), chạy theo **quy trình định nghĩa bằng code**
 - Một **Việc** là một nghiệp vụ có đầu–cuối, sống qua nhiều ngày: "thu nợ hóa đơn HĐ-0123", "sửa máy in phiếu SC-045", "giao mực kỳ 12/2026 cho khách X", "báo giá cho lead Y".
@@ -114,7 +114,7 @@ Nguyên tắc: (1) vòng ra tiền trước, (2) nền dùng chung trước vòn
 | 2 – Vòng ra tiền | C05 | Quy trình **P6 Thu nợ** khép kín (nhắc 3 lần, hứa trả, khớp tiền về, leo thang) | Vòng đầu tiên chạy thật ở Thành Đức |
 | 2 | C06 | Quy trình **P2 Báo giá → chốt đơn** + **P1 Khách đến hạn mua lại** theo Việc | Dùng lại Sales agent |
 | 2 | C07 | **P5 Mực định kỳ**: `recurring_plans`, tạo Việc giao mực theo kỳ, giao cho nhân viên, xác nhận | |
-| 3 – Dịch vụ | C08 | **P4 Sửa máy**: `service_tickets`, agent `service` (13), điều kỹ thuật viên, báo giá sửa, bảo hành | |
+| 3 – Dịch vụ | C08 | **P4 Sửa máy**: `service_tickets`, agent `service` (thứ 12), điều kỹ thuật viên, báo giá sửa, bảo hành | |
 | 3 | C09 | **P7 Nhập hàng**: đề xuất số lượng, `purchase_requests` nháp, nhận hàng đối chiếu | Đặt/chuyển tiền mức C |
 | 3 | C10 | **P9 Khiếu nại – bảo hành** theo Việc (từ hộp thư CSKH) | |
 | 4 – Tự quyền + học | C11 | **PR sửa luật E1**: GOVERNANCE + ADR-0005 cho phép A+ theo quy tắc | Founder duyệt kèm SHA trước C12 |
@@ -136,7 +136,7 @@ Nguyên tắc: (1) vòng ra tiền trước, (2) nền dùng chung trước vòn
 6. **Học (D6):** chỉ bài học chủ đã duyệt mới vào prompt. — Đề xuất: đồng ý.
 7. **Thứ tự đợt (D10);** đợt 1 + C05 (thu nợ) trước. — Đề xuất: đồng ý.
 8. **Truy cập ngoài cửa hàng (D7, #170 M2):** giai đoạn đầu "Việc của tôi" chỉ dùng trong mạng cửa hàng/đường hầm; mở web ra Internet cho nhân viên đi ngoài là quyết định bảo mật + deploy riêng, làm sau đợt 1 bằng ticket bảo mật. — Đề xuất: đồng ý.
-9. **Agent thứ 13 `service` (D1):** thêm chi phí model trong ngân sách agent như các agent khác (Haiku, khoảng 15.000 đ/tháng như mức anh đặt 09/12); báo cáo chỉ admin+ xem. — Đề xuất: đồng ý.
+9. **Agent thứ 12 `service` (D1):** thêm chi phí model trong ngân sách agent như các agent khác (đề xuất Haiku, khoảng 15.000 đ/tháng, anh chốt khi bật); báo cáo chỉ admin+ xem. — Đề xuất: đồng ý.
 
 ## Hệ quả
 - Tốt: mỗi việc có chủ, có hạn, có kết quả đo bằng dữ liệu; chủ chuyển từ duyệt từng tin sang đặt mục tiêu, chốt quy tắc và xử lý ngoại lệ; nhân viên người và agent dùng chung một hàng đợi.
