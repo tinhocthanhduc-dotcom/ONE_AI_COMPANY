@@ -22,6 +22,8 @@ export default async function Support({ searchParams }) {
   const m = body.metrics || {};
   const tickets = Array.isArray(body.tickets) ? body.tickets.filter((t) => isUuid(t?.id)) : [];
   const templates = Array.isArray(body.templates) ? body.templates.filter((t) => isUuid(t?.id)) : [];
+  const rm = body.review_metrics && typeof body.review_metrics === "object" ? body.review_metrics : null;
+  const reviews = Array.isArray(body.reviews) ? body.reviews.filter((r) => isUuid(r?.id)) : [];
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -79,6 +81,19 @@ export default async function Support({ searchParams }) {
               </tbody>
             </table>
           )}
+          <h2>Đánh giá Google chưa trả lời</h2>
+          {rm ? <p>{Number(rm.days) || 90} ngày qua: {Number(rm.total) || 0} đánh giá, trung bình {rm.average_rating == null ? "—" : `${Number(rm.average_rating).toLocaleString("vi-VN")} sao`} · chưa trả lời {Number(rm.unanswered) || 0} (từ 3 sao trở xuống {Number(rm.unanswered_low) || 0}){Number(rm.replies_rejected) ? ` · ${Number(rm.replies_rejected)} trả lời bị Google từ chối` : ""}</p> : null}
+          {reviews.length === 0 ? <p>Không có đánh giá nào đang chờ (hoặc chưa kết nối nguồn Google Business Profile ở trang Nguồn dữ liệu).</p> : (
+            <table>
+              <thead><tr><th>Ngày</th><th>Sao</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
+              <tbody>
+                {reviews.map((r) => (
+                  <tr key={r.id}><td>{vn(r.reviewed_at)}</td><td>{Number.isInteger(r.rating) ? r.rating : "?"}</td><td>{text(r.comment) || "(không có nội dung)"}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p><small>Agent Customer Care soạn nháp trả lời các đánh giá này (chỉ gửi số sao cho model; nội dung đánh giá chỉ khi policy cho phép trường review_comment). Anh/chị kiểm tra rồi dán trả lời trên Google.</small></p>
           <h2>Câu trả lời mẫu (chủ duyệt)</h2>
           <p><small>Agent chỉ được trích nguyên văn các câu trả lời này cho giờ mở cửa, địa chỉ, chính sách, giá… Không sửa được: muốn đổi thì ngừng mẫu cũ và tạo mẫu mới.</small></p>
           <ul>

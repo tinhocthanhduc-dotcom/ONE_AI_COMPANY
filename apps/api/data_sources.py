@@ -10,14 +10,15 @@ import secrets as pysecrets
 from typing import Any, Literal
 
 import facebook_insights
+import google_reviews
 import gsc
 import kiotviet
 import sapo
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
@@ -34,10 +35,13 @@ FIELDS = {
     "search_terms": ({"external_id", "date", "query", "page", "clicks", "impressions", "position"}, set()),
     # ONE-050 PR2: filled by the Facebook Page connector itself (identity mapping), never by a spreadsheet.
     "post_metrics": ({"external_id", "posted_at", "reactions", "comments", "shares"}, {"views", "clicks"}),
+    # ONE-055: filled by the Google Business Profile connector itself (identity mapping), never by a spreadsheet.
+    "reviews": ({"external_id", "reviewed_at", "rating", "replied"}, {"comment", "replied_at", "reply_state"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
 FACEBOOK_MAPPING = {name: name for name in FIELDS["post_metrics"][0] | FIELDS["post_metrics"][1]}
+REVIEWS_MAPPING = {name: name for name in FIELDS["reviews"][0] | FIELDS["reviews"][1]}
 # ONE-048: the KiotViet connector also produces canonical names; these are the fields it fills.
 KIOTVIET_FIELDS = {
     "products": ("external_id", "name", "code", "category", "unit", "price", "status"),
@@ -137,6 +141,19 @@ class SourceCreate(BaseModel):
             if self.secret is None or not facebook_insights.TOKEN.fullmatch(self.secret):
                 raise ValueError("facebook_page needs the Page access token as secret")
             self.config, self.mapping = {"page_id": page_id}, dict(FACEBOOK_MAPPING)
+            return self
+        # ONE-055: the Business Profile source fills reviews only, and only it does (or fake).
+        if (self.kind == "google_business") != (self.entity == "reviews") and self.kind != "fake":
+            raise ValueError("google_business sources fill reviews, and only google_business does")
+        if self.kind == "google_business":
+            location = google_reviews.check_location(self.source_ref)
+            if location is None:
+                raise ValueError("google_business needs source_ref accounts/<id>/locations/<id>")
+            if self.config or self.mapping not in ({}, REVIEWS_MAPPING):
+                raise ValueError("google_business takes no config or mapping")
+            if self.secret is None or google_reviews.parse_secret(self.secret) is None:
+                raise ValueError("google_business needs the OAuth secret {client_id, client_secret, refresh_token}")
+            self.source_ref, self.mapping = location, dict(REVIEWS_MAPPING)
             return self
         if self.kind == "kiotviet":
             if self.entity not in KIOTVIET_MAPPING:

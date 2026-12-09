@@ -5,8 +5,8 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", fake: "Nguồn giả (thử nghiệm)" };
-const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", fake: "Nguồn giả (thử nghiệm)" };
+const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
 };
@@ -72,7 +72,8 @@ export default async function Sources({ searchParams }) {
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" || s.kind === "google_business" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -212,6 +213,28 @@ export default async function Sources({ searchParams }) {
             <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Facebook Page" /></label></p>
             <p><label>Page ID: <input name="page_id" maxLength={25} required inputMode="numeric" /></label></p>
             <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
+            <button type="submit">Tạo nguồn</button>
+          </form>
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Google Business Profile (đọc đánh giá)</h2>
+          <ol>
+            <li>Hồ sơ doanh nghiệp trên Google phải đã xác minh trên 60 ngày. Tạo một project Google Cloud, xin quyền Business Profile API (form &ldquo;Application for Basic API Access&rdquo; của Google, thường mất vài ngày), rồi bật My Business API.</li>
+            <li>Tạo OAuth client (loại Web hoặc Desktop) trong project đó; người quản lý hồ sơ cấp quyền <code>business.manage</code> một lần để lấy refresh token (ví dụ qua OAuth Playground với client của mình).</li>
+            <li>Account ID và Location ID là dãy số trong đường dẫn <code>accounts/…/locations/…</code> của địa điểm.</li>
+            <li>Tạo nguồn rồi bấm Đồng bộ ngay; nên đặt lịch 1 lần/ngày.</li>
+          </ol>
+          <p>ONE chỉ đọc: số sao, thời gian, nội dung đánh giá (số điện thoại, email bị che khi lưu), đã trả lời hay chưa. Không lưu tên hay ảnh người đánh giá. Agent Customer Care soạn nháp trả lời để chủ duyệt và tự dán lên Google; ONE chưa đăng trả lời. Thông tin OAuth được mã hóa, chỉ dịch vụ đồng bộ mở được.</p>
+          <form method="post" action="/actions/source-create" autoComplete="off">
+            <input type="hidden" name="kind" value="google_business" />
+            <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue="Đánh giá Google" /></label></p>
+            <p><label>Account ID: <input name="account_id" maxLength={30} required inputMode="numeric" /></label></p>
+            <p><label>Location ID: <input name="location_id" maxLength={30} required inputMode="numeric" /></label></p>
+            <p><label>OAuth client ID: <input name="client_id" maxLength={200} required /></label></p>
+            <p><label>OAuth client secret: <input name="client_secret" type="password" maxLength={100} required /></label></p>
+            <p><label>Refresh token: <input name="refresh_token" type="password" maxLength={512} required /></label></p>
             <button type="submit">Tạo nguồn</button>
           </form>
         </section>

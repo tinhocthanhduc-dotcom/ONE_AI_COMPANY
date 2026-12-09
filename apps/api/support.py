@@ -61,3 +61,29 @@ def metrics(conn):
 def active_templates(conn, limit=MAX_TEMPLATES):
     return [dict(r) for r in conn.execute(text("""SELECT id, topic, question, answer FROM support_templates
       WHERE status = 'active' ORDER BY topic, approved_at, id LIMIT :limit"""), {"limit": limit}).mappings()]
+
+
+# ONE-055: Google reviews (biz_reviews, filled by the google_business read source).
+REVIEW_DAYS = 90
+LOW_RATING = 3
+
+
+def review_metrics(conn):
+    """Rating and reply figures of the last REVIEW_DAYS days (code-computed)."""
+    row = conn.execute(text("""SELECT count(*) AS total, avg(rating) AS average,
+        count(*) FILTER (WHERE NOT replied) AS unanswered,
+        count(*) FILTER (WHERE NOT replied AND rating <= :low) AS unanswered_low,
+        count(*) FILTER (WHERE reply_state = 'REJECTED') AS replies_rejected
+      FROM biz_reviews WHERE reviewed_at >= now() - make_interval(days => :days)"""),
+      {"days": REVIEW_DAYS, "low": LOW_RATING}).mappings().one()
+    out = {k: int(row[k]) for k in ("total", "unanswered", "unanswered_low", "replies_rejected")}
+    out["average_rating"] = None if row["average"] is None else round(float(row["average"]), 2)
+    out["days"] = REVIEW_DAYS
+    return out
+
+
+def unanswered_reviews(conn, limit):
+    """Reviews of the last REVIEW_DAYS days without a reply: lowest rating first, then newest."""
+    return [dict(r) for r in conn.execute(text("""SELECT id, rating, comment, reviewed_at FROM biz_reviews
+      WHERE NOT replied AND reviewed_at >= now() - make_interval(days => :days)
+      ORDER BY rating, reviewed_at DESC, id LIMIT :limit"""), {"days": REVIEW_DAYS, "limit": limit}).mappings()]

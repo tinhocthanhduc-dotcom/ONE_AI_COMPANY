@@ -243,4 +243,4 @@ def test_support_rules():
     assert support.default_priority("complaint") == "high" and support.default_priority(None) == "normal"
     with pytest.raises(ValueError):
         cc.parse_input({"max_tickets": 0})
-    assert cc.parse_input({}) == {"max_tickets": 15, "note": ""}
+    assert cc.parse_input({}) == {"max_tickets": 15, "max_reviews": 10, "note": ""}

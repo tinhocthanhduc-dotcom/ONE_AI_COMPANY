@@ -45,7 +45,7 @@ ROLE_INPUT = {
     "strategy": frozenset({"horizon", "lookback_months", "max_goals", "focus"}),
     "product": frozenset({"review_days", "max_ideas", "focus"}),
     "engineering": frozenset({"review_days", "max_ideas", "focus"}),
-    "customer_care": frozenset({"max_tickets", "note"}),
+    "customer_care": frozenset({"max_tickets", "max_reviews", "note"}),
 }
 REQUIRED_TEXT = {"research": "question", "ceo": "goal"}
 PERIODS = ("yesterday", "last_7_days", "previous_month", "month_to_date")

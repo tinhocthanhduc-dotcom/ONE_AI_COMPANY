@@ -221,6 +221,9 @@ export function careInput(form) {
   const value = optionalNumber(form, "max_tickets", 1, 30);
   if (value === null) return null;
   if (value !== undefined) input.max_tickets = value;
+  const reviews = optionalNumber(form, "max_reviews", 0, 30);
+  if (reviews === null) return null;
+  if (reviews !== undefined) input.max_reviews = reviews;
   const note = optionalText(form, "note", 500);
   if (note === null) return null;
   if (note !== undefined) input.note = note;
@@ -430,6 +433,25 @@ export function sapoSource(form) {
 // the source key; only the sync service opens it (separate from the posting connection).
 const FB_PAGE_ID = /^\d{5,25}$/;
 const FB_TOKEN = /^[A-Za-z0-9_-]{40,500}$/;
+// ONE-055: Google Business Profile reviews (read only). The customer's own OAuth client + a manager's refresh token.
+const GBP_ID = /^\d{1,30}$/;
+const GBP_CLIENT_ID = /^\d{5,30}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com$/;
+const GBP_CLIENT_SECRET = /^[A-Za-z0-9_-]{10,100}$/;
+const GBP_REFRESH = /^[A-Za-z0-9/._-]{20,512}$/;
+
+export function googleBusinessSource(form) {
+  const name = field(form, "name", 100);
+  const account = String(form.get("account_id") || "").trim();
+  const location = String(form.get("location_id") || "").trim();
+  const clientId = String(form.get("client_id") || "").trim();
+  const clientSecret = String(form.get("client_secret") || "").trim();
+  const refresh = String(form.get("refresh_token") || "").trim();
+  if (!name || !HEADER_TEXT.test(name) || !GBP_ID.test(account) || !GBP_ID.test(location) || !GBP_CLIENT_ID.test(clientId)
+      || !GBP_CLIENT_SECRET.test(clientSecret) || !GBP_REFRESH.test(refresh)) return null;
+  return { kind: "google_business", entity: "reviews", name, source_ref: `accounts/${account}/locations/${location}`,
+    secret: JSON.stringify({ client_id: clientId, client_secret: clientSecret, refresh_token: refresh }) };
+}
+
 export function facebookSource(form) {
   const name = field(form, "name", 100);
   const pageId = String(form.get("page_id") || "").trim();

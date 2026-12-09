@@ -256,13 +256,25 @@ function customerCare(report) {
     detail: [text(d?.reply), list(d?.templates).length ? `Mẫu đã dùng: ${list(d.templates).map(text).join(", ")}` : "",
       d?.reason ? `Ghi chú: ${text(d.reason)}` : ""].filter(Boolean).join("\n"),
   }));
+  // ONE-055: replies to Google reviews; the owner checks and posts them on Google (ONE posts nothing).
+  for (const d of list(report.review_drafts)) {
+    const stars = Number.isInteger(d?.rating) && d.rating >= 1 && d.rating <= 5 ? `${d.rating} sao` : "? sao";
+    items.push({
+      label: `[Đánh giá Google ${stars}] ${text(d?.ref)}${d?.needs_owner ? " · CẦN CHỦ XEM" : ""}`,
+      detail: [text(d?.reply), list(d?.templates).length ? `Mẫu đã dùng: ${list(d.templates).map(text).join(", ")}` : "",
+        d?.reason ? `Ghi chú: ${text(d.reason)}` : "", "Chủ kiểm tra rồi dán trả lời trên Google Business Profile."]
+        .filter(Boolean).join("\n"),
+    });
+  }
+  const r = m.reviews && typeof m.reviews === "object" ? m.reviews : null;
   return {
     title: `Trả lời khách (bản nháp) ${text(report.as_of).slice(0, 10)}`,
     summary: text(report.summary),
     items,
     sources: [],
     notes: [...list(report.notes).map(text),
-      `Đang chờ: ${qty(m.open ?? 0)} (quá hạn ${qty(m.overdue ?? 0)}), khiếu nại mở ${qty(m.open_complaints ?? 0)}`],
+      `Đang chờ: ${qty(m.open ?? 0)} (quá hạn ${qty(m.overdue ?? 0)}), khiếu nại mở ${qty(m.open_complaints ?? 0)}`,
+      ...(r ? [`Đánh giá Google ${qty(r.days ?? 90)} ngày: ${qty(r.total ?? 0)} đánh giá, chưa trả lời ${qty(r.unanswered ?? 0)} (từ 3 sao trở xuống ${qty(r.unanswered_low ?? 0)})`] : [])],
     badge: "BẢN NHÁP · không tự gửi cho khách",
   };
 }

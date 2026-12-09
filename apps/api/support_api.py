@@ -67,7 +67,9 @@ def overview(request: Request):
           LIMIT :limit"""), {"limit": support.MAX_LIST}).mappings()]
         templates = [dict(r) for r in c.execute(text("""SELECT id, topic, question, answer, status, approved_at, retired_at
           FROM support_templates ORDER BY status, topic, approved_at LIMIT 200""")).mappings()]
-        return {"metrics": support.metrics(c), "tickets": tickets, "templates": templates}
+        # ONE-055: Google reviews still waiting for the business's reply (masked comment, never the reviewer).
+        return {"metrics": support.metrics(c), "tickets": tickets, "templates": templates,
+                "review_metrics": support.review_metrics(c), "reviews": support.unanswered_reviews(c, 50)}
 
 
 @router.post("/tickets", status_code=201)
