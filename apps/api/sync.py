@@ -30,6 +30,7 @@ import google_reviews
 import gsc
 import kiotviet
 import model_input
+import pg_source
 import sapo
 import secret_box
 import sheets
@@ -96,7 +97,8 @@ CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_s
               "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector(),
               "sapo": sapo.make_connector(), "facebook_page": facebook_insights.make_connector(),
               "google_business": google_reviews.make_connector(),
-              "facebook_messenger": facebook_messenger.make_connector()}
+              "facebook_messenger": facebook_messenger.make_connector(),
+              "postgres_ro": pg_source.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -297,7 +299,7 @@ def map_row(entity, mapping, row):
 
 # Sources whose ids are only meaningful within the same provider (KiotViet ids are small numbers
 # that an Excel sheet may reuse): their references resolve only to rows of the same kind (#115 L2).
-SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo"})
+SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo", "postgres_ro"})
 # Shop sources whose orders carry their lines and cover a recent window only.
 SHOP_KINDS = frozenset({"kiotviet", "sapo"})
 
@@ -668,7 +670,7 @@ def main():
         log.info("search console: %s", "enabled (same service account)" if account else "disabled")
     except sheets.SheetsError:
         log.error("google sheets: ONE_GOOGLE_SA_KEY_B64 is not a valid service account key; those sources will fail")
-    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    engine = create_engine(pg_source.sync_database_url(url), pool_pre_ping=True, hide_parameters=True)
     worker_id, poll = uuid4(), int(os.environ.get("SYNC_POLL_SECONDS", "30"))
     last_purge = 0.0
     while True:

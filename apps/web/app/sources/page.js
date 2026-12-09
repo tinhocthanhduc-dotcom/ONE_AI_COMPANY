@@ -1,11 +1,11 @@
 import { Nav, Notice } from "../lib/messages.js";
-import { KIOTVIET_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
+import { KIOTVIET_ENTITIES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", fake: "Nguồn giả (thử nghiệm)" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", postgres_ro: "PostgreSQL chỉ đọc", fake: "Nguồn giả (thử nghiệm)" };
 const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google", conversations: "Hội thoại Messenger" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
@@ -24,6 +24,11 @@ const RUN_ERRORS = {
   provider_auth_failed: "Tài khoản dịch vụ Google của máy chủ không đăng nhập được, báo quản trị.", response_too_large: "Bảng tính quá lớn.",
   service_account_invalid: "Khóa tài khoản dịch vụ trên máy chủ không hợp lệ, báo quản trị.", egress_refused: "Máy chủ chặn kết nối ra ngoài.",
   token_not_page: "Token không phải token của đúng Page đã khai báo (token cá nhân hoặc Page khác).", no_access: "Token/khóa không đủ quyền đọc.",
+  host_not_allowed: "Máy chủ chưa cho phép kết nối tới địa chỉ database này (người vận hành thêm vào ONE_PG_SOURCE_HOSTS).",
+  no_database: "Không có database với tên đã khai báo.", no_view: "Database chưa có view one_export cho loại dữ liệu này.",
+  role_too_powerful: "Tài khoản database có quyền quản trị; hãy dùng tài khoản chỉ được đọc.",
+  role_can_write: "Tài khoản database có quyền ghi hoặc sở hữu bảng; hãy dùng tài khoản chỉ được SELECT các view one_export.",
+  provider_timeout: "Truy vấn quá 30 giây, hãy làm view gọn hơn.", bad_config: "Cấu hình nguồn không hợp lệ.",
   secret_error: "Không mở được thông tin kết nối.", connector_error: "Lỗi khi đọc nguồn.", kind_disabled: "Loại nguồn này chưa bật trên máy chủ.",
 };
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
@@ -68,13 +73,14 @@ export default async function Sources({ searchParams }) {
             <p>Property: <code>{text(s.source_ref)}</code>. Mã xác minh (giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code>. Đặt mã bằng một trong hai cách: file <code>one-verify.txt</code> ở gốc website chứa đúng mã, hoặc thẻ <code>{`<meta name="one-verify" content="${text(s.verify_code)}">`}</code> trong phần head trang chủ.</p>
           ) : null}
           {s.kind === "kiotviet" ? <p>Gian hàng KiotViet: <code>{text(s.config?.retailer)}</code>. {s.has_secret ? "Đã lưu khóa kết nối (không hiển thị lại)." : "Chưa có khóa kết nối."}</p> : null}
+          {s.kind === "postgres_ro" ? <p>Database: <code>{text(s.config?.host)}:{text(s.config?.port)}/{text(s.config?.database)}</code>, view <code>one_export.{text(s.entity)}</code>. {s.has_secret ? "Đã lưu tài khoản đọc (không hiển thị lại)." : "Chưa có tài khoản đọc."}</p> : null}
           {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
           {s.kind === "facebook_messenger" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc tin (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "postgres_ro" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -194,6 +200,33 @@ export default async function Sources({ searchParams }) {
                 <p><label>Tên cửa hàng: <input name="store" maxLength={80} required /></label></p>
                 <p><label>API Key: <input name="api_key" maxLength={64} required /></label></p>
                 <p><label>Mật khẩu (API Secret): <input name="api_secret" type="password" maxLength={64} required /></label></p>
+                <button type="submit">Tạo nguồn</button>
+              </form>
+            </details>
+          ))}
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn PostgreSQL chỉ đọc (hệ thống riêng của doanh nghiệp)</h2>
+          <ol>
+            <li>Trong database của doanh nghiệp: tạo schema <code>one_export</code>, mỗi loại dữ liệu một view có cột theo tên chuẩn của ONE (ví dụ <code>external_id</code>, <code>name</code>, <code>price</code>), và một tài khoản <b>chỉ được SELECT</b> các view đó (không quản trị, không ghi, không sở hữu bảng).</li>
+            <li>Người vận hành máy chủ ONE cho phép địa chỉ database (biến <code>ONE_PG_SOURCE_HOSTS</code> của dịch vụ đồng bộ, xem docs/ONBOARDING.md).</li>
+            <li>Tạo từng loại dữ liệu bên dưới (cùng một tài khoản), nên tạo Sản phẩm và Khách hàng trước, rồi Đơn bán, Dòng đơn bán, Tồn kho, Công nợ; bấm Đồng bộ ngay.</li>
+          </ol>
+          <p>ONE chỉ chạy <code>SELECT * FROM one_export.&lt;loại&gt;</code> trong giao dịch chỉ đọc, tối đa 30 giây, và chỉ giữ các cột tên chuẩn: cột khác (số điện thoại, email, địa chỉ) bị bỏ qua. Tài khoản có quyền ghi sẽ bị từ chối.</p>
+          {Object.entries(POSTGRES_ENTITIES).map(([entity, label]) => (
+            <details key={entity}>
+              <summary>{label}</summary>
+              <form method="post" action="/actions/source-create" autoComplete="off">
+                <input type="hidden" name="kind" value="postgres_ro" />
+                <input type="hidden" name="entity" value={entity} />
+                <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue={`${label.split(" (")[0]} (database)`} /></label></p>
+                <p><label>Địa chỉ database (host): <input name="host" maxLength={253} required /></label></p>
+                <p><label>Cổng: <input name="port" maxLength={5} required defaultValue="5432" inputMode="numeric" /></label></p>
+                <p><label>Tên database: <input name="database" maxLength={63} required /></label></p>
+                <p><label>Tài khoản đọc: <input name="role" maxLength={63} required /></label></p>
+                <p><label>Mật khẩu: <input name="password" type="password" maxLength={200} required /></label></p>
                 <button type="submit">Tạo nguồn</button>
               </form>
             </details>

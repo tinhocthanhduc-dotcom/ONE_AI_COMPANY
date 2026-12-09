@@ -84,6 +84,9 @@ services:
       ONE_SECRETS_PRIVATE_KEY: ${ONE_SECRETS_PRIVATE_KEY:-}
       ONE_GOOGLE_SA_KEY_B64: ${ONE_GOOGLE_SA_KEY_B64:-}
       ONE_ALLOW_FAKE_SOURCES: ${ONE_ALLOW_FAKE_SOURCES:-0}
+      # ONE-067: host:port of customer databases the operator allows (read-only PostgreSQL sources).
+      ONE_PG_SOURCE_HOSTS: ${ONE_PG_SOURCE_HOSTS:-}
+      ONE_PG_SOURCE_SSLMODE: ${ONE_PG_SOURCE_SSLMODE:-prefer}
     depends_on:
       migrate:
         condition: service_completed_successfully

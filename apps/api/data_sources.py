@@ -14,11 +14,12 @@ import facebook_messenger
 import google_reviews
 import gsc
 import kiotviet
+import pg_source
 import sapo
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "fake")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "fake")
 ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
@@ -63,6 +64,10 @@ SAPO_FIELDS = {
     "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign"),
 }
 SAPO_MAPPING = {entity: {name: name for name in names} for entity, names in SAPO_FIELDS.items()}
+
+# ONE-067: a read-only PostgreSQL source reads view one_export.<entity> whose columns carry the canonical
+# names, so its mapping is every canonical field of the entity (missing columns stay empty).
+POSTGRES_MAPPING = {entity: {name: name for name in FIELDS[entity][0] | FIELDS[entity][1]} for entity in pg_source.ENTITIES}
 
 
 def _without_campaign(mapping):
@@ -195,6 +200,20 @@ class SourceCreate(BaseModel):
             if self.secret is None or not sapo.CREDENTIALS.fullmatch(self.secret):
                 raise ValueError("sapo needs the secret api_key:api_secret")
             self.config, self.mapping = {"store": store}, dict(SAPO_MAPPING[self.entity])
+            return self
+        if self.kind == "postgres_ro":
+            if self.entity not in POSTGRES_MAPPING:
+                raise ValueError("postgres_ro fills products, customers, orders, order_lines, inventory or receivables")
+            host, port = pg_source.check_host(self.config.get("host")), pg_source.check_port(self.config.get("port"))
+            database = pg_source.check_database(self.config.get("database"))
+            if None in (host, port, database) or set(self.config) != {"host", "port", "database"} or host in pg_source.RESERVED:
+                raise ValueError("postgres_ro needs config.host, config.port and config.database and nothing else")
+            if self.source_ref is not None or self.mapping not in ({}, POSTGRES_MAPPING[self.entity]):
+                raise ValueError("postgres_ro takes no source_ref or mapping")
+            if self.secret is None or not pg_source.CREDENTIALS.fullmatch(self.secret):
+                raise ValueError("postgres_ro needs the secret role:password")
+            self.config = {"host": host, "port": port, "database": database}
+            self.mapping = dict(POSTGRES_MAPPING[self.entity])
             return self
         required, optional = FIELDS[self.entity]
         keys = set(self.mapping)
