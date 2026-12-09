@@ -103,6 +103,17 @@ export const OPS = {
     if (!kind || !value || !on || note === null) return null;
     return ["/org/ledger/capital", { kind, amount_minor: value, occurred_on: on, note }];
   },
+  // ONE-051: the owner says which invoice an unmatched bank transfer pays, or why it is not a payment.
+  "bank-assign": (f) => {
+    const id = uuid(f, "id");
+    const invoice = uuid(f, "invoice_id");
+    return id && invoice ? [`/org/ledger/bank-transactions/${id}/assign`, { invoice_id: invoice }] : null;
+  },
+  "bank-ignore": (f) => {
+    const id = uuid(f, "id");
+    const reason = field(f, "reason", 300);
+    return id && reason ? [`/org/ledger/bank-transactions/${id}/ignore`, { reason }] : null;
+  },
   void: (f) => {
     const kind = oneOf(f, "kind", ["invoices", "payments", "expenses", "capital"]);
     const id = uuid(f, "id");

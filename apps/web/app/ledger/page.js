@@ -13,6 +13,15 @@ const STATUS = { draft: "Nháp", issued: "Đã phát hành", void: "Đã hủy",
 const CATEGORY = { ai: "AI", server: "Máy chủ", other: "Khác" };
 const METHOD = { bank: "Chuyển khoản", cash: "Tiền mặt", other: "Khác" };
 const KIND = { contribution: "Góp vốn", withdrawal: "Rút vốn" };
+// ONE-051: transfers into ONE's bank account (SePay/Casso), matched by code to invoices.
+const BANK_STATUS = { received: "Chờ xác nhận", matched: "Tự ghi thu", unmatched: "Chờ chủ gán", rejected: "Từ chối (nhà cung cấp không xác nhận)", assigned: "Chủ đã gán", ignored: "Bỏ qua" };
+const BANK_REASON = {
+  no_invoice_code: "Nội dung không có số hóa đơn", many_invoice_codes: "Nội dung có nhiều số hóa đơn",
+  invoice_not_found: "Không có hóa đơn số này", invoice_not_open: "Hóa đơn chưa phát hành hoặc đã hủy",
+  amount_mismatch: "Số tiền khác số còn nợ", no_owner: "Tổ chức ONE chưa có owner",
+  confirm_failed: "Chưa xác nhận được với nhà cung cấp – kiểm tra app ngân hàng trước khi gán",
+  confirm_mismatch: "Nhà cung cấp trả số liệu khác webhook", not_found: "Nhà cung cấp không có giao dịch này",
+};
 
 function Row({ label, children, alert }) {
   return <tr><th scope="row">{label}</th><td>{alert ? <strong role="alert">{children}</strong> : children}</td></tr>;
@@ -50,8 +59,8 @@ export default async function Ledger({ searchParams }) {
     return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Không tìm thấy</h1><p>Không tìm thấy trang.</p></main>);
   }
   const m = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
-  const [plans, customers, subs, invoices, payments, expenses, capital] = await Promise.all(
-    ["plans", "customers", "subscriptions", "invoices", "payments", "expenses", "capital"].map((p) => load(`/org/ledger/${p}`)));
+  const [plans, customers, subs, invoices, payments, expenses, capital, bank] = await Promise.all(
+    ["plans", "customers", "subscriptions", "invoices", "payments", "expenses", "capital", "bank-transactions"].map((p) => load(`/org/ledger/${p}`)));
   const pnl = m?.pnl || {};
   const pos = m?.position || {};
   const exp = pnl.expenses_minor || {};
@@ -153,6 +162,34 @@ export default async function Ledger({ searchParams }) {
             <tr key={text(p.id)}><td>{text(p.invoice_number)}</td><td>{formatVnd(p.amount_minor)}</td><td>{text(p.received_on)}</td>
               <td>{METHOD[p.method] || text(p.method)}</td><td>{STATUS[p.status] || text(p.status)}</td>
               {owner ? <td>{p.status === "recorded" ? <Void kind="payments" id={p.id} /> : null}</td> : null}</tr>
+          ))}</tbody>
+        </table>
+      )}
+
+      <h2>Tiền về tài khoản</h2>
+      <p>Giao dịch chuyển khoản vào tài khoản ONE từ SePay/Casso. Hệ thống chỉ tự ghi thu khi nhà cung cấp xác nhận giao dịch, nội dung có đúng một số hóa đơn đã phát hành và số tiền bằng đúng số còn nợ; còn lại chờ anh/chị gán hoặc bỏ qua.</p>
+      {rows(bank).length === 0 ? <p>Chưa có giao dịch tiền về.</p> : (
+        <table>
+          <thead><tr><th>Ngày</th><th>Số tiền</th><th>Nội dung</th><th>Nguồn</th><th>Trạng thái</th><th>Hóa đơn</th>{owner ? <th>Thao tác</th> : null}</tr></thead>
+          <tbody>{rows(bank).map((b) => (
+            <tr key={text(b.id)}><td>{text(b.occurred_on)}</td><td>{formatVnd(b.amount_minor)}</td><td>{text(b.content)}</td>
+              <td>{b.provider === "casso" ? "Casso" : "SePay"} #{text(b.provider_txn_id)}</td>
+              <td>{BANK_STATUS[b.status] || text(b.status)}{b.reason ? <><br /><small>{BANK_REASON[b.reason] || text(b.reason)}</small></> : null}{b.note ? <><br /><small>{text(b.note)}</small></> : null}</td>
+              <td>{text(b.invoice_number)}</td>
+              {owner ? <td>{b.status === "unmatched" ? (
+                <>
+                  {openInvoices.length > 0 ? (
+                    <Form op="bank-assign" label="Gán vào hóa đơn">
+                      <input type="hidden" name="id" value={text(b.id)} />
+                      <select name="invoice_id" required aria-label="Hóa đơn">{openInvoices.map((i) => <option key={text(i.id)} value={text(i.id)}>{text(i.number)} – {text(i.customer_name)}</option>)}</select>
+                    </Form>
+                  ) : null}
+                  <Form op="bank-ignore" label="Bỏ qua">
+                    <input type="hidden" name="id" value={text(b.id)} />
+                    <input name="reason" required maxLength={300} placeholder="Lý do (VD: hoàn tiền)" aria-label="Lý do bỏ qua" />
+                  </Form>
+                </>
+              ) : null}</td> : null}</tr>
           ))}</tbody>
         </table>
       )}

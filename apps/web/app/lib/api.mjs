@@ -35,8 +35,9 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
 
 // POST targets the web may call; anything else is refused before a request is made.
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-// ONE-038: ONE's own ledger (owner; the API answers only in the ONE organization).
-const LEDGER_POST = `ledger/(plans|customers|subscriptions|invoices|invoices/from-subscriptions|payments|expenses|expenses/import-ai|capital|subscriptions/${ID}/end|invoices/${ID}/(issue|void)|(payments|expenses|capital)/${ID}/void)`;
+// ONE-038: ONE's own ledger (owner; the API answers only in the ONE organization). ONE-051: manual
+// assign/ignore of bank transfers the code did not match.
+const LEDGER_POST = `ledger/(plans|customers|subscriptions|invoices|invoices/from-subscriptions|payments|expenses|expenses/import-ai|capital|subscriptions/${ID}/end|invoices/${ID}/(issue|void)|(payments|expenses|capital)/${ID}/void|bank-transactions/${ID}/(assign|ignore))`;
 const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile|data-sources|data-sources/${ID}/sync|schedules|schedules/${ID}/status|outbound/prepare|outbound/${ID}/reconcile|outbound/wordpress/prepare|outbound/facebook/prepare|outbound/${ID}/withdraw|channels/wordpress|channels/facebook|content-plan|content-plan/items/${ID}|${LEDGER_POST})$`);
 
 export function allowedPost(path) {

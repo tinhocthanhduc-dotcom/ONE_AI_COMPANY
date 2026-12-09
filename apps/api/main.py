@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import audit
+import bank_feed_api
 import biz_metrics
 import business_profile
 import ceo_agent
@@ -1188,6 +1189,8 @@ app.router.routes.extend(outbound_api.router.routes)
 app.router.routes.extend(channels_api.router.routes)
 # ONE-050: monthly content calendar and its results (internal only).
 app.router.routes.extend(content_plan.router.routes)
+# ONE-051: signed SePay/Casso webhooks for ONE's bank account, and the owner's reconciliation.
+app.router.routes.extend(bank_feed_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

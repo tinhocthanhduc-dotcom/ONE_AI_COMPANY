@@ -44,6 +44,12 @@ services:
       # ONE-049: số bài Facebook Page chủ được duyệt mỗi ngày (cùng khóa công khai kênh để niêm phong token Page).
       OUTBOUND_FACEBOOK_DAILY_LIMIT: ${OUTBOUND_FACEBOOK_DAILY_LIMIT:-10}
       ONE_CHANNEL_PUBLIC_KEY: ${ONE_CHANNEL_PUBLIC_KEY:-}
+      # ONE-051: webhook tiền về SePay/Casso cho tài khoản ONE. Mặc định TẮT. Khóa ký webhook chỉ ở api.
+      BANKFEED_SEPAY_ENABLED: ${BANKFEED_SEPAY_ENABLED:-0}
+      BANKFEED_CASSO_ENABLED: ${BANKFEED_CASSO_ENABLED:-0}
+      BANKFEED_SEPAY_WEBHOOK_SECRET: ${BANKFEED_SEPAY_WEBHOOK_SECRET:-}
+      BANKFEED_CASSO_WEBHOOK_SECRET: ${BANKFEED_CASSO_WEBHOOK_SECRET:-}
+      BANKFEED_ACCOUNT_NUMBER: ${BANKFEED_ACCOUNT_NUMBER:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]
@@ -96,6 +102,13 @@ services:
       ONE_CHANNEL_PRIVATE_KEY: ${ONE_CHANNEL_PRIVATE_KEY:-}
       # ONE-039: lịch chạy agent (chỉ tạo task nội bộ). 0 = tắt.
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-1}
+      # ONE-038/051: tổ chức ONE — Finance/Auditor/Strategy đọc số sổ cái ONE, worker đối soát tiền về.
+      ONE_HOUSE_ORG_ID: ${ONE_HOUSE_ORG_ID:-}
+      # ONE-051: xác nhận lại giao dịch qua API SePay/Casso (khóa API chỉ ở worker). Mặc định TẮT.
+      BANKFEED_SEPAY_ENABLED: ${BANKFEED_SEPAY_ENABLED:-0}
+      BANKFEED_CASSO_ENABLED: ${BANKFEED_CASSO_ENABLED:-0}
+      BANKFEED_SEPAY_API_TOKEN: ${BANKFEED_SEPAY_API_TOKEN:-}
+      BANKFEED_CASSO_API_TOKEN: ${BANKFEED_CASSO_API_TOKEN:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
