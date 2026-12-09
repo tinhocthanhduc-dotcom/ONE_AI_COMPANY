@@ -185,3 +185,22 @@ def test_nc_050_f05_calendar_shows_facebook_engagement(pctx):  # noqa: F811
     fb = ctx["owner_client"].get(url).json()["items"][0]["facebook"]
     assert {k: fb[k] for k in ("reactions", "comments", "shares", "views", "clicks")} == \
         {"reactions": 9, "comments": 4, "shares": 1, "views": 120, "clicks": None}
+
+
+def test_nc_065_05_post_metrics_purged_30_days_after_source_deleted(yctx, keys):  # noqa: F811
+    """Review #126 L1: a deleted Page source's metrics go with the 30-day purge."""
+    src = add(yctx, body())
+    assert run(yctx, src, FakePage(), keys) == {"succeeded": 1}
+
+    def stored():
+        with yctx["admin"].connect() as c:
+            return c.scalar(text("SELECT count(*) FROM biz_post_metrics WHERE source_id=:s"), {"s": src["id"]})
+
+    assert stored() > 0
+    assert yctx["client"].delete(f"/org/data-sources/{src['id']}").status_code == 200
+    sync.purge_due(yctx["sync"])
+    assert stored() > 0  # kept during the 30 days
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET deleted_at=now() - interval '31 days' WHERE id=:s"), {"s": src["id"]})
+    assert sync.purge_due(yctx["sync"]) >= 1
+    assert stored() == 0

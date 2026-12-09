@@ -9,6 +9,7 @@ import httpx
 import one_leads
 import one_leads_api
 import pytest
+from main import _buckets
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from test_auth import sign_in
@@ -194,3 +195,15 @@ def test_cf_header_only_from_trusted_peer(monkeypatch):
     assert client_ip.client_ip(Req()) == "10.0.0.5"
     monkeypatch.setenv("ONE_TRUSTED_PROXIES", "10.0.0.0/8")
     assert client_ip.client_ip(Req()) == "203.0.113.9"
+
+
+def test_nc_065_02_typos_do_not_use_up_the_day(octx, monkeypatch):
+    """Review #150 L1: only a stored lead counts against the address's daily tries."""
+    monkeypatch.setattr(one_leads, "FORM_PER_IP_DAY", 3)
+    for _ in range(4):
+        assert submit(octx, {"business_name": "A", "contact": "sai-email"}).status_code == 422
+    _buckets.clear()  # the per-minute limit is separate; this test is about the daily tries
+    for i in range(3):
+        assert submit(octx, {"business_name": f"A{i}", "contact": f"a{i}@b.vn"}).status_code == 200
+    assert submit(octx, {"business_name": "A9", "contact": "z@b.vn"}).status_code == 429
+    assert len(leads(octx)) == 3
