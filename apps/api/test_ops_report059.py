@@ -132,3 +132,18 @@ def test_nc_059_12_one_organization_without_report(ectx, monkeypatch, tmp_path):
     assert error is None, error
     [row] = t41.tf.reports(ctx)
     assert row["report"]["facts"]["ops.report_missing"] == 1
+
+
+def test_nc_065_01_codes_match_nightly_allowlist():
+    """Review #136 L1: ops_report keeps only codes the nightly script can write."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("one_ops_copy", Path(__file__).resolve().parents[2] / "infra" / "ops" / "one_ops.py")
+    one_ops = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(one_ops)
+    assert ops_report.KNOWN_EXCEPTIONS == one_ops.KNOWN_EXCEPTIONS
+    for good in ("other", "OperationalError", "one.sync"):
+        assert ops_report.known_code(good), good
+    for bad in ("Nguyen", "CustomerName", "ONE", "one.Sync", "Ignore", 5, None):
+        assert not ops_report.known_code(bad), bad

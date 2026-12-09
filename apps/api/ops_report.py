@@ -21,7 +21,33 @@ CHECKS = ("backup", "restore", "logs", "disk", "containers", "sources", "evals")
 SERVICES = ("db", "api", "worker", "sync", "web", "migrate")
 DISKS = ("root", "docker", "backups")
 LOG_FIELDS = ("errors", "warnings", "tracebacks", "http_5xx")
-CODE = re.compile(r"^(?:[A-Z][A-Za-z0-9]{2,40}|one\.[a-z_]{1,30}|other)$")
+# Same list as infra/ops/one_ops.py KNOWN_EXCEPTIONS (a test keeps them equal): a code that the nightly script
+# would never write is dropped here too, even if latest.json were edited (review #136 L1).
+KNOWN_EXCEPTIONS = frozenset("""
+ArithmeticError AssertionError AttributeError BlockingIOError BrokenPipeError BufferError ConnectionAbortedError
+ConnectionError ConnectionRefusedError ConnectionResetError EOFError FileExistsError FileNotFoundError
+FloatingPointError ImportError IndexError InterruptedError IsADirectoryError KeyError LookupError MemoryError
+ModuleNotFoundError NameError NotADirectoryError NotImplementedError OSError OverflowError PermissionError
+ProcessLookupError RecursionError ReferenceError RuntimeError StopIteration SyntaxError SystemError TimeoutError
+TypeError UnboundLocalError UnicodeDecodeError UnicodeEncodeError UnicodeError ValueError ZeroDivisionError
+CancelledError InvalidStateError IncompleteReadError BadZipFile
+OperationalError IntegrityError ProgrammingError DataError InternalError InterfaceError DatabaseError
+DBAPIError NoResultFound MultipleResultsFound PendingRollbackError StatementError ResourceClosedError
+SerializationFailure DeadlockDetected QueryCanceled LockNotAvailable UniqueViolation ForeignKeyViolation
+CheckViolation InsufficientPrivilege UndefinedTable UndefinedColumn
+ConnectError ConnectTimeout ReadTimeout WriteTimeout PoolTimeout TimeoutException HTTPStatusError HTTPError
+RemoteProtocolError ProxyError TooManyRedirects
+ValidationError UnexpectedModelBehavior ModelHTTPError UsageLimitExceeded
+APIError APIConnectionError APITimeoutError RateLimitError AuthenticationError PermissionDeniedError
+BadRequestError NotFoundError InternalServerError OverloadedError
+SMTPException SMTPAuthenticationError SMTPServerDisconnected SMTPRecipientsRefused SMTPDataError
+JSONDecodeError CryptoError
+""".split())  # noqa: SIM905
+LOGGER_CODE = re.compile(r"^one\.[a-z_]{1,30}$")
+
+
+def known_code(code):
+    return isinstance(code, str) and (code == "other" or code in KNOWN_EXCEPTIONS or LOGGER_CODE.match(code) is not None)
 
 
 def _num(value):
@@ -116,7 +142,7 @@ def facts(report, now=None):
             _put(out, f"ops.logs.{name}.{field}", s.get(field))
         codes = s.get("codes") if isinstance(s.get("codes"), dict) else {}
         for code, n in list(codes.items())[:20]:
-            if isinstance(code, str) and CODE.match(code):
+            if known_code(code):
                 _put(out, f"ops.logs.{name}.code.{code}", n)
     src = section("sources")
     _put(out, "ops.sources.failed", src.get("failed"))

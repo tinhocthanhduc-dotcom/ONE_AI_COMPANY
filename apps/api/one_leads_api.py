@@ -323,6 +323,17 @@ def _take_daily(ip):
         return True
 
 
+def _refund_daily(ip):
+    """Give the address its try back when nothing was stored (bad input or a full day; review #150 L1)."""
+    day = (datetime.now(UTC) + timedelta(hours=7)).date()
+    with _daily_lock:
+        count = _daily.get((ip, day), 0)
+        if count > 1:
+            _daily[(ip, day)] = count - 1
+        else:
+            _daily.pop((ip, day), None)
+
+
 def _turnstile_ok(token, ip, secret):
     """Cloudflare's verdict on the widget token. Any error refuses (fail closed); the secret never leaves here."""
     if not token or len(token) > 2048:
@@ -384,9 +395,11 @@ async def contact_submit(request: Request):
     try:
         result = await run_in_threadpool(_store_form, house, fields)
     except one_leads.Invalid as exc:
+        _refund_daily(ip)
         what = "email hoặc số điện thoại" if str(exc) == "contact" else "tên doanh nghiệp"
         return _page(f"<h1>Chưa gửi được</h1><p>Vui lòng kiểm tra {html.escape(what)}.</p>" + _form_html(), 422,
                      turnstile=keys is not None)
     if result == "busy":
+        _refund_daily(ip)
         return _page("<h1>Hệ thống đang bận</h1><p>Vui lòng thử lại sau.</p>", 503)
     return _page(THANKS)

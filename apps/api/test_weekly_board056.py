@@ -105,3 +105,31 @@ def test_week_window_rules():
     with pytest.raises(ValueError):
         wb.week_window(date(2026, 12, 10), today)
     assert wb._change(80, 200) == -60 and wb._change(5, 0) is None
+
+
+def test_nc_065_03_at_most_three_actions():
+    """Review #144 L1: every flag raised, still only the three most urgent actions."""
+    every = {k: True for k in wb.ACTIONS}
+    assert len(every) > 3
+    fake = {
+        "sales": {"this_week": {"revenue_minor": 0}, "previous_week": {"revenue_minor": 100}},
+        "support": {"overdue_complaints": 1, "overdue": 3}, "reviews": {"unanswered_low": 1},
+        "checks": [{"key": "sales.revenue_minor", "ok": False}], "budget_consistency_issues": 1,
+        "approvals": {"pending_expired": 1, "pending": 1}, "outbound": {"failed": 1, "needs_reconciliation": 0},
+        "receivables": {"overdue_minor": 1}, "costs": {"month_used_percent": 100},
+        "data": {"sources_failed": 1, "sources_stale": 0}, "agents": {"failed": 1}, "inventory": {"out_of_stock": 1},
+    }
+    flags, actions = wb.raise_flags(fake)
+    assert len(flags) == len(every) and len(actions) == 3
+    assert actions == [wb.ACTIONS[f["key"]][1] for f in flags[:3]]
+
+
+def test_nc_065_04_recount_skips_deleted_sources(mctx):  # noqa: F811
+    """Review #144 L2: orders of a deleted source count in neither figure, so no false mismatch."""
+    seed_week(mctx)
+    with mctx["admin"].begin() as c:
+        s = Seed(c, mctx["a"], mctx["owner"], status="deleted")
+        s.row("biz_orders", ordered_at=vn(2026, 11, 25), total_minor=4_000_000)
+    data = board(mctx)
+    assert data["sales"]["this_week"]["revenue_minor"] == 800_000
+    assert all(c["ok"] for c in data["checks"]), data["checks"]
