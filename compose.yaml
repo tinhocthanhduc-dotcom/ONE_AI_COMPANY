@@ -97,6 +97,11 @@ services:
       ONE_REAL_MODELS: ${ONE_REAL_MODELS:-0}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # ONE-060: model chạy tại chỗ (máy trong mạng nội bộ, API kiểu OpenAI). Mặc định TẮT.
+      ONE_LOCAL_MODELS: ${ONE_LOCAL_MODELS:-0}
+      ONE_LOCAL_MODEL_URL: ${ONE_LOCAL_MODEL_URL:-}
+      ONE_LOCAL_MODEL_NAME: ${ONE_LOCAL_MODEL_NAME:-}
+      ONE_LOCAL_MODEL_KEY: ${ONE_LOCAL_MODEL_KEY:-}
       PYDANTIC_AI_NO_BANNER: "1"
       OUTBOUND_FAKE_HANDLER: ${OUTBOUND_FAKE_HANDLER:-0}
       # ONE-042 (ADR-0005): email thật cho thư đã duyệt; mật khẩu SMTP chỉ ở worker. Mặc định tắt.

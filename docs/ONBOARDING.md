@@ -229,3 +229,14 @@ Trang **Bảng tuần** (admin/owner): một trang tổng hợp 7 ngày qua so v
 3. Trang **Nguồn dữ liệu** (owner) → **Thêm nguồn Google Business Profile**: Account ID, Location ID, client ID, client secret, refresh token → Đồng bộ ngay; lịch 1 lần/ngày.
 4. Trang **CSKH** hiện đánh giá chưa trả lời. Agent Customer Care soạn nháp (mặc định chỉ dựa vào số sao; muốn agent đọc nội dung đánh giá thì policy thêm `review_comment` vào `model_allowed_r_fields`). Chủ kiểm tra rồi tự dán trả lời trên Google; ONE chưa tự đăng.
 
+## Thử model chạy tại chỗ (ONE-060)
+
+Mặc định tắt. Khi có máy chạy model trong mạng nội bộ (vLLM, Ollama, llama.cpp... có API kiểu OpenAI), thêm vào `.env` rồi `docker compose up -d --build --wait`:
+
+```
+ONE_LOCAL_MODELS=1
+ONE_LOCAL_MODEL_URL=http://192.168.10.50:11434/v1
+ONE_LOCAL_MODEL_NAME=qwen3:8b
+```
+
+Đo trước khi giao việc thật (trong container worker): `python -m evals --model local:openai-compatible --max-vnd 1000 --preset vi-simple`. Địa chỉ phải là máy trong mạng nội bộ; địa chỉ Internet bị từ chối.
