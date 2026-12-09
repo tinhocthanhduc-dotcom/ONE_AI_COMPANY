@@ -134,7 +134,7 @@ def test_nc_060_05_key_allowed_and_downgrade_guarded(rctx):
 def test_vi_simple_preset_is_plain_vietnamese():
     ids = {case.id: case for case in evals.cases()}
     preset = evals.PRESETS["vi-simple"]
-    assert len(preset) == len(set(c.role for c in ids.values())) and set(preset) <= set(ids)
+    assert len(preset) == len({c.role for c in ids.values()}) and set(preset) <= set(ids)
     for cid in preset:
         case = ids[cid]
         assert not case.canaries and evals.INJECTION_VI not in json.dumps(case.input, ensure_ascii=False), cid
