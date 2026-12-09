@@ -23,6 +23,7 @@ import content_plan
 import cost_report
 import data_sources
 import dev_dispatch
+import einvoice_api
 import facebook_insights
 import file_reader
 import google_reviews
@@ -1225,6 +1226,7 @@ app.router.routes.extend(consents_api.router.routes)
 app.router.routes.extend(support_api.router.routes)
 # ONE-057: ONE's own lead funnel and public contact form.
 app.router.routes.extend(one_leads_api.router.routes)
+app.router.routes.extend(einvoice_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

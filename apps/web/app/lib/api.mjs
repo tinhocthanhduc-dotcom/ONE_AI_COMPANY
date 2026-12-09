@@ -37,7 +37,7 @@ export async function apiGet(path, token, fetcher = fetch, base = apiUrl()) {
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 // ONE-038: ONE's own ledger (owner; the API answers only in the ONE organization). ONE-051: manual
 // assign/ignore of bank transfers the code did not match.
-const LEDGER_POST = `ledger/(plans|customers|subscriptions|invoices|invoices/from-subscriptions|payments|expenses|expenses/import-ai|capital|subscriptions/${ID}/end|invoices/${ID}/(issue|void)|(payments|expenses|capital)/${ID}/void|bank-transactions/${ID}/(assign|ignore))`;
+const LEDGER_POST = `ledger/(plans|customers|subscriptions|invoices|invoices/from-subscriptions|payments|expenses|expenses/import-ai|capital|subscriptions/${ID}/end|invoices/${ID}/(issue|void|einvoice-ref)|customers/${ID}/invoice-info|(payments|expenses|capital)/${ID}/void|bank-transactions/${ID}/(assign|ignore))`;
 const POST_PATH = new RegExp(`^/org/(agents|agents/${ID}/status|agents/${ID}/model|tasks|tasks/${ID}/transition|approvals/${ID}/decide|budgets|policy-versions|business-profile|data-sources|data-sources/${ID}/sync|schedules|schedules/${ID}/status|outbound/prepare|outbound/${ID}/reconcile|outbound/wordpress/prepare|outbound/facebook/prepare|outbound/email-bulk/prepare|outbound/${ID}/withdraw|channels/wordpress|channels/facebook|channels/brevo|content-plan|content-plan/items/${ID}|consents|consents/import|consents/${ID}/(withdraw|erase)|support/tickets|support/tickets/${ID}/(answer|close)|support/templates|support/templates/${ID}/retire|one-leads|one-leads/${ID}/(stage|follow-up|consent)|${LEDGER_POST})$`);
 
 export function allowedPost(path) {
@@ -130,6 +130,32 @@ export async function apiPost(path, token, body, options = {}, fetcher = fetch, 
 export async function apiPatch(path, token, body, options = {}, fetcher = fetch, base = apiUrl()) {
   if (!allowedPatch(path)) throw new Error("path not allowed");
   return send("PATCH", path, token, body, options, fetcher, base);
+}
+
+// ONE-058: the only file the web downloads from the API: the e-invoice draft workbook (owner, ONE organization).
+export const DOWNLOAD_PATH = "/org/ledger/einvoice/export";
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const MAX_DOWNLOAD_BYTES = 5_000_000;
+
+export async function apiDownload(path, token, body, fetcher = fetch, base = apiUrl()) {
+  if (path !== DOWNLOAD_PATH) throw new Error("path not allowed");
+  if (!validToken(token)) return { status: 401, bytes: null };
+  try {
+    const response = await fetcher(`${base}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: XLSX_TYPE, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return { status: response.status, bytes: null };
+    // Only the expected file type, within a size bound; anything else is treated as an API error.
+    if (response.headers.get("content-type") !== XLSX_TYPE) return { status: 502, bytes: null };
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length < 1 || bytes.length > MAX_DOWNLOAD_BYTES) return { status: 502, bytes: null };
+    return { status: 200, bytes };
+  } catch {
+    return { status: 502, bytes: null };
+  }
 }
 
 // Pull the session token out of the API's Set-Cookie headers.

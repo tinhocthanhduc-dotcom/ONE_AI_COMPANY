@@ -207,6 +207,10 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
 
 Chỉ ở tổ chức ONE. Trang **Khách tiềm năng ONE** theo dõi phễu (mới → đã liên hệ → phù hợp → đề xuất → chốt/không thành). Form công khai ở `/public/one/contact` của API: muốn khách bên ngoài gửi được thì thêm đường `/public/one/` vào Cloudflare Tunnel (như `/webhooks/bank/`) và nên đặt Rate limiting rule. Khách tick đồng ý nhận tin → bấm **Ghi vào sổ đồng ý** trước khi gửi tin tiếp thị.
 
+### Nháp hóa đơn điện tử của chính ONE (ONE-058)
+
+Chỉ ở tổ chức ONE, chỉ owner xuất. Trang **Hóa đơn điện tử**: điền tên pháp lý, MST, địa chỉ, email nhận hóa đơn của khách; chọn các hóa đơn ONE, chọn thuế suất GTGT và số tiền trong sổ đã/chưa gồm thuế (ONE không tự chọn), tải file Excel nháp. Nhập file vào phần mềm hóa đơn điện tử (MISA, Viettel...) bằng chức năng nhập từ Excel, ghép cột theo tiêu đề dòng 1 (mẫu nhập mỗi phần mềm khác nhau, chưa thử với phần mềm thật), kiểm tra rồi ký phát hành ở đó. Phát hành xong ghi ký hiệu-số vào ONE để hóa đơn không bị xuất lại.
+
 ### Bảng điều hành tuần (ONE-056)
 
 Trang **Bảng tuần** (admin/owner): một trang tổng hợp 7 ngày qua so với tuần trước, kèm kiểm số tự động và 3 việc nên làm. Nên đặt lịch agent Auditor hằng tuần (ví dụ thứ Hai 7:00) để bảng có cờ Auditor mới nhất.
