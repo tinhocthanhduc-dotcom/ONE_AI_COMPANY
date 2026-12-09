@@ -1,11 +1,11 @@
 import { Nav, Notice } from "../lib/messages.js";
-import { KIOTVIET_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
+import { KIOTVIET_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", fake: "Nguồn giả (thử nghiệm)" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", fake: "Nguồn giả (thử nghiệm)" };
 const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
@@ -67,9 +67,10 @@ export default async function Sources({ searchParams }) {
             <p>Property: <code>{text(s.source_ref)}</code>. Mã xác minh (giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code>. Đặt mã bằng một trong hai cách: file <code>one-verify.txt</code> ở gốc website chứa đúng mã, hoặc thẻ <code>{`<meta name="one-verify" content="${text(s.verify_code)}">`}</code> trong phần head trang chủ.</p>
           ) : null}
           {s.kind === "kiotviet" ? <p>Gian hàng KiotViet: <code>{text(s.config?.retailer)}</code>. {s.has_secret ? "Đã lưu khóa kết nối (không hiển thị lại)." : "Chưa có khóa kết nối."}</p> : null}
+          {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
           <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
-          {s.kind === "gsc" || s.kind === "kiotviet" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -163,6 +164,32 @@ export default async function Sources({ searchParams }) {
                 <p><label>Tên gian hàng: <input name="retailer" maxLength={64} required pattern="[a-z0-9][a-z0-9-]{1,63}" /></label></p>
                 <p><label>Client ID: <input name="client_id" maxLength={100} required /></label></p>
                 <p><label>Mã bảo mật (Client Secret): <input name="client_secret" type="password" maxLength={200} required /></label></p>
+                <button type="submit">Tạo nguồn</button>
+              </form>
+            </details>
+          ))}
+        </section>
+      ) : null}
+      {owner ? (
+        <section>
+          <h2>Thêm nguồn Sapo</h2>
+          <ol>
+            <li>Trong trang quản trị Sapo: Ứng dụng → Ứng dụng riêng → Tạo ứng dụng riêng tên &ldquo;ONE&rdquo;. Cấp quyền <b>Chỉ đọc</b> cho Sản phẩm, Đơn hàng, Khách hàng; mọi quyền khác để <b>Không cho phép</b>.</li>
+            <li>Lưu lại API Key và Mật khẩu (API Secret) của ứng dụng.</li>
+            <li>Tên cửa hàng là phần đầu địa chỉ quản trị (ví dụ <code>thanhduc</code> trong thanhduc.mysapo.net).</li>
+            <li>Tạo từng loại dữ liệu bên dưới (dùng cùng một khóa), nên tạo Sản phẩm và Khách hàng trước, rồi bấm Đồng bộ ngay.</li>
+          </ol>
+          <p>ONE chỉ đọc. Không lưu số điện thoại, email, địa chỉ khách hay ghi chú đơn. Sapo không có công nợ khách qua API nên không có mục công nợ. Khi ngừng dùng ONE, hãy xóa ứng dụng riêng này trong Sapo.</p>
+          {Object.entries(SAPO_ENTITIES).map(([entity, label]) => (
+            <details key={entity}>
+              <summary>{label}</summary>
+              <form method="post" action="/actions/source-create" autoComplete="off">
+                <input type="hidden" name="kind" value="sapo" />
+                <input type="hidden" name="entity" value={entity} />
+                <p><label>Tên nguồn: <input name="name" maxLength={100} required defaultValue={`${label} (Sapo)`} /></label></p>
+                <p><label>Tên cửa hàng: <input name="store" maxLength={80} required /></label></p>
+                <p><label>API Key: <input name="api_key" maxLength={64} required /></label></p>
+                <p><label>Mật khẩu (API Secret): <input name="api_secret" type="password" maxLength={64} required /></label></p>
                 <button type="submit">Tạo nguồn</button>
               </form>
             </details>

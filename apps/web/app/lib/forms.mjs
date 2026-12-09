@@ -388,3 +388,25 @@ export function kiotvietSource(form) {
   if (!KIOTVIET_RETAILER.test(retailer) || !KIOTVIET_ID.test(id) || !KIOTVIET_SECRET.test(secret)) return null;
   return { kind: "kiotviet", entity, name, config: { retailer }, secret: `${id}:${secret}` };
 }
+
+// ONE-048 PR2: Sapo store (read only, private app with "Chỉ đọc" access). Same limits as sapo.py.
+export const SAPO_ENTITIES = {
+  products: "Sản phẩm (theo phiên bản)",
+  inventory: "Tồn kho",
+  customers: "Khách hàng (chỉ tên)",
+  orders: "Đơn hàng 90 ngày + dòng hàng",
+};
+const SAPO_STORE = /^[a-z0-9][a-z0-9-]{1,62}$/;
+const SAPO_PART = /^[A-Za-z0-9]{16,64}$/;
+
+export function sapoSource(form) {
+  const name = field(form, "name", 100);
+  const entity = form.get("entity");
+  let store = String(form.get("store") || "").trim().toLowerCase();
+  if (store.endsWith(".mysapo.net")) store = store.slice(0, -".mysapo.net".length);
+  const key = String(form.get("api_key") || "").trim();
+  const secret = String(form.get("api_secret") || "").trim();
+  if (!name || !HEADER_TEXT.test(name) || !Object.hasOwn(SAPO_ENTITIES, entity)) return null;
+  if (!SAPO_STORE.test(store) || !SAPO_PART.test(key) || !SAPO_PART.test(secret)) return null;
+  return { kind: "sapo", entity, name, config: { store }, secret: `${key}:${secret}` };
+}

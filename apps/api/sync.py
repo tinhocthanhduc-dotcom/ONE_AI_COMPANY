@@ -25,6 +25,7 @@ import data_sources
 import file_reader
 import gsc
 import kiotviet
+import sapo
 import secret_box
 import sheets
 from model_input import CONTROL, INVISIBLE
@@ -87,7 +88,8 @@ def upload_connector(source, _secret):
 
 
 CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_sheets": sheets.make_connector(),
-              "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector()}
+              "gsc": gsc.make_connector(), "kiotviet": kiotviet.make_connector(),
+              "sapo": sapo.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -214,7 +216,9 @@ def map_row(entity, mapping, row):
 
 # Sources whose ids are only meaningful within the same provider (KiotViet ids are small numbers
 # that an Excel sheet may reuse): their references resolve only to rows of the same kind (#115 L2).
-SAME_KIND_LOOKUP = frozenset({"kiotviet"})
+SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo"})
+# Shop sources whose orders carry their lines and cover a recent window only.
+SHOP_KINDS = frozenset({"kiotviet", "sapo"})
 
 
 def _lookup(conn, table, external_id, cache):
@@ -280,7 +284,7 @@ def write_row(conn, org, source_id, entity, v, cache):
 
 
 def write_lines(conn, org, source_id, order_external_id, lines, cache, counts):
-    """ONE-048: the lines of one KiotViet invoice, written with it; lines no longer on it go."""
+    """ONE-048: the lines of one KiotViet invoice or Sapo order, written with it; lines no longer on it go."""
     # This source's own order (another source of the organization may use the same invoice id).
     order = conn.scalar(text("SELECT id FROM biz_orders WHERE source_id=:s AND external_id=:x"),
                         {"s": source_id, "x": order_external_id})
@@ -432,7 +436,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                 else:
                     seen.add(values["external_id"])
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
-                    if code is None and source["kind"] == "kiotviet" and source["entity"] == "orders":
+                    if code is None and source["kind"] in SHOP_KINDS and source["entity"] == "orders":
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
@@ -449,8 +453,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
         # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
         trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
-        if source["kind"] == "kiotviet" and source["entity"] == "orders":
-            # ONE-048: each read covers the last 90 days of invoices; older orders stay.
+        if source["kind"] in SHOP_KINDS and source["entity"] == "orders":
+            # ONE-048: each read covers the last 90 days of orders; older orders stay.
             removed = 0
         elif source["entity"] == "search_terms":
             # ONE-047: each read covers recent days only; older days stay until 16 months old.

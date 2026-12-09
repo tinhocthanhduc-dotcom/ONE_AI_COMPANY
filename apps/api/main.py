@@ -26,6 +26,7 @@ import ledger
 import ledger_api
 import model_catalog
 import outbound_api
+import sapo
 import scheduler
 import schedules_api
 import secret_box
@@ -808,7 +809,9 @@ def data_source_connectors(request: Request):
             # ONE-047: same service account, added as a Restricted user of the Search Console property.
             "gsc": {"service_account_email": email, "verify_path": "/one-verify.txt", "verify_meta": "one-verify"},
             # ONE-048: the shop's own API key; ONE only reads (GET), but the key itself has full access.
-            "kiotviet": {"entities": list(data_sources.KIOTVIET_FIELDS), "order_days": kiotviet.ORDER_DAYS}}
+            "kiotviet": {"entities": list(data_sources.KIOTVIET_FIELDS), "order_days": kiotviet.ORDER_DAYS},
+            # ONE-048 PR2: a Sapo private app with read-only access to products, orders and customers.
+            "sapo": {"entities": list(data_sources.SAPO_FIELDS), "order_days": sapo.ORDER_DAYS, "domain": sapo.DOMAIN}}
 
 
 @app.get("/org/data-sources/{source_id}")
@@ -833,6 +836,8 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
             raise HTTPException(422, "Source kind takes no secret")
         if row["kind"] == "kiotviet" and not kiotviet.CREDENTIALS.fullmatch(data.secret):
             raise HTTPException(422, "KiotViet secret must be client_id:client_secret")
+        if row["kind"] == "sapo" and not sapo.CREDENTIALS.fullmatch(data.secret):
+            raise HTTPException(422, "Sapo secret must be api_key:api_secret")
         c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
                   {"ct": sealed, "kid": key_id, "id": source_id})
         audit.record(c, org, "source.secret_set", actor_id=s["user_id"], target_type="data_source", target_id=source_id,

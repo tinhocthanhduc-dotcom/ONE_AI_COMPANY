@@ -222,12 +222,12 @@ def test_nc_048_09_reader_has_no_write_method():
 
 
 def test_nc_048_10_times_with_a_zone_become_vietnam_time():
-    assert kiotviet._timestamp("2026-12-01T10:20:30.1230000") == "2026-12-01 10:20:30"
-    assert kiotviet._timestamp("2026-12-01T10:20:30Z") == "2026-12-01 17:20:30"
-    assert kiotviet._timestamp("2026-12-01T10:20:30+07:00") == "2026-12-01 10:20:30"
-    assert kiotviet._timestamp("2026-12-01T23:00:00-01:00") == "2026-12-02 07:00:00"
+    assert kiotviet.vn_timestamp("2026-12-01T10:20:30.1230000") == "2026-12-01 10:20:30"
+    assert kiotviet.vn_timestamp("2026-12-01T10:20:30Z") == "2026-12-01 17:20:30"
+    assert kiotviet.vn_timestamp("2026-12-01T10:20:30+07:00") == "2026-12-01 10:20:30"
+    assert kiotviet.vn_timestamp("2026-12-01T23:00:00-01:00") == "2026-12-02 07:00:00"
     for bad in ("01/12/2026", "2026-12-01", "2026-12-01T25:00:00Z", None, 5):
-        assert kiotviet._timestamp(bad) is None
+        assert kiotviet.vn_timestamp(bad) is None
 
 
 def test_nc_048_11_references_stay_within_kiotviet(yctx, keys):  # noqa: F811

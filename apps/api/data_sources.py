@@ -11,10 +11,11 @@ from typing import Any, Literal
 
 import gsc
 import kiotviet
+import sapo
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "fake")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "fake")
 ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
@@ -41,7 +42,15 @@ KIOTVIET_FIELDS = {
     "receivables": ("external_id", "amount", "customer_external_id", "status"),
 }
 KIOTVIET_MAPPING = {entity: {name: name for name in names} for entity, names in KIOTVIET_FIELDS.items()}
-# Order lines of a KiotViet invoice come with the order (sync writes them under the same source).
+# ONE-048 PR2: Sapo (variants as products, no customer debt in its API, so no receivables).
+SAPO_FIELDS = {
+    "products": ("external_id", "name", "code", "category", "price"),
+    "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
+    "customers": ("external_id", "display_name"),
+    "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel"),
+}
+SAPO_MAPPING = {entity: {name: name for name in names} for entity, names in SAPO_FIELDS.items()}
+# Order lines of a KiotViet invoice or Sapo order come with the order (sync writes them under the same source).
 KIOTVIET_LINE_MAPPING = {name: name for name in ("external_id", "order_external_id", "quantity", "unit_price",
                                                   "line_total", "product_external_id")}
 SPREADSHEET_ID = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
@@ -115,6 +124,18 @@ class SourceCreate(BaseModel):
             if self.secret is None or not kiotviet.CREDENTIALS.fullmatch(self.secret):
                 raise ValueError("kiotviet needs the secret client_id:client_secret")
             self.config, self.mapping = {"retailer": retailer}, dict(KIOTVIET_MAPPING[self.entity])
+            return self
+        if self.kind == "sapo":
+            if self.entity not in SAPO_MAPPING:
+                raise ValueError("sapo fills products, inventory, customers or orders (with lines)")
+            store = sapo.check_store(self.config.get("store"))
+            if store is None or set(self.config) != {"store"}:
+                raise ValueError("sapo needs config.store (the store's mysapo.net name) and nothing else")
+            if self.source_ref is not None or self.mapping not in ({}, SAPO_MAPPING[self.entity]):
+                raise ValueError("sapo takes no source_ref or mapping")
+            if self.secret is None or not sapo.CREDENTIALS.fullmatch(self.secret):
+                raise ValueError("sapo needs the secret api_key:api_secret")
+            self.config, self.mapping = {"store": store}, dict(SAPO_MAPPING[self.entity])
             return self
         required, optional = FIELDS[self.entity]
         keys = set(self.mapping)
