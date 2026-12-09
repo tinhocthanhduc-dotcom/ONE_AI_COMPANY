@@ -203,6 +203,10 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
 3. Cho agent đọc nội dung tin (nội dung tin sẽ gửi cho nhà cung cấp model): owner tạo policy mới có `"model_allowed_r_fields": ["support_message"]`. Không bật thì agent chỉ tính số liệu.
 4. Giao task cho agent hoặc đặt lịch (ví dụ hằng ngày 8:00). Báo cáo có bản nháp trả lời từng tin; trả lời qua email → **Tạo yêu cầu gửi** (chủ duyệt), kênh khác → nhân viên tự gửi rồi bấm **Đã trả lời** ở trang CSKH.
 
+### Bảng điều hành tuần (ONE-056)
+
+Trang **Bảng tuần** (admin/owner): một trang tổng hợp 7 ngày qua so với tuần trước, kèm kiểm số tự động và 3 việc nên làm. Nên đặt lịch agent Auditor hằng tuần (ví dụ thứ Hai 7:00) để bảng có cờ Auditor mới nhất.
+
 ### Đánh giá Google Business Profile (ONE-055)
 
 1. Điều kiện của Google: hồ sơ doanh nghiệp đã xác minh trên 60 ngày, có website. Khách tạo project Google Cloud riêng, gửi form xin quyền Business Profile API (Google duyệt vài ngày; trước khi duyệt mọi lệnh đọc báo `no_access`), bật My Business API.

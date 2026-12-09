@@ -36,6 +36,7 @@ import scheduler
 import schedules_api
 import secret_box
 import support_api
+import weekly_board
 from approvals import (
     OUTBOUND_CHANNELS,
     create_approval,
@@ -1146,6 +1147,19 @@ def get_business_metrics(request: Request, start: Annotated[date, Query(alias="f
     org = request.state.session["organization_id"]
     with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
         return biz_metrics.build_metrics(c, org, start, end)
+
+
+@app.get("/org/board/weekly")
+@access("admin")
+def get_weekly_board(request: Request, week_end: Annotated[date | None, Query()] = None):
+    """ONE-056: one page of the last seven days for the owner; code-computed, read-only, Auditor-checked."""
+    try:
+        weekly_board.week_window(week_end)
+    except ValueError:
+        raise HTTPException(422, "Invalid week") from None
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        return weekly_board.build_board(c, org, week_end)
 
 
 @app.patch("/org/budgets/{budget_id}")

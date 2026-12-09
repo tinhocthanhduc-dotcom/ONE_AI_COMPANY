@@ -102,7 +102,7 @@ Nguyên tắc xếp: (1) việc giúp khách hiện có mua lại/thu được t
 | 3 | ONE-043 | CSKH | **Zalo OA** tin tư vấn có duyệt (khi chủ có OA gói có API) | Kênh khách VN dùng nhiều nhất; phụ thuộc gói OA |
 | 4 | ONE-054 | CSKH | Agent **Customer Care** riêng + hộp thư đến (Zalo/Facebook/email) + câu trả lời mẫu | Giảm thời gian trả lời; cần kênh nhận |
 | 4 | ONE-055 | CSKH/Marketing | **Google Business Profile**: đọc đánh giá, soạn trả lời chờ duyệt | Uy tín địa phương; API cần Google cấp quyền (mất vài ngày) |
-| 4 | ONE-056 | CEO/Auditor | **Bảng điều hành tuần**: CEO gom KPI mọi phòng, Auditor kiểm số và cờ | Chủ nhìn một trang thay vì 11 báo cáo |
+| 4 | ONE-056 | CEO/Auditor | **Bảng điều hành tuần**: CEO gom KPI mọi phòng, Auditor kiểm số và cờ | Chủ nhìn một trang thay vì 11 báo cáo  PR1 (DATA-CONTRACT §56): bảng do code tính + kiểm số, 3 việc nên làm theo luật; không gọi model |
 | 2 | ONE-059 | Engineering | **Runner CLI nội bộ** (`one-runner`, container, chỉ đọc) cho 3 việc: evals đêm, tóm tắt log lỗi, kiểm sao lưu | Bớt việc vận hành tay; rẻ; theo D10 |
 | 4 | ONE-060 | Engineering | ModelGateway nhận **model local kiểu OpenAI-compatible** + bộ eval tiếng Việt việc đơn giản | Chuẩn bị máy chủ AI riêng, đo trước khi mua |
 | 5 | ONE-057 | Sales (của ONE) | **Phễu khách tiềm năng** cho chính ONE: form website, nguồn lead, trạng thái, soạn tiếp cận chờ duyệt | ONE tự tìm khách cho chính mình (mục tiêu dự án) |

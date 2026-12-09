@@ -132,6 +132,30 @@ def test_nc_055_02_reads_this_location_masks_and_drops_reviewer(yctx, keys):  # 
     assert [r["external_id"] for r in stored(yctx, src)] == ["rev2"]
 
 
+def test_nc_055_02b_no_removal_when_read_hits_the_cap(yctx, keys, monkeypatch):  # noqa: F811
+    google = FakeGoogle(items=[review(1), review(2), review(4)])
+    src = add(yctx, body())
+    assert run(yctx, src, google, keys) == {"succeeded": 1}
+    assert [r["external_id"] for r in stored(yctx, src)] == ["rev1", "rev2", "rev4"]
+    # Review #142 L2: a read cut at the cap is incomplete, so rev4 (not read) must stay.
+    monkeypatch.setattr(gr, "MAX_REVIEWS", 2)
+    assert run(yctx, src, google, keys) == {"succeeded": 1}
+    assert [r["external_id"] for r in stored(yctx, src)] == ["rev1", "rev2", "rev4"]
+
+
+def test_nc_055_02c_reviews_purged_30_days_after_source_deleted(yctx, keys):  # noqa: F811
+    src = add(yctx, body())
+    assert run(yctx, src, FakeGoogle(), keys) == {"succeeded": 1}
+    assert yctx["client"].delete(f"/org/data-sources/{src['id']}").status_code == 200
+    assert sync.purge_due(yctx["sync"]) == 0
+    assert len(stored(yctx, src)) == 2
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET deleted_at=now() - interval '31 days' WHERE id=:s"), {"s": src["id"]})
+    assert sync.purge_due(yctx["sync"]) >= 1  # organizations purged (others may be due too)
+    # Review #142 L1: the reviews of a deleted source go with the 30-day purge.
+    assert stored(yctx, src) == []
+
+
 def test_nc_055_03_errors(yctx, keys):  # noqa: F811
     src = add(yctx, body())
     for google, code in ((FakeGoogle(token_status=400), "provider_auth_failed"), (FakeGoogle(status=403), "no_access"),
