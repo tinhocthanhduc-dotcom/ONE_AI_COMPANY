@@ -11,8 +11,11 @@ import outbound_messenger as om
 import pytest
 import sync
 import test_finance_agent as tf
+from approvals import create_approval
+from customer_care_agent import chat_metrics, waiting_chats
 from main import engine
 from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
 from test_customer_care054 import allow_messages, capture, cctx, template  # noqa: F401  (fixture)
 from test_facebook_insights050 import add, keys  # noqa: F401  (fixture)
@@ -434,8 +437,13 @@ def test_nc_066_13_own_daily_limit_and_duplicates(sctx, monkeypatch):
     post = ctx["admin2"].post("/org/outbound/facebook/prepare",
                               json={"report_id": str(ctx["report"]), "draft_index": 0, "message": "Bài mới"}).json()
     assert decide(ctx["owner_client"], post["id"]).status_code == 200
-    # Same text to the same conversation within 24 hours is a duplicate even under the limit.
+    # Same text to the same conversation within 24 hours is a duplicate even under the limit,
+    # also after the customer wrote again.
     monkeypatch.setenv("OUTBOUND_MESSENGER_DAILY_LIMIT", "50")
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE biz_conversations SET last_customer_at = now() WHERE id=:id"),
+                  {"id": a1["action_payload"]["conversation_id"]})
     a3 = prepare(ctx["admin2"], first).json()
     assert decide(ctx["owner_client"], a3["id"]).status_code == 409
 
@@ -476,3 +484,61 @@ def test_nc_066_15_decision_refused_when_window_nearly_closed(sctx):
     assert decide(ctx["owner_client"], approval["id"]).status_code == 409
     assert outbound_rows(ctx) == []
 
+
+
+# ---------------------------------------------------------------- PR2: review #156 L1, L2
+
+def waiting(ctx):
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        return [str(r["id"]) for r in waiting_chats(c, 30)], chat_metrics(c)["waiting"]
+
+
+def test_nc_066_16_one_reply_per_customer_message_until_next_sync(sctx):
+    ctx = sctx
+    cid, report = ready(ctx)
+    assert connect(ctx["owner_client"]).status_code == 201
+    a1 = prepare(ctx["admin2"], report).json()
+    # Waiting for the owner: the agent leaves it alone, the page still counts it as waiting.
+    assert waiting(ctx) == ([], 1)
+    # A second pending reply made around prepare (two reports at once) cannot be approved after the first.
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        a2 = create_approval(c, ctx["a"], ctx["task"], om.ACTION_TYPE,
+                             a1["action_payload"] | {"nonce": "0a1b2c3d", "message": "Dạ còn ạ."},
+                             requested_by_type="agent", requested_by=ctx["agent"], ttl_hours=1)
+    assert decide(ctx["owner_client"], a1["id"]).status_code == 200
+    r = decide(ctx["owner_client"], str(a2["id"]))
+    assert r.status_code == 409 and "Already answered" in r.text
+    # Answered before the next sync: no new draft, no new prepare, not waiting on the support page.
+    assert waiting(ctx) == ([], 0)
+    assert prepare(ctx["admin2"], care_report(ctx, cid, "Khác")).status_code == 409
+    overview = ctx["owner_client"].get("/org/support").json()
+    assert overview["chats"] == [] and overview["messenger_metrics"]["waiting"] == 0
+    # A failed reply does not count: the owner may answer again.
+    assert decide(ctx["owner_client"], str(a2["id"]), "rejected").status_code == 200
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE outbound_actions SET status='failed' WHERE approval_id=:id"), {"id": a1["id"]})
+    assert waiting(ctx) == ([cid], 1)
+    # The customer writes again after the reply: waiting once more.
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE outbound_actions SET status='sent' WHERE approval_id=:id"), {"id": a1["id"]})
+        c.execute(text("UPDATE biz_conversations SET last_customer_at = now() WHERE id=:id"), {"id": cid})
+    assert waiting(ctx) == ([cid], 1)
+
+
+def test_nc_066_17_deleted_source_hidden_everywhere(sctx):
+    ctx = sctx
+    cid, report = ready(ctx)
+    assert connect(ctx["owner_client"]).status_code == 201
+    overview = ctx["owner_client"].get("/org/support").json()
+    assert [c["id"] for c in overview["chats"]] == [cid] and overview["messenger_metrics"]["waiting"] == 1
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE data_sources SET deleted_at=now(), status='deleted', secret_ciphertext=NULL, "
+                       "secret_key_id=NULL WHERE id=(SELECT source_id FROM biz_conversations "
+                       "WHERE id=:id)"), {"id": cid})
+    overview = ctx["owner_client"].get("/org/support").json()
+    assert overview["chats"] == [] and overview["messenger_metrics"]["waiting"] == 0
+    assert waiting(ctx) == ([], 0)
+    assert prepare(ctx["admin2"], report).status_code == 404
