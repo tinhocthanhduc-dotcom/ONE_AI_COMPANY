@@ -689,4 +689,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # The container runs `python sync.py`, so this module is __main__. Connectors import SourceData and
+    # SyncFailed with `from sync import ...`, which would load a second copy whose classes fail the
+    # isinstance/except checks above (every connector run ended as connector_error). One module only.
+    sys.modules["sync"] = sys.modules[__name__]
     sys.exit(main())
