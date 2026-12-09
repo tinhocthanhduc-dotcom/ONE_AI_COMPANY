@@ -307,16 +307,15 @@ def test_nc_051_12_database_guards(bctx):
         ("UPDATE bank_transactions SET amount_minor=1 WHERE id=:id", ProgrammingError),
         ("UPDATE bank_transactions SET content='ONE-2026-0001' WHERE id=:id", ProgrammingError),
         ("DELETE FROM bank_transactions WHERE id=:id", ProgrammingError),
-        ("INSERT INTO bank_transactions(id, organization_id, provider, provider_txn_id, amount_minor, occurred_on, status) "
-         "VALUES (gen_random_uuid(), :org, 'sepay', '99', 1, now(), 'matched')", ProgrammingError),
+        (("INSERT INTO bank_transactions(id, organization_id, provider, provider_txn_id, amount_minor, occurred_on, status) "
+         "VALUES (gen_random_uuid(), :org, 'sepay', '99', 1, now(), 'matched')"), ProgrammingError),
         ("UPDATE bank_transactions SET status='ignored', note='x', resolved_at=now(), resolved_by=:user WHERE id=:id", DBAPIError),
         ("UPDATE bank_transactions SET status='assigned' WHERE id=:id", DBAPIError),
         ("UPDATE bank_transactions SET status='matched', confirmed_at=now() WHERE id=:id", DBAPIError),
     ]
     for sql, error in statements:
-        with pytest.raises(error):
-            with tenant_transaction(engine(), TenantContext(bctx["a"])) as c:
-                c.execute(text(sql), {"id": row["id"], "org": bctx["a"], "user": bctx["owner"]})
+        with pytest.raises(error), tenant_transaction(engine(), TenantContext(bctx["a"])) as c:
+            c.execute(text(sql), {"id": row["id"], "org": bctx["a"], "user": bctx["owner"]})
     # Rows of the ONE organization are invisible to another tenant.
     with tenant_transaction(engine(), TenantContext(bctx["b"])) as c:
         assert c.scalar(text("SELECT count(*) FROM bank_transactions")) == 0
