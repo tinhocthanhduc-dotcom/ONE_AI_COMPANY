@@ -9,7 +9,7 @@ const EMAIL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~
 // Control characters: none in one-line fields; the body may keep tabs and line breaks.
 const LINE_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const BODY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
-const DRAFT_FIELDS = { sales: ["subject", "message"], marketing: ["title", "body"] };
+const DRAFT_FIELDS = { sales: ["subject", "message"], marketing: ["title", "body"], customer_care: ["subject", "reply"] };
 
 export const OUTBOUND_STATUS = {
   pending: "chờ gửi (kênh email tắt thì nằm chờ)", sending: "đang gửi", sent: "đã gửi",

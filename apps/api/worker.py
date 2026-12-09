@@ -11,6 +11,7 @@ import audit
 import auditor_agent
 import bank_feed
 import ceo_agent
+import customer_care_agent
 import engineering_agent
 import finance_agent
 import marketing_agent
@@ -241,6 +242,7 @@ AGENT_RUNNERS = {
     strategy_agent.ROLE_KEY: (strategy_agent, "run_strategy"),
     product_agent.ROLE_KEY: (product_agent, "run_product"),
     engineering_agent.ROLE_KEY: (engineering_agent, "run_engineering"),
+    customer_care_agent.ROLE_KEY: (customer_care_agent, "run_customer_care"),
 }
 
 

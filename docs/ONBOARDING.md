@@ -195,3 +195,11 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
    ```
 4. Web ONE → **Kênh đăng** → Email hàng loạt (Brevo) (owner): nhập email/tên người gửi, điện thoại, địa chỉ, website, khóa API.
 5. Trong báo cáo Marketing → **Chuẩn bị email hàng loạt** → owner xem danh sách (đã che) + nội dung ở **Chờ duyệt** → Duyệt. Kết quả từng người: trang **Gửi đi**.
+
+## Chăm sóc khách hàng – agent Customer Care (ONE-054)
+
+1. Trang **Agent** (owner): tạo agent **Customer Care (CSKH)**, đặt ngân sách tháng cho agent.
+2. Trang **CSKH** (admin/owner): ghi tin khách từ Zalo, Facebook, email, điện thoại… (email/SĐT trong tin tự che). Owner thêm **câu trả lời mẫu** (giờ mở cửa, địa chỉ, đổi trả, bảo hành…): agent chỉ được trích nguyên văn các câu này, không tự nêu giá hay chính sách.
+3. Cho agent đọc nội dung tin (nội dung tin sẽ gửi cho nhà cung cấp model): owner tạo policy mới có `"model_allowed_r_fields": ["support_message"]`. Không bật thì agent chỉ tính số liệu.
+4. Giao task cho agent hoặc đặt lịch (ví dụ hằng ngày 8:00). Báo cáo có bản nháp trả lời từng tin; trả lời qua email → **Tạo yêu cầu gửi** (chủ duyệt), kênh khác → nhân viên tự gửi rồi bấm **Đã trả lời** ở trang CSKH.
+

@@ -245,9 +245,33 @@ function engineering(report) {
   };
 }
 
-const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering };
+const CARE_CATEGORIES = { price: "Hỏi giá", order: "Đặt hàng", technical: "Kỹ thuật", complaint: "Khiếu nại", warranty: "Bảo hành", other: "Khác" };
+const CARE_PRIORITIES = { high: "cao", normal: "thường", low: "thấp" };
+
+// ONE-054: reply drafts for the owner; template answers were appended by code.
+function customerCare(report) {
+  const m = report.metrics && typeof report.metrics === "object" ? report.metrics : {};
+  const items = list(report.drafts).map((d) => ({
+    label: `[${CARE_CATEGORIES[d?.category] || text(d?.category)}] ${text(d?.ref)} · ưu tiên ${CARE_PRIORITIES[d?.priority] || text(d?.priority)}${d?.needs_owner ? " · CẦN CHỦ XEM" : ""}`,
+    detail: [text(d?.reply), list(d?.templates).length ? `Mẫu đã dùng: ${list(d.templates).map(text).join(", ")}` : "",
+      d?.reason ? `Ghi chú: ${text(d.reason)}` : ""].filter(Boolean).join("\n"),
+  }));
+  return {
+    title: `Trả lời khách (bản nháp) ${text(report.as_of).slice(0, 10)}`,
+    summary: text(report.summary),
+    items,
+    sources: [],
+    notes: [...list(report.notes).map(text),
+      `Đang chờ: ${qty(m.open ?? 0)} (quá hạn ${qty(m.overdue ?? 0)}), khiếu nại mở ${qty(m.open_complaints ?? 0)}`],
+    badge: "BẢN NHÁP · không tự gửi cho khách",
+  };
+}
+
+const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering,
+  customer_care: customerCare };
 const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH",
-  marketing: "Marketing", operations: "Operations", strategy: "Strategy", product: "Product", engineering: "Engineering" };
+  marketing: "Marketing", operations: "Operations", strategy: "Strategy", product: "Product", engineering: "Engineering",
+  customer_care: "Customer Care" };
 
 export function reportView(row) {
   const report = row?.report && typeof row.report === "object" && !Array.isArray(row.report) ? row.report : {};

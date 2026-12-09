@@ -2,7 +2,7 @@
 // a plain value or null; route handlers turn null into ?error=input.
 import { isUuid } from "./api.mjs";
 
-export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering"];
+export const AGENT_ROLES = ["research", "ceo", "finance", "auditor", "sales", "marketing", "operations", "strategy", "product", "engineering", "customer_care"];
 // Approval types the web may decide: only those whose whole payload the page shows.
 // ONE-025: must match model_catalog.MODEL_KEYS in the API (the API is the authority).
 export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "openai:gpt-6-luna", "openai:gpt-6.2-sol"];
@@ -11,7 +11,8 @@ export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:clau
 export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk"];
 
 export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)",
-  strategy: "Strategy (mục tiêu)", product: "Product (sản phẩm)", engineering: "Engineering (kỹ thuật)" };
+  strategy: "Strategy (mục tiêu)", product: "Product (sản phẩm)", engineering: "Engineering (kỹ thuật)",
+  customer_care: "Customer Care (CSKH)" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
 export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };
@@ -92,6 +93,7 @@ export function taskInput(role, form) {
   if (role === "strategy") return strategyInput(form);
   if (role === "product") return productInput(form);
   if (role === "engineering") return engineeringInput(form);
+  if (role === "customer_care") return careInput(form);
   return null;
 }
 
@@ -211,6 +213,18 @@ export function productInput(form, { asOf = true } = {}) {
   const input = {};
   if (asOf && !optionalAsOf(form, input)) return null;
   return numbersAndFocus(form, input, [["review_days", 30, 365], ["max_ideas", 1, 10]]);
+}
+
+// ONE-054 Customer Care: same names and limits as customer_care_agent.parse_input in the API.
+export function careInput(form) {
+  const input = {};
+  const value = optionalNumber(form, "max_tickets", 1, 30);
+  if (value === null) return null;
+  if (value !== undefined) input.max_tickets = value;
+  const note = optionalText(form, "note", 500);
+  if (note === null) return null;
+  if (note !== undefined) input.note = note;
+  return input;
 }
 
 export function engineeringInput(form) {

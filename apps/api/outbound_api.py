@@ -29,9 +29,9 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter(prefix="/org/outbound")
 ACTION_TYPE = "outbound.email"
 TTL_HOURS = 24
-DRAFT_KINDS = ("sales", "marketing")
+DRAFT_KINDS = ("sales", "marketing", "customer_care")
 # Field names of the subject and body in each report kind's drafts.
-DRAFT_FIELDS = {"sales": ("subject", "message"), "marketing": ("title", "body")}
+DRAFT_FIELDS = {"sales": ("subject", "message"), "marketing": ("title", "body"), "customer_care": ("subject", "reply")}
 TIMEZONE = "Asia/Ho_Chi_Minh"
 ROLES = {"viewer": 0, "operator": 1, "admin": 2, "owner": 3}
 
@@ -131,7 +131,7 @@ def prepare(data: Prepare, request: Request):
         raise HTTPException(422, "Invalid request") from None
     with tenant_transaction(_engine(), TenantContext(org)) as c:
         report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
-          WHERE id=:id AND kind IN ('sales','marketing')"""), {"id": data.report_id}).mappings().first()
+          WHERE id=:id AND kind IN ('sales','marketing','customer_care')"""), {"id": data.report_id}).mappings().first()
         if report is None:
             raise HTTPException(404, "Not found")
         original = draft_text(report["kind"], report["report"], data.draft_index)

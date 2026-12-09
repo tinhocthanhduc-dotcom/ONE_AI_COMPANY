@@ -47,7 +47,7 @@ export default async function NewTask({ searchParams }) {
             <label>gợi ý nhập đủ <input name="target_days" type="number" min={1} max={365} placeholder="30" /> ngày</label>{" "}
             <label>chậm bán khi không bán <input name="slow_days" type="number" min={14} max={730} placeholder="90" /> ngày</label>{" "}
             <label>tối đa <input name="max_items" type="number" min={1} max={30} placeholder="20" /> mục</label></p>
-          <p><label>Sales / Marketing / Operations: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
+          <p><label>Sales / Marketing / Operations / Customer Care: ghi chú cho agent <input name="note" maxLength={500} size={60} /></label></p>
           <p>Strategy (dùng chung ô &quot;tính đến ngày&quot;): <label>mục tiêu cho <select name="horizon" defaultValue="month">
             {Object.entries(STRATEGY_HORIZONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{" "}
             <label>dựa trên <input name="lookback_months" type="number" min={1} max={12} placeholder="3" /> tháng gần nhất</label>{" "}
@@ -55,6 +55,7 @@ export default async function NewTask({ searchParams }) {
           <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày (Product từ 30)</label>{" "}
             <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label></p>
           <p><label>Strategy / Product / Engineering: trọng tâm <input name="focus" maxLength={500} size={60} /></label></p>
+          <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label></p>
           <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho; Strategy, Product, Engineering chỉ đề xuất (Engineering không sửa code, không deploy). Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
         </fieldset>
         <button type="submit">Giao và chạy</button>
