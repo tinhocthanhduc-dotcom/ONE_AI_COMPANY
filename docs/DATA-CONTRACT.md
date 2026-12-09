@@ -621,3 +621,12 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - KPI nhân viên `GET /org/staff/kpi/{YYYY-MM}` **chỉ owner**: số bước đã xong, đúng hạn (theo `due_at` của sự kiện), trả lại, tiền đã thu, Việc mở/quá hạn hiện tại. Tính bằng code; agent không đánh giá nhân viên. Dữ liệu người lao động: lưu theo dòng thời gian Việc (không xóa), chỉ owner xem số tổng hợp.
 - Tài khoản nhân viên: `python -m staff_cli add` (vai trò bootstrap, mật khẩu gõ ẩn hai lần, argon2id; operator hoặc admin; email trùng bị từ chối); audit `staff.account_add`. Web không tạo tài khoản.
 - Web: `/my` "Việc của tôi" (menu operator+, thẻ từng Việc, nút lớn trên điện thoại), `/staff` "Nhân viên" (admin+, KPI chỉ owner), ô giao "Tự chọn nhân viên của phòng" ở trang Việc. Thông báo chỉ trên web (số việc mới trên trang). Ảnh bằng chứng để PR2.
+
+## 67. Bản tin sáng + chốt ngày của CEO (ONE-082 / C04 PR1, ADR-0007; OPERATING-MODEL 3.1 bước 6, 11) — ngoại lệ E2 (migration 048, hàm SECURITY DEFINER mới)
+
+- Bảng `daily_briefs` (RLS; one_owner chỉ SELECT qua policy `brief_discovery` cho hàm tìm tổ chức đến hạn): ngày (giờ VN), loại `morning|evening`, `document` jsonb ≤ 64 KB, giờ lập. Một bản / tổ chức / ngày / loại; **không UPDATE/DELETE/TRUNCATE** (lưu đúng điều công ty biết lúc đó). one_app chỉ SELECT, INSERT.
+- `brief_due_organizations(kind)` (SECURITY DEFINER): tổ chức đang hoạt động đã tới giờ (sáng 07:45, chiều 17:30 giờ VN) mà chưa có bản hôm nay.
+- Nội dung tính bằng code (`briefing.py`, không gọi model): sáng = 3 số chính (doanh thu, công nợ quá hạn, Việc quá hạn) so mục tiêu tháng (`kpis.build`), KPI đang chậm, Việc chờ chủ (mức 3), Việc đã báo CEO (mức 2), Việc quá hạn khác, Việc chưa phụ trách (mỗi danh sách ≤ 20: id, tiêu đề, phòng, tên người/agent phụ trách, hạn bước), số Việc còn hạn trong hôm nay theo người/phòng, số chờ duyệt, ≤ 5 câu "Nên làm" cố định theo luật. Chiều = Việc xong (và trễ theo `case_events.due_at`), bước đã chuyển, trả lại, mới, hủy trong ngày; còn quá hạn; danh sách tồn cho mai (≤ 20). Không tên/SĐT khách ngoài tiêu đề Việc (đã che liên hệ khi tạo).
+- Worker (`BRIEFS_ENABLED=1` mặc định, `0` để tắt): mỗi vòng, với từng loại và tổ chức đến hạn, tính trong snapshot chỉ đọc rồi ghi `ON CONFLICT DO NOTHING`. Lỗi một tổ chức không dừng vòng.
+- API admin+: `GET /org/briefs?kind=&day=` (bản đã lưu mới nhất hoặc của ngày đó + ≤ 14 ngày có bản), `GET /org/briefs/live/{kind}` (tính lúc này, không lưu). Không gửi gì ra ngoài.
+- Web: `/brief` "Bản tin" (menu admin+, chỉ đọc), khung "Bản tin sáng" trên trang chủ (admin+).

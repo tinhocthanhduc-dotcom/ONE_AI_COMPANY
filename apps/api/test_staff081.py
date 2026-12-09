@@ -2,11 +2,14 @@
 import os
 from uuid import uuid4
 
+import cases
 import kpis
 import processes
 import pytest
 import staff_cli
+from main import engine
 from sqlalchemy import create_engine, text
+from tenant import TenantContext, tenant_transaction
 from test_auth import context, sign_in  # noqa: F401  (fixture)
 from test_ledger import as_role
 
@@ -163,3 +166,40 @@ def test_step_assign_to_is_checked():
     with pytest.raises(ValueError):
         processes.Step("x", "x", None, "person", None, (processes.DONE,), assign_to="boss")
     assert processes.MANUAL.step("check").assign_to == "creator" and processes.MANUAL.step("do").assign_to == "last_actor"
+
+
+def test_nc_081_06_suspended_staff_skipped_and_hand_over_falls_back(sctx):
+    """Review #188 L1: a suspended member is not auto-assigned; hand-over to a suspended creator keeps the doer."""
+    owner = sign_in(sctx)
+    as_role(sctx, "operator")
+    owner = sign_in(sctx)
+    assert owner.post(f"/org/staff/{sctx['viewer']}", json={"department": "operations"}).status_code == 200
+    with sctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET status='suspended' WHERE id=:m"), {"m": sctx["member_viewer"]})
+    assert not create(owner, auto_assign=True)["assigned"]
+    with sctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET status='active' WHERE id=:m"), {"m": sctx["member_viewer"]})
+    case_id = create(owner, assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
+    # The creator (owner) leaves before acceptance: the case stays with the person who did it.
+    with sctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET status='suspended' WHERE id=:m"), {"m": sctx["member_owner"]})
+    try:
+        with tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+            row = cases.lock(c, case_id)
+            cases.staff_action(c, sctx["a"], row, "done", user_id=sctx["viewer"])
+        row = case_row(sctx, case_id)
+        assert row["step_key"] == "check" and row["assignee_id"] == sctx["viewer"]
+    finally:
+        with sctx["admin"].begin() as c:
+            c.execute(text("UPDATE memberships SET status='active' WHERE id=:m"), {"m": sctx["member_owner"]})
+
+
+def test_nc_081_07_staff_cli_needs_bootstrap_role(sctx):
+    """Review #188 L1: the app role (RLS, no bypass) is refused before anything is written."""
+    app_engine = create_engine(os.environ["DATABASE_URL"])
+    try:
+        with pytest.raises(staff_cli.StaffCliError, match="bootstrap"):
+            staff_cli.add(app_engine, slug="khong-quan-trong", email="nv@example.invalid", name="B",
+                          password="synthetic-password-123")
+    finally:
+        app_engine.dispose()

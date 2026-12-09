@@ -128,6 +128,7 @@ services:
       # ONE-039: lịch chạy agent (chỉ tạo task nội bộ). 0 = tắt.
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-1}
       CASES_ENABLED: ${CASES_ENABLED:-1}
+      BRIEFS_ENABLED: ${BRIEFS_ENABLED:-1}
       # ONE-038/051: tổ chức ONE — Finance/Auditor/Strategy đọc số sổ cái ONE, worker đối soát tiền về.
       ONE_HOUSE_ORG_ID: ${ONE_HOUSE_ORG_ID:-}
       # ONE-051: xác nhận lại giao dịch qua API SePay/Casso (khóa API chỉ ở worker). Mặc định TẮT.

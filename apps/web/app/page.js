@@ -24,11 +24,14 @@ async function Today() {
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
   const canGive = admin || role === "operator"; // POST /org/tasks is operator+
-  const [pending, tasks, board] = await Promise.all([
+  const [pending, tasks, board, brief] = await Promise.all([
     load("/org/approvals?status=pending&limit=100"),
     load("/org/tasks?limit=8&order=desc"),
     admin ? load("/org/board/weekly") : Promise.resolve(null),
+    admin ? load("/org/briefs?kind=morning") : Promise.resolve(null), // ONE-082
   ]);
+  const morning = brief?.status === 200 && brief.body?.brief && typeof brief.body.brief === "object" ? brief.body.brief : null;
+  const briefActions = Array.isArray(morning?.next_actions) ? morning.next_actions.slice(0, 5) : [];
   const approvals = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : null;
   const recent = tasks.status === 200 && Array.isArray(tasks.body) ? tasks.body.filter((t) => isUuid(t?.id)) : null;
   const b = board?.status === 200 && board.body && typeof board.body === "object" ? board.body : null;
@@ -97,6 +100,14 @@ async function Today() {
         </section>
 
         <div className="home-side">
+          {admin ? (
+            <section className="panel" aria-labelledby="h-brief">
+              <div className="panel-head"><h2 id="h-brief">Bản tin sáng</h2><Link href="/brief">Xem đủ</Link></div>
+              {!morning ? <p className="empty">Chưa có bản tin. Hệ thống lập lúc 07:45 mỗi ngày.</p> : briefActions.length === 0 ? <p className="empty">Bản tin {text(morning.day)}: không có việc cần anh/chị xử lý.</p> : (
+                <><p className="row-meta">Bản tin {text(morning.day)}</p><ol className="actions">{briefActions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></>
+              )}
+            </section>
+          ) : null}
           {admin ? (
             <section className="panel" aria-labelledby="h-alerts">
               <div className="panel-head"><h2 id="h-alerts">Cảnh báo</h2><Link href="/board">Bảng tuần</Link></div>

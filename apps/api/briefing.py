@@ -1,0 +1,200 @@
+"""The CEO's morning brief and end-of-day wrap-up (ONE-082, ADR-0007 C04 PR1; OPERATING-MODEL 3.1 steps 6 and 11).
+
+Everything here is computed by code from one snapshot: the month's goals and KPIs (`kpis.build`), the cases
+("Việc") and approvals. Next actions are fixed sentences chosen by rule, most urgent first. No model is called and
+nothing is sent outside; the owner reads the brief on the web. A stored brief (`daily_briefs`) is never changed.
+
+Morning (07:45 Vietnam time): three headline figures against the month's goals, KPIs behind target, cases waiting
+for the owner (escalation 3), cases already raised to the CEO (escalation 2), other overdue cases, cases without
+an assignee, cases still due later today per person or department, approvals waiting.
+Evening (17:30): cases finished today and how many late, returned (declined), opened today, overdue still open,
+and the list to carry over to tomorrow.
+"""
+import json
+import logging
+from datetime import datetime, time
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import biz_metrics
+import cases_api
+import kpis
+from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
+
+LOGGER = logging.getLogger("one.briefing")
+TZ = "Asia/Ho_Chi_Minh"
+KINDS = {"morning": time(7, 45), "evening": time(17, 30)}
+MAX_LIST = 20
+MAX_ACTIONS = 5
+_DAY = f"""(CAST(:day AS date)::timestamp AT TIME ZONE '{TZ}')"""
+_NEXT = f"""((CAST(:day AS date) + 1)::timestamp AT TIME ZONE '{TZ}')"""
+_AFTER = f"""((CAST(:day AS date) + 2)::timestamp AT TIME ZONE '{TZ}')"""
+ACTIONS = {
+    "exceptions": "Có {n} Việc chờ anh/chị xử lý (quá hạn 3 lần): mở trang Việc, mục Chờ chủ.",
+    "escalated": "Có {n} Việc đã báo CEO (quá hạn 2 lần): giao người khác hoặc dời hạn có lý do.",
+    "unassigned": "Có {n} Việc chưa có người phụ trách: giao ở trang Việc (có thể chọn tự giao theo phòng).",
+    "revenue_behind": "Doanh thu dự phóng thấp hơn mục tiêu tháng: giao Sales xem khách cũ đến hạn mua lại.",
+    "debt_behind": "Công nợ quá hạn vượt mức anh/chị đặt: giao Finance/Sales soạn tin nhắc nợ để duyệt.",
+    "no_goals": "Tháng này chưa có mục tiêu: đặt ở trang Mục tiêu & KPI để CEO chia chỉ tiêu cho các phòng.",
+    "approvals": "Có {n} việc chờ duyệt: xem trang Chờ duyệt.",
+    "overdue": "Có {n} Việc quá hạn: nhắc người phụ trách hoặc dời hạn.",
+}
+
+
+class BriefError(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def now_vn():
+    return datetime.now(ZoneInfo(TZ))
+
+
+def _cases(conn, where, params, limit=MAX_LIST):
+    rows = conn.execute(text(f"""SELECT {cases_api.CASE_COLUMNS} FROM cases c WHERE {where}
+      ORDER BY c.escalation DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id LIMIT :limit"""),
+      params | {"limit": limit}).mappings().all()
+    return [{"id": str(r["id"]), "title": r["title"], "department": r["department"],
+             "assignee": r["assignee_label"], "assignee_type": r["assignee_type"], "step_due_at": r["step_due_at"],
+             "escalation": r["escalation"], "overdue": bool(r["overdue"])} for r in rows]
+
+
+def _count(conn, where, params=None):
+    return int(conn.scalar(text(f"SELECT count(*) FROM cases c WHERE {where}"), params or {}))
+
+
+def _headline(month_view):
+    by_key = {k["key"]: k for k in month_view["kpis"]}
+    pick = ("sales.revenue", "finance.receivables_overdue", "ceo.cases_overdue")
+    return [{k: by_key[key][k] for k in ("key", "title", "unit", "actual", "projected", "target", "status")}
+            for key in pick if key in by_key]
+
+
+def _actions(facts):
+    order = ["exceptions", "escalated", "unassigned", "revenue_behind", "debt_behind", "no_goals", "approvals", "overdue"]
+    out = []
+    for key in order:
+        n = facts.get(key)
+        if n:
+            out.append({"key": key, "text": ACTIONS[key].format(n=n)})
+    return out[:MAX_ACTIONS]
+
+
+def morning(conn, org, day):
+    month_view = kpis.build(conn, org, day.replace(day=1), day)
+    p = {"day": day}
+    exceptions = _cases(conn, "c.status = 'open' AND c.escalation >= 3", p)
+    escalated = _cases(conn, "c.status = 'open' AND c.escalation = 2", p)
+    overdue = _cases(conn, "c.status = 'open' AND c.step_due_at < now() AND c.escalation < 2", p)
+    unassigned = _cases(conn, "c.status = 'open' AND c.assignee_type IS NULL", p)
+    today = conn.execute(text(f"""SELECT c.department, c.assignee_type,
+        CASE c.assignee_type WHEN 'user' THEN (SELECT d.display_name FROM org_member_directory() d WHERE d.user_id = c.assignee_id)
+          WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = c.assignee_id) END AS who, count(*) AS n
+      FROM cases c WHERE c.status = 'open' AND c.step_due_at >= now() AND c.step_due_at < {_NEXT}
+      GROUP BY 1, 2, 3 ORDER BY n DESC, 1, 3 NULLS LAST LIMIT 50"""), p).mappings().all()
+    approvals = int(conn.scalar(text("SELECT count(*) FROM approvals WHERE status = 'pending'")))
+    behind = [{k: x[k] for k in ("key", "title", "unit", "actual", "projected", "target")}
+              for x in month_view["kpis"] if x["status"] == "behind"]
+    counts = {"exceptions": _count(conn, "c.status = 'open' AND c.escalation >= 3"),
+              "escalated": _count(conn, "c.status = 'open' AND c.escalation = 2"),
+              "overdue": _count(conn, "c.status = 'open' AND c.step_due_at < now()"),
+              "unassigned": _count(conn, "c.status = 'open' AND c.assignee_type IS NULL"),
+              "open": _count(conn, "c.status = 'open'"), "approvals": approvals}
+    behind_keys = {b["key"] for b in behind}
+    facts = counts | {"revenue_behind": "sales.revenue" in behind_keys,
+                      "debt_behind": "finance.receivables_overdue" in behind_keys,
+                      "no_goals": all(g["target_minor"] is None for g in month_view["goals"])}
+    return {
+        "headline": _headline(month_view), "month": month_view["month"],
+        "days_elapsed": month_view["days_elapsed"], "days_in_month": month_view["days_in_month"],
+        "behind": behind, "counts": counts,
+        "exceptions": exceptions, "escalated": escalated, "overdue": overdue, "unassigned": unassigned,
+        "today": [{"department": r["department"], "assignee_type": r["assignee_type"], "who": r["who"], "cases": int(r["n"])}
+                  for r in today],
+        "next_actions": _actions(facts),
+    }
+
+
+def evening(conn, org, day):
+    p = {"day": day}
+    row = conn.execute(text(f"""SELECT
+        count(*) FILTER (WHERE kind = 'closed') AS closed,
+        count(*) FILTER (WHERE kind = 'closed' AND due_at IS NOT NULL AND created_at > due_at) AS closed_late,
+        count(*) FILTER (WHERE kind = 'step') AS steps,
+        count(*) FILTER (WHERE kind = 'step' AND due_at IS NOT NULL AND created_at > due_at) AS steps_late,
+        count(*) FILTER (WHERE kind = 'decline') AS declined,
+        count(*) FILTER (WHERE kind = 'created') AS opened,
+        count(*) FILTER (WHERE kind = 'cancelled') AS cancelled
+      FROM case_events WHERE created_at >= {_DAY} AND created_at < {_NEXT}"""), p).mappings().one()
+    carry = _cases(conn, f"c.status = 'open' AND (c.step_due_at < {_AFTER} OR c.escalation > 0)", p)
+    counts = {k: int(v) for k, v in row.items()} | {
+        "overdue": _count(conn, "c.status = 'open' AND c.step_due_at < now()"),
+        "open": _count(conn, "c.status = 'open'"),
+        "unassigned": _count(conn, "c.status = 'open' AND c.assignee_type IS NULL"),
+        "exceptions": _count(conn, "c.status = 'open' AND c.escalation >= 3")}
+    return {"counts": counts, "carry_over": carry,
+            "next_actions": _actions({k: counts[k] for k in ("exceptions", "unassigned", "overdue")})}
+
+
+def build(conn, org, kind, day):
+    """The brief of `kind` for `day` (a Vietnam date) from the connection's snapshot (read-only)."""
+    if kind not in KINDS:
+        raise BriefError("kind")
+    body = morning(conn, org, day) if kind == "morning" else evening(conn, org, day)
+    return {"kind": kind, "day": day.isoformat(), "timezone": TZ, "generated_at": now_vn().isoformat(), **body}
+
+
+def _json(document):
+    return json.dumps(document, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def store(engine, org, kind, now=None):
+    """Compute and store today's brief of `kind` if it is not there yet. Returns True when a row was written."""
+    now = now or now_vn()
+    day = now.astimezone(ZoneInfo(TZ)).date()
+    with biz_metrics.snapshot_transaction(engine, TenantContext(org)) as conn:
+        if conn.scalar(text("SELECT EXISTS(SELECT 1 FROM daily_briefs WHERE day = :d AND kind = :k)"),
+                       {"d": day, "k": kind}):
+            return False
+        document = build(conn, org, kind, day)
+    with tenant_transaction(engine, TenantContext(org)) as conn:
+        written = conn.execute(text("""INSERT INTO daily_briefs(id, organization_id, day, kind, document)
+          VALUES (:id, :org, :d, :k, CAST(:doc AS jsonb)) ON CONFLICT (organization_id, day, kind) DO NOTHING
+          RETURNING id"""), {"id": uuid4(), "org": org, "d": day, "k": kind, "doc": _json(document)}).first()
+    return written is not None
+
+
+def due_organizations(engine, kind):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT organization_id FROM brief_due_organizations(:k)"), {"k": kind}).scalars().all()
+
+
+def run_due(engine, now=None):
+    """Worker pass: write every due brief. One organization's failure does not stop the others."""
+    written = []
+    for kind in KINDS:
+        for org in due_organizations(engine, kind):
+            try:
+                if store(engine, org, kind, now):
+                    written.append((org, kind))
+            except Exception:  # noqa: BLE001
+                LOGGER.error("brief failed for organization %s kind %s", org, kind)
+    return written
+
+
+def latest(conn, kind, day=None):
+    params = {"k": kind}
+    where = "kind = :k"
+    if day is not None:
+        where += " AND day = :d"
+        params["d"] = day
+    row = conn.execute(text(f"""SELECT day, kind, document, created_at FROM daily_briefs WHERE {where}
+      ORDER BY day DESC LIMIT 1"""), params).mappings().first()
+    return dict(row) if row else None
+
+
+def days(conn, limit=14):
+    return [r.day.isoformat() for r in conn.execute(text("""SELECT DISTINCT day FROM daily_briefs
+      ORDER BY day DESC LIMIT :n"""), {"n": limit})]
