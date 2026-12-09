@@ -10,6 +10,7 @@ import secrets as pysecrets
 from typing import Any, Literal
 
 import facebook_insights
+import facebook_messenger
 import google_reviews
 import gsc
 import kiotviet
@@ -17,8 +18,8 @@ import sapo
 import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews")
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
@@ -37,11 +38,14 @@ FIELDS = {
     "post_metrics": ({"external_id", "posted_at", "reactions", "comments", "shares"}, {"views", "clicks"}),
     # ONE-055: filled by the Google Business Profile connector itself (identity mapping), never by a spreadsheet.
     "reviews": ({"external_id", "reviewed_at", "rating", "replied"}, {"comment", "replied_at", "reply_state"}),
+    # ONE-066: filled by the Messenger connector itself (identity mapping), never by a spreadsheet.
+    "conversations": ({"external_id", "customer_ref", "last_customer_at"}, {"last_page_at", "message"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
 FACEBOOK_MAPPING = {name: name for name in FIELDS["post_metrics"][0] | FIELDS["post_metrics"][1]}
 REVIEWS_MAPPING = {name: name for name in FIELDS["reviews"][0] | FIELDS["reviews"][1]}
+MESSENGER_MAPPING = {name: name for name in FIELDS["conversations"][0] | FIELDS["conversations"][1]}
 # ONE-048: the KiotViet connector also produces canonical names; these are the fields it fills.
 KIOTVIET_FIELDS = {
     "products": ("external_id", "name", "code", "category", "unit", "price", "status"),
@@ -141,6 +145,19 @@ class SourceCreate(BaseModel):
             if self.secret is None or not facebook_insights.TOKEN.fullmatch(self.secret):
                 raise ValueError("facebook_page needs the Page access token as secret")
             self.config, self.mapping = {"page_id": page_id}, dict(FACEBOOK_MAPPING)
+            return self
+        # ONE-066: the Messenger read source fills conversations only, and only it does (or fake).
+        if (self.kind == "facebook_messenger") != (self.entity == "conversations") and self.kind != "fake":
+            raise ValueError("facebook_messenger sources fill conversations, and only facebook_messenger does")
+        if self.kind == "facebook_messenger":
+            page_id = facebook_messenger.check_page_id(self.config.get("page_id"))
+            if page_id is None or set(self.config) != {"page_id"}:
+                raise ValueError("facebook_messenger needs config.page_id (digits) and nothing else")
+            if self.source_ref is not None or self.mapping not in ({}, MESSENGER_MAPPING):
+                raise ValueError("facebook_messenger takes no source_ref or mapping")
+            if self.secret is None or not facebook_messenger.TOKEN.fullmatch(self.secret):
+                raise ValueError("facebook_messenger needs the Page access token as secret")
+            self.config, self.mapping = {"page_id": page_id}, dict(MESSENGER_MAPPING)
             return self
         # ONE-055: the Business Profile source fills reviews only, and only it does (or fake).
         if (self.kind == "google_business") != (self.entity == "reviews") and self.kind != "fake":

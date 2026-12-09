@@ -7,7 +7,9 @@ from sqlalchemy import text
 
 OUTBOUND_CHANNELS = {"outbound.email": "email", "outbound.zalo": "zalo", "outbound.post": "post",
                      "outbound.wordpress": "wordpress", "outbound.facebook_page": "facebook_page",
-                     "outbound.email_bulk": "brevo"}
+                     "outbound.email_bulk": "brevo",
+                     # ONE-066: Messenger replies go out through the Page's posting connection.
+                     "outbound.facebook_message": "facebook_page"}
 
 
 def json_size_ok(value, limit=32768):

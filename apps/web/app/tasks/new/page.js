@@ -55,7 +55,7 @@ export default async function NewTask({ searchParams }) {
           <p>Product / Engineering: <label>xem lại <input name="review_days" type="number" min={7} max={365} placeholder="90 / 30" /> ngày (Product từ 30)</label>{" "}
             <label>tối đa <input name="max_ideas" type="number" min={1} max={10} placeholder="5" /> đề xuất</label></p>
           <p><label>Strategy / Product / Engineering: trọng tâm <input name="focus" maxLength={500} size={60} /></label></p>
-          <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label> <label>số đánh giá Google tối đa <input name="max_reviews" type="number" min={0} max={30} placeholder="10" /></label></p>
+          <p>Customer Care: <label>số tin tối đa <input name="max_tickets" type="number" min={1} max={30} placeholder="15" /></label> <label>số đánh giá Google tối đa <input name="max_reviews" type="number" min={0} max={30} placeholder="10" /></label> <label>số hội thoại Messenger tối đa <input name="max_chats" type="number" min={0} max={30} placeholder="15" /></label></p>
           <p><small>Sales chỉ soạn bản nháp tin nhắc và báo giá; Marketing chỉ soạn bản nháp bài viết; Operations chỉ cảnh báo kho; Strategy, Product, Engineering chỉ đề xuất (Engineering không sửa code, không deploy). Không agent nào gửi, đăng hay đặt hàng; anh/chị xem rồi tự làm.</small></p>
         </fieldset>
         <button type="submit">Giao và chạy</button>

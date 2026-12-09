@@ -21,7 +21,9 @@ class RejectedDelivery(Exception):
                        # ONE-049 Facebook Page
                        "token_not_page", "permission_missing", "rate_limited",
                        # ONE-053 Brevo bulk e-mail
-                       "quota_exceeded", "provider_unavailable", "time_budget"})
+                       "quota_exceeded", "provider_unavailable", "time_budget",
+                       # ONE-066 Messenger replies
+                       "channel_disabled", "window_closed"})
 
     def __init__(self, code="rejected"):
         super().__init__(code)

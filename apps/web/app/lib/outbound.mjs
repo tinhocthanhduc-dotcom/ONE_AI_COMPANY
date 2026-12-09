@@ -151,6 +151,32 @@ export function facebookConnectionBody(form) {
   return { page_id: pageId, page_name: name, access_token: token };
 }
 
+// ONE-066: Messenger replies (owner-approved, inside the 24-hour window). Same limit as outbound_messenger.py.
+export const MAX_MESSENGER = 2000;
+
+// Customer Care chat drafts that can become a Messenger reply.
+export function messengerDrafts(row) {
+  const drafts = row?.kind === "customer_care" && row?.report && Array.isArray(row.report.chat_drafts) ? row.report.chat_drafts : [];
+  if (!isUuid(row?.id)) return [];
+  return drafts.slice(0, 100).map((d, index) => ({
+    index, ref: typeof d?.ref === "string" ? d.ref.slice(0, 5) : `m${index + 1}`,
+    message: typeof d?.reply === "string" ? d.reply.slice(0, MAX_MESSENGER) : "",
+    closes: typeof d?.window_closes_at === "string" ? d.window_closes_at : "",
+    ok: isUuid(d?.conversation_id),
+  })).filter((d) => d.ok && d.message.trim());
+}
+
+// Form → API body for POST /org/outbound/messenger/prepare, or null.
+export function messengerBody(form) {
+  const reportId = form.get("report_id");
+  const index = form.get("draft_index");
+  const raw = text(form, "message", MAX_MESSENGER);
+  if (!isUuid(reportId) || typeof index !== "string" || !/^\d{1,2}$/.test(index)) return null;
+  const message = raw === null ? null : raw.replace(/\r\n?/g, "\n").trim();
+  if (!message || BODY_CONTROLS.test(message)) return null;
+  return { report_id: reportId, draft_index: Number(index), message };
+}
+
 // ONE-053 (ADR-0006 D6): bulk marketing e-mail through Brevo. Same limits as outbound_brevo.py; the API
 // adds the "[QC]" label, the sender block and the opt-out line, and picks every consenting person (≤200).
 export const MAX_BULK_SUBJECT = 145;

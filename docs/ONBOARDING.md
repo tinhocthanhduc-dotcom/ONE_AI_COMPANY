@@ -229,6 +229,20 @@ Trang **Bảng tuần** (admin/owner): một trang tổng hợp 7 ngày qua so v
 3. Trang **Nguồn dữ liệu** (owner) → **Thêm nguồn Google Business Profile**: Account ID, Location ID, client ID, client secret, refresh token → Đồng bộ ngay; lịch 1 lần/ngày.
 4. Trang **CSKH** hiện đánh giá chưa trả lời. Agent Customer Care soạn nháp (mặc định chỉ dựa vào số sao; muốn agent đọc nội dung đánh giá thì policy thêm `review_comment` vào `model_allowed_r_fields`). Chủ kiểm tra rồi tự dán trả lời trên Google; ONE chưa tự đăng.
 
+### Hộp thư Messenger (ONE-066)
+
+1. App Meta của cửa hàng (app đã dùng cho kênh đăng Facebook) xin thêm `pages_messaging`, `pages_read_engagement`, `pages_manage_metadata` ở mức **Advanced Access** (App Review + xác minh doanh nghiệp). Chưa có Advanced Access thì chỉ đọc/gửi được với người có vai trò trên Page — dùng để thử.
+2. Tạo lại token Page (tài khoản có quyền Tin nhắn), cập nhật ở trang **Kênh đăng** → Facebook (token gửi), và trang **Nguồn dữ liệu** → **Thêm nguồn Facebook Messenger** (token đọc, có thể cùng token) → Đồng bộ ngay; lịch 15 phút/lần.
+3. Policy có `support_message` trong `model_allowed_r_fields` (như mục CSKH ở trên) để agent đọc tin khách. Đặt lịch agent Customer Care dày hơn (ví dụ mỗi giờ trong giờ làm việc) vì khách chỉ được trả lời trong 24 giờ.
+4. Bật gửi trong `.env` rồi `docker compose up -d --build --wait`:
+
+```
+OUTBOUND_MESSENGER_ENABLED=1
+OUTBOUND_MESSENGER_DAILY_LIMIT=50
+```
+
+Cần `ONE_CHANNEL_PRIVATE_KEY` như kênh Facebook. Báo cáo Customer Care → **Chuẩn bị trả lời Messenger** → chủ duyệt ở **Chờ duyệt** → worker gửi. Tin quá 24 giờ: trả lời trực tiếp trong Meta Business Suite. Không gửi tin quảng cáo qua đây.
+
 ## Thử model chạy tại chỗ (ONE-060)
 
 Mặc định tắt. Khi có máy chạy model trong mạng nội bộ (vLLM, Ollama, llama.cpp... có API kiểu OpenAI), thêm vào `.env` rồi `docker compose up -d --build --wait`:

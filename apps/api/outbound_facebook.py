@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 import campaign
 import egress
 import httpx
+import outbound_messenger
 import secret_box
 from channels import RejectedDelivery, UnknownDelivery
 from sqlalchemy import text
@@ -189,7 +190,10 @@ class FacebookPageChannel:
     supports_idempotency = False
     supports_lookup = False
 
-    def __init__(self, engine, organization_id, private_key, *, client_factory=None, now=None):
+    def __init__(self, engine, organization_id, private_key, *, client_factory=None, now=None, posts=True,
+                 messages=False):
+        # ONE-066: posts and Messenger replies share the Page connection but are switched on separately.
+        self.posts, self.messages = posts, messages
         self.engine = engine
         self.organization_id = organization_id
         self._private_key = private_key
@@ -212,14 +216,21 @@ class FacebookPageChannel:
         return page_id, token
 
     def send(self, execution_key, payload):
+        messenger = isinstance(payload, dict) and payload.get("op") == "message"
+        if not (self.messages if messenger else self.posts):
+            raise RejectedDelivery("channel_disabled")
         try:
-            data = check_payload(payload)
+            data = outbound_messenger.check_payload(payload) if messenger else check_payload(payload)
         except ValueError:
             raise RejectedDelivery("invalid_payload") from None
         page_id, token = self._connection(execution_key, data["connection_id"])
         with self._client_factory() as client:
             client.headers["authorization"] = f"Bearer {token}"
             self._check_page(client, page_id)
+            if messenger:
+                with tenant_transaction(self.engine, TenantContext(self.organization_id)) as c:
+                    row = outbound_messenger.conversation(c, data["conversation_id"])
+                return outbound_messenger.send(client, page_id, row, data, self._now(), _refuse)
             if data["op"] == "withdraw":
                 return self._withdraw(client, page_id, data)
             return self._publish(client, page_id, data)

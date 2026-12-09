@@ -19,6 +19,7 @@ import campaign
 import outbound_brevo as bulk
 import outbound_email
 import outbound_facebook as fb
+import outbound_messenger as messenger
 import outbound_wordpress as wp
 from approvals import OUTBOUND_CHANNELS, action_hash, create_approval
 from fastapi import APIRouter, HTTPException, Request
@@ -92,6 +93,13 @@ class FacebookPrepare(BaseModel):
     plan_item_id: UUID | None = None
     # ONE-050: a link to the organization's own website (the connected WordPress site), UTM added.
     link: str | None = Field(default=None, max_length=campaign.MAX_LINK)
+
+
+class MessengerPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_id: UUID
+    draft_index: int = Field(ge=0, le=99)
+    message: str = Field(min_length=1, max_length=messenger.MAX_MESSAGE)
 
 
 class BulkPrepare(BaseModel):
@@ -206,6 +214,24 @@ def check_decision(conn, org, approval):
             raise HTTPException(409, "No Facebook connection")
         if current != data["connection_id"]:
             raise HTTPException(409, "Facebook connection changed")
+    elif approval["action_type"] == messenger.ACTION_TYPE:
+        try:
+            data = messenger.check_payload(approval["action_payload"])
+        except ValueError:
+            raise HTTPException(409, "Invalid approval payload") from None
+        current = connection_id(conn, messenger.CHANNEL)
+        if current is None:
+            raise HTTPException(409, "No Facebook connection")
+        if current != data["connection_id"]:
+            raise HTTPException(409, "Facebook connection changed")
+        row = messenger.conversation(conn, data["conversation_id"])
+        if row is None:
+            raise HTTPException(409, "Conversation not found")
+        # Approving later than this leaves the worker no time inside Messenger's 24-hour window.
+        if conn.scalar(text("SELECT :closes - now() < make_interval(secs => :left)"),
+                       {"closes": messenger.window_closes(row["last_customer_at"]),
+                        "left": messenger.MIN_LEFT.total_seconds() / 2}):
+            raise HTTPException(409, "Messenger window closed")
     elif approval["action_type"] == bulk.ACTION_TYPE:
         try:
             data = bulk.check_payload(approval["action_payload"])
@@ -228,11 +254,15 @@ def check_decision(conn, org, approval):
             raise HTTPException(409, "Daily outbound limit reached")
     elif counted:
         # ONE-046 (ADR-0006 D2): one daily limit per channel; withdrawals are not counted.
-        limit = {wp.CHANNEL: wp.daily_limit, fb.CHANNEL: fb.daily_limit}.get(channel, outbound_email.daily_limit)(os.environ)
+        # ONE-066: Messenger replies share the Page connection but have their own limit.
+        message = approval["action_type"] == messenger.ACTION_TYPE
+        limit = (messenger.daily_limit if message else {wp.CHANNEL: wp.daily_limit, fb.CHANNEL: fb.daily_limit}.get(
+            channel, outbound_email.daily_limit))(os.environ)
         today = conn.scalar(text("""SELECT count(*) FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
           WHERE o.channel=:channel AND a.action_payload->>'op' IS DISTINCT FROM 'withdraw'
+          AND (a.action_type = :message_type) = :message
           AND o.created_at >= (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)"""),
-          {"tz": TIMEZONE, "channel": channel})
+          {"tz": TIMEZONE, "channel": channel, "message_type": messenger.ACTION_TYPE, "message": message})
         if today >= limit:
             raise HTTPException(409, "Daily outbound limit reached")
     # A failed withdrawal may be approved again (review #111 L3): setting draft is safe to repeat.
@@ -248,6 +278,14 @@ def check_decision(conn, org, approval):
         AND a.action_payload->>'body'=:body AND o.created_at > now() - interval '24 hours')"""),
         {"type": wp.ACTION_TYPE, "title": approval["action_payload"]["title"],
          "body": approval["action_payload"]["body"]}):
+        raise HTTPException(409, "Duplicate outbound")
+    # One reply text per conversation a day; a failed one may be approved again.
+    if approval["action_type"] == messenger.ACTION_TYPE and conn.scalar(text("""SELECT EXISTS(
+        SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
+        WHERE a.action_type=:type AND a.action_payload->>'conversation_id'=:conversation
+        AND a.action_payload->>'message'=:message AND o.status <> 'failed' AND o.created_at > now() - interval '24 hours')"""),
+        {"type": messenger.ACTION_TYPE, "conversation": approval["action_payload"]["conversation_id"],
+         "message": approval["action_payload"]["message"]}):
         raise HTTPException(409, "Duplicate outbound")
     # The nonce makes each Facebook request unique: compare the text instead.
     if approval["action_type"] == fb.ACTION_TYPE and counted and conn.scalar(text("""SELECT EXISTS(
@@ -392,6 +430,69 @@ def prepare_facebook(data: FacebookPrepare, request: Request):
     return dict(row)
 
 
+def chat_draft(report, index):
+    """(conversation id, reply) of chat draft `index` in a stored Customer Care report, or None."""
+    drafts = report.get("chat_drafts") if isinstance(report, dict) else None
+    if not isinstance(drafts, list) or not 0 <= index < len(drafts) or not isinstance(drafts[index], dict):
+        return None
+    conversation, reply = drafts[index].get("conversation_id"), drafts[index].get("reply")
+    if not isinstance(conversation, str) or not messenger.UUID.fullmatch(conversation):
+        return None
+    return conversation, reply if isinstance(reply, str) else ""
+
+
+@router.post("/messenger/prepare", status_code=201)
+@access("admin")
+def prepare_messenger(data: MessengerPrepare, request: Request):
+    """ONE-066: one Customer Care chat draft -> a pending outbound.facebook_message approval. Nothing is sent here."""
+    s = request.state.session
+    org = s["organization_id"]
+    now = datetime.now(UTC)
+    with tenant_transaction(_engine(), TenantContext(org)) as c:
+        report = c.execute(text("""SELECT id,task_id,agent_id,kind,report FROM agent_reports
+          WHERE id=:id AND kind='customer_care'"""), {"id": data.report_id}).mappings().first()
+        draft = chat_draft(report["report"], data.draft_index) if report else None
+        if draft is None:
+            raise HTTPException(404, "Not found")
+        conversation_id, original = draft
+        payload_text = {"op": "message", "conversation_id": conversation_id,
+                        "message": data.message.replace("\r\n", "\n").strip(), "nonce": messenger.new_nonce(),
+                        "connection_id": connection_id(c, messenger.CHANNEL)}
+        if payload_text["connection_id"] is None:
+            raise HTTPException(409, "No Facebook connection")
+        try:
+            messenger.check_payload(payload_text)
+        except ValueError:
+            raise HTTPException(422, "Invalid request") from None
+        row = messenger.conversation(c, conversation_id)
+        if row is None:
+            raise HTTPException(404, "Not found")
+        page = c.scalar(text("SELECT config->>'page_id' FROM channel_connections WHERE id=:id"),
+                        {"id": payload_text["connection_id"]})
+        if page != row["page_id"]:
+            raise HTTPException(409, "Conversation of another Page")
+        if messenger.window_closes(row["last_customer_at"]) - now < messenger.MIN_LEFT:
+            raise HTTPException(409, "Messenger window closed")
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND status='pending'
+            AND expires_at>now() AND action_payload->>'conversation_id'=:conversation)"""),
+            {"type": messenger.ACTION_TYPE, "conversation": conversation_id}):
+            raise HTTPException(409, "Duplicate request")
+        payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
+                                             "kind": report["kind"]}}
+        approval = create_approval(c, org, report["task_id"], messenger.ACTION_TYPE, payload,
+                                   requested_by_type="agent", requested_by=report["agent_id"],
+                                   ttl_hours=messenger.approval_ttl_hours(row["last_customer_at"], now))
+        if approval is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.prepare", actor_id=s["user_id"], target_type="approval",
+                     target_id=approval["id"], request=request,
+                     metadata={"action_type": messenger.ACTION_TYPE, "report_id": str(report["id"]),
+                               "report_kind": report["kind"], "draft_index": data.draft_index,
+                               "edited": payload_text["message"] != original,
+                               "body_chars": len(payload_text["message"])})
+    return dict(approval)
+
+
 def eligible_consents(c, wanted):
     """Sorted ids of people who may get a bulk e-mail now, or HTTPException. `wanted` None = all of them."""
     rows = c.execute(text("""SELECT id::text FROM contact_consents WHERE channel='email' AND status='granted'
@@ -527,6 +628,7 @@ def list_outbound(request: Request, limit: int = 50, offset: int = 0):
             o.created_at,o.updated_at,a.task_id,a.decided_at,a.action_type,o.provider_message_id,
             a.action_payload->>'op' AS op,a.action_payload->>'publish_at' AS publish_at,
             coalesce(a.action_payload->>'to', CASE WHEN o.channel='wordpress' THEN 'WordPress'
+                     WHEN a.action_type='outbound.facebook_message' THEN 'Messenger'
                      WHEN o.channel='facebook_page' THEN 'Facebook'
                      WHEN o.channel='brevo' THEN jsonb_array_length(a.action_payload->'consent_ids') || ' người nhận' END) AS recipient,
             coalesce(a.action_payload->>'subject', a.action_payload->>'title', left(a.action_payload->>'message', 80),

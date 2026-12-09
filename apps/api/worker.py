@@ -22,6 +22,7 @@ import outbound
 import outbound_brevo
 import outbound_email
 import outbound_facebook
+import outbound_messenger
 import outbound_wordpress
 import product_agent
 import research_agent
@@ -315,8 +316,11 @@ def main():
     if outbound_wordpress.enabled() and wp_key is None:
         LOGGER.error("outbound wordpress disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
     # ONE-049: Facebook Page, only with OUTBOUND_FACEBOOK_ENABLED=1 and the same channel private key.
-    fb_key = outbound_wordpress.private_key() if outbound_facebook.enabled() else None
-    if outbound_facebook.enabled() and fb_key is None:
+    # ONE-066: Messenger replies use the same Page connection, switched on by OUTBOUND_MESSENGER_ENABLED=1.
+    # With the channel up, an approved action of the switched-off kind fails as channel_disabled.
+    fb_posts, fb_messages = outbound_facebook.enabled(), outbound_messenger.enabled()
+    fb_key = outbound_wordpress.private_key() if fb_posts or fb_messages else None
+    if (fb_posts or fb_messages) and fb_key is None:
         LOGGER.error("outbound facebook disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
     brevo_key = outbound_wordpress.private_key() if outbound_brevo.enabled() else None
     brevo_url = outbound_brevo.public_base_url()
@@ -369,7 +373,8 @@ def main():
                     if wp_key is not None:
                         org_channels["wordpress"] = outbound_wordpress.WordPressChannel(engine, org, wp_key)
                     if fb_key is not None:
-                        org_channels["facebook_page"] = outbound_facebook.FacebookPageChannel(engine, org, fb_key)
+                        org_channels["facebook_page"] = outbound_facebook.FacebookPageChannel(engine, org, fb_key, posts=fb_posts,
+                                                                                        messages=fb_messages)
                     if brevo_key is not None:
                         org_channels["brevo"] = outbound_brevo.BrevoChannel(engine, org, brevo_key, brevo_url,
                                                                             budget_seconds=brevo_budget)

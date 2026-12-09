@@ -43,6 +43,7 @@ services:
       OUTBOUND_WORDPRESS_DAILY_LIMIT: ${OUTBOUND_WORDPRESS_DAILY_LIMIT:-10}
       # ONE-049: số bài Facebook Page chủ được duyệt mỗi ngày (cùng khóa công khai kênh để niêm phong token Page).
       OUTBOUND_FACEBOOK_DAILY_LIMIT: ${OUTBOUND_FACEBOOK_DAILY_LIMIT:-10}
+      OUTBOUND_MESSENGER_DAILY_LIMIT: ${OUTBOUND_MESSENGER_DAILY_LIMIT:-50}
       # ONE-053: số NGƯỜI NHẬN email hàng loạt (Brevo) chủ được duyệt mỗi ngày, cộng mọi lô.
       OUTBOUND_BREVO_DAILY_LIMIT: ${OUTBOUND_BREVO_DAILY_LIMIT:-200}
       ONE_CHANNEL_PUBLIC_KEY: ${ONE_CHANNEL_PUBLIC_KEY:-}
@@ -115,6 +116,7 @@ services:
       OUTBOUND_WORDPRESS_ENABLED: ${OUTBOUND_WORDPRESS_ENABLED:-0}
       # ONE-049: đăng Facebook Page bài đã duyệt. Mặc định TẮT.
       OUTBOUND_FACEBOOK_ENABLED: ${OUTBOUND_FACEBOOK_ENABLED:-0}
+      OUTBOUND_MESSENGER_ENABLED: ${OUTBOUND_MESSENGER_ENABLED:-0}
       # ONE-053: gửi email hàng loạt đã duyệt qua Brevo. Mặc định TẮT. Cần địa chỉ https công khai của
       # trang /unsubscribe (liên kết hủy nhận trong thư).
       OUTBOUND_BREVO_ENABLED: ${OUTBOUND_BREVO_ENABLED:-0}

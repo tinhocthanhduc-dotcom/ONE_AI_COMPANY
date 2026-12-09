@@ -24,6 +24,7 @@ const OKS = {
   plan_created: "Đã lập lịch nội dung tháng. Chưa đăng gì: soạn bài từ báo cáo Marketing rồi chọn mục lịch.",
   plan_changed: "Đã lưu mục lịch.",
   fb_prepared: "Đã tạo yêu cầu đăng Facebook. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
+  messenger_prepared: "Đã tạo yêu cầu trả lời Messenger. Chưa gửi gì: chủ (owner) duyệt bên dưới trước khi hết 24 giờ.",
   fb_connected: "Đã lưu kết nối Facebook Page (token đã mã hóa, không hiển thị lại).",
   fb_deleted: "Đã xóa kết nối Facebook Page.",
   bulk_prepared: "Đã tạo yêu cầu gửi email hàng loạt. Chưa gửi gì: chủ (owner) xem danh sách và duyệt bên dưới.",
