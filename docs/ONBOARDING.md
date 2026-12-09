@@ -143,6 +143,29 @@ Không cần biến môi trường mới (dùng cặp khóa bí mật nguồn c�
 2. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn Sapo → tên cửa hàng (phần đầu `xxx.mysapo.net`), API Key, Mật khẩu. Tạo Sản phẩm, Khách hàng trước, rồi Tồn kho, Đơn hàng. Bấm Đồng bộ ngay.
 3. `provider_auth_failed` = sai khóa hoặc ứng dụng đã xóa; `no_access` = thiếu quyền Chỉ đọc cho loại dữ liệu đó. Ngừng dùng ONE thì xóa ứng dụng riêng trong Sapo.
 
+## Bật nguồn PostgreSQL chỉ đọc (ONE-067, khách có hệ thống riêng)
+
+Cho doanh nghiệp tự có phần mềm lưu dữ liệu trong PostgreSQL. ONE chỉ **đọc** các view cố định `one_export.<loại>` bằng một tài khoản chỉ được SELECT, trong giao dịch chỉ đọc, tối đa 30 giây mỗi truy vấn. Owner không nhập được câu SQL nào.
+
+1. **Phía khách (người quản trị database của khách làm):** tạo schema `one_export` với các view `products`, `customers`, `orders`, `order_lines`, `inventory`, `receivables` (chỉ cần loại nào có), tên cột theo trường chuẩn của ONE (bảng ở DATA-CONTRACT §62). Tạo tài khoản đọc: `CREATE ROLE one_reader LOGIN PASSWORD '...'`, chỉ `GRANT USAGE ON SCHEMA one_export` và `GRANT SELECT ON ALL TABLES IN SCHEMA one_export`. ONE từ chối tài khoản quản trị, tài khoản có quyền ghi hoặc sở hữu bảng.
+2. **Người vận hành máy chủ ONE** cho phép địa chỉ database trong `.env`: `ONE_PG_SOURCE_HOSTS=<host>:<cổng>` (nhiều địa chỉ cách nhau dấu phẩy). Không có trong danh sách thì nguồn báo `host_not_allowed`. Tên dịch vụ của ONE (`db`, `api`...), địa chỉ loopback và địa chỉ database của chính ONE luôn bị chặn.
+3. Database chạy trong **một dự án Docker khác trên cùng máy chủ** (không mở cổng): cho riêng dịch vụ `sync` vào mạng Docker của dự án đó. Tìm tên mạng và tên container database:
+   ```
+   docker network ls && docker ps --format '{{.Names}}\t{{.Networks}}' | grep -i db
+   ```
+   Thêm vào `.env` của ONE (thay tên thật), rồi khởi động lại:
+   ```
+   COMPOSE_FILE=compose.yaml:infra/pg-source.compose.yaml
+   ONE_PG_SOURCE_NETWORK=<ten-mang>
+   ONE_PG_SOURCE_HOSTS=<ten-container-db>:5432
+   ```
+   ```
+   docker compose up -d --wait
+   ```
+   File `infra/pg-source.compose.yaml` chỉ nối `sync` vào mạng đó (api, worker, web, db của ONE không vào) và cho `sync` gọi database của ONE bằng tên riêng `one-db`, vì dự án kia cũng có thể có dịch vụ tên `db`.
+4. Owner vào **Nguồn dữ liệu → Thêm nguồn PostgreSQL chỉ đọc**: host, cổng, tên database, tài khoản đọc, mật khẩu (mã hóa, chỉ `sync` mở được). Tạo Sản phẩm, Khách hàng trước, rồi Đơn bán, Dòng đơn bán, Tồn kho, Công nợ; bấm Đồng bộ ngay.
+5. Lỗi thường gặp: `provider_auth_failed` sai tài khoản/mật khẩu; `no_view` thiếu view; `role_can_write`/`role_too_powerful` tài khoản quá quyền; `provider_unavailable` không nối được (sai mạng, sai tên container).
+
 ## Lịch nội dung tháng và đo kết quả (ONE-050)
 
 1. Trang **Lịch nội dung** → chọn tháng → nhập số bài website và Facebook mỗi tuần → Lập lịch. Hệ thống tự chia ngày, lấy chủ đề từ từ khóa Google (nếu đã nối Search Console) và sản phẩm bán chạy. Sửa ngày/chủ đề hoặc bỏ qua từng mục.

@@ -75,7 +75,7 @@ def overview(request: Request):
                   "window_closes_at": outbound_messenger.window_closes(r["last_customer_at"]),
                   "window_open": r["window_open"]} for r in c.execute(text(f"""SELECT c.id, c.message,
             c.last_customer_at, c.last_customer_at + make_interval(secs => :window) > now() AS window_open
-          FROM biz_conversations c WHERE {customer_care_agent.CHAT_WAITING}
+          FROM biz_conversations c JOIN data_sources d ON d.id = c.source_id WHERE {customer_care_agent.CHAT_WAITING}
           ORDER BY c.last_customer_at DESC, c.id LIMIT 50"""),
             {"window": outbound_messenger.WINDOW.total_seconds()}).mappings()]
         return {"metrics": support.metrics(c), "tickets": tickets, "templates": templates,
