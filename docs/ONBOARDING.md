@@ -150,3 +150,14 @@ Không cần biến môi trường mới (dùng cặp khóa bí mật nguồn c�
 3. Đơn có mã: dặn nhân viên ghi mã `ONE-…` vào ghi chú hóa đơn KiotViet/Sapo (hoặc cột ghi chú trong file Excel/Sheets, chọn cột đó ở ô "Ghi chú" khi tạo nguồn). Chỉ mã được lưu, ghi chú không lưu.
 4. Sau 7/30 ngày xem cột Google (trang bài) và Đơn có mã trên trang Lịch nội dung.
 
+## Bật ghi nhận tiền về qua SePay/Casso (ONE-051, chỉ tổ chức ONE)
+
+Chỉ đọc biến động **tiền vào** tài khoản ngân hàng của ONE; ONE không chuyển tiền. Cần gói SePay hoặc Casso (Founder duyệt khoản chi riêng) và `ONE_HOUSE_ORG_ID` đã đặt. Mặc định tắt.
+
+1. Địa chỉ webhook công khai (https) chỉ trỏ đường `/webhooks/bank/` tới `api:8000`, ví dụ Cloudflare Tunnel với quy tắc path `^/webhooks/bank/`; **không** mở cả API hay web ra Internet.
+2. SePay: Webhooks → Thêm webhook → URL `https://<tên miền>/webhooks/bank/sepay`, sự kiện **Tiền vào**, xác thực **HMAC-SHA256**, lưu Secret Key. Cài đặt công ty → API Keys → tạo khóa API.
+   Casso: Webhook V2 → URL `https://<tên miền>/webhooks/bank/casso`, lưu **Key bảo mật**; tạo API key.
+3. `.env`: `BANKFEED_SEPAY_ENABLED=1` (hoặc `BANKFEED_CASSO_ENABLED=1`), `BANKFEED_ACCOUNT_NUMBER=<số tài khoản nhận>`, `BANKFEED_SEPAY_WEBHOOK_SECRET=…`, `BANKFEED_SEPAY_API_TOKEN=…` → `docker compose up -d --wait`.
+4. Hóa đơn ONE ghi rõ cho khách: nội dung chuyển khoản là **số hóa đơn** (VD `ONE-2026-0001`, viết liền `ONE20260001` cũng được) và chuyển **đúng số tiền còn nợ**. Khớp → tự ghi thu; không khớp → trang Sổ cái, mục Tiền về tài khoản, bấm Gán vào hóa đơn hoặc Bỏ qua (ghi lý do).
+5. Thử: SePay có "Giả lập giao dịch"/chế độ Test; xem trạng thái từ "Chờ xác nhận" sang "Tự ghi thu" sau vài giây (worker xác nhận lại với SePay).
+

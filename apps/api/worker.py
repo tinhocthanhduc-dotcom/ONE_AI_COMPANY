@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import audit
 import auditor_agent
+import bank_feed
 import ceo_agent
 import engineering_agent
 import finance_agent
@@ -317,7 +318,15 @@ def main():
     outbound_enabled = bool(channels) or wp_key is not None or fb_key is not None
     # ONE-039: schedules only create internal tasks; on by default, SCHEDULER_ENABLED=0 turns them off.
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
+    # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
+    # Off unless a provider is enabled; API tokens live only on the worker.
+    bank_client = bank_feed.api_client() if bank_feed.any_enabled() else None
     while True:
+        if bank_client is not None:
+            try:
+                bank_feed.worker_pass(engine, bank_client)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("bank feed pass failed")
         if schedules_enabled:
             try:
                 due_orgs = scheduler.due_organizations(engine)

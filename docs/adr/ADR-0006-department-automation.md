@@ -52,6 +52,7 @@ Thêm `kind` mới cho `data_sources`, agent vẫn **không gọi API ngoài**, 
 
 - Nguồn đẩy về bằng webhook (SePay/Casso, KiotViet) nhận qua endpoint riêng có **xác thực chữ ký/khóa** (KiotViet: HMAC-SHA256 `x-signature`), lưu thô có giới hạn rồi service `sync` chuẩn hóa; không tin nội dung webhook, chống phát lại bằng id giao dịch.
 - Webhook ngân hàng chỉ **đọc thông báo tiền về**; ONE không có quyền chuyển tiền (D1 mức C).
+- **ONE-051 (thực hiện, #107 M3):** PR1 chỉ cho tài khoản của **chính ONE** → bảng `bank_transactions` + sổ cái ONE (ADR-0004), chưa làm `biz_payments_in` của khách. Webhook nhận ở API (không qua `sync`), xác thực rồi lưu ngay một dòng bất biến; worker giữ khóa API xác nhận lại giao dịch theo id trước khi ghi thu. SePay ký HMAC-SHA256 trên body thô như M3. **Lệch M3 có chủ đích:** Casso v2 chỉ hỗ trợ HMAC-**SHA512** trên JSON sắp khóa (không phải body thô) — mạnh hơn SHA-256 và vẫn có timestamp 5 phút; bù bằng bước xác nhận lại qua API bắt buộc. Tự ghi thu chỉ khi đúng một số hóa đơn + hóa đơn đã phát hành + số tiền bằng đúng số còn nợ; còn lại owner gán/bỏ qua (D1 mức B). Chi tiết DATA-CONTRACT §50.
 
 ### D5. Đo kết quả: mọi việc ra ngoài phải đo được bằng code
 - Mỗi bài/tin gửi đi có **mã chiến dịch** (`ONE-<org>-<id ngắn>`): gắn vào link dưới dạng UTM (`utm_source`, `utm_medium`, `utm_campaign`), vào mã giảm giá hoặc nội dung chuyển khoản khi có.
