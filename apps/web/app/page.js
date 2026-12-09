@@ -23,6 +23,7 @@ async function Today() {
   const me = await load("/me");
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
+  const canGive = admin || role === "operator"; // POST /org/tasks is operator+
   const [pending, tasks, board] = await Promise.all([
     load("/org/approvals?status=pending&limit=100"),
     load("/org/tasks?limit=8&order=desc"),
@@ -42,14 +43,14 @@ async function Today() {
           <p className="page-date">{vnDateLine()}</p>
           <h1>{greeting(approvals?.length)}</h1>
         </div>
-        <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link>
+        {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
       </div>
 
       <section className="facts" aria-label="Tóm tắt">
         <Link href="/approvals" className="fact">
           <span className="fact-label">Chờ duyệt</span>
           <span className={approvals?.length ? "fact-value warn" : "fact-value"}>{approvals ? approvals.length : "–"}</span>
-          <span className="fact-note">{approvals ? "Bấm để xem và duyệt" : "Không tải được"}</span>
+          <span className="fact-note">{approvals ? (admin ? "Bấm để xem và duyệt" : "Bấm để xem") : "Không tải được"}</span>
         </Link>
         {admin ? (
           <Link href="/board" className="fact">
@@ -67,9 +68,9 @@ async function Today() {
           </Link>
         ) : null}
         <Link href="/tasks" className="fact">
-          <span className="fact-label">Agent xong trong 7 ngày</span>
-          <span className="fact-value">{b && Number.isInteger(b.agents?.done) ? b.agents.done : recent ? recent.filter((t) => t.state === "done").length : "–"}</span>
-          <span className="fact-note">{b && Number.isInteger(b.agents?.failed) && b.agents.failed > 0 ? `${b.agents.failed} lượt lỗi` : "Xem việc đã giao"}</span>
+          <span className="fact-label">{admin ? "Agent xong trong 7 ngày" : `Đã xong trong ${recent ? recent.length : 0} việc gần nhất`}</span>
+          <span className="fact-value">{admin ? (b && Number.isInteger(b.agents?.done) ? b.agents.done : "–") : recent ? recent.filter((t) => t.state === "done").length : "–"}</span>
+          <span className="fact-note">{admin && b && Number.isInteger(b.agents?.failed) && b.agents.failed > 0 ? `${b.agents.failed} lượt lỗi` : "Xem việc đã giao"}</span>
         </Link>
       </section>
 
@@ -88,7 +89,7 @@ async function Today() {
                     <span className="row-title">{a.title}</span>
                     {a.to ? <span className="row-meta">Gửi tới {a.to}</span> : null}
                   </div>
-                  <Link href={`/approvals#${r.id}`} className="btn">Xem và duyệt</Link>
+                  <Link href={`/approvals#${r.id}`} className={admin ? "btn" : "btn btn-quiet"}>{admin ? "Xem và duyệt" : "Xem"}</Link>
                 </li>
               );
             })}

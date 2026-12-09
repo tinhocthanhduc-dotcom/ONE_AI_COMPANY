@@ -7,13 +7,17 @@ const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g
 
 // The flat menu before ONE-074, per role: the grouped menu must show exactly the same links (plus "/").
 // ONE-073 added "/cases" (Việc) and ONE-079 "/goals" (Mục tiêu & KPI) for admin/owner.
-const OLD_ALL = ["/tasks", "/tasks/new", "/approvals", "/agents", "/profile"];
-const OLD_ADMIN = [...OLD_ALL, "/costs", "/metrics", "/board", "/cases", "/goals", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
+// ONE-077: "/tasks/new" only for operator and up (POST /org/tasks is operator+).
+const OLD_ALL = ["/tasks", "/approvals", "/agents", "/profile"];
+const OLD_OPERATOR = [...OLD_ALL, "/tasks/new"];
+const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/board", "/cases", "/goals", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
 const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
 
 test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {
   const same = (role, ledger, expected) => assert.deepEqual([...hrefs(role, ledger)].sort(), ["/", ...expected].sort(), `${role} ledger=${ledger}`);
-  for (const role of ["viewer", "operator", undefined, "", "superadmin"]) {
+  same("operator", false, OLD_OPERATOR);
+  same("operator", true, OLD_OPERATOR);
+  for (const role of ["viewer", undefined, "", "superadmin"]) {
     same(role, false, OLD_ALL);
     same(role, true, OLD_ALL); // the ledger flag alone never opens ONE's books
   }

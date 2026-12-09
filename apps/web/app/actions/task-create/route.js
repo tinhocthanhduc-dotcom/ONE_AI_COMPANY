@@ -8,8 +8,9 @@ const KEY = /^[A-Za-z0-9-]{16,64}$/;
 // Create the task for an agent, then move it draft → ready so the worker picks it up.
 // The form carries a one-time key, so a double submit returns the same task.
 export const POST = formAction(async ({ form, token, headers }) => {
-  const back = "/tasks/new";
   const agentId = uuid(form, "agent_id");
+  // ONE-076: on an error go back to step 2 of the same agent (the id is a checked UUID).
+  const back = agentId ? `/tasks/new?agent=${agentId}` : "/tasks/new";
   const title = field(form, "title", 500);
   const key = form.get("key");
   if (!agentId || !title || typeof key !== "string" || !KEY.test(key)) return { back, error: "input" };
