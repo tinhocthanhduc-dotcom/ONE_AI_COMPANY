@@ -25,6 +25,10 @@ import egress
 import httpx
 import ledger
 import one_leads
+import one_outreach
+import outbound_api
+import outbound_email
+from approvals import create_approval
 from client_ip import client_ip
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -86,6 +90,14 @@ class StageChange(BaseModel):
     stage: Literal[one_leads.STAGES[1:]]
     lost_reason: str | None = Field(default=None, max_length=300)
     ledger_customer_id: UUID | None = None
+
+
+class ReplyPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_id: UUID
+    draft_index: int = Field(ge=0, le=99)
+    subject: str = Field(min_length=1, max_length=150)
+    body: str = Field(min_length=1, max_length=5000)
 
 
 class FollowUp(BaseModel):
@@ -194,6 +206,59 @@ def follow_up(lead_id: UUID, data: FollowUp, request: Request):
         audit.record(c, org, "one_lead.follow_up", actor_id=s["user_id"], target_type="one_lead", target_id=lead_id,
                      request=request, metadata={"has_date": data.next_action_on is not None, "masked_values": hits})
     return {"id": str(lead_id)}
+
+
+@router.post("/org/one-leads/{lead_id}/reply/prepare", status_code=201)
+@access("admin")
+def prepare_reply(lead_id: UUID, data: ReplyPrepare, request: Request):
+    """ONE-057 PR2: one Sales lead-reply draft -> one pending outbound.email to the lead's own address, proposed
+    by the agent that wrote it. Only an owner approves it; nothing is sent here."""
+    org, s = _house(request)
+    with _tx(org) as c:
+        report = c.execute(text("""SELECT id, task_id, agent_id, report FROM agent_reports
+          WHERE id=:id AND kind='sales'"""), {"id": data.report_id}).mappings().first()
+        body = report["report"] if report is not None and isinstance(report["report"], dict) else {}
+        drafts = body.get("drafts") if body.get("mode") == one_outreach.MODE else None
+        if not isinstance(drafts, list) or not 0 <= data.draft_index < len(drafts) \
+                or not isinstance(drafts[data.draft_index], dict) or drafts[data.draft_index].get("lead_id") != str(lead_id):
+            raise HTTPException(404, "Not found")
+        row = _lead(c, lead_id)
+        if row["erased_at"] is not None or row["stage"] not in one_leads.OPEN_STAGES or row["contact_channel"] != "email" \
+                or row["source"] not in one_outreach.REQUESTED_SOURCES:
+            raise HTTPException(409, "Lead cannot get an e-mail reply")
+        try:
+            if one_outreach.blocked(c, row["contact"]):
+                raise HTTPException(409, "Address blocked by the consent register")
+        except consents.NotConfigured:
+            raise HTTPException(503, "Consent register not configured") from None
+        except consents.Invalid:
+            raise HTTPException(409, "Lead cannot get an e-mail reply") from None
+        draft = drafts[data.draft_index]
+        payload = {"to": row["contact"], "subject": data.subject.strip(), "body": data.body,
+                   "source": {"report_id": str(report["id"]), "draft_index": data.draft_index, "kind": "sales",
+                              "lead_id": str(lead_id)}}
+        try:
+            outbound_email.check_payload(payload)
+        except ValueError:
+            raise HTTPException(422, "Invalid request") from None
+        # One open reply per lead at a time: the owner decides it or lets it expire.
+        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND status='pending'
+            AND expires_at>now() AND action_payload->'source'->>'lead_id' = :lead)"""),
+                    {"type": outbound_api.ACTION_TYPE, "lead": str(lead_id)}):
+            raise HTTPException(409, "Duplicate request")
+        approval = create_approval(c, org, report["task_id"], outbound_api.ACTION_TYPE, payload,
+                                   requested_by_type="agent", requested_by=report["agent_id"],
+                                   ttl_hours=outbound_api.TTL_HOURS)
+        if approval is None:
+            raise HTTPException(409, "No policy version")
+        audit.record(c, org, "outbound.prepare", actor_id=s["user_id"], target_type="approval", target_id=approval["id"],
+                     request=request, metadata={"action_type": outbound_api.ACTION_TYPE, "report_id": str(report["id"]),
+                                                "report_kind": "sales", "draft_index": data.draft_index,
+                                                "lead_id": str(lead_id),
+                                                "edited": (data.subject.strip(), data.body)
+                                                != (draft.get("subject"), draft.get("message")),
+                                                "body_chars": len(data.body)})
+    return dict(approval)
 
 
 @router.post("/org/one-leads/{lead_id}/consent")

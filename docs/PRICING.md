@@ -48,6 +48,10 @@ Khách thử đầu tiên. Gói Tăng trưởng, giá tháng 0 đ trong thời g
 - Biên gộp 60–68% khi khách dùng hết lượt, 74–76% khi dùng 40%.
 - Hòa vốn tiền mặt ở 3 khách; thêm công chủ 20 triệu/tháng cần ~13 khách (tỷ lệ 50/40/10 giữa 3 gói).
 
+## Agent dùng bảng giá
+
+Agent Sales của tổ chức ONE (input `{"one_leads": true}`) đọc giá từ các gói đang bán trong Sổ cái ONE, không đọc file này. Đổi giá thì sửa cả hai.
+
 ## Chưa chốt
 
 - Pháp nhân xuất hóa đơn cho khách của ONE.

@@ -39,7 +39,7 @@ ROLE_INPUT = {
     "ceo": frozenset({"goal"}),
     "finance": frozenset({"question"}),
     "auditor": frozenset({"question"}),
-    "sales": frozenset({"lead_days", "default_cycle_days", "max_customers", "offer", "note"}),
+    "sales": frozenset({"lead_days", "default_cycle_days", "max_customers", "offer", "note", "one_leads", "max_leads"}),
     "marketing": frozenset({"topic", "formats", "max_drafts", "keywords", "use_top_products", "product_days", "note"}),
     "operations": frozenset({"sales_days", "cover_days", "target_days", "slow_days", "max_items", "note"}),
     "strategy": frozenset({"horizon", "lookback_months", "max_goals", "focus"}),
