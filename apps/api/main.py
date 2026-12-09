@@ -17,6 +17,7 @@ import biz_metrics
 import business_profile
 import ceo_agent
 import channels_api
+import content_plan
 import cost_report
 import data_sources
 import dev_dispatch
@@ -1185,6 +1186,8 @@ app.router.routes.extend(schedules_api.router.routes)
 app.router.routes.extend(outbound_api.router.routes)
 # ONE-046: owner-managed channel connections (WordPress), same way.
 app.router.routes.extend(channels_api.router.routes)
+# ONE-050: monthly content calendar and its results (internal only).
+app.router.routes.extend(content_plan.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

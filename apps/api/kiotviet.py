@@ -225,7 +225,9 @@ def order_rows(items):
         rows.append({"external_id": order, "ordered_at": vn_timestamp(item.get("purchaseDate")),
                      "total": _money(item.get("total")), "discount": _money(item.get("discount")),
                      "customer_external_id": _id(item.get("customerId")),
-                     "status": status if isinstance(status, str) else None, "channel": "kiotviet", "lines": lines})
+                     "status": status if isinstance(status, str) else None, "channel": "kiotviet", "lines": lines,
+                     # ONE-050: the invoice note, reduced to a campaign code by sync.map_row (never stored).
+                     "campaign": item.get("description")})
     return rows
 
 

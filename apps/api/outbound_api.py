@@ -15,6 +15,7 @@ from typing import Literal
 from uuid import UUID
 
 import audit
+import campaign
 import outbound_email
 import outbound_facebook as fb
 import outbound_wordpress as wp
@@ -76,6 +77,8 @@ class WordPressPrepare(BaseModel):
     body: str = Field(min_length=1, max_length=wp.MAX_BODY)
     # Empty = publish as soon as the owner approves; otherwise 10 minutes to 30 days ahead.
     publish_at: AwareDatetime | None = None
+    # ONE-050: the content calendar item this post fills; its campaign code goes with the post.
+    plan_item_id: UUID | None = None
 
 
 class FacebookPrepare(BaseModel):
@@ -85,6 +88,9 @@ class FacebookPrepare(BaseModel):
     message: str = Field(min_length=1, max_length=fb.MAX_MESSAGE)
     # Empty = post as soon as the owner approves; otherwise 20 minutes to 29 days ahead.
     publish_at: AwareDatetime | None = None
+    plan_item_id: UUID | None = None
+    # ONE-050: a link to the organization's own website (the connected WordPress site), UTM added.
+    link: str | None = Field(default=None, max_length=campaign.MAX_LINK)
 
 
 class Reconcile(BaseModel):
@@ -223,6 +229,37 @@ def check_decision(conn, org, approval):
         raise HTTPException(409, "Duplicate outbound")
 
 
+def plan_item(c, item_id, channel):
+    """(item id, campaign code) of a live calendar item of this channel, a new code without an item,
+    or HTTPException. The item lock serialises two posts prepared from the same item."""
+    if item_id is None:
+        return None, campaign.new_code()
+    row = c.execute(text("""SELECT id, channel, campaign, status FROM content_plan_items WHERE id=:id FOR UPDATE"""),
+                    {"id": item_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    if row["channel"] != channel or row["status"] != "planned":
+        raise HTTPException(409, "Plan item not open for this channel")
+    # One live post per item: a pending or approved one blocks another; a rejected or failed one does not.
+    if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals a
+        LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
+        WHERE a.action_payload->'source'->>'plan_item_id' = :item AND a.action_payload->>'op' = 'publish'
+          AND ((a.status = 'pending' AND a.expires_at > now())
+               OR (a.status = 'approved' AND coalesce(o.status, 'pending') <> 'failed')))"""), {"item": str(item_id)}):
+        raise HTTPException(409, "Plan item already has a post")
+    return str(row["id"]), row["campaign"]
+
+
+def site_host(c):
+    """Host of the organization's connected WordPress site, or None."""
+    config = c.scalar(text("""SELECT config FROM channel_connections WHERE channel=:ch AND deleted_at IS NULL"""),
+                      {"ch": wp.CHANNEL})
+    try:
+        return wp.check_site(config.get("site_url"), config.get("username"))[1] if isinstance(config, dict) else None
+    except wp.ConfigError:
+        return None
+
+
 @router.post("/wordpress/prepare", status_code=201)
 @access("admin")
 def prepare_wordpress(data: WordPressPrepare, request: Request):
@@ -254,8 +291,9 @@ def prepare_wordpress(data: WordPressPrepare, request: Request):
             AND action_payload->>'body'=:body)"""),
             {"type": wp.ACTION_TYPE, "title": payload_text["title"], "body": payload_text["body"]}):
             raise HTTPException(409, "Duplicate request")
-        payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
-                                             "kind": report["kind"]}}
+        item, code = plan_item(c, data.plan_item_id, wp.CHANNEL)
+        source = {"report_id": str(report["id"]), "draft_index": data.draft_index, "kind": report["kind"]}
+        payload = payload_text | {"campaign": code, "source": source | ({"plan_item_id": item} if item else {})}
         row = create_approval(c, org, report["task_id"], wp.ACTION_TYPE, payload, requested_by_type="agent",
                               requested_by=report["agent_id"], ttl_hours=wp.approval_ttl_hours(payload, now))
         if row is None:
@@ -264,6 +302,7 @@ def prepare_wordpress(data: WordPressPrepare, request: Request):
                      request=request, metadata={"action_type": wp.ACTION_TYPE, "report_id": str(report["id"]),
                                                 "report_kind": report["kind"], "draft_index": data.draft_index,
                                                 "edited": (payload_text["title"], payload_text["body"]) != original,
+                                                "plan_item": item is not None,
                                                 "scheduled": payload_text["publish_at"] is not None,
                                                 "body_chars": len(payload_text["body"])})
     return dict(row)
@@ -282,6 +321,16 @@ def prepare_facebook(data: FacebookPrepare, request: Request):
         payload_text["connection_id"] = connection_id(c, fb.CHANNEL)
         if payload_text["connection_id"] is None:
             raise HTTPException(409, "No Facebook connection")
+        item, code = plan_item(c, data.plan_item_id, fb.CHANNEL)
+        if data.link:
+            # D5: the link carries the campaign code as UTM fields; the owner sees the final text when approving.
+            host = site_host(c)
+            if host is None:
+                raise HTTPException(409, "No website connection")
+            try:
+                payload_text["message"] += "\n\n" + campaign.utm_link(data.link, host, fb.CHANNEL, code)
+            except ValueError:
+                raise HTTPException(422, "Invalid link") from None
         try:
             fb.check_payload(payload_text)
             fb.check_schedule(payload_text, now)
@@ -298,8 +347,8 @@ def prepare_facebook(data: FacebookPrepare, request: Request):
             AND expires_at>now() AND action_payload->>'op'='publish' AND action_payload->>'message'=:message)"""),
             {"type": fb.ACTION_TYPE, "message": payload_text["message"]}):
             raise HTTPException(409, "Duplicate request")
-        payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
-                                             "kind": report["kind"]}}
+        source = {"report_id": str(report["id"]), "draft_index": data.draft_index, "kind": report["kind"]}
+        payload = payload_text | {"campaign": code, "source": source | ({"plan_item_id": item} if item else {})}
         row = create_approval(c, org, report["task_id"], fb.ACTION_TYPE, payload, requested_by_type="agent",
                               requested_by=report["agent_id"], ttl_hours=fb.approval_ttl_hours(payload, now))
         if row is None:
@@ -308,6 +357,7 @@ def prepare_facebook(data: FacebookPrepare, request: Request):
                      request=request, metadata={"action_type": fb.ACTION_TYPE, "report_id": str(report["id"]),
                                                 "report_kind": report["kind"], "draft_index": data.draft_index,
                                                 "edited": payload_text["message"] != original[1],
+                                                "link": bool(data.link), "plan_item": item is not None,
                                                 "scheduled": payload_text["publish_at"] is not None,
                                                 "body_chars": len(payload_text["message"])})
     return dict(row)

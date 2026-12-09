@@ -65,7 +65,28 @@ export function wordpressBody(form) {
     publishAt = vnLocalToIso(when);
     if (!publishAt) return null;
   }
-  return { report_id: reportId, draft_index: Number(index), title, body: clean, publish_at: publishAt };
+  const extra = planExtra(form);
+  if (!extra) return null;
+  return { report_id: reportId, draft_index: Number(index), title, body: clean, publish_at: publishAt, ...extra };
+}
+
+// ONE-050: optional content calendar item (its campaign code goes with the post) and, for Facebook,
+// a link to the organization's own website (the API checks the site and adds UTM fields).
+export const MAX_LINK = 500;
+function planExtra(form, withLink = false) {
+  const extra = {};
+  const item = form.get("plan_item_id");
+  if (typeof item === "string" && item !== "") {
+    if (!isUuid(item)) return null;
+    extra.plan_item_id = item;
+  }
+  const link = withLink ? form.get("link") : null;
+  if (typeof link === "string" && link.trim() !== "") {
+    const value = link.trim();
+    if (value.length > MAX_LINK || !/^https:\/\/[^\s]+$/.test(value)) return null;
+    extra.link = value;
+  }
+  return extra;
 }
 
 // Marketing drafts that can become a WordPress post: [{ index, title, body }].
@@ -107,7 +128,9 @@ export function facebookBody(form) {
     publishAt = vnLocalToIso(when);
     if (!publishAt) return null;
   }
-  return { report_id: reportId, draft_index: Number(index), message, publish_at: publishAt };
+  const extra = planExtra(form, true);
+  if (!extra) return null;
+  return { report_id: reportId, draft_index: Number(index), message, publish_at: publishAt, ...extra };
 }
 
 // Marketing drafts as one Facebook text each: title, blank line, body (cut to the limit).

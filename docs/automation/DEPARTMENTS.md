@@ -15,13 +15,13 @@ Nhịp chung: lịch chạy (ONE-039) tạo task theo giờ hồ sơ → agent �
 | --- | --- | --- | --- | --- |
 | 1 | Đồng bộ từ khóa thật: truy vấn, trang, hiển thị, nhấp, CTR, vị trí (16 tháng gần nhất, mỗi ngày) | A | Google Search Console API `searchanalytics.query`, scope `webmasters.readonly` | Cần ONE-047 |
 | 2 | Chọn từ khóa cơ hội: hiển thị cao + vị trí 5–20 + CTR thấp; truy vấn có ý định mua; từ khóa theo sản phẩm bán chạy | A | Hàm số liệu (code) + agent Marketing giải thích | Cần ONE-047 |
-| 3 | Lập **lịch nội dung tháng**: mỗi tuần N bài web + M bài Facebook, gắn từ khóa/sản phẩm/mùa vụ | A | Agent Marketing + Strategy (mục tiêu tháng) | Cần ONE-050 |
+| 3 | Lập **lịch nội dung tháng**: mỗi tuần N bài web + M bài Facebook, gắn từ khóa/sản phẩm/mùa vụ | A | Code lập lịch (từ khóa GSC + sản phẩm bán chạy), admin sửa | Có (ONE-050) |
 | 4 | Soạn bài web SEO và bài mạng xã hội theo lịch | A | Agent Marketing (bộ lọc giá/link/SĐT) | Có (ONE-040) |
 | 5 | Chủ sửa và **duyệt từng bài** (chọn nhiều, mỗi bài một approval), đặt giờ đăng | B | Trang Chờ duyệt | Cần ONE-046/049 |
 | 6 | Đăng/hẹn giờ lên WordPress (`status=future`) | B | WordPress REST API + Application Password, user Author riêng | Cần ONE-046 |
 | 7 | Đăng/hẹn giờ lên Facebook Page (`scheduled_publish_time` 10 phút–30 ngày) | B | Graph API `/{page_id}/feed`, `pages_manage_posts` | Cần ONE-049 |
-| 8 | Gắn mã chiến dịch (UTM) vào mọi link | A | Code | Cần ONE-050 |
-| 9 | Đo sau 7/30 ngày: nhấp GSC theo trang, tương tác Facebook, đơn có mã | A | GSC, Facebook insights, `biz_orders` | Cần ONE-050 |
+| 8 | Gắn mã chiến dịch (UTM) vào mọi link | A | Code | Có (ONE-050; link Facebook về website) |
+| 9 | Đo sau 7/30 ngày: nhấp GSC theo trang, tương tác Facebook, đơn có mã | A | GSC, Facebook insights, `biz_orders` | GSC theo trang + đơn có mã: có (ONE-050); Facebook insights: PR2 |
 | 10 | Chạy quảng cáo trả tiền | C | Chủ tự chi trên Meta/Google Ads; agent chỉ đề xuất | Ngoài phạm vi |
 
 **Thước đo:** số bài đăng đúng lịch; nhấp tự nhiên từ Google/tháng; từ khóa vào top 10; tương tác/bài; đơn có mã chiến dịch.

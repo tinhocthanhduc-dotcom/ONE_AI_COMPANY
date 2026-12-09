@@ -21,6 +21,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import audit
+import campaign
 import data_sources
 import file_reader
 import gsc
@@ -205,6 +206,9 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_minor(value)
         elif canonical == "position":
             out[canonical] = parse_quantity(value)
+        elif canonical == "campaign":
+            # ONE-050: a note may hold names or phone numbers; only the campaign code is kept.
+            out[canonical] = campaign.find_code(value)
         else:
             out[canonical] = clean_text(value, TEXT_LIMITS[canonical])
     if any(out.get(name) is None for name in required):
@@ -241,7 +245,7 @@ def _upsert(conn, table, org, source_id, values):
     params = {"id": uuid4(), "organization_id": org, "source_id": source_id, **values}
     updates = ", ".join(f"{c}=EXCLUDED.{c}" for c in list(values) + ["synced_at"] if c != "external_id")
     conn.execute(text(f"""INSERT INTO {table}({", ".join(columns)})
-      VALUES ({", ".join(":" + c for c in columns[:-1])}, now())
+      VALUES ({", ".join("CAST(:extra AS jsonb)" if c == "extra" else ":" + c for c in columns[:-1])}, now())
       ON CONFLICT (organization_id, source_id, external_id) DO UPDATE SET {updates}"""), params)
 
 
@@ -256,7 +260,8 @@ def write_row(conn, org, source_id, entity, v, cache):
         _upsert(conn, "biz_orders", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
                 "ordered_at": v["ordered_at"], "status": v.get("status"), "total_minor": v["total"],
-                "discount_minor": v.get("discount") or 0, "channel": v.get("channel")})
+                "discount_minor": v.get("discount") or 0, "channel": v.get("channel"),
+                "extra": json.dumps({"campaign": v["campaign"]} if v.get("campaign") else {})})
     elif entity == "order_lines":
         order = _lookup(conn, "biz_orders", v["order_external_id"], cache)
         if order is None:
@@ -427,10 +432,14 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             _finish(c, org, run_id, worker_id, "cancelled", "source_deleted")
             return "cancelled"
         seen, cache = set(), {"kind": source["kind"]}
+        mapping = source["mapping"]
+        if source["kind"] in SHOP_KINDS and source["entity"] == "orders":
+            # Shop connectors fill canonical names; sources made before ONE-050 lack the campaign field.
+            mapping = mapping | {"campaign": "campaign"}
         for row in data.rows:
             code = None
             try:
-                values = map_row(source["entity"], source["mapping"], row if isinstance(row, dict) else {})
+                values = map_row(source["entity"], mapping, row if isinstance(row, dict) else {})
                 if values["external_id"] in seen:
                     code = "duplicate_external_id"
                 else:

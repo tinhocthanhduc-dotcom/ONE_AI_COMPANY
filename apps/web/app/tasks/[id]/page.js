@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
 import { reportView, text } from "../../lib/report.mjs";
-import { MAX_BODY, MAX_FB_MESSAGE, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
+import { MAX_BODY, MAX_FB_MESSAGE, MAX_LINK, MAX_SUBJECT, MAX_WP_BODY, MAX_WP_TITLE, facebookDrafts, postableDrafts, sendableDrafts } from "../../lib/outbound.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
+import { CHANNEL_LABELS, MAX_TOPIC, openItems, vnMonth } from "../../lib/contentplan.mjs";
 import { load } from "../../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,19 @@ function Prepare({ row, taskId }) {
 }
 
 // ONE-046: admin/owner turn a Marketing draft into a WordPress post; nothing is posted until an owner approves it.
-function PrepareWordPress({ row, taskId }) {
+// ONE-050: pick the content calendar item the post fills; its campaign code goes with the post.
+function PlanSelect({ items, channel }) {
+  const open = openItems(items, channel);
+  if (!open.length) return null;
+  return (
+    <p><label>Mục lịch nội dung ({CHANNEL_LABELS[channel]}) <select name="plan_item_id" defaultValue="">
+      <option value="">Không gắn mục lịch (vẫn có mã riêng)</option>
+      {open.map((i) => <option key={text(i.id)} value={text(i.id)}>{text(i.planned_on)} · {text(i.topic).slice(0, MAX_TOPIC)} · {text(i.campaign)}</option>)}
+    </select></label></p>
+  );
+}
+
+function PrepareWordPress({ row, taskId, plan }) {
   const drafts = postableDrafts(row);
   if (!drafts.length) return null;
   return (
@@ -52,6 +65,7 @@ function PrepareWordPress({ row, taskId }) {
             <p><label>Tiêu đề <input name="title" defaultValue={d.title} maxLength={MAX_WP_TITLE} size={60} required /></label></p>
             <p><label>Nội dung<br /><textarea name="body" defaultValue={d.body} maxLength={MAX_WP_BODY} rows={12} cols={70} required /></label></p>
             <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
+            <PlanSelect items={plan} channel="wordpress" />
             <button type="submit">Tạo yêu cầu đăng (chờ chủ duyệt)</button>
           </form>
         </details>
@@ -61,7 +75,7 @@ function PrepareWordPress({ row, taskId }) {
 }
 
 // ONE-049: admin/owner turn a Marketing draft into a Facebook Page post; nothing is posted until an owner approves it.
-function PrepareFacebook({ row, taskId }) {
+function PrepareFacebook({ row, taskId, plan }) {
   const drafts = facebookDrafts(row);
   if (!drafts.length) return null;
   return (
@@ -77,6 +91,8 @@ function PrepareFacebook({ row, taskId }) {
             <input type="hidden" name="draft_index" value={d.index} />
             <p><label>Nội dung<br /><textarea name="message" defaultValue={d.message} maxLength={MAX_FB_MESSAGE} rows={10} cols={70} required /></label></p>
             <p><label>Giờ đăng (giờ Việt Nam, để trống = ngay khi duyệt) <input type="datetime-local" name="publish_at" /></label></p>
+            <PlanSelect items={plan} channel="facebook_page" />
+            <p><label>Link tới website của mình (không bắt buộc, hệ thống thêm mã chiến dịch UTM vào cuối bài) <input type="url" name="link" maxLength={MAX_LINK} size={50} placeholder="https://…" /></label></p>
             <button type="submit">Tạo yêu cầu đăng Facebook (chờ chủ duyệt)</button>
           </form>
         </details>
@@ -137,6 +153,13 @@ export default async function TaskReports({ params, searchParams }) {
   const operator = ["operator", "admin", "owner"].includes(me.body?.role);
   const admin = ["admin", "owner"].includes(me.body?.role);
   const rows = reports.status === 200 && Array.isArray(reports.body) ? reports.body : [];
+  let plan = [];
+  if (admin && rows.some((r) => r?.kind === "marketing")) {
+    for (const month of [vnMonth(), vnMonth(new Date(), 1)]) {
+      const got = await load(`/org/content-plan?month=${month}`);
+      if (got.status === 200 && Array.isArray(got.body?.items)) plan = plan.concat(got.body.items);
+    }
+  }
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -154,7 +177,7 @@ export default async function TaskReports({ params, searchParams }) {
       {rows.length === 0 && reports.status === 200 ? <p>Chưa có báo cáo, hoặc báo cáo thuộc loại anh/chị không có quyền xem.</p> : null}
       {rows.map((row) => {
         const view = reportView(row);
-        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} /><PrepareFacebook row={row} taskId={id} /></> : null}</Report>;
+        return <Report key={view.id} view={view}>{admin ? <><Prepare row={row} taskId={id} /><PrepareWordPress row={row} taskId={id} plan={plan} /><PrepareFacebook row={row} taskId={id} plan={plan} /></> : null}</Report>;
       })}
     </main>
   );

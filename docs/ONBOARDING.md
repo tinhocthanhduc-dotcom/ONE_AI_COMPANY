@@ -142,3 +142,11 @@ Không cần biến môi trường mới (dùng cặp khóa bí mật nguồn c�
 1. Trong quản trị Sapo: Ứng dụng → Ứng dụng riêng → tạo ứng dụng tên **ONE**, quyền **Chỉ đọc** cho Sản phẩm, Đơn hàng, Khách hàng; mọi quyền khác **Không cho phép**. Lưu API Key và Mật khẩu.
 2. Trên web ONE, owner vào Nguồn dữ liệu → Thêm nguồn Sapo → tên cửa hàng (phần đầu `xxx.mysapo.net`), API Key, Mật khẩu. Tạo Sản phẩm, Khách hàng trước, rồi Tồn kho, Đơn hàng. Bấm Đồng bộ ngay.
 3. `provider_auth_failed` = sai khóa hoặc ứng dụng đã xóa; `no_access` = thiếu quyền Chỉ đọc cho loại dữ liệu đó. Ngừng dùng ONE thì xóa ứng dụng riêng trong Sapo.
+
+## Lịch nội dung tháng và đo kết quả (ONE-050)
+
+1. Trang **Lịch nội dung** → chọn tháng → nhập số bài website và Facebook mỗi tuần → Lập lịch. Hệ thống tự chia ngày, lấy chủ đề từ từ khóa Google (nếu đã nối Search Console) và sản phẩm bán chạy. Sửa ngày/chủ đề hoặc bỏ qua từng mục.
+2. Giao task Marketing, mở báo cáo → khi soạn bài WordPress/Facebook chọn **Mục lịch nội dung**. Bài Facebook có thể thêm link tới website của mình, hệ thống gắn mã chiến dịch (UTM).
+3. Đơn có mã: dặn nhân viên ghi mã `ONE-…` vào ghi chú hóa đơn KiotViet/Sapo (hoặc cột ghi chú trong file Excel/Sheets, chọn cột đó ở ô "Ghi chú" khi tạo nguồn). Chỉ mã được lưu, ghi chú không lưu.
+4. Sau 7/30 ngày xem cột Google (trang bài) và Đơn có mã trên trang Lịch nội dung.
+

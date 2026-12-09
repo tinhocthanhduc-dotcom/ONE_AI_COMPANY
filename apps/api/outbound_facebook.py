@@ -23,6 +23,7 @@ import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
+import campaign
 import egress
 import httpx
 import secret_box
@@ -50,9 +51,9 @@ TOKEN = re.compile(r"^[A-Za-z0-9_-]{40,500}$")
 NONCE = re.compile(r"^[0-9a-f]{8}$")
 PAGE_NAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f<>]{1,100}$")
 _CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
-PUBLISH_KEYS = {"op", "message", "publish_at", "source", "connection_id", "nonce"}
+PUBLISH_KEYS = {"campaign", "op", "message", "publish_at", "source", "connection_id", "nonce"}
 WITHDRAW_KEYS = {"op", "post_id", "target_action_id", "connection_id"}
-SOURCE_KEYS = {"report_id", "draft_index", "kind"}
+SOURCE_KEYS = {"report_id", "draft_index", "kind", "plan_item_id"}
 # Graph error codes: 190 expired/revoked token; 10 and 200-299 missing permission; rate limits.
 AUTH_CODES = {102, 190}
 PERMISSION_CODES = {10, *range(200, 300)}
@@ -119,6 +120,9 @@ def check_payload(payload):
     source = payload.get("source")
     if source is not None and (not isinstance(source, dict) or not set(source) <= SOURCE_KEYS):
         raise ValueError("invalid source")
+    # ONE-050 (ADR-0006 D5): the campaign code the post is measured by; older approvals have none.
+    if "campaign" in payload and campaign.check_code(payload["campaign"]) != payload["campaign"]:
+        raise ValueError("invalid campaign")
     return {"op": "publish", "message": message, "publish_at": payload.get("publish_at"),
             "connection_id": _uuid(payload, "connection_id"), "nonce": payload["nonce"]}
 
