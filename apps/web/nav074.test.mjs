@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { activeHref, navGroups } from "./app/lib/nav.mjs";
+
+const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
+
+// The flat menu before ONE-074, per role: the grouped menu must show exactly the same links (plus "/").
+const OLD_ALL = ["/tasks", "/tasks/new", "/approvals", "/agents", "/profile"];
+const OLD_ADMIN = [...OLD_ALL, "/costs", "/metrics", "/board", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
+const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
+
+test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {
+  const same = (role, ledger, expected) => assert.deepEqual([...hrefs(role, ledger)].sort(), ["/", ...expected].sort(), `${role} ledger=${ledger}`);
+  for (const role of ["viewer", "operator", undefined, "", "superadmin"]) {
+    same(role, false, OLD_ALL);
+    same(role, true, OLD_ALL); // the ledger flag alone never opens ONE's books
+  }
+  same("admin", false, OLD_ADMIN);
+  same("admin", true, [...OLD_ADMIN, ...OLD_LEDGER]);
+  same("owner", false, [...OLD_ADMIN, "/setup"]);
+  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/setup"]);
+  // No empty group headings for a viewer.
+  for (const g of navGroups("viewer")) assert.ok(g.items.length > 0, g.title);
+});
+
+test("NC-074-02 current menu item: longest matching path, '/' only for itself", () => {
+  const all = hrefs("owner", true);
+  assert.equal(activeHref("/tasks/new", all), "/tasks/new");
+  assert.equal(activeHref("/tasks/3e18aa97-3a6a-40eb-8343-0e7a1f2d6b23", all), "/tasks");
+  assert.equal(activeHref("/tasks", all), "/tasks");
+  assert.equal(activeHref("/", all), "/");
+  assert.equal(activeHref("/tasksx", all), null);
+  assert.equal(activeHref("/login", all), null);
+});
+
+test("NC-074-03 shell: shared stylesheet and local fonts, no third-party origins", () => {
+  const layout = readFileSync("app/layout.js", "utf8");
+  assert.match(layout, /import "\.\/globals\.css";/);
+  assert.match(layout, /@fontsource\/be-vietnam-pro\/vietnamese-400\.css/);
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.doesNotMatch(css, /https?:\/\/|@import/); // CSP: style-src/font-src 'self'
+  const nav = readFileSync("app/lib/messages.js", "utf8");
+  assert.match(nav, /<form method="post" action="\/auth\/logout"/);
+  assert.doesNotMatch(nav, /dangerouslySetInnerHTML/);
+  const links = readFileSync("app/lib/NavLinks.js", "utf8");
+  assert.match(links, /^"use client";/);
+  assert.doesNotMatch(links, /dangerouslySetInnerHTML/);
+});
