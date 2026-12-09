@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import audit
 import bank_feed_api
 import biz_metrics
+import briefs_api
 import business_profile
 import cases_api
 import ceo_agent
@@ -1242,6 +1243,7 @@ app.router.routes.extend(einvoice_api.router.routes)
 app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
+app.router.routes.extend(briefs_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

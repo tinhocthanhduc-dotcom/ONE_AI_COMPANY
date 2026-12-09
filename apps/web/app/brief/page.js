@@ -1,0 +1,97 @@
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { ESCALATION } from "../lib/cases.mjs";
+import { figure } from "../lib/goals.mjs";
+import { Nav } from "../lib/messages.js";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+const KINDS = { morning: "Bản tin sáng", evening: "Chốt ngày" };
+const STATUS = { on_track: "Đạt / đúng hướng", behind: "Chậm", no_target: "Chưa có chỉ tiêu", no_data: "—" };
+
+function vn(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+function CaseList({ title, items }) {
+  const rows = Array.isArray(items) ? items.filter((c) => isUuid(c?.id)) : [];
+  if (!rows.length) return null;
+  return (
+    <>
+      <h3>{title} ({rows.length})</h3>
+      <ul>
+        {rows.map((c) => (
+          <li key={c.id}><Link href={`/cases/${c.id}`}>{text(c.title)}</Link> · {text(c.assignee) || "chưa giao"} · hạn {vn(c.step_due_at) || "—"}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Count({ label, value }) {
+  return <li>{label}: <strong>{Number(value) || 0}</strong></li>;
+}
+
+// ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), computed by code.
+// The stored brief is what the company knew at that hour; "Số liệu lúc này" recomputes without storing.
+export default async function Brief({ searchParams }) {
+  const { kind: rawKind, day: rawDay, live: rawLive } = await searchParams;
+  const kind = Object.hasOwn(KINDS, rawKind || "") ? rawKind : "morning";
+  const day = typeof rawDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : null;
+  const live = rawLive === "1";
+  const me = await load("/me");
+  const data = await load(live ? `/org/briefs/live/${kind}` : `/org/briefs?kind=${kind}${day ? `&day=${day}` : ""}`);
+  const b = data.status === 200 && data.body?.brief && typeof data.body.brief === "object" ? data.body.brief : null;
+  const days = Array.isArray(data.body?.days) ? data.body.days.filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+  const counts = b?.counts || {};
+  const actions = Array.isArray(b?.next_actions) ? b.next_actions : [];
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <h1>{KINDS[kind]}</h1>
+      <p>{Object.entries(KINDS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === kind && !live ? <strong>{v}</strong> : <Link href={`/brief?kind=${k}`}>{v}</Link>}</span>)}
+        {" · "}{live ? <strong>Số liệu lúc này</strong> : <Link href={`/brief?kind=${kind}&live=1`}>Số liệu lúc này</Link>}</p>
+      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
+      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {data.status === 200 && !b ? <p className="empty">Chưa có {KINDS[kind].toLowerCase()} nào. Hệ thống lập lúc {kind === "morning" ? "07:45" : "17:30"} mỗi ngày; xem «Số liệu lúc này» để có ngay.</p> : null}
+      {b ? (
+        <>
+          <p className="row-meta">{live ? "Tính lúc này, không lưu." : `Ngày ${text(b.day)} · lập lúc ${vn(b.stored_at)}`} Số liệu do hệ thống tính, không qua AI, không gửi đi đâu.</p>
+          {actions.length ? (<section className="panel"><h2>Nên làm</h2><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></section>) : <p>Không có việc cần anh/chị xử lý.</p>}
+          {kind === "morning" ? (
+            <>
+              <h2>3 số chính (tháng {text(b.month)})</h2>
+              <table>
+                <thead><tr><th>Chỉ số</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th className="num">Chỉ tiêu</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                  {(Array.isArray(b.headline) ? b.headline : []).map((h) => (
+                    <tr key={text(h?.key)}><td>{text(h?.title)}</td><td className="num">{figure(h?.unit, h?.actual)}</td><td className="num">{figure(h?.unit, h?.projected)}</td><td className="num">{figure(h?.unit, h?.target)}</td><td>{STATUS[h?.status] || ""}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              {Array.isArray(b.behind) && b.behind.length ? (<><h3>KPI đang chậm</h3><ul>{b.behind.map((k) => <li key={text(k?.key)}>{text(k?.title)}: {figure(k?.unit, k?.actual)} / chỉ tiêu {figure(k?.unit, k?.target)}</li>)}</ul></>) : null}
+              <h2>Việc</h2>
+              <ul><Count label="Đang mở" value={counts.open} /><Count label="Quá hạn" value={counts.overdue} /><Count label="Chờ chủ" value={counts.exceptions} /><Count label="Đã báo CEO" value={counts.escalated} /><Count label="Chưa có người phụ trách" value={counts.unassigned} /><Count label="Chờ duyệt" value={counts.approvals} /></ul>
+              <CaseList title="Chờ anh/chị xử lý" items={b.exceptions} />
+              <CaseList title="Đã báo CEO" items={b.escalated} />
+              <CaseList title="Quá hạn khác" items={b.overdue} />
+              <CaseList title="Chưa có người phụ trách" items={b.unassigned} />
+              {Array.isArray(b.today) && b.today.length ? (<><h3>Còn hạn trong hôm nay</h3><ul>{b.today.map((t, i) => <li key={i}>{text(t?.who) || "chưa giao"} ({text(t?.department)}): {Number(t?.cases) || 0} việc</li>)}</ul></>) : null}
+            </>
+          ) : (
+            <>
+              <h2>Trong ngày</h2>
+              <ul><Count label="Việc xong" value={counts.closed} /><Count label="Trong đó trễ hạn" value={counts.closed_late} /><Count label="Bước đã chuyển" value={counts.steps} /><Count label="Nhân viên trả lại" value={counts.declined} /><Count label="Việc mới" value={counts.opened} /><Count label="Còn quá hạn" value={counts.overdue} /><Count label="Đang mở" value={counts.open} /></ul>
+              <CaseList title="Tồn cho ngày mai" items={b.carry_over} />
+            </>
+          )}
+          {days.length > 1 && !live ? <p>Ngày khác: {days.map((d, i) => <span key={d}>{i ? " · " : ""}<Link href={`/brief?kind=${kind}&day=${d}`}>{d}</Link></span>)}</p> : null}
+        </>
+      ) : null}
+    </main>
+  );
+}
