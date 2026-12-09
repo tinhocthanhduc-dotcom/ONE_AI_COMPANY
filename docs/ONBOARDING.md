@@ -237,6 +237,8 @@ Chỉ ở tổ chức ONE. Trang **Khách tiềm năng ONE** theo dõi phễu (m
 
 Khách tick đồng ý nhận tin → bấm **Ghi vào sổ đồng ý** trước khi gửi tin tiếp thị. Khách yêu cầu xóa → owner bấm **Xóa dữ liệu cá nhân** (và xóa dòng trong Sổ đồng ý nếu có).
 
+Trả lời khách tiềm năng (ONE-057 PR2): nhập các gói ở **Sổ cái ONE** theo `docs/PRICING.md` trước. Tạo task cho agent **Sales** với input `{"one_leads": true}` (hoặc đặt lịch hằng ngày). Agent soạn một thư trả lời cho mỗi khách đã tự để lại email qua form hoặc gọi đến, gợi ý gói và điền giá từ sổ cái. Ở trang task, mục **Gửi trả lời khách tiềm năng** → sửa nếu cần → tạo yêu cầu; owner duyệt ở **Chờ duyệt** thì kênh email (SMTP) mới gửi. Muốn agent đọc nội dung khách hỏi, owner thêm `lead_need` vào `model_allowed_r_fields` của policy.
+
 ### Nháp hóa đơn điện tử của chính ONE (ONE-058)
 
 Chỉ ở tổ chức ONE, chỉ owner xuất. Trang **Hóa đơn điện tử**: điền tên pháp lý, MST, địa chỉ, email nhận hóa đơn của khách; chọn các hóa đơn ONE, chọn thuế suất GTGT và số tiền trong sổ đã/chưa gồm thuế (ONE không tự chọn), tải file Excel nháp. Nhập file vào phần mềm hóa đơn điện tử (MISA, Viettel...) bằng chức năng nhập từ Excel, ghép cột theo tiêu đề dòng 1 (mẫu nhập mỗi phần mềm khác nhau, chưa thử với phần mềm thật), kiểm tra rồi ký phát hành ở đó. Phát hành xong ghi ký hiệu-số vào ONE để hóa đơn không bị xuất lại.

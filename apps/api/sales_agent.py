@@ -28,6 +28,7 @@ import audit
 import biz_metrics
 import business_profile
 import model_input
+import one_outreach
 import text_guard
 from finance_agent import _no_digits
 from model_gateway import (
@@ -137,6 +138,10 @@ def parse_input(clean_input):
     """Return the validated parameters or raise ValueError before any read or model call."""
     if not isinstance(clean_input, dict):
         raise ValueError("task input must be an object")  # noqa: TRY004 - one error type for bad input
+    if one_outreach.wanted(clean_input):
+        return one_outreach.parse_input(clean_input)
+    if "one_leads" in clean_input:
+        raise ValueError("one_leads must be true when given")
     params = {key: _int_param(clean_input, key) for key in LIMITS}
     as_of = clean_input.get("as_of")
     if as_of is not None:
@@ -427,6 +432,8 @@ def synthetic_plan(view):
 
 
 def run_sales(engine, context: ClaimedRun, clean_input, adapter=None):
+    if one_outreach.wanted(clean_input):  # ONE-057 PR2: replies to ONE's own leads (ONE organization only)
+        return one_outreach.run(engine, context, clean_input, adapter)
     params = parse_input(clean_input)
     candidates, meta = build_candidates(engine, context, params)
     with tenant_transaction(engine, context.tenant) as conn:

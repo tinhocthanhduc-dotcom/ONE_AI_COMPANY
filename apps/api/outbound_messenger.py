@@ -99,12 +99,29 @@ def enabled(env=None):
     return env.get("OUTBOUND_MESSENGER_ENABLED", "0") == "1"
 
 
+# Review #156 L1: last_page_at only moves on the next sync, so until then these say the Page has answered
+# (or is about to). SQL fragments over a biz_conversations row aliased `c`.
+LIVE_SOURCE = "d.kind = 'facebook_messenger' AND d.deleted_at IS NULL"
+REPLIED = f"""EXISTS (SELECT 1 FROM outbound_actions o JOIN approvals ap ON ap.id = o.approval_id
+    WHERE ap.action_type = '{ACTION_TYPE}' AND ap.action_payload->>'conversation_id' = c.id::text
+      AND o.status <> 'failed' AND o.created_at >= c.last_customer_at)"""
+PENDING = f"""EXISTS (SELECT 1 FROM approvals ap WHERE ap.action_type = '{ACTION_TYPE}'
+    AND ap.status = 'pending' AND ap.expires_at > now() AND ap.action_payload->>'conversation_id' = c.id::text)"""
+
+
+def lock(conn, conversation_id):
+    """Serialise prepare/approve of one conversation so two replies cannot both pass the checks."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('messenger-reply:' || :id, 0))"),
+                 {"id": conversation_id})
+
+
 def conversation(conn, conversation_id):
-    """The waiting conversation with the Page id of its source, or None. Current tenant only (RLS)."""
-    return conn.execute(text("""SELECT c.id, c.customer_ref, c.last_customer_at, c.last_page_at,
-        d.config->>'page_id' AS page_id
+    """The conversation with the Page id of its live source, or None. Current tenant only (RLS).
+    `replied`: a reply not failed since the customer's last message; `pending`: a reply waiting for approval."""
+    return conn.execute(text(f"""SELECT c.id, c.customer_ref, c.last_customer_at, c.last_page_at,
+        d.config->>'page_id' AS page_id, {REPLIED} AS replied, {PENDING} AS pending
       FROM biz_conversations c JOIN data_sources d ON d.id = c.source_id
-      WHERE c.id = :id AND d.kind = 'facebook_messenger' AND d.deleted_at IS NULL"""),
+      WHERE c.id = :id AND {LIVE_SOURCE}"""),
       {"id": conversation_id}).mappings().first()
 
 

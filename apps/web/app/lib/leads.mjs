@@ -1,5 +1,10 @@
 // ONE-057: ONE's own lead funnel, checked before anything reaches the API (the API is the authority).
 import { field, oneOf, uuid } from "./forms.mjs";
+import { MAX_BODY, MAX_SUBJECT } from "./outbound.mjs";
+import { isUuid } from "./api.mjs";
+
+const LINE_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const BODY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export const STAGES = { new: "Mới", contacted: "Đã liên hệ", qualified: "Phù hợp", proposal: "Đã gửi đề xuất", won: "Đã chốt", lost: "Không thành" };
 export const SOURCES = { website_form: "Form website", referral: "Giới thiệu", event: "Sự kiện", inbound_call: "Gọi đến", outbound_research: "Tự tìm", other: "Khác" };
@@ -64,4 +69,31 @@ export const OPS = {
     const id = uuid(f, "lead_id");
     return id ? [`/org/one-leads/${id}/consent`, {}, "lead_consent"] : null;
   },
+  // ONE-057 PR2: a Sales lead-reply draft -> a pending e-mail to the lead's own address (the API fills it).
+  reply: (f) => {
+    const id = uuid(f, "lead_id");
+    const report = uuid(f, "report_id");
+    const index = f.get("draft_index");
+    const subject = f.get("subject");
+    const body = f.get("body");
+    if (!id || !report || typeof index !== "string" || !/^\d{1,2}$/.test(index)) return null;
+    if (typeof subject !== "string" || !subject.trim() || subject.length > MAX_SUBJECT || LINE_CONTROLS.test(subject)) return null;
+    if (typeof body !== "string" || body.length > MAX_BODY) return null;
+    const clean = body.replace(/\r\n?/g, "\n");
+    if (!clean.trim() || BODY_CONTROLS.test(clean)) return null;
+    return [`/org/one-leads/${id}/reply/prepare`, { report_id: report, draft_index: Number(index), subject: subject.trim(), body: clean }, "prepared"];
+  },
 };
+
+// Drafts of a Sales lead-reply report (mode one_leads): [{ index, leadId, label, subject, body }].
+export function leadReplyDrafts(row) {
+  if (row?.kind !== "sales" || row?.report?.mode !== "one_leads" || !isUuid(row?.id)) return [];
+  const drafts = Array.isArray(row.report.drafts) ? row.report.drafts : [];
+  return drafts.slice(0, 100).map((d, index) => ({
+    index,
+    leadId: typeof d?.lead_id === "string" ? d.lead_id : "",
+    label: `${typeof d?.customer_name === "string" ? d.customer_name : "(không tên)"} · gói ${typeof d?.plan_code === "string" ? d.plan_code : "?"}`,
+    subject: typeof d?.subject === "string" ? d.subject.slice(0, MAX_SUBJECT) : "",
+    body: typeof d?.message === "string" ? d.message.slice(0, MAX_BODY) : "",
+  })).filter((d) => isUuid(d.leadId) && d.body.trim());
+}

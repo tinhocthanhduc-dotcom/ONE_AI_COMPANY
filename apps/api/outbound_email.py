@@ -38,7 +38,7 @@ EMAIL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_
 _BODY_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f  ]")
 _LINE_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 PAYLOAD_KEYS = {"to", "subject", "body", "source"}
-SOURCE_KEYS = {"report_id", "draft_index", "kind"}
+SOURCE_KEYS = {"report_id", "draft_index", "kind", "lead_id"}  # lead_id: ONE-057 PR2 lead replies
 
 
 class ConfigError(ValueError):
