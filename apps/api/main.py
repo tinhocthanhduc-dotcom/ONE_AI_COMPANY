@@ -40,6 +40,7 @@ import sapo
 import scheduler
 import schedules_api
 import secret_box
+import staff_api
 import support_api
 import weekly_board
 from approvals import (
@@ -1240,6 +1241,7 @@ app.router.routes.extend(einvoice_api.router.routes)
 # ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
 app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
+app.router.routes.extend(staff_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

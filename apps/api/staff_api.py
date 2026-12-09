@@ -1,0 +1,152 @@
+"""Staff and "Việc của tôi" over HTTP (ONE-080, ADR-0007 D7, C03 PR1).
+
+- /org/my/cases: operator+; a person sees and acts only on cases assigned to them (others answer 404). No sales
+  totals, ledger or AI cost here (RBAC unchanged).
+- /org/staff: admin+ sets department, skills and capacity of a member.
+- /org/staff/kpi/{YYYY-MM}: owner only (staff KPIs are personal data of employees).
+Notes are masked like support messages; audit metadata holds ids, steps and counts only.
+"""
+from typing import Literal
+from uuid import UUID
+
+import cases
+import cases_api
+import kpis
+import processes
+import staff
+import support
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+
+router = APIRouter()
+MY_LIMIT = 200
+RECENT_DAYS = 7
+
+
+def access(role):
+    def mark(fn):
+        fn.required_role = role
+        return fn
+    return mark
+
+
+class StaffAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=cases.MAX_NOTE)
+    amount_minor: int | None = Field(default=None, ge=0, le=kpis.MAX_MINOR)
+
+
+class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    department: Literal[processes.DEPARTMENTS]
+    skills: list[str] = Field(default_factory=list, max_length=staff.MAX_SKILLS)
+    capacity: int = Field(default=10, ge=1, le=100)
+
+
+def _refuse(error):
+    status = {"not_found": 404, "not_yours": 404, "closed": 409, "repeat": 409, "step": 409}.get(error.code, 422)
+    raise HTTPException(status, error.code)
+
+
+MINE = "c.assignee_type = 'user' AND c.assignee_id = :me"
+
+
+def _flags(c, case_ids, me):
+    """accept/start already recorded by this person on the current step of each case."""
+    if not case_ids:
+        return {}
+    rows = c.execute(text("""SELECT e.case_id, e.kind FROM case_events e JOIN cases c ON c.id = e.case_id
+      WHERE e.case_id = ANY(:ids) AND e.kind IN ('accept', 'start') AND e.actor_type = 'user' AND e.actor_id = :me
+        AND e.created_at >= c.step_started_at"""), {"ids": case_ids, "me": me}).all()
+    out = {}
+    for r in rows:
+        out.setdefault(r.case_id, set()).add(r.kind)
+    return out
+
+
+@router.get("/org/my/cases")
+@access("operator")
+def my_cases(request: Request):
+    s = request.state.session
+    me = s["user_id"]
+    with cases_api._tx(s["organization_id"]) as c:
+        rows = c.execute(text(f"""SELECT {cases_api.CASE_COLUMNS} FROM cases c
+          WHERE {MINE} AND (c.status = 'open' OR c.closed_at >= now() - make_interval(days => :days))
+          ORDER BY (c.status = 'open') DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id LIMIT :limit"""),
+          {"me": me, "days": RECENT_DAYS, "limit": MY_LIMIT}).mappings().all()
+        flags = _flags(c, [r["id"] for r in rows if r["status"] == "open"], me)
+    items = []
+    for r in rows:
+        done = flags.get(r["id"], set())
+        items.append(cases_api._case(r) | {"accepted": "accept" in done, "started": "start" in done})
+    open_items = [i for i in items if i["status"] == "open"]
+    return {"cases": items, "counts": {"open": len(open_items), "new": sum(not i["accepted"] for i in open_items),
+                                       "overdue": sum(bool(i["overdue"]) for i in open_items)}}
+
+
+@router.get("/org/my/cases/{case_id}")
+@access("operator")
+def my_case(case_id: UUID, request: Request):
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        row = c.execute(text(f"SELECT {cases_api.CASE_COLUMNS} FROM cases c WHERE c.id = :id AND {MINE}"),
+                        {"id": case_id, "me": s["user_id"]}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        events = [dict(r) | {"id": str(r["id"])} for r in c.execute(text("""SELECT e.id, e.kind, e.from_step, e.to_step,
+            e.actor_type, e.note, e.created_at,
+            CASE e.actor_type WHEN 'user' THEN (SELECT d.display_name FROM org_member_directory() d WHERE d.user_id = e.actor_id)
+              WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = e.actor_id) END AS actor_label
+          FROM case_events e WHERE e.case_id = :id ORDER BY e.created_at, e.id LIMIT 500"""), {"id": case_id}).mappings()]
+        done = _flags(c, [row["id"]], s["user_id"]).get(row["id"], set()) if row["status"] == "open" else set()
+    return {"case": cases_api._case(row) | {"accepted": "accept" in done, "started": "start" in done}, "events": events}
+
+
+@router.post("/org/my/cases/{case_id}/{action}")
+@access("operator")
+def my_action(case_id: UUID, action: Literal[cases.STAFF_ACTIONS], data: StaffAction, request: Request):
+    s = request.state.session
+    body, hits = support.mask(data.note)
+    body = " ".join(body.split())
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            row = cases.lock(c, case_id)
+            cases.staff_action(c, s["organization_id"], row, action, user_id=s["user_id"], note=body,
+                               amount_minor=data.amount_minor)
+        except cases.CaseError as error:
+            _refuse(error)
+    return {"id": str(case_id), "action": action, "masked_values": hits}
+
+
+@router.get("/org/staff")
+@access("admin")
+def list_staff(request: Request):
+    with cases_api._tx(request.state.session["organization_id"]) as c:
+        people = staff.members(c)
+    departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items() if k != "owner"]
+    return {"staff": people, "departments": departments}
+
+
+@router.post("/org/staff/{user_id}")
+@access("admin")
+def set_profile(user_id: UUID, data: Profile, request: Request):
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            skills = staff.set_profile(c, s["organization_id"], user_id, data.department, data.skills, data.capacity,
+                                       actor_id=s["user_id"], request=request)
+        except staff.StaffError as error:
+            raise HTTPException(404 if error.code == "member" else 422, error.code) from None
+    return {"user_id": str(user_id), "department": data.department, "skills": skills, "capacity": data.capacity}
+
+
+@router.get("/org/staff/kpi/{month}")
+@access("owner")
+def staff_kpi(month: str, request: Request):
+    try:
+        first = kpis.parse_month(month)
+    except kpis.KpiError:
+        raise HTTPException(422, "month") from None
+    with cases_api._tx(request.state.session["organization_id"]) as c:
+        return {"month": month, "staff": staff.kpi(c, first)}

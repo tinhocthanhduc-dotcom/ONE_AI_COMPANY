@@ -45,6 +45,7 @@ class CaseCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     department: Literal[processes.DEPARTMENTS] = "owner"
     assignee: Assignee | None = None
+    auto_assign: bool = False  # ONE-080: no assignee given -> staff of the department with the lightest load
     due_at: AwareDatetime | None = None
     note: str = Field(default="", max_length=cases.MAX_NOTE)
 
@@ -78,8 +79,8 @@ def _clean(value):
 
 
 def _refuse(error):
-    status = {"not_found": 404, "closed": 409, "step": 409, "outcome": 422, "assignee": 422,
-              "department": 422, "unknown_step": 409}.get(error.code, 422)
+    status = {"not_found": 404, "not_yours": 404, "closed": 409, "step": 409, "repeat": 409, "outcome": 422,
+              "assignee": 422, "department": 422, "unknown_step": 409}.get(error.code, 422)
     raise HTTPException(status, error.code)
 
 
@@ -174,14 +175,17 @@ def create_case(data: CaseCreate, request: Request):
     if data.due_at is not None and not (now < data.due_at <= now + MAX_DUE):
         raise HTTPException(422, "Invalid due time")
     with _tx(s["organization_id"]) as c:
+        atype, aid = (data.assignee.type, data.assignee.id) if data.assignee else (None, None)
+        if aid is None and data.auto_assign:
+            aid = cases.suggest_assignee(c, s["organization_id"], process.first.department or data.department)
+            atype = "user" if aid else None
         try:
             case_id, _ = cases.open_case(c, s["organization_id"], process, title=title[:200], department=data.department,
-                                         assignee_type=data.assignee.type if data.assignee else None,
-                                         assignee_id=data.assignee.id if data.assignee else None, due_at=data.due_at,
+                                         assignee_type=atype, assignee_id=aid, due_at=data.due_at,
                                          created_by=s["user_id"], note=body)
         except cases.CaseError as error:
             _refuse(error)
-    return {"id": str(case_id), "masked_values": title_hits + note_hits}
+    return {"id": str(case_id), "masked_values": title_hits + note_hits, "assigned": aid is not None}
 
 
 def _locked(c, case_id):

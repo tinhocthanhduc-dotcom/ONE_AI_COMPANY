@@ -45,8 +45,13 @@ class Step:
     next: tuple[str, ...]
     check: Callable | None = None
     check_every: timedelta = timedelta(hours=1)
+    # Who the case goes to when it enters this step: None keeps the assignee; "creator" gives it to the person who
+    # opened the case (acceptance); "last_actor" gives it back to the person who last finished this step (rework).
+    assign_to: str | None = None
 
     def __post_init__(self):
+        if self.assign_to not in (None, "creator", "last_actor"):
+            raise ValueError(f"unknown assign_to {self.assign_to}")
         if self.level not in LEVELS:
             raise ValueError(f"unknown level {self.level}")
         if self.department is not None and self.department not in DEPARTMENTS:
@@ -87,8 +92,8 @@ MANUAL = Process(
     key="manual", version=1, title="Việc giao tay", manual_create=True,
     outcomes=("completed", "not_needed", "failed"),
     steps=(
-        Step("do", "Người phụ trách làm", None, "person", timedelta(hours=24), ("check",)),
-        Step("check", "Người giao nghiệm thu", None, "person", timedelta(hours=24), ("do", DONE)),
+        Step("do", "Người phụ trách làm", None, "person", timedelta(hours=24), ("check",), assign_to="last_actor"),
+        Step("check", "Người giao nghiệm thu", None, "person", timedelta(hours=24), ("do", DONE), assign_to="creator"),
     ),
 )
 
