@@ -1,0 +1,20 @@
+# ONE-067: lets only the sync service reach a customer database that runs in another Docker project
+# on the same server (for example the app of Thành Đức). Use it by adding to .env:
+#   COMPOSE_FILE=compose.yaml:infra/pg-source.compose.yaml
+#   ONE_PG_SOURCE_NETWORK=<the other project's network, from `docker network ls`>
+#   ONE_PG_SOURCE_HOSTS=<that database container's name>:5432
+# api, worker, web and db stay off that network. The other project may also call its database "db":
+# sync then reaches ONE's own database by the alias one-db, which only exists on ONE's network.
+services:
+  db:
+    networks:
+      default:
+        aliases: [one-db]
+  sync:
+    networks: [default, pg_source]
+    environment:
+      SYNC_DATABASE_HOST: one-db
+networks:
+  pg_source:
+    external: true
+    name: ${ONE_PG_SOURCE_NETWORK:?set ONE_PG_SOURCE_NETWORK in .env}

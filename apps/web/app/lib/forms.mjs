@@ -433,6 +433,36 @@ export function sapoSource(form) {
   return { kind: "sapo", entity, name, config: { store }, secret: `${key}:${secret}` };
 }
 
+// ONE-067: read-only PostgreSQL source (views one_export.<entity>, a role that may only SELECT). Same limits as pg_source.py.
+export const POSTGRES_ENTITIES = {
+  products: "Sản phẩm (one_export.products)",
+  customers: "Khách hàng (one_export.customers)",
+  orders: "Đơn bán (one_export.orders)",
+  order_lines: "Dòng đơn bán (one_export.order_lines)",
+  inventory: "Tồn kho (one_export.inventory)",
+  receivables: "Công nợ (one_export.receivables)",
+};
+const PG_HOST = /^[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?$/;
+const PG_DATABASE = /^[A-Za-z0-9_-]{1,63}$/;
+const PG_ROLE = /^[a-z_][a-z0-9_]{0,62}$/;
+const PG_PASSWORD = /^[\x21-\x7e]{8,200}$/;
+const PG_RESERVED = new Set(["localhost", "db", "api", "web", "worker", "sync", "migrate"]);
+
+export function postgresSource(form) {
+  const name = field(form, "name", 100);
+  const entity = form.get("entity");
+  const host = String(form.get("host") || "").trim().toLowerCase().replace(/\.$/, "");
+  const portText = String(form.get("port") || "").trim();
+  const port = /^\d{1,5}$/.test(portText) ? Number(portText) : 0;
+  const database = String(form.get("database") || "").trim();
+  const role = String(form.get("role") || "").trim();
+  const password = String(form.get("password") || "");
+  if (!name || !HEADER_TEXT.test(name) || !Object.hasOwn(POSTGRES_ENTITIES, entity)) return null;
+  if (!PG_HOST.test(host) || host.includes("..") || PG_RESERVED.has(host) || port < 1 || port > 65535) return null;
+  if (!PG_DATABASE.test(database) || !PG_ROLE.test(role) || !PG_PASSWORD.test(password)) return null;
+  return { kind: "postgres_ro", entity, name, config: { host, port, database }, secret: `${role}:${password}` };
+}
+
 // ONE-050 PR2: Facebook Page read source (post engagement). The Page's own token, sealed by the API with
 // the source key; only the sync service opens it (separate from the posting connection).
 const FB_PAGE_ID = /^\d{5,25}$/;
