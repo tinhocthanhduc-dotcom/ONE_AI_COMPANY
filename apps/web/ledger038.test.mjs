@@ -61,7 +61,8 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
   assert.match(route, /Object\.hasOwn\(OPS, op\)/);
   const nav = readFileSync("app/lib/messages.js", "utf8");
   // The menu entry shows only in the ONE organization (/me says ledger: true) and only to admin/owner.
-  assert.match(nav, /\{ledger \? <> · <Link href="\/ledger">Sổ cái ONE<\/Link><\/> : null\}/);
+  // ONE-057: the ONE organization's lead funnel sits next to its ledger, behind the same flag.
+  assert.match(nav, /\{ledger \? <> · <Link href="\/ledger">Sổ cái ONE<\/Link> · <Link href="\/one-leads">Khách tiềm năng ONE<\/Link><\/> : null\}/);
   for (const file of ["app/ledger/page.js", "app/tasks/page.js", "app/costs/page.js"]) {
     assert.match(readFileSync(file, "utf8"), /<Nav role=\{[^}]+\} ledger=\{me\.body\?\.ledger === true\} \/>/, file);
   }
