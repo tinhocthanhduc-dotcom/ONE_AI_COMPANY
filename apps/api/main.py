@@ -519,7 +519,9 @@ def task_log(request, task_id, old, new):
 # Customer Care (ONE-054) reads customer messages: admin+.
 ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations", "strategy", "product", "engineering",
                                     "customer_care"})
-ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering", "customer_care")
+# ONE-083: the CEO's summary of the daily brief is read from the brief (sales, debt, case figures): admin+ like /org/briefs.
+ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering", "customer_care",
+                           "ceo_brief")
 
 
 @app.post("/org/tasks")
@@ -557,6 +559,9 @@ def create_task(data: TaskCreate, request: Request, response: Response,
                 raise HTTPException(422, "Invalid agent")
             # Finance and Auditor read cost and control data, Sales reads customer names: admin+ only (§17–19).
             if agent_role in ADMIN_ONLY_AGENT_ROLES and ROLES[s["role"]] < ROLES["admin"]:
+                raise HTTPException(403, "Forbidden")
+            # ONE-083: a CEO brief summary reads the daily brief, which is admin+ (/org/briefs).
+            if agent_role == "ceo" and "brief" in payload["input"] and ROLES[s["role"]] < ROLES["admin"]:
                 raise HTTPException(403, "Forbidden")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
             raise HTTPException(422, "Invalid assignee")

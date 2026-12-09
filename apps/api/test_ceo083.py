@@ -58,9 +58,12 @@ def reports(ctx, kind):
 def test_nc_083_01_every_subtask_role_gets_input_its_parser_accepts():
     assert set(ceo_agent.SUBTASK_ROLES) == set(PARSERS) | {"research"}
     assert "ceo" not in ceo_agent.SUBTASK_ROLES
+    read = {"finance": lambda p: p[2], "auditor": lambda p: p[2], "sales": lambda p: p["note"],
+            "customer_care": lambda p: p["note"], "marketing": lambda p: p["note"], "operations": lambda p: p["note"],
+            "strategy": lambda p: p["focus"], "product": lambda p: p["focus"], "engineering": lambda p: p["focus"]}
     for role, module in PARSERS.items():
         data = ceo_agent.subtask_input(role, "x" * 500, today=date(2026, 12, 9)) | {"kind": "ceo_subtask"}
-        module.parse_input(data)
+        assert read[role](module.parse_input(data)) == "x" * 500, role  # the brief is what the role reads
     assert ceo_agent.subtask_input("finance", "Doanh thu?", today=date(2026, 12, 9)) == {
         "question": "Doanh thu?", "from": "2026-11-09", "to": "2026-12-08"}
     assert ceo_agent.subtask_input("research", "Q") == {"question": "Q"}
@@ -157,3 +160,38 @@ def test_nc_083_06_one_failing_organization_does_not_block_others(monkeypatch):
 
     monkeypatch.setattr(briefing, "store", store)
     assert briefing.run_due(None) == [("good", "morning")]
+
+
+def test_nc_083_07_brief_summary_is_admin_only(bctx, monkeypatch):
+    """Review #192 M1: the CEO summary is read from the brief (admin+), like /org/briefs."""
+    ctx = bctx
+    set_input(ctx, {"brief": "morning"})
+    use_response(monkeypatch, ceo_brief, {"headline": "Ổn", "summary": "Ổn.", "focus": []})
+    _run, error = run_worker(ctx)
+    assert error is None
+    path = f"/org/tasks/{ctx['worker_task']}/reports"
+    member = sign_in(ctx, "viewer")
+    for role, visible in (("viewer", 0), ("operator", 0), ("admin", 1)):
+        with ctx["admin"].begin() as c:
+            c.execute(text("UPDATE memberships SET role=:r WHERE id=:id"), {"r": role, "id": ctx["member_viewer"]})
+        r = member.get(path)
+        assert r.status_code == 200 and len(r.json()) == visible, role
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='operator' WHERE id=:id"), {"id": ctx["member_viewer"]})
+    body = {"title": "Tóm tắt", "assignee_type": "agent", "agent_id": str(ctx["agent"])}
+    r = member.post("/org/tasks", json=body | {"input": {"brief": "morning"}}, headers={"Idempotency-Key": "ceo-brief-op"})
+    assert r.status_code == 403, r.text
+    r = member.post("/org/tasks", json=body | {"input": {"goal": "Thu nợ"}}, headers={"Idempotency-Key": "ceo-goal-op"})
+    assert r.status_code == 201, r.text
+
+
+def test_nc_083_08_model_facts_hold_no_case_titles_or_names():
+    """Review #192 L1: only counts, KPI figures and action keys reach the model."""
+    case = {"id": "x", "title": "Thu nợ Công ty Bí Mật", "assignee": "Nguyễn Văn Riêng", "department": "sales"}
+    doc = {"kind": "morning", "day": "2026-12-09", "counts": {"open": 1}, "next_actions": [{"key": "overdue", "text": "t"}],
+           "headline": [], "behind": [], "exceptions": [case], "escalated": [case], "overdue": [case], "unassigned": [case],
+           "today": [{"department": "sales", "assignee_type": "user", "who": "Nguyễn Văn Riêng", "cases": 2}]}
+    for kind in ("morning", "evening"):
+        dumped = json.dumps(ceo_brief.facts(doc | {"kind": kind, "carry_over": [case]}), ensure_ascii=False)
+        assert "Bí Mật" not in dumped and "Riêng" not in dumped, kind
+    assert ceo_brief.facts(doc)["due_today_by_department"] == [{"department": "sales", "cases": 2}]
