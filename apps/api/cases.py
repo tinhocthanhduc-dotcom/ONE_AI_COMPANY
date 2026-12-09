@@ -44,11 +44,15 @@ def _next_check(step, now):
     return now + step.check_every if step.check is not None else None
 
 
-def event(conn, org, case_id, kind, *, actor_type="system", actor_id=None, from_step=None, to_step=None, note=""):
+def event(conn, org, case_id, kind, *, actor_type="system", actor_id=None, from_step=None, to_step=None, note="",
+          due_at=None, amount_minor=None):
+    """Append one timeline row. `due_at` is the step deadline in force when it happened (staff on-time figures)."""
     conn.execute(text("""INSERT INTO case_events(id, organization_id, case_id, kind, from_step, to_step, actor_type,
-        actor_id, note) VALUES (:id, :org, :case, :kind, :from_step, :to_step, :actor_type, :actor_id, :note)"""),
+        actor_id, note, due_at, amount_minor) VALUES (:id, :org, :case, :kind, :from_step, :to_step, :actor_type,
+        :actor_id, :note, :due_at, :amount)"""),
                  {"id": uuid4(), "org": org, "case": case_id, "kind": kind, "from_step": from_step, "to_step": to_step,
-                  "actor_type": actor_type, "actor_id": actor_id, "note": (note or "")[:MAX_NOTE]})
+                  "actor_type": actor_type, "actor_id": actor_id, "note": (note or "")[:MAX_NOTE], "due_at": due_at,
+                  "amount": amount_minor})
 
 
 def check_assignee(conn, org, assignee_type, assignee_id):
@@ -120,8 +124,28 @@ def _process_step(row):
     return process, step
 
 
+def _active_member(conn, org, user_id):
+    return user_id is not None and conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM memberships WHERE organization_id=:org
+      AND user_id=:id AND status='active' AND deleted_at IS NULL AND role = ANY(:roles))"""),
+      {"org": org, "id": user_id, "roles": list(ASSIGNABLE_ROLES)})
+
+
+def _assignee_for(conn, row, step):
+    """Assignee when the case enters `step` (Step.assign_to); falls back to the current one."""
+    keep = (row["assignee_type"], row["assignee_id"])
+    if step.assign_to == "creator":
+        who = row["created_by"]
+    elif step.assign_to == "last_actor":
+        who = conn.scalar(text("""SELECT actor_id FROM case_events WHERE case_id=:id AND kind IN ('step', 'closed')
+          AND from_step=:step AND actor_type='user' ORDER BY created_at DESC, id DESC LIMIT 1"""),
+          {"id": row["id"], "step": step.key})
+    else:
+        return keep
+    return ("user", who) if _active_member(conn, row["organization_id"], who) else keep
+
+
 def advance(conn, org, row, to_step, *, actor_type, actor_id=None, note="", outcome_code=None,
-            outcome_amount_minor=None, now=None):
+            outcome_amount_minor=None, now=None, amount_minor=None):
     """Move a locked open case to a listed next step, or close it with DONE."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     process, step = _process_step(row)
@@ -136,15 +160,18 @@ def advance(conn, org, row, to_step, *, actor_type, actor_id=None, note="", outc
                      {"code": outcome_code, "amount": outcome_amount_minor, "now": now,
                       "by": actor_id if actor_type == "user" else None, "id": row["id"]})
         event(conn, org, row["id"], "closed", actor_type=actor_type, actor_id=actor_id, from_step=row["step_key"],
-              to_step=processes.DONE, note=note)
+              to_step=processes.DONE, note=note, due_at=row["step_due_at"],
+              amount_minor=amount_minor if amount_minor is not None else outcome_amount_minor)
     else:
         new = process.step(to_step)
+        atype, aid = _assignee_for(conn, row, new)
         conn.execute(text("""UPDATE cases SET step_key=:step, step_started_at=:now, step_due_at=:due, next_check_at=:check,
-            department=:department, escalation=0, updated_at=:now, version=version+1 WHERE id=:id"""),
+            department=:department, assignee_type=:atype, assignee_id=:aid, escalation=0, updated_at=:now,
+            version=version+1 WHERE id=:id"""),
                      {"step": new.key, "now": now, "due": _deadline(new, now, row["due_at"]), "check": _next_check(new, now),
-                      "department": new.department or row["department"], "id": row["id"]})
+                      "department": new.department or row["department"], "atype": atype, "aid": aid, "id": row["id"]})
         event(conn, org, row["id"], "step", actor_type=actor_type, actor_id=actor_id, from_step=row["step_key"],
-              to_step=new.key, note=note)
+              to_step=new.key, note=note, due_at=row["step_due_at"], amount_minor=amount_minor)
     audit.record(conn, org, "case.step", actor_type=actor_type, actor_id=actor_id, target_type="case", target_id=row["id"],
                  metadata={"process": row["process_key"], "from": row["step_key"], "to": to_step,
                            "outcome": outcome_code, "note_chars": len(note or "")})
@@ -173,6 +200,64 @@ def note(conn, org, row, *, actor_id, body):
     conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
     audit.record(conn, org, "case.note", actor_id=actor_id, target_type="case", target_id=row["id"],
                  metadata={"note_chars": len(body)})
+
+
+# ---- staff (ONE-081, ADR-0007 D7): a person's own case ----------------------------------------------------------
+
+STAFF_ACTIONS = ("accept", "start", "done", "decline")
+
+
+def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None):
+    """Nhận / Đang làm / Xong / Không làm được on a locked open case assigned to `user_id`.
+
+    done: closes the case ("completed") when the step may end it, otherwise moves it to the step's first next step
+    (for the manual process: to acceptance by the person who gave it). decline: needs a reason; the case goes back
+    to unassigned for an admin to give to someone else."""
+    if action not in STAFF_ACTIONS:
+        raise CaseError("action")
+    if row["assignee_type"] != "user" or row["assignee_id"] != user_id:
+        raise CaseError("not_yours")
+    if amount_minor is not None and action != "done":
+        raise CaseError("amount")
+    if action in ("accept", "start"):
+        done_before = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_events WHERE case_id=:id AND kind=:kind
+          AND actor_type='user' AND actor_id=:user AND created_at >= :since)"""),
+          {"id": row["id"], "kind": action, "user": user_id, "since": row["step_started_at"]})
+        if done_before:
+            raise CaseError("repeat")
+        event(conn, org, row["id"], action, actor_type="user", actor_id=user_id, from_step=row["step_key"], note=note,
+              due_at=row["step_due_at"])
+        conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
+    elif action == "done":
+        _process, step = _process_step(row)
+        if processes.DONE in step.next:
+            advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
+                    outcome_code="completed", outcome_amount_minor=amount_minor)
+        else:
+            advance(conn, org, row, step.next[0], actor_type="user", actor_id=user_id, note=note,
+                    amount_minor=amount_minor)
+        return
+    else:
+        if not note.strip():
+            raise CaseError("reason")
+        conn.execute(text("""UPDATE cases SET assignee_type=NULL, assignee_id=NULL, updated_at=now(), version=version+1
+          WHERE id=:id"""), {"id": row["id"]})
+        event(conn, org, row["id"], "decline", actor_type="user", actor_id=user_id, from_step=row["step_key"], note=note,
+              due_at=row["step_due_at"])
+    audit.record(conn, org, f"case.{action}", actor_id=user_id, target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "step": row["step_key"], "note_chars": len(note or "")})
+
+
+def suggest_assignee(conn, org, department):
+    """Active staff of `department` with the fewest open cases, under their capacity; None when nobody fits."""
+    return conn.scalar(text("""SELECT s.user_id FROM staff_profiles s
+      JOIN memberships m ON m.organization_id = s.organization_id AND m.user_id = s.user_id
+        AND m.status = 'active' AND m.deleted_at IS NULL AND m.role = ANY(:roles)
+      CROSS JOIN LATERAL (SELECT count(*) AS n FROM cases c WHERE c.organization_id = s.organization_id
+        AND c.status = 'open' AND c.assignee_type = 'user' AND c.assignee_id = s.user_id) load
+      WHERE s.organization_id = :org AND s.department = :department AND load.n < s.capacity
+      ORDER BY load.n, s.updated_at, s.user_id LIMIT 1"""),
+      {"org": org, "department": department, "roles": list(ASSIGNABLE_ROLES)})
 
 
 def tick(conn, org, row, now):

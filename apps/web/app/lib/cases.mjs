@@ -35,10 +35,12 @@ export const OPS = {
     const title = field(f, "title", 200);
     const department = f.get("department");
     const note = optional(f, "note", MAX_NOTE);
-    const who = assignee(f.get("assignee"));
+    const auto = f.get("assignee") === "auto"; // ONE-081: staff of the department with the lightest load
+    const who = auto ? null : assignee(f.get("assignee"));
     if (!title || typeof department !== "string" || !/^[a-z][a-z_]{0,29}$/.test(department) || note === null || who === undefined) return null;
     const body = { process: "manual", title, department, note };
     if (who) body.assignee = who;
+    if (auto) body.auto_assign = true;
     const due = f.get("due_at");
     if (due) {
       const iso = vnTime(due);

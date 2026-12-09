@@ -18,10 +18,13 @@ export function shiftMonth(m, n) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
 
-// "9.000.000", "9 000 000", "9000000" -> 9000000; anything else (negative, decimals, letters) -> null.
+// "9.000.000", "9 000 000", "9,000,000", "9000000" -> 9000000. Separators only between groups of three digits,
+// so "1.5" or "1,50" (a decimal) is refused rather than read as 15 (review #184 I3).
 export function amount(raw) {
   if (typeof raw !== "string") return null;
-  const s = raw.trim().replace(/[.\s,]/g, "");
+  const t = raw.trim();
+  if (!/^\d+$/.test(t) && !/^\d{1,3}([.\s,]\d{3})+$/.test(t)) return null;
+  const s = t.replace(/[.\s,]/g, "");
   if (!/^\d{1,16}$/.test(s)) return null;
   const n = Number(s);
   return n <= MAX ? n : null;

@@ -172,3 +172,33 @@ def test_formula_is_documented_and_pure():
     assert kpis.formula({"revenue": 10**16}, base)["sales.revenue"][0] == kpis.MAX_MINOR
     assert set(kpis.NOT_MEASURED).isdisjoint({k.department for k in kpis.CATALOG})
     assert kpis.parse_month("2026-02") == date(2026, 2, 1) and kpis.last_day(date(2028, 2, 1)).day == 29
+
+
+def test_nc_079_07_owner_overrides_formula_then_split_keeps_it(kctx):
+    """Review #184 L1: split writes a formula row, the owner changes it (UPDATE branch), a new split keeps it."""
+    owner = kctx["client"]
+    assert owner.post(f"/org/goals/{MONTH}/goal", json={"key": "revenue", "target_minor": 5_000_000}).status_code == 200
+    assert owner.post(f"/org/goals/{MONTH}/split").status_code == 200
+    assert kpi(get(owner), "sales.revenue")["target_source"] == "formula"
+    assert owner.post(f"/org/goals/{MONTH}/target", json={"key": "sales.revenue", "target": 4_000_000}).status_code == 200
+    assert owner.post(f"/org/goals/{MONTH}/goal", json={"key": "revenue", "target_minor": 8_000_000}).status_code == 200
+    r = owner.post(f"/org/goals/{MONTH}/split")
+    assert "sales.revenue" in r.json()["kept_owner"]
+    body = kpi(get(owner), "sales.revenue")
+    assert (body["target"], body["target_source"]) == (4_000_000, "owner")
+    with kctx["admin"].connect() as c:
+        row = c.execute(text("SELECT version, basis FROM kpi_targets WHERE organization_id=:a AND kpi_key='sales.revenue'"),
+                        kctx).one()
+    assert row.version == 2 and row.basis == {}
+
+
+def test_nc_079_08_receivables_over_30_boundary(kctx):
+    """Review #184 L2: 30 days overdue is not 'over 30'; 31 days is."""
+    with kctx["admin"].begin() as c:
+        s = Seed(c, kctx["a"], kctx["owner"], entity="receivables", synced=datetime.now(UTC))
+        s.row("biz_receivables", amount_minor=1_000_000, paid_minor=0, due_date=TODAY - timedelta(days=30))
+        s.row("biz_receivables", amount_minor=2_000_000, paid_minor=0, due_date=TODAY - timedelta(days=31))
+        s.row("biz_receivables", amount_minor=4_000_000, paid_minor=0, due_date=TODAY)  # due today: not overdue
+    body = get(kctx["client"])
+    assert kpi(body, "finance.receivables_overdue")["actual"] == 3_000_000
+    assert kpi(body, "finance.receivables_over_30")["actual"] == 2_000_000
