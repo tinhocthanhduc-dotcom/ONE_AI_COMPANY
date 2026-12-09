@@ -54,8 +54,15 @@ services:
       BANKFEED_ACCOUNT_NUMBER: ${BANKFEED_ACCOUNT_NUMBER:-}
       # ONE-052: khóa băm địa chỉ trong sổ đồng ý (chống trùng, danh sách chặn, ký liên kết hủy nhận).
       ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
-      # The web container passes the browser address for login rate limits and audit.
-      ONE_TRUSTED_PROXIES: web
+      # ONE-064: form liên hệ ONE chỉ mở khi có email nhận yêu cầu về dữ liệu + số tháng lưu (thông báo Luật 91).
+      ONE_PRIVACY_CONTACT: ${ONE_PRIVACY_CONTACT:-}
+      ONE_LEAD_RETENTION_MONTHS: ${ONE_LEAD_RETENTION_MONTHS:-}
+      # Cloudflare Turnstile cho form (tùy chọn, cần cả hai).
+      ONE_TURNSTILE_SITE_KEY: ${ONE_TURNSTILE_SITE_KEY:-}
+      ONE_TURNSTILE_SECRET: ${ONE_TURNSTILE_SECRET:-}
+      # The web container passes the browser address for login rate limits and audit. ONE-064: add the
+      # cloudflared container/IP here when /public/one/ goes through Cloudflare Tunnel (CF-Connecting-IP).
+      ONE_TRUSTED_PROXIES: ${ONE_TRUSTED_PROXIES:-web}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate:

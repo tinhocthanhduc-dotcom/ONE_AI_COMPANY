@@ -205,7 +205,14 @@ Mặc định TẮT. Chỉ bật khi đã có: sổ đồng ý (mục trên), Fo
 
 ### Khách tiềm năng của chính ONE (ONE-057)
 
-Chỉ ở tổ chức ONE. Trang **Khách tiềm năng ONE** theo dõi phễu (mới → đã liên hệ → phù hợp → đề xuất → chốt/không thành). Form công khai ở `/public/one/contact` của API: muốn khách bên ngoài gửi được thì thêm đường `/public/one/` vào Cloudflare Tunnel (như `/webhooks/bank/`) và nên đặt Rate limiting rule. Khách tick đồng ý nhận tin → bấm **Ghi vào sổ đồng ý** trước khi gửi tin tiếp thị.
+Chỉ ở tổ chức ONE. Trang **Khách tiềm năng ONE** theo dõi phễu (mới → đã liên hệ → phù hợp → đề xuất → chốt/không thành). Form công khai ở `/public/one/contact` của API. Trước khi mở ra Internet:
+
+1. Đặt trong `.env`: `ONE_PRIVACY_CONTACT` (email nhận yêu cầu xem/sửa/xóa dữ liệu) và `ONE_LEAD_RETENTION_MONTHS` (số tháng lưu, ví dụ 24). Thiếu một trong hai thì form trả 404. Nên nhờ tư vấn pháp lý đọc lại thông báo hiện trên trang.
+2. Thêm đường `/public/one/` vào Cloudflare Tunnel (như `/webhooks/bank/`) và đặt `ONE_TRUSTED_PROXIES=web,<tên container hoặc IP của cloudflared>` (giữ `web`) để API thấy IP thật của khách (header `CF-Connecting-IP`).
+3. Cloudflare → Security → WAF → Rate limiting rules: URI path bắt đầu bằng `/public/one/`, ví dụ 10 request/phút/IP, hành động Block.
+4. Khuyên dùng Turnstile: Cloudflare → Turnstile → Add widget (hostname của form), đặt `ONE_TURNSTILE_SITE_KEY` và `ONE_TURNSTILE_SECRET`. Không xác minh được thì form từ chối.
+
+Khách tick đồng ý nhận tin → bấm **Ghi vào sổ đồng ý** trước khi gửi tin tiếp thị. Khách yêu cầu xóa → owner bấm **Xóa dữ liệu cá nhân** (và xóa dòng trong Sổ đồng ý nếu có).
 
 ### Nháp hóa đơn điện tử của chính ONE (ONE-058)
 

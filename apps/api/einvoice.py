@@ -32,6 +32,8 @@ GUIDE = (
     "Nhập file vào phần mềm hóa đơn điện tử (chức năng nhập từ Excel), ghép cột theo tiêu đề dòng 1.",
     "Kiểm tra cột 'Cần kiểm tra', mẫu số, ký hiệu, ngày lập trước khi ký phát hành.",
     "Sau khi phát hành, ghi ký hiệu-số hóa đơn vào ONE (trang Hóa đơn điện tử) để không xuất trùng.",
+    ("Giá đã gồm thuế: tiền thuế = tổng - tiền chưa thuế. Nếu phần mềm tự tính lại thuế từ đơn giá, có dòng lệch 1 đồng "
+     "(đã đánh dấu ở cột 'Cần kiểm tra'): sửa tiền thuế cho tổng khớp sổ cái trước khi phát hành."),
 )
 
 
@@ -96,6 +98,12 @@ def missing(row):
     return out
 
 
+def recomputed_tax_differs(net, tax, rate_code):
+    """True when software that recomputes tax from the pre-tax amount would get a different tax (review #148 L1)."""
+    again = int((Decimal(net) * VAT_RATES[rate_code] / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return again != tax
+
+
 def rate_label(rate_code):
     return f"{rate_code}%" if rate_code.isdigit() else rate_code
 
@@ -120,7 +128,8 @@ def build_xlsx(rows, rate_code, includes_vat):
             i - 1, row["number"], row["issue_date"].isoformat(), clean(row["legal_name"]) or clean(row["name"]),
             row["tax_code"], clean(row["address"]), row["invoice_email"], "TM/CK", clean(row["description"]),
             "Tháng" if row["period_month"] else "Lần", 1, net, net, rate_label(rate_code), tax, total, "VND",
-            ", ".join(missing(row)),
+            ", ".join(missing(row) + (["thuế tính lại lệch 1 đồng"] if includes_vat and recomputed_tax_differs(
+                net, tax, rate_code) else [])),
         )
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row=i, column=col)

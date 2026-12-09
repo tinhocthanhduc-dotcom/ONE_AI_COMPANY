@@ -122,3 +122,21 @@ def test_nc_058_05_roles_house_and_validation(lctx, monkeypatch):
     monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(lctx["b"]))
     assert owner.get("/org/ledger/einvoice").status_code == 404
     assert export(owner, [inv["id"]]).status_code == 404
+
+
+def test_nc_064_08_one_dong_difference_is_flagged(lctx):
+    # 1_000_000 incl. 10%: net 909_091, tax 90_909; recomputed from net = 90_909.1 -> 90_909 (same).
+    assert not einvoice.recomputed_tax_differs(909_091, 90_909, "10")
+    # Find a total whose recomputed tax differs and check the export flags it.
+    total = next(t for t in range(100_000, 101_000) if einvoice.recomputed_tax_differs(
+        *einvoice.split_amount(t, "8", True)[:2], "8"))
+    owner = sign_in(lctx)
+    cust = customer(owner, "Thành Đức")
+    inv = invoice(owner, cust, total)
+    ok = invoice(owner, cust, 108_000)
+    rows, book = sheet(export(owner, [inv["id"], ok["id"]], rate="8", includes=True))
+    flags = {r["Số chứng từ ONE"]: r["Cần kiểm tra"] for r in rows}
+    assert "lệch 1 đồng" in flags[inv["number"]] and "lệch 1 đồng" not in flags[ok["number"]]
+    assert "lệch 1 đồng" in book["HuongDan"]["A6"].value
+    rows, _ = sheet(export(owner, [inv["id"]], rate="8", includes=False))
+    assert "lệch" not in rows[0]["Cần kiểm tra"]

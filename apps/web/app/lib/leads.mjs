@@ -56,6 +56,10 @@ export const OPS = {
     if (!id || next === null || note === null) return null;
     return [`/org/one-leads/${id}/follow-up`, { next_action_on: next || null, note }, "lead_follow_up"];
   },
+  erase: (f) => {
+    const id = uuid(f, "lead_id");
+    return id && f.get("confirm") === "1" ? [`/org/one-leads/${id}/erase`, {}, "lead_erased"] : null;
+  },
   consent: (f) => {
     const id = uuid(f, "lead_id");
     return id ? [`/org/one-leads/${id}/consent`, {}, "lead_consent"] : null;
