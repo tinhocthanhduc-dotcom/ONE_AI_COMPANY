@@ -1,0 +1,88 @@
+// ONE-073 (ADR-0007 C01): "Việc" forms, checked before anything reaches the API (the API is the authority).
+import { isUuid } from "./api.mjs";
+import { field, uuid } from "./forms.mjs";
+
+export const VIEWS = { open: "Đang mở", overdue: "Quá hạn", exceptions: "Chờ chủ", closed: "Đã đóng", all: "Tất cả" };
+export const LEVELS = { A: "Tự làm", "A+": "Tự làm theo quy tắc", B: "Chủ duyệt", C: "Chủ làm", person: "Người làm" };
+export const ESCALATION = { 0: "", 1: "Đã nhắc", 2: "Đã báo CEO", 3: "Chờ chủ xử lý" };
+export const EVENT_KINDS = { created: "Tạo", step: "Chuyển bước", note: "Ghi chú", assign: "Giao", reminder: "Nhắc (quá hạn)",
+  escalate: "Báo CEO (quá hạn lần 2)", exception: "Chờ chủ (quá hạn lần 3)", closed: "Hoàn thành", cancelled: "Hủy", check: "Kiểm dữ liệu" };
+export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữa", failed: "Không làm được" };
+const STEP = /^[a-z][a-z0-9_]{0,39}$/;
+const MAX_NOTE = 1000;
+
+function optional(f, name, max) {
+  const raw = f.get(name);
+  if (raw === null || raw === "") return "";
+  return field(f, name, max);
+}
+
+function vnTime(raw) {
+  return typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw) ? `${raw}:00+07:00` : null;
+}
+
+// "user:<uuid>" | "agent:<uuid>" | "" -> assignee object, null (none) or undefined (invalid)
+export function assignee(raw) {
+  if (raw === null || raw === "") return null;
+  if (typeof raw !== "string") return undefined;
+  const [type, id] = raw.split(":");
+  return (type === "user" || type === "agent") && isUuid(id) && raw === `${type}:${id}` ? { type, id } : undefined;
+}
+
+// op -> (form) => [path, body, okCode] or null when the input is invalid.
+export const OPS = {
+  create: (f) => {
+    const title = field(f, "title", 200);
+    const department = f.get("department");
+    const note = optional(f, "note", MAX_NOTE);
+    const who = assignee(f.get("assignee"));
+    if (!title || typeof department !== "string" || !/^[a-z][a-z_]{0,29}$/.test(department) || note === null || who === undefined) return null;
+    const body = { process: "manual", title, department, note };
+    if (who) body.assignee = who;
+    const due = f.get("due_at");
+    if (due) {
+      const iso = vnTime(due);
+      if (!iso) return null;
+      body.due_at = iso;
+    }
+    return ["/org/cases", body, "case_created"];
+  },
+  advance: (f) => {
+    const id = uuid(f, "case_id");
+    const step = f.get("to_step");
+    const note = optional(f, "note", MAX_NOTE);
+    if (!id || typeof step !== "string" || !STEP.test(step) || note === null) return null;
+    const body = { to_step: step, note };
+    const outcome = f.get("outcome");
+    if (outcome) {
+      if (step !== "done" || !Object.hasOwn(OUTCOMES, outcome)) return null;
+      body.outcome = outcome;
+    }
+    return [`/org/cases/${id}/advance`, body, "case_moved"];
+  },
+  note: (f) => {
+    const id = uuid(f, "case_id");
+    const note = field(f, "note", MAX_NOTE);
+    return id && note ? [`/org/cases/${id}/note`, { note }, "case_noted"] : null;
+  },
+  assign: (f) => {
+    const id = uuid(f, "case_id");
+    const who = assignee(f.get("assignee"));
+    return id && who !== undefined ? [`/org/cases/${id}/assign`, { assignee: who }, "case_assigned"] : null;
+  },
+  cancel: (f) => {
+    const id = uuid(f, "case_id");
+    const note = optional(f, "note", MAX_NOTE);
+    return id && note !== null ? [`/org/cases/${id}/cancel`, { note }, "case_cancelled"] : null;
+  },
+};
+
+export function backTo(f) {
+  const id = uuid(f, "case_id");
+  return id ? `/cases/${id}` : "/cases";
+}
+
+export function view(raw) {
+  return typeof raw === "string" && Object.hasOwn(VIEWS, raw) ? raw : "open";
+}
+

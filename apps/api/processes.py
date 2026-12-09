@@ -1,0 +1,99 @@
+"""Processes that cases follow (ADR-0007 D2, docs/company/PROCESSES.md).
+
+A process is code: a list of steps, each with the department that owns it, its autonomy level (A, A+, B, C or
+person, ADR-0007 D5), how long it may take (SLA) and which steps may follow. Changing a process is a reviewed
+PR; a model never changes one. A case keeps the process version it started with.
+
+A step may carry a data check: a function (conn, case_row) -> CheckResult | None that the case tick calls every
+`check_every`. It decides from synced data (money received, a new order) whether the step is finished, so a case
+moves on facts, never on what an agent says. Checks only read the tenant's own tables.
+
+The first process (C01) is "manual": work an admin gives a person or agent by hand, done then checked.
+Business processes (debt collection, repairs, ink plans…) arrive with C05 onwards.
+"""
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+DONE = "done"
+LEVELS = ("A", "A+", "B", "C", "person")
+DEPARTMENTS = ("owner", "ceo", "strategy", "research", "product", "engineering", "marketing", "sales",
+               "customer_care", "operations", "service", "finance", "auditor")
+DEPARTMENT_NAMES = {
+    "owner": "Chủ", "ceo": "CEO", "strategy": "Chiến lược", "research": "Nghiên cứu", "product": "Sản phẩm",
+    "engineering": "Kỹ thuật hệ thống", "marketing": "Marketing", "sales": "Bán hàng",
+    "customer_care": "Chăm sóc khách hàng", "operations": "Vận hành – kho", "service": "Dịch vụ kỹ thuật",
+    "finance": "Tài chính", "auditor": "Kiểm soát",
+}
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    to_step: str  # a step listed in `next`, or DONE
+    note: str = ""
+    outcome_code: str | None = None
+    outcome_amount_minor: int | None = None
+
+
+@dataclass(frozen=True)
+class Step:
+    key: str
+    title: str
+    department: str | None  # None: the case keeps its department (set when it was opened)
+    level: str
+    sla: timedelta | None
+    next: tuple[str, ...]
+    check: Callable | None = None
+    check_every: timedelta = timedelta(hours=1)
+
+    def __post_init__(self):
+        if self.level not in LEVELS:
+            raise ValueError(f"unknown level {self.level}")
+        if self.department is not None and self.department not in DEPARTMENTS:
+            raise ValueError(f"unknown department {self.department}")
+        if not self.next:
+            raise ValueError("a step needs at least one next step")
+
+
+@dataclass(frozen=True)
+class Process:
+    key: str
+    version: int
+    title: str
+    steps: tuple[Step, ...]
+    manual_create: bool = False  # admins may open one by hand from the Việc page
+    outcomes: tuple[str, ...] = ()  # outcome codes a person may record when closing
+    by_key: dict = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        mapping = {s.key: s for s in self.steps}
+        if len(mapping) != len(self.steps) or DONE in mapping:
+            raise ValueError("step keys must be unique and not 'done'")
+        for s in self.steps:
+            for n in s.next:
+                if n != DONE and n not in mapping:
+                    raise ValueError(f"{self.key}.{s.key} -> unknown step {n}")
+        object.__setattr__(self, "by_key", mapping)
+
+    @property
+    def first(self):
+        return self.steps[0]
+
+    def step(self, key):
+        return self.by_key.get(key)
+
+
+MANUAL = Process(
+    key="manual", version=1, title="Việc giao tay", manual_create=True,
+    outcomes=("completed", "not_needed", "failed"),
+    steps=(
+        Step("do", "Người phụ trách làm", None, "person", timedelta(hours=24), ("check",)),
+        Step("check", "Người giao nghiệm thu", None, "person", timedelta(hours=24), ("do", DONE)),
+    ),
+)
+
+REGISTRY = {p.key: p for p in (MANUAL,)}
+
+
+def get(key):
+    return REGISTRY.get(key)

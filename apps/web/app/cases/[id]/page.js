@@ -1,0 +1,92 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { isUuid } from "../../lib/api.mjs";
+import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES } from "../../lib/cases.mjs";
+import { Nav, Notice } from "../../lib/messages.js";
+import { ROLE_LABELS } from "../../lib/forms.mjs";
+import { text } from "../../lib/report.mjs";
+import { load } from "../../lib/session.js";
+import { AssigneeOptions } from "../../lib/caseviews.js";
+
+export const dynamic = "force-dynamic";
+
+function vn(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+// ONE-073: one case, its timeline and the moves its current step allows.
+export default async function CaseDetail({ params, searchParams }) {
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const { ok, error } = await searchParams;
+  const me = await load("/me");
+  const data = await load(`/org/cases/${id}`);
+  if (data.status === 404) notFound();
+  const c = data.status === 200 && data.body?.case && typeof data.body.case === "object" ? data.body.case : null;
+  const events = Array.isArray(data.body?.events) ? data.body.events : [];
+  const list = c?.status === "open" ? await load("/org/cases?view=open") : null;
+  const people = Array.isArray(list?.body?.people) ? list.body.people.filter((p) => isUuid(p?.id)) : [];
+  const agents = Array.isArray(list?.body?.agents) ? list.body.agents.filter((a) => isUuid(a?.id)) : [];
+  const next = Array.isArray(c?.next) ? c.next.filter((n) => typeof n?.key === "string") : [];
+  const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <p><Link href="/cases">← Việc</Link></p>
+      <Notice ok={ok} error={error} />
+      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
+      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {c ? (
+        <>
+          <h1>{text(c.title)}</h1>
+          <p>{text(c.process_title)} · bước <strong>{text(c.step_title)}</strong> {c.level ? `(${LEVELS[c.level] || text(c.level)})` : ""} · phòng {text(c.department_name)}</p>
+          <p>Phụ trách: {c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "chưa giao"} · hạn bước {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{c.due_at ? ` · hạn chung ${vn(c.due_at)}` : ""}</p>
+          <p>Trạng thái: {c.status === "open" ? <strong>{ESCALATION[c.escalation] || "Đang làm"}</strong> : c.status === "done" ? `Xong${c.outcome_code ? ` – ${OUTCOMES[c.outcome_code] || text(c.outcome_code)}` : ""}` : "Đã hủy"}</p>
+          {c.status === "open" ? (
+            <>
+              <h2>Chuyển bước</h2>
+              {next.map((n) => (
+                <form key={n.key} method="post" action="/actions/cases">
+                  <input type="hidden" name="op" value="advance" />
+                  <input type="hidden" name="case_id" value={c.id} />
+                  <input type="hidden" name="to_step" value={n.key} />
+                  <label>Ghi chú <input name="note" maxLength={1000} size={50} /></label>{" "}
+                  {n.key === "done" && outcomes.length ? <label>Kết quả <select name="outcome">{outcomes.map((o) => <option key={o} value={o}>{OUTCOMES[o]}</option>)}</select></label> : null}{" "}
+                  <button type="submit">→ {text(n.title)}</button>
+                </form>
+              ))}
+              <h2>Ghi chú</h2>
+              <form method="post" action="/actions/cases">
+                <input type="hidden" name="op" value="note" />
+                <input type="hidden" name="case_id" value={c.id} />
+                <textarea name="note" required maxLength={1000} rows={2} cols={70} /> <button type="submit">Ghi</button>
+              </form>
+              <h2>Giao lại</h2>
+              <form method="post" action="/actions/cases">
+                <input type="hidden" name="op" value="assign" />
+                <input type="hidden" name="case_id" value={c.id} />
+                <select name="assignee" defaultValue=""><AssigneeOptions people={people} agents={agents} /></select> <button type="submit">Giao</button>
+              </form>
+              <details>
+                <summary>Hủy Việc</summary>
+                <form method="post" action="/actions/cases">
+                  <input type="hidden" name="op" value="cancel" />
+                  <input type="hidden" name="case_id" value={c.id} />
+                  <label>Lý do <input name="note" maxLength={1000} size={50} /></label> <button type="submit">Hủy Việc này</button>
+                </form>
+              </details>
+            </>
+          ) : null}
+          <h2>Dòng thời gian</h2>
+          <ol>
+            {events.map((e) => (
+              <li key={String(e.id)}>{vn(e.created_at)} · {EVENT_KINDS[e.kind] || text(e.kind)}{e.to_step ? ` → ${text(e.to_step)}` : ""} · {e.actor_type === "system" ? "Hệ thống" : text(e.actor_label || e.actor_type)}{e.note ? <> · {text(e.note)}</> : null}</li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+    </main>
+  );
+}

@@ -1,0 +1,74 @@
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { AssigneeOptions } from "../lib/caseviews.js";
+import { ESCALATION, LEVELS, VIEWS, view as pickView } from "../lib/cases.mjs";
+import { Nav, Notice } from "../lib/messages.js";
+import { ROLE_LABELS } from "../lib/forms.mjs";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+function vn(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+// ONE-073 (ADR-0007 D2): work items that follow a process step by step until a result.
+export default async function Cases({ searchParams }) {
+  const { ok, error, view: raw } = await searchParams;
+  const current = pickView(raw);
+  const me = await load("/me");
+  const data = await load(`/org/cases?view=${current}`);
+  const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
+  const counts = body.counts || {};
+  const rows = Array.isArray(body.cases) ? body.cases.filter((c) => isUuid(c?.id)) : [];
+  const people = Array.isArray(body.people) ? body.people.filter((p) => isUuid(p?.id)) : [];
+  const agents = Array.isArray(body.agents) ? body.agents.filter((a) => isUuid(a?.id)) : [];
+  const departments = Array.isArray(body.departments) ? body.departments.filter((d) => typeof d?.key === "string") : [];
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <h1>Việc</h1>
+      <Notice ok={ok} error={error} />
+      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
+      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {data.status === 200 ? (
+        <>
+          <p>Đang mở <strong>{Number(counts.open) || 0}</strong> · quá hạn {Number(counts.overdue) || 0} · đã báo CEO {Number(counts.escalated) || 0} · <strong>chờ chủ {Number(counts.exceptions) || 0}</strong> · xong 7 ngày qua {Number(counts.done_7d) || 0}</p>
+          <p><small>Mỗi Việc đi theo quy trình từng bước, có người phụ trách và hạn. Quá hạn lần 1 hệ thống nhắc, lần 2 báo CEO, lần 3 chuyển chủ xử lý. Không có gì tự gửi ra ngoài.</small></p>
+          <p>{Object.entries(VIEWS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === current ? <strong>{v}</strong> : <Link href={`/cases?view=${k}`}>{v}</Link>}</span>)}</p>
+          {rows.length === 0 ? <p>Không có Việc nào.</p> : (
+            <table>
+              <thead><tr><th>Việc</th><th>Quy trình · bước</th><th>Phòng</th><th>Phụ trách</th><th>Hạn bước</th><th>Trạng thái</th></tr></thead>
+              <tbody>
+                {rows.map((c) => (
+                  <tr key={c.id}>
+                    <td><Link href={`/cases/${c.id}`}>{text(c.title)}</Link></td>
+                    <td>{text(c.process_title)} · {text(c.step_title)} {c.level ? <small>({LEVELS[c.level] || text(c.level)})</small> : null}</td>
+                    <td>{text(c.department_name)}</td>
+                    <td>{c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "—"}</td>
+                    <td>{vn(c.step_due_at)}{c.overdue ? <strong> (quá hạn)</strong> : null}</td>
+                    <td>{c.status === "open" ? (ESCALATION[c.escalation] || "Đang làm") : c.status === "done" ? "Xong" : "Đã hủy"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <h2>Giao một Việc</h2>
+          <form method="post" action="/actions/cases">
+            <input type="hidden" name="op" value="create" />
+            <p><label>Việc cần làm <input name="title" required maxLength={200} size={60} /></label></p>
+            <p><label>Phòng <select name="department" defaultValue="owner">{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label>{" "}
+              <label>Giao cho <select name="assignee" defaultValue=""><AssigneeOptions people={people} agents={agents} /></select></label>{" "}
+              <label>Hạn (giờ VN, không bắt buộc) <input type="datetime-local" name="due_at" /></label></p>
+            <p><label>Ghi chú<br /><textarea name="note" maxLength={1000} rows={3} cols={70} /></label></p>
+            <p><small>Quy trình «Việc giao tay»: người phụ trách làm (hạn 24 giờ hoặc hạn anh/chị đặt), rồi người giao nghiệm thu. Email và số điện thoại trong ghi chú được che trước khi lưu.</small></p>
+            <button type="submit">Tạo Việc</button>
+          </form>
+        </>
+      ) : null}
+    </main>
+  );
+}

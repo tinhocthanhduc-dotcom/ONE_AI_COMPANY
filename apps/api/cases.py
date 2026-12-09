@@ -1,0 +1,237 @@
+"""Cases ("Việc") moving through processes (ADR-0007 D2, D3; ONE-073 / C01).
+
+- A case sits on one step of its process with a deadline (the step's SLA). It moves only to a step the process
+  lists as next, by a person (API) or by the step's data check (case tick). Every move, note, assignment and
+  escalation is a case_events row; the case row keeps only the current state.
+- Overdue step (case tick): first a reminder to the assignee (level 1), then escalation to the CEO (level 2), then
+  an exception waiting for the owner (level 3, no further automatic action). Each stage gives the step another
+  ESCALATION_GRACE before the next one. Moving the case to another step resets the level.
+- Nothing here sends anything outside the system, calls a model, spends money or creates approvals.
+"""
+import logging
+from datetime import timedelta
+from uuid import uuid4
+
+import audit
+import processes
+from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
+
+LOGGER = logging.getLogger("one.cases")
+ESCALATION_GRACE = timedelta(hours=24)
+ESCALATION_KINDS = {1: "reminder", 2: "escalate", 3: "exception"}
+MAX_PER_PASS = 50  # cases handled for one organization in one worker pass
+MAX_NOTE = 1000
+ASSIGNABLE_ROLES = ("operator", "admin", "owner")
+
+
+class CaseError(ValueError):
+    """Refused change; `code` is a short, safe reason."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _deadline(step, now, due_at=None):
+    if step.sla is None:
+        return due_at
+    limit = now + step.sla
+    return min(limit, due_at) if due_at is not None and due_at > now else limit
+
+
+def _next_check(step, now):
+    return now + step.check_every if step.check is not None else None
+
+
+def event(conn, org, case_id, kind, *, actor_type="system", actor_id=None, from_step=None, to_step=None, note=""):
+    conn.execute(text("""INSERT INTO case_events(id, organization_id, case_id, kind, from_step, to_step, actor_type,
+        actor_id, note) VALUES (:id, :org, :case, :kind, :from_step, :to_step, :actor_type, :actor_id, :note)"""),
+                 {"id": uuid4(), "org": org, "case": case_id, "kind": kind, "from_step": from_step, "to_step": to_step,
+                  "actor_type": actor_type, "actor_id": actor_id, "note": (note or "")[:MAX_NOTE]})
+
+
+def check_assignee(conn, assignee_type, assignee_id):
+    """An active member who can work (operator+) or an active agent of the current tenant."""
+    if assignee_type is None:
+        return
+    if assignee_type == "user":
+        ok = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM memberships WHERE user_id=:id AND status='active'
+          AND deleted_at IS NULL AND role = ANY(:roles))"""), {"id": assignee_id, "roles": list(ASSIGNABLE_ROLES)})
+    elif assignee_type == "agent":
+        ok = conn.scalar(text("SELECT EXISTS(SELECT 1 FROM agents WHERE id=:id AND status='active')"), {"id": assignee_id})
+    else:
+        ok = False
+    if not ok:
+        raise CaseError("assignee")
+
+
+def open_case(conn, org, process, *, title, department=None, assignee_type=None, assignee_id=None,
+              subject_type="none", subject_ref="", due_at=None, created_by=None, note="", now=None):
+    """Insert a case on the process's first step. Returns (id, created); an open case for the same process
+    and subject is returned instead of a second one."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    first = process.first
+    department = first.department or department
+    if department not in processes.DEPARTMENTS:
+        raise CaseError("department")
+    check_assignee(conn, assignee_type, assignee_id)
+    case_id = uuid4()
+    created = conn.execute(text("""INSERT INTO cases(id, organization_id, process_key, process_version, title, step_key,
+        step_due_at, next_check_at, due_at, department, assignee_type, assignee_id, subject_type, subject_ref, created_by)
+      VALUES (:id, :org, :process, :version, :title, :step, :step_due, :next_check, :due, :department, :atype, :aid,
+        :stype, :sref, :user)
+      ON CONFLICT (organization_id, process_key, subject_type, subject_ref) WHERE status = 'open' AND subject_ref <> ''
+      DO NOTHING RETURNING id"""),
+                           {"id": case_id, "org": org, "process": process.key, "version": process.version, "title": title,
+                            "step": first.key, "step_due": _deadline(first, now, due_at),
+                            "next_check": _next_check(first, now), "due": due_at, "department": department,
+                            "atype": assignee_type, "aid": assignee_id, "stype": subject_type, "sref": subject_ref,
+                            "user": created_by}).scalar()
+    if created is None:
+        existing = conn.scalar(text("""SELECT id FROM cases WHERE process_key=:p AND subject_type=:t AND subject_ref=:r
+          AND status='open'"""), {"p": process.key, "t": subject_type, "r": subject_ref})
+        return existing, False
+    actor = ("user", created_by) if created_by else ("system", None)
+    event(conn, org, case_id, "created", actor_type=actor[0], actor_id=actor[1], to_step=first.key, note=note)
+    audit.record(conn, org, "case.create", actor_type=actor[0], actor_id=actor[1], target_type="case", target_id=case_id,
+                 metadata={"process": process.key, "step": first.key, "department": department,
+                           "assignee_type": assignee_type, "subject_type": subject_type})
+    return case_id, True
+
+
+def lock(conn, case_id):
+    row = conn.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": case_id}).mappings().first()
+    if row is None:
+        raise CaseError("not_found")
+    if row["status"] != "open":
+        raise CaseError("closed")
+    return row
+
+
+def _process_step(row):
+    process = processes.get(row["process_key"])
+    step = process.step(row["step_key"]) if process else None
+    if step is None:
+        raise CaseError("unknown_step")
+    return process, step
+
+
+def advance(conn, org, row, to_step, *, actor_type, actor_id=None, note="", outcome_code=None,
+            outcome_amount_minor=None, now=None):
+    """Move a locked open case to a listed next step, or close it with DONE."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    process, step = _process_step(row)
+    if to_step not in step.next:
+        raise CaseError("step")
+    if outcome_code is not None and to_step != processes.DONE:
+        raise CaseError("outcome")
+    if to_step == processes.DONE:
+        conn.execute(text("""UPDATE cases SET status='done', step_due_at=NULL, next_check_at=NULL, escalation=0,
+            outcome_code=:code, outcome_amount_minor=:amount, closed_at=:now, closed_by=:by, updated_at=:now,
+            version=version+1 WHERE id=:id"""),
+                     {"code": outcome_code, "amount": outcome_amount_minor, "now": now,
+                      "by": actor_id if actor_type == "user" else None, "id": row["id"]})
+        event(conn, org, row["id"], "closed", actor_type=actor_type, actor_id=actor_id, from_step=row["step_key"],
+              to_step=processes.DONE, note=note)
+    else:
+        new = process.step(to_step)
+        conn.execute(text("""UPDATE cases SET step_key=:step, step_started_at=:now, step_due_at=:due, next_check_at=:check,
+            department=:department, escalation=0, updated_at=:now, version=version+1 WHERE id=:id"""),
+                     {"step": new.key, "now": now, "due": _deadline(new, now, row["due_at"]), "check": _next_check(new, now),
+                      "department": new.department or row["department"], "id": row["id"]})
+        event(conn, org, row["id"], "step", actor_type=actor_type, actor_id=actor_id, from_step=row["step_key"],
+              to_step=new.key, note=note)
+    audit.record(conn, org, "case.step", actor_type=actor_type, actor_id=actor_id, target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "from": row["step_key"], "to": to_step,
+                           "outcome": outcome_code, "note_chars": len(note or "")})
+
+
+def cancel(conn, org, row, *, actor_id, note=""):
+    conn.execute(text("""UPDATE cases SET status='cancelled', step_due_at=NULL, next_check_at=NULL, closed_at=now(),
+        closed_by=:by, updated_at=now(), version=version+1 WHERE id=:id"""), {"by": actor_id, "id": row["id"]})
+    event(conn, org, row["id"], "cancelled", actor_type="user", actor_id=actor_id, from_step=row["step_key"], note=note)
+    audit.record(conn, org, "case.cancel", actor_id=actor_id, target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "step": row["step_key"], "note_chars": len(note or "")})
+
+
+def assign(conn, org, row, assignee_type, assignee_id, *, actor_id):
+    check_assignee(conn, assignee_type, assignee_id)
+    conn.execute(text("""UPDATE cases SET assignee_type=:t, assignee_id=:a, updated_at=now(), version=version+1
+      WHERE id=:id"""), {"t": assignee_type, "a": assignee_id, "id": row["id"]})
+    event(conn, org, row["id"], "assign", actor_type="user", actor_id=actor_id, from_step=row["step_key"],
+          note=f"{assignee_type or 'none'}")
+    audit.record(conn, org, "case.assign", actor_id=actor_id, target_type="case", target_id=row["id"],
+                 metadata={"assignee_type": assignee_type})
+
+
+def note(conn, org, row, *, actor_id, body):
+    event(conn, org, row["id"], "note", actor_type="user", actor_id=actor_id, from_step=row["step_key"], note=body)
+    conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
+    audit.record(conn, org, "case.note", actor_id=actor_id, target_type="case", target_id=row["id"],
+                 metadata={"note_chars": len(body)})
+
+
+def tick(conn, org, row, now):
+    """Handle one due, locked open case. Returns what happened."""
+    try:
+        _process, step = _process_step(row)
+    except CaseError:
+        step = None
+    if step is not None and step.check is not None and row["next_check_at"] is not None and row["next_check_at"] <= now:
+        result = None
+        try:
+            with conn.begin_nested():
+                result = step.check(conn, row)
+        except Exception:  # noqa: BLE001 - one bad check must not stop the tick; it is retried later
+            LOGGER.error("case check failed process=%s step=%s", row["process_key"], row["step_key"])
+        if result is not None:
+            try:
+                advance(conn, org, row, result.to_step, actor_type="system", note=result.note,
+                        outcome_code=result.outcome_code, outcome_amount_minor=result.outcome_amount_minor, now=now)
+                return "checked"
+            except CaseError:
+                LOGGER.error("case check returned an invalid step process=%s step=%s", row["process_key"], row["step_key"])
+        conn.execute(text("UPDATE cases SET next_check_at=:next, version=version+1 WHERE id=:id"),
+                     {"next": now + step.check_every, "id": row["id"]})
+        if not (row["step_due_at"] is not None and row["step_due_at"] <= now and row["escalation"] < 3):
+            return "check_pending"
+        row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": row["id"]}).mappings().one()
+    if row["step_due_at"] is None or row["step_due_at"] > now or row["escalation"] >= 3:
+        return "nothing"
+    level = row["escalation"] + 1
+    kind = ESCALATION_KINDS[level]
+    # Level 3 waits for the owner: the deadline stays in the past and the case is no longer picked up.
+    conn.execute(text("""UPDATE cases SET escalation=:level, step_due_at=:due, version=version+1 WHERE id=:id"""),
+                 {"level": level, "due": now + ESCALATION_GRACE if level < 3 else row["step_due_at"], "id": row["id"]})
+    event(conn, org, row["id"], kind, from_step=row["step_key"],
+          note="" if step is not None else "unknown step")
+    audit.record(conn, org, f"case.{kind}", actor_type="system", target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "step": row["step_key"], "level": level})
+    return kind
+
+
+DUE = """status='open' AND ((step_due_at <= :now AND escalation < 3) OR next_check_at <= :now)"""
+
+
+def run_due(engine, org, now=None):
+    """Tick the organization's due cases, one transaction each. Returns the outcomes."""
+    outcomes = []
+    for _ in range(MAX_PER_PASS):
+        with tenant_transaction(engine, TenantContext(org)) as conn:
+            if not conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM organizations WHERE id=:id AND status='active'
+                AND deleted_at IS NULL)"""), {"id": org}):
+                return outcomes
+            instant = now or conn.scalar(text("SELECT clock_timestamp()"))
+            row = conn.execute(text(f"""SELECT * FROM cases WHERE {DUE}
+              ORDER BY LEAST(step_due_at, next_check_at) NULLS LAST, id FOR UPDATE SKIP LOCKED LIMIT 1"""),
+                               {"now": instant}).mappings().first()
+            if row is None:
+                return outcomes
+            outcomes.append(tick(conn, org, row, instant))
+    return outcomes
+
+
+def due_organizations(engine):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT organization_id FROM case_due_organizations()")).scalars().all()

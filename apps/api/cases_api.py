@@ -1,0 +1,248 @@
+"""Cases ("Việc") over HTTP (ONE-073 / C01, ADR-0007 D2, D3).
+
+Admin+ in this wave (C03 opens a person's own cases to operators). Notes are masked like support messages
+(e-mail addresses and phone numbers never stored). Audit metadata holds ids, process, steps and counts only.
+"""
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+import cases
+import processes
+import support
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
+
+router = APIRouter(prefix="/org/cases")
+MAX_LIST = 200
+MAX_DUE = timedelta(days=366)
+VIEWS = ("open", "overdue", "exceptions", "closed", "all")
+
+
+def access(role):
+    def mark(fn):
+        fn.required_role = role
+        return fn
+    return mark
+
+
+def _tx(org):
+    from main import engine  # imported late: main includes this router
+    return tenant_transaction(engine(), TenantContext(org))
+
+
+class Assignee(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["user", "agent"]
+    id: UUID
+
+
+class CaseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    process: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1, max_length=200)
+    department: Literal[processes.DEPARTMENTS] = "owner"
+    assignee: Assignee | None = None
+    due_at: AwareDatetime | None = None
+    note: str = Field(default="", max_length=cases.MAX_NOTE)
+
+
+class CaseAdvance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_step: str = Field(min_length=1, max_length=40)
+    note: str = Field(default="", max_length=cases.MAX_NOTE)
+    outcome: str | None = Field(default=None, max_length=40)
+    amount_minor: int | None = Field(default=None, ge=0, le=10**15)
+
+
+class CaseNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=cases.MAX_NOTE)
+
+
+class CaseAssign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assignee: Assignee | None = None
+
+
+class CaseCancel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=cases.MAX_NOTE)
+
+
+def _clean(value):
+    cleaned, hits = support.mask(value)
+    return " ".join(cleaned.split()), hits
+
+
+def _refuse(error):
+    status = {"not_found": 404, "closed": 409, "step": 409, "outcome": 422, "assignee": 422,
+              "department": 422, "unknown_step": 409}.get(error.code, 422)
+    raise HTTPException(status, error.code)
+
+
+def _step_info(process_key, step_key):
+    process = processes.get(process_key)
+    step = process.step(step_key) if process else None
+    if step is None:
+        return {"process_title": process.title if process else process_key, "step_title": step_key, "level": None,
+                "next": [], "outcomes": []}
+    return {"process_title": process.title, "step_title": step.title, "level": step.level,
+            "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title}
+                     for n in step.next],
+            "outcomes": list(process.outcomes) if processes.DONE in step.next else []}
+
+
+CASE_COLUMNS = """c.id, c.process_key, c.title, c.status, c.step_key, c.step_started_at, c.step_due_at, c.due_at,
+  c.department, c.assignee_type, c.assignee_id, c.subject_type, c.escalation, c.outcome_code, c.outcome_amount_minor,
+  c.created_at, c.updated_at, c.closed_at,
+  (c.status = 'open' AND c.step_due_at < now()) AS overdue,
+  CASE c.assignee_type WHEN 'user' THEN (SELECT d.display_name FROM org_member_directory() d WHERE d.user_id = c.assignee_id)
+    WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = c.assignee_id) END AS assignee_label"""
+VIEW_FILTER = {
+    "open": "c.status = 'open'",
+    "overdue": "c.status = 'open' AND c.step_due_at < now()",
+    "exceptions": "c.status = 'open' AND c.escalation >= 3",
+    "closed": "c.status <> 'open'",
+    "all": "TRUE",
+}
+
+
+def _case(row):
+    out = dict(row)
+    out["id"] = str(out["id"])
+    out["assignee_id"] = str(out["assignee_id"]) if out["assignee_id"] else None
+    out["department_name"] = processes.DEPARTMENT_NAMES.get(out["department"], out["department"])
+    return out | _step_info(row["process_key"], row["step_key"])
+
+
+@router.get("")
+@access("admin")
+def list_cases(request: Request, view: str = "open"):
+    if view not in VIEWS:
+        raise HTTPException(422, "Invalid view")
+    with _tx(request.state.session["organization_id"]) as c:
+        counts = dict(c.execute(text("""SELECT count(*) FILTER (WHERE status='open') AS open,
+            count(*) FILTER (WHERE status='open' AND step_due_at < now()) AS overdue,
+            count(*) FILTER (WHERE status='open' AND escalation = 2) AS escalated,
+            count(*) FILTER (WHERE status='open' AND escalation >= 3) AS exceptions,
+            count(*) FILTER (WHERE status='done' AND closed_at >= now() - interval '7 days') AS done_7d
+          FROM cases""")).mappings().one())
+        rows = c.execute(text(f"""SELECT {CASE_COLUMNS} FROM cases c WHERE {VIEW_FILTER[view]}
+          ORDER BY (c.status = 'open') DESC, c.escalation DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id
+          LIMIT :limit"""), {"limit": MAX_LIST}).mappings().all()
+        people = [{"id": str(r["user_id"]), "name": r["display_name"], "role": r["role"]} for r in c.execute(text("""
+          SELECT user_id, display_name, role FROM org_member_directory() WHERE active AND role = ANY(:roles)
+          ORDER BY display_name, user_id LIMIT 200"""), {"roles": list(cases.ASSIGNABLE_ROLES)}).mappings()]
+        agents = [{"id": str(r["id"]), "role_key": r["role_key"]} for r in c.execute(text(
+            "SELECT id, role_key FROM agents WHERE status='active' ORDER BY role_key, id LIMIT 200")).mappings()]
+    manual = [{"key": p.key, "title": p.title} for p in processes.REGISTRY.values() if p.manual_create]
+    departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items()]
+    return {"view": view, "counts": counts, "cases": [_case(r) for r in rows], "people": people, "agents": agents,
+            "processes": manual, "departments": departments}
+
+
+@router.get("/{case_id}")
+@access("admin")
+def get_case(case_id: UUID, request: Request):
+    with _tx(request.state.session["organization_id"]) as c:
+        row = c.execute(text(f"SELECT {CASE_COLUMNS} FROM cases c WHERE c.id=:id"), {"id": case_id}).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Not found")
+        events = [dict(r) | {"id": str(r["id"])} for r in c.execute(text("""SELECT e.id, e.kind, e.from_step, e.to_step,
+            e.actor_type, e.note, e.created_at,
+            CASE e.actor_type WHEN 'user' THEN (SELECT d.display_name FROM org_member_directory() d WHERE d.user_id = e.actor_id)
+              WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = e.actor_id) END AS actor_label
+          FROM case_events e WHERE e.case_id=:id ORDER BY e.created_at, e.id LIMIT 500"""), {"id": case_id}).mappings()]
+    return {"case": _case(row), "events": events}
+
+
+@router.post("", status_code=201)
+@access("admin")
+def create_case(data: CaseCreate, request: Request):
+    s = request.state.session
+    process = processes.get(data.process)
+    if process is None or not process.manual_create:
+        raise HTTPException(422, "process")
+    title, title_hits = _clean(data.title)
+    body, note_hits = support.mask(data.note)
+    if not title:
+        raise HTTPException(422, "Invalid request")
+    now = datetime.now(UTC)
+    if data.due_at is not None and not (now < data.due_at <= now + MAX_DUE):
+        raise HTTPException(422, "Invalid due time")
+    with _tx(s["organization_id"]) as c:
+        try:
+            case_id, _ = cases.open_case(c, s["organization_id"], process, title=title[:200], department=data.department,
+                                         assignee_type=data.assignee.type if data.assignee else None,
+                                         assignee_id=data.assignee.id if data.assignee else None, due_at=data.due_at,
+                                         created_by=s["user_id"], note=body)
+        except cases.CaseError as error:
+            _refuse(error)
+    return {"id": str(case_id), "masked_values": title_hits + note_hits}
+
+
+def _locked(c, case_id):
+    try:
+        return cases.lock(c, case_id)
+    except cases.CaseError as error:
+        _refuse(error)
+
+
+@router.post("/{case_id}/advance")
+@access("admin")
+def advance_case(case_id: UUID, data: CaseAdvance, request: Request):
+    s = request.state.session
+    body, hits = support.mask(data.note)
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        process = processes.get(row["process_key"])
+        if data.outcome is not None and (data.to_step != processes.DONE or process is None
+                                         or data.outcome not in process.outcomes):
+            raise HTTPException(422, "outcome")
+        try:
+            cases.advance(c, s["organization_id"], row, data.to_step, actor_type="user", actor_id=s["user_id"], note=body,
+                          outcome_code=data.outcome, outcome_amount_minor=data.amount_minor)
+        except cases.CaseError as error:
+            _refuse(error)
+    return {"id": str(case_id), "step": data.to_step, "masked_values": hits}
+
+
+@router.post("/{case_id}/note")
+@access("admin")
+def note_case(case_id: UUID, data: CaseNote, request: Request):
+    s = request.state.session
+    body, hits = support.mask(data.note)
+    if not body:
+        raise HTTPException(422, "Invalid request")
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        cases.note(c, s["organization_id"], row, actor_id=s["user_id"], body=body)
+    return {"id": str(case_id), "masked_values": hits}
+
+
+@router.post("/{case_id}/assign")
+@access("admin")
+def assign_case(case_id: UUID, data: CaseAssign, request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        try:
+            cases.assign(c, s["organization_id"], row, data.assignee.type if data.assignee else None,
+                         data.assignee.id if data.assignee else None, actor_id=s["user_id"])
+        except cases.CaseError as error:
+            _refuse(error)
+    return {"id": str(case_id)}
+
+
+@router.post("/{case_id}/cancel")
+@access("admin")
+def cancel_case(case_id: UUID, data: CaseCancel, request: Request):
+    s = request.state.session
+    body, hits = support.mask(data.note)
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        cases.cancel(c, s["organization_id"], row, actor_id=s["user_id"], note=body)
+    return {"id": str(case_id), "status": "cancelled", "masked_values": hits}
