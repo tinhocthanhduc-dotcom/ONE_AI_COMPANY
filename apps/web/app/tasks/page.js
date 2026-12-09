@@ -13,15 +13,17 @@ export default async function Tasks() {
   const me = await load("/me");
   const { status, body } = await load("/org/tasks?limit=100&order=desc");
   const tasks = status === 200 && Array.isArray(body) ? body : [];
+  const role = me.body?.role;
+  const canGive = role === "operator" || role === "admin" || role === "owner"; // POST /org/tasks is operator+
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <div className="page-head">
         <h1>Việc đã giao</h1>
-        <Link href="/tasks/new" className="btn">Giao việc mới</Link>
+        {canGive ? <Link href="/tasks/new" className="btn">Giao việc mới</Link> : null}
       </div>
       {status !== 200 ? <p role="alert">Không tải được danh sách task (mã {status}).</p> : null}
-      {status === 200 && tasks.length === 0 ? <p className="empty-box">Chưa giao việc nào. <Link href="/tasks/new">Giao việc đầu tiên</Link></p> : null}
+      {status === 200 && tasks.length === 0 ? <p className="empty-box">Chưa giao việc nào.{canGive ? <> <Link href="/tasks/new">Giao việc đầu tiên</Link></> : null}</p> : null}
       {tasks.length ? (
         <section className="panel">
           <ul className="rows compact">
