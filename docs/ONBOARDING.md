@@ -165,3 +165,16 @@ Chỉ đọc biến động **tiền vào** tài khoản ngân hàng của ONE; 
 ## Sao lưu và kiểm vận hành ban đêm (ONE-059, một lần cho mỗi máy chủ)
 
 Cài một lần: `cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh` (chạy lại sau `git pull` có đổi `infra/ops/`). Sao lưu 02:30, khôi phục thử + kiểm 03:15, kết quả `/var/lib/one-ops/latest.json`. Chi tiết và cách khôi phục thật: [docs/automation/OPS-NIGHTLY.md](automation/OPS-NIGHTLY.md).
+
+## Bật sổ đồng ý nhận tin (ONE-052)
+
+Cần cặp khóa kênh (mục "Bật đăng WordPress", bước 1) để mã hóa địa chỉ. Chưa gửi gì.
+
+1. `.env`: thêm khóa băm (giữ cố định, không đổi sau khi đã dùng):
+   ```
+   echo "ONE_CONTACT_HASH_KEY=$(openssl rand -base64 48 | tr -d '\n')" >> .env && docker compose up -d --wait
+   ```
+2. Web ONE → **Sổ đồng ý** (admin/owner): ghi từng khách đã đồng ý hoặc dán danh sách cùng một cách đồng ý, luôn ghi bằng chứng (số phiếu, ngày, người ghi nhận). Không nhập danh sách mua hay thu thập không có đồng ý.
+3. Khách gọi báo không muốn nhận → bấm **Rút đồng ý**. Khách yêu cầu xóa dữ liệu → owner bấm **Xóa dữ liệu** (gõ XOA).
+4. Liên kết hủy nhận nằm ở `/unsubscribe/...` của API; khi bật gửi email hàng loạt (ONE-053) cần mở đường này ra Internet cùng cách với webhook tiền về (Cloudflare Tunnel chỉ cho path `^/unsubscribe/` và `^/webhooks/bank/`, kèm quy tắc giới hạn số lần gọi của Cloudflare).
+

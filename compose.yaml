@@ -50,6 +50,8 @@ services:
       BANKFEED_SEPAY_WEBHOOK_SECRET: ${BANKFEED_SEPAY_WEBHOOK_SECRET:-}
       BANKFEED_CASSO_WEBHOOK_SECRET: ${BANKFEED_CASSO_WEBHOOK_SECRET:-}
       BANKFEED_ACCOUNT_NUMBER: ${BANKFEED_ACCOUNT_NUMBER:-}
+      # ONE-052: khóa băm địa chỉ trong sổ đồng ý (chống trùng, danh sách chặn, ký liên kết hủy nhận).
+      ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
       # The web container passes the browser address for login rate limits and audit.
       ONE_TRUSTED_PROXIES: web
     ports: ["127.0.0.1:8000:8000"]
@@ -109,6 +111,8 @@ services:
       BANKFEED_CASSO_ENABLED: ${BANKFEED_CASSO_ENABLED:-0}
       BANKFEED_SEPAY_API_TOKEN: ${BANKFEED_SEPAY_API_TOKEN:-}
       BANKFEED_CASSO_API_TOKEN: ${BANKFEED_CASSO_API_TOKEN:-}
+      # ONE-052/053: cùng khóa băm để worker tạo liên kết hủy nhận trong thư.
+      ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
