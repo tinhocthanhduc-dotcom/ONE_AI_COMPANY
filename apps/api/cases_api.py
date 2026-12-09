@@ -45,7 +45,7 @@ class CaseCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     department: Literal[processes.DEPARTMENTS] = "owner"
     assignee: Assignee | None = None
-    auto_assign: bool = False  # ONE-080: no assignee given -> staff of the department with the lightest load
+    auto_assign: bool = False  # ONE-081: no assignee given -> staff of the department with the lightest load
     due_at: AwareDatetime | None = None
     note: str = Field(default="", max_length=cases.MAX_NOTE)
 

@@ -250,3 +250,12 @@ form.decide { display: inline-flex; margin: 0 10px 4px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* ONE-081: "Việc của tôi" — one card per case, big buttons on a phone. */
+.my-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.my-actions details { flex: 0 1 auto; }
+.my-actions summary { list-style: none; cursor: pointer; }
+.my-actions summary::-webkit-details-marker { display: none; }
+.my-act { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; }
+.my-act .btn { min-height: 44px; }
+@media (max-width: 640px) { .my-actions, .my-actions details, .my-act .btn { width: 100%; } }

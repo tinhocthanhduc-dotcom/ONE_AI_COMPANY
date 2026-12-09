@@ -1,4 +1,4 @@
-"""ONE-080 (ADR-0007 C03 PR1): staff profiles, "Việc của tôi", hand-over steps, auto-assign, staff KPIs, staff CLI."""
+"""ONE-081 (ADR-0007 C03 PR1): staff profiles, "Việc của tôi", hand-over steps, auto-assign, staff KPIs, staff CLI."""
 import os
 from uuid import uuid4
 
@@ -40,7 +40,7 @@ def kinds(ctx, case_id):
                                           {"id": case_id})]
 
 
-def test_nc_080_01_my_cases_flow_and_hand_over(sctx):
+def test_nc_081_01_my_cases_flow_and_hand_over(sctx):
     staff = as_role(sctx, "operator")  # the second user, now an operator; signs them in
     sign_in(sctx)
     mine = create(sctx["client"], assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
@@ -75,7 +75,7 @@ def test_nc_080_01_my_cases_flow_and_hand_over(sctx):
     assert ev.amount_minor == 450_000 and ev.due_at is not None and "0912345678" not in ev.note
 
 
-def test_nc_080_02_decline_needs_reason_and_unassigns(sctx):
+def test_nc_081_02_decline_needs_reason_and_unassigns(sctx):
     staff = as_role(sctx, "operator")
     sign_in(sctx)
     case_id = create(sctx["client"], assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
@@ -88,7 +88,7 @@ def test_nc_080_02_decline_needs_reason_and_unassigns(sctx):
     assert staff.post(f"/org/my/cases/{case_id}/done", json={}).status_code == 404
 
 
-def test_nc_080_03_profiles_and_auto_assign_by_load(sctx):
+def test_nc_081_03_profiles_and_auto_assign_by_load(sctx):
     owner = sign_in(sctx)
     as_role(sctx, "operator")
     sign_in(sctx)
@@ -110,7 +110,7 @@ def test_nc_080_03_profiles_and_auto_assign_by_load(sctx):
     assert staff.get("/org/staff").status_code == 403
 
 
-def test_nc_080_04_staff_kpi_owner_only(sctx):
+def test_nc_081_04_staff_kpi_owner_only(sctx):
     staff = as_role(sctx, "operator")
     sign_in(sctx)
     case_id = create(sctx["client"], assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
@@ -126,7 +126,7 @@ def test_nc_080_04_staff_kpi_owner_only(sctx):
     assert (me["finished"], me["on_time"], me["on_time_percent"], me["collected_minor"]) == (1, 1, 100, 300_000)
 
 
-def test_nc_080_05_staff_cli_adds_account_once(sctx):
+def test_nc_081_05_staff_cli_adds_account_once(sctx, monkeypatch):
     admin = create_engine(os.environ["TEST_ADMIN_DATABASE_URL"])
     with admin.begin() as c:
         slug = c.scalar(text("SELECT slug FROM organizations WHERE id=:a"), sctx)
@@ -147,6 +147,7 @@ def test_nc_080_05_staff_cli_adds_account_once(sctx):
                     "password": "synthetic-password-123"} | bad
             with pytest.raises(staff_cli.StaffCliError):
                 staff_cli.add(admin, **args)
+        monkeypatch.setenv("BOOTSTRAP_DATABASE_URL", "postgresql+psycopg://unused@127.0.0.1:1/x")
         assert staff_cli.main(["add", "--org-slug", slug, "--email", "sai", "--name", "B"], ask=lambda _: "") == 2
     finally:
         with admin.begin() as c:

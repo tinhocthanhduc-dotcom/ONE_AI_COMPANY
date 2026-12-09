@@ -202,7 +202,7 @@ def note(conn, org, row, *, actor_id, body):
                  metadata={"note_chars": len(body)})
 
 
-# ---- staff (ONE-080, ADR-0007 D7): a person's own case ----------------------------------------------------------
+# ---- staff (ONE-081, ADR-0007 D7): a person's own case ----------------------------------------------------------
 
 STAFF_ACTIONS = ("accept", "start", "done", "decline")
 

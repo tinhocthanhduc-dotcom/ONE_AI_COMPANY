@@ -1,4 +1,4 @@
-"""Human staff in the operating model (ONE-080, ADR-0007 D7, C03 PR1).
+"""Human staff in the operating model (ONE-081, ADR-0007 D7, C03 PR1).
 
 A staff member is a membership with role operator (or admin/owner who also take cases) plus a profile: department,
 skills and capacity. Cases are given by department and load (`cases.suggest_assignee`). Staff see only their own

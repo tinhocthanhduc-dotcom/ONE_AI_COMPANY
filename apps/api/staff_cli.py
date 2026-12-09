@@ -1,4 +1,4 @@
-"""Add a staff account to an existing organization (ONE-080, ADR-0007 D7).
+"""Add a staff account to an existing organization (ONE-081, ADR-0007 D7).
 
 One command, one transaction: a user (argon2id password typed hidden, twice; never a command-line argument), an
 active membership with role operator (or admin) in the organization named by its slug, optionally a staff profile

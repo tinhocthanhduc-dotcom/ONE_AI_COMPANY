@@ -49,6 +49,18 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
    - **Giao task** thử một việc bằng model giả, xem báo cáo.
    - Chỉ khi cần model thật: bật theo README mục ONE-025 rồi đổi model cho từng agent (tốn tiền thật).
 
+## Thêm nhân viên (ONE-081, ADR-0007 D7)
+
+Nhân viên đăng nhập web ONE với vai trò `operator` và làm việc ở trang **Việc của tôi**. Tài khoản tạo bằng lệnh trên máy chủ (mật khẩu gõ ẩn hai lần, không nằm trên dòng lệnh), không tạo qua web:
+
+```
+docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m staff_cli add --org-slug thanh-duc --email nv@doanhnghiep.vn --name "Ten nhan vien" --department service
+```
+
+- `--role` mặc định `operator` (có thể `admin`); `--department` là một khóa phòng (`sales`, `operations`, `service`, `finance`…), sửa sau ở trang **Nhân viên**.
+- Email đã có bị từ chối, không ghi gì. Ngưng một người: đổi trạng thái membership sang `suspended` (người đó không nhận Việc mới nữa).
+- Hiện web chỉ mở trong mạng cửa hàng hoặc qua đường hầm SSH; mở cho nhân viên đi ngoài là quyết định bảo mật riêng (ADR-0007 điểm 8).
+
 ## Sau khi mở
 
 - Thêm nhân viên, thêm agent, đổi chính sách: làm trên web với quyền owner/admin.

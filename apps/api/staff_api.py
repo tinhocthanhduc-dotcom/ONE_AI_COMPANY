@@ -1,4 +1,4 @@
-"""Staff and "Việc của tôi" over HTTP (ONE-080, ADR-0007 D7, C03 PR1).
+"""Staff and "Việc của tôi" over HTTP (ONE-081, ADR-0007 D7, C03 PR1).
 
 - /org/my/cases: operator+; a person sees and acts only on cases assigned to them (others answer 404). No sales
   totals, ledger or AI cost here (RBAC unchanged).
