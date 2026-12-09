@@ -167,14 +167,18 @@ def parse_input(clean_input):
     return params
 
 
-CHAT_WAITING = "(c.last_page_at IS NULL OR c.last_page_at < c.last_customer_at)"
+# Waiting for the Page: no Page message since the customer's last one, no reply sent since (review #156 L1),
+# and the source is still live (review #156 L2). Needs `c` (biz_conversations) joined to `d` (data_sources).
+CHAT_WAITING = (f"((c.last_page_at IS NULL OR c.last_page_at < c.last_customer_at)"
+                f" AND {outbound_messenger.LIVE_SOURCE} AND NOT {outbound_messenger.REPLIED})")
 
 
 def chat_metrics(conn):
     """Messenger conversations waiting for the Page, inside and past the 24-hour window (code-computed)."""
     row = conn.execute(text(f"""SELECT count(*) FILTER (WHERE {CHAT_WAITING}) AS waiting,
         count(*) FILTER (WHERE {CHAT_WAITING} AND c.last_customer_at + make_interval(secs => :window) > now()) AS open_window
-      FROM biz_conversations c"""), {"window": outbound_messenger.WINDOW.total_seconds()}).mappings().one()
+      FROM biz_conversations c JOIN data_sources d ON d.id = c.source_id"""),
+      {"window": outbound_messenger.WINDOW.total_seconds()}).mappings().one()
     waiting, open_window = int(row["waiting"]), int(row["open_window"])
     return {"waiting": waiting, "window_open": open_window, "window_closed": waiting - open_window,
             "window_hours": int(outbound_messenger.WINDOW.total_seconds() // 3600)}
@@ -188,7 +192,7 @@ def waiting_chats(conn, limit):
     return [dict(r) for r in conn.execute(text(f"""SELECT c.id, c.message, c.last_customer_at,
         floor(extract(epoch FROM now() - c.last_customer_at) / 3600)::int AS hours_waiting
       FROM biz_conversations c JOIN data_sources d ON d.id = c.source_id
-      WHERE {CHAT_WAITING} AND d.kind = 'facebook_messenger' AND d.deleted_at IS NULL
+      WHERE {CHAT_WAITING} AND NOT {outbound_messenger.PENDING}
         AND c.last_customer_at > now() - make_interval(secs => :left)
       ORDER BY c.last_customer_at, c.id LIMIT :limit"""), {"left": left, "limit": limit}).mappings()]
 

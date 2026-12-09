@@ -279,6 +279,12 @@ def check_decision(conn, org, approval):
         {"type": wp.ACTION_TYPE, "title": approval["action_payload"]["title"],
          "body": approval["action_payload"]["body"]}):
         raise HTTPException(409, "Duplicate outbound")
+    # Review #156 L1: one reply per customer message until the next sync; a failed one may be approved again.
+    if approval["action_type"] == messenger.ACTION_TYPE:
+        messenger.lock(conn, approval["action_payload"]["conversation_id"])
+        row = messenger.conversation(conn, approval["action_payload"]["conversation_id"])
+        if row is None or row["replied"]:
+            raise HTTPException(409, "Already answered")
     # One reply text per conversation a day; a failed one may be approved again.
     if approval["action_type"] == messenger.ACTION_TYPE and conn.scalar(text("""SELECT EXISTS(
         SELECT 1 FROM outbound_actions o JOIN approvals a ON a.id=o.approval_id
@@ -464,6 +470,7 @@ def prepare_messenger(data: MessengerPrepare, request: Request):
             messenger.check_payload(payload_text)
         except ValueError:
             raise HTTPException(422, "Invalid request") from None
+        messenger.lock(c, conversation_id)
         row = messenger.conversation(c, conversation_id)
         if row is None:
             raise HTTPException(404, "Not found")
@@ -473,10 +480,10 @@ def prepare_messenger(data: MessengerPrepare, request: Request):
             raise HTTPException(409, "Conversation of another Page")
         if messenger.window_closes(row["last_customer_at"]) - now < messenger.MIN_LEFT:
             raise HTTPException(409, "Messenger window closed")
-        if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals WHERE action_type=:type AND status='pending'
-            AND expires_at>now() AND action_payload->>'conversation_id'=:conversation)"""),
-            {"type": messenger.ACTION_TYPE, "conversation": conversation_id}):
+        if row["pending"]:
             raise HTTPException(409, "Duplicate request")
+        if row["replied"]:
+            raise HTTPException(409, "Already answered")
         payload = payload_text | {"source": {"report_id": str(report["id"]), "draft_index": data.draft_index,
                                              "kind": report["kind"]}}
         approval = create_approval(c, org, report["task_id"], messenger.ACTION_TYPE, payload,
