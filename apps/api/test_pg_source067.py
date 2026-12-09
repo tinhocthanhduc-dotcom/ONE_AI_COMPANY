@@ -1,5 +1,6 @@
 """ONE-067 (ADR-0003 D3): read-only PostgreSQL source into the shared biz_* tables."""
 import os
+import socket
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -47,6 +48,7 @@ CREATE VIEW evil.dummy AS SELECT 1 AS x;
 GRANT USAGE ON SCHEMA one_export TO {READER}, {WRITER};
 GRANT SELECT ON ALL TABLES IN SCHEMA one_export TO {READER}, {WRITER};
 GRANT INSERT ON customers TO {WRITER};
+CREATE SEQUENCE counter_seq;
 """
 
 
@@ -75,13 +77,17 @@ def source_db():
 
 
 def local_connect(host, address, port, database, role, password):
-    """The real pg_source.connect (read-only options), pointed at the local test server."""
+    """The real pg_source.connect (read-only options), pointed at the test server (review #160 L3)."""
     assert (host, address, port) == (HOST, FAKE_IP, PORT)
-    return pg_source.connect("localhost", "127.0.0.1", 5432, database, role, password)
+    url = make_url(os.environ["TEST_ADMIN_DATABASE_URL"])
+    server = url.host or "localhost"
+    address = socket.gethostbyname(server) if not server.startswith("/") else server
+    return pg_source.connect(server, address, url.port or 5432, database, role, password)
 
 
 @pytest.fixture
 def connector(monkeypatch):
+    monkeypatch.setenv("ONE_PG_SOURCE_SSLMODE", "prefer")  # the local test server has no TLS
     monkeypatch.setattr(pg_source, "_addresses", lambda host, port: [FAKE_IP] if host == HOST else [])
     return pg_source.make_connector(local_connect, allowed=ALLOWED, own=set())
 
@@ -260,3 +266,57 @@ def test_nc_067_06_own_database_by_unambiguous_name(monkeypatch):
     assert (url.host, url.username, url.port, url.database) == ("one-db", "one_sync", 5432, "one_local")
     monkeypatch.setattr(pg_source, "_addresses", lambda host, port: {"one-db": ["172.18.0.2"]}.get(host, []))
     assert pg_source.own_database_addresses() == {"172.18.0.2"}
+
+
+def _as_reader_with(admin_sql, undo_sql):
+    src = admin_engine(SRC_DB)
+    with src.connect() as c:
+        c.exec_driver_sql(admin_sql)
+    return src, undo_sql
+
+
+@pytest.mark.parametrize(("grant", "undo"), [
+    (f"GRANT CREATE ON SCHEMA evil TO {READER}", f"REVOKE CREATE ON SCHEMA evil FROM {READER}"),
+    (f"GRANT USAGE ON SEQUENCE counter_seq TO {READER}", f"REVOKE USAGE ON SEQUENCE counter_seq FROM {READER}"),
+    (f"GRANT UPDATE ON SEQUENCE counter_seq TO {READER}", f"REVOKE UPDATE ON SEQUENCE counter_seq FROM {READER}"),
+    (f"GRANT pg_write_server_files TO {READER}", f"REVOKE pg_write_server_files FROM {READER}"),
+    (f"GRANT pg_execute_server_program TO {READER}", f"REVOKE pg_execute_server_program FROM {READER}"),
+    (f"GRANT pg_read_server_files TO {READER}", f"REVOKE pg_read_server_files FROM {READER}"),
+    (f"GRANT pg_signal_backend TO {READER}", f"REVOKE pg_signal_backend FROM {READER}"),
+])
+def test_nc_069_01_more_write_paths_refused(source_db, connector, grant, undo):
+    src, undo_sql = _as_reader_with(grant, undo)
+    try:
+        with pytest.raises(sync.SyncFailed) as exc:
+            direct(connector, "products")
+        assert exc.value.code == "role_can_write"
+    finally:
+        with src.connect() as c:
+            c.exec_driver_sql(undo_sql)
+        src.dispose()
+    assert direct(connector, "products").rows
+
+
+def test_nc_069_02_tls_required_off_the_docker_network(tmp_path, monkeypatch):
+    route = tmp_path / "route"
+    route.write_text("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+                     "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+                     "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+                     "eth1\t00001EAC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n")
+    nets = pg_source.local_networks(str(route))
+    assert [str(n) for n in nets] == ["172.18.0.0/16", "172.30.0.0/16"]
+    monkeypatch.delenv("ONE_PG_SOURCE_SSLMODE", raising=False)
+    assert pg_source.sslmode("172.30.0.9", nets) == "prefer"
+    for address in ("192.168.10.50", "10.0.0.5", "203.0.113.7", "fd00::1"):
+        assert pg_source.sslmode(address, nets) == "require", address
+    assert pg_source.local_networks(str(tmp_path / "missing")) == []
+    monkeypatch.setenv("ONE_PG_SOURCE_SSLMODE", "verify-full")
+    assert pg_source.sslmode("172.30.0.9", nets) == "verify-full"
+    monkeypatch.setenv("ONE_PG_SOURCE_SSLMODE", "disable")
+    assert pg_source.sslmode("203.0.113.7", nets) == "require"
+
+
+def test_nc_069_03_missing_role_is_an_auth_error(source_db, connector):
+    with pytest.raises(sync.SyncFailed) as exc:
+        direct(connector, "products", secret="no_such_role_069:whatever-123")
+    assert exc.value.code == "provider_auth_failed"
