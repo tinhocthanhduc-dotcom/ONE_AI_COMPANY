@@ -70,7 +70,7 @@ Mỗi phòng: **chức năng** (vì sao tồn tại) · **nhiệm vụ** (chịu
 | --- | --- | --- | --- |
 | Ngày | Đồng bộ GSC, tương tác Facebook | A | Có (ONE-047, ONE-050) |
 | Tuần (Thứ Hai) | Soạn bài web/Facebook của tuần theo lịch nội dung | A | Có (ONE-040, ONE-050) |
-| Tuần | Chủ duyệt bài, đặt giờ; hệ thống đăng | B | Có (ONE-046, ONE-049 đang làm) |
+| Tuần | Chủ duyệt bài, đặt giờ; hệ thống đăng | B | Có (ONE-046, ONE-049) |
 | Tháng (ngày 25) | Lập lịch nội dung tháng sau từ từ khóa + sản phẩm bán chạy + mùa vụ | A | Có (ONE-050) |
 | Tháng | Email chăm sóc hàng loạt cho khách đã đồng ý | B | Có (ONE-053, mặc định tắt) |
 | 7/30 ngày sau đăng | Đo bài nào ra nhấp/đơn có mã; bàn giao lead mới cho Sales | A | Có đo; bàn giao lead cần C06 |
@@ -100,7 +100,8 @@ Mỗi phòng: **chức năng** (vì sao tồn tại) · **nhiệm vụ** (chịu
 
 | Nhịp | Công việc | Mức | Trạng thái |
 | --- | --- | --- | --- |
-| Liên tục (mỗi 15 phút) | Nhận tin Messenger/hộp thư/đánh giá Google; phân loại; soạn trả lời | A | Có (ONE-054, 055, 066) |
+| Mỗi 15 phút | Đồng bộ tin Messenger, đánh giá Google | A | Có (ONE-055, 066) |
+| Theo lịch (hiện: hằng ngày) | Phân loại, soạn trả lời hộp thư/Messenger/đánh giá | A | Có (ONE-054, 055, 066); vòng gần thời gian thực (≤ 15 phút sau khi tin về) cần C01/C10 |
 | Liên tục | Gửi trả lời | B (A+ cho câu hỏi lặp lại theo mẫu) | B có; A+ cần C12 |
 | Khi phân loại | Hỏi giá/đặt hàng → Việc cho Sales; lỗi máy → Việc cho Dịch vụ; khiếu nại → Việc **P9** | A | Cần C10 |
 | Sau giao/sửa 3 ngày | Hỏi thăm hài lòng (khách đã đồng ý) | B / A+ | Cần C08, C12 |
@@ -161,7 +162,7 @@ Mỗi phòng: **chức năng** (vì sao tồn tại) · **nhiệm vụ** (chịu
 | Tuần (Thứ Hai 07:00) | Cờ chi phí, quyền, approval, kênh gửi | A | Có (ONE-018, ONE-056) |
 | Tuần | Số liệu Bảng tuần khớp nguồn | A | Có (ONE-056 checks) |
 | Tuần | Việc quá hạn, bàn giao rơi, Việc đóng không có bằng chứng | A | Cần C14 |
-| Tuần | Lấy mẫu việc tự quyền A+: đúng mẫu, đúng người nhận, trong hạn mức; tín hiệu xấu → cầu dao | A | Cần C14 |
+| Ngày (tổng hợp tuần) | Lấy mẫu 10% việc tự quyền A+: đúng mẫu, đúng người nhận, trong hạn mức; tín hiệu xấu → cầu dao | A | Cần C14 |
 | Tháng | Kiểm đóng sổ: thu ghi nhận = tiền về; hủy đơn bất thường; chiết khấu lớn | A | Cần C15 |
 
 - **KPI:** số cờ mức cao chưa xử lý; thời gian chủ xử lý cờ.
@@ -194,9 +195,9 @@ Giờ theo múi giờ trong hồ sơ doanh nghiệp. Mỗi bước: **ai** · **
 | 07:30 | 4. Operations cảnh báo kho; Sales lọc khách đến hạn | Agent (A) | → Việc mới, bản nháp |
 | 07:30 | 5. Code tính KPI ngày so mục tiêu tháng (lũy kế, dự phóng cuối tháng) | Code (A) | `goals`, `kpi_targets`, `biz_*` → bảng KPI |
 | 07:45 | 6. **Bản tin sáng** CEO: 3 số chính · Việc quá hạn · ngoại lệ chờ chủ · việc hôm nay theo phòng/người | CEO (A) | KPI + Việc → bản tin trên trang chủ |
-| 07:45 | 7. Giao việc cho nhân viên ("Việc của tôi"), gửi thông báo nội bộ | CEO + code (A) | → hàng đợi từng người |
+| 07:45 | 7. Giao việc cho nhân viên ("Việc của tôi"), thông báo trên web ONE (không email/Zalo, ADR-0007 D7) | CEO + code (A) | → hàng đợi từng người |
 | 08:00 | 8. **Chủ 5–10 phút**: đọc bản tin, duyệt ngoại lệ/mức B, dừng quy tắc nếu cần | Chủ (B/C) | → approval, quyết định |
-| Trong ngày | 9. Người và agent làm Việc; bàn giao giữa phòng; CSKH trả lời tin mỗi 15 phút | Tất cả | → `case_events` |
+| Trong ngày | 9. Người và agent làm Việc; bàn giao giữa phòng; CSKH xử lý tin mới (đồng bộ 15 phút; soạn gần thời gian thực cần C10) | Tất cả | → `case_events` |
 | Mỗi giờ | 10. Nhắc việc sắp tới hạn; quá hạn lần 1 → nhắc người; lần 2 → leo thang CEO | Code (A) | → thông báo, ngoại lệ |
 | 17:30 | 11. Chốt ngày: Việc xong/trễ, lý do, dời hạn (1 lần), danh sách tồn cho mai | CEO (A) | → bản chốt ngày |
 

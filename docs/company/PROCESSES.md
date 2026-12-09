@@ -88,7 +88,7 @@ Quy tắc chung cho mọi quy trình:
 | 5 | Soạn báo giá sửa (linh kiện theo bảng giá + công) | Dịch vụ | A | → nháp báo giá | 2 giờ |
 | 6 | Gửi báo giá; khách đồng ý/không | Chủ / Người | B | → quyết định khách | 1 ngày |
 | 7 | Cần linh kiện không có sẵn → P7 nhập hàng; hẹn lại | Ops | A | → Việc P7 | — |
-| 8 | KTV sửa, bấm **Xong**: ảnh, linh kiện đã thay, test in, chữ ký/ghi chú khách | Người | Người | → bằng chứng | Theo hẹn |
+| 8 | KTV sửa, bấm **Xong**: ảnh, linh kiện đã thay, test in, chữ ký/ghi chú khách (dữ liệu R, lưu 12 tháng sau khi đóng – ADR-0007 D6) | Người | Người | → bằng chứng | Theo hẹn |
 | 9 | Thu tiền tại chỗ hoặc bàn giao Finance (P6); bảo hành ghi ngày hết hạn | Người / Code | A | → Việc P6, bảo hành | Ngay |
 | 10 | Sau 3 ngày hỏi thăm; quay lại trong 30 ngày → mở Việc bảo hành gắn phiếu cũ | CSKH / Code | B / A | → hài lòng, "sửa lần đầu" | 3 / 30 ngày |
 
@@ -161,7 +161,7 @@ Quy tắc chung cho mọi quy trình:
 
 | # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Nhận tin, phân loại (hỏi giá, đặt hàng, kỹ thuật, khiếu nại, khác), ưu tiên | CSKH | A | → phân loại, hạn trả lời | 15 phút |
+| 1 | Nhận tin, phân loại (hỏi giá, đặt hàng, kỹ thuật, khiếu nại, khác), ưu tiên | CSKH | A | → phân loại, hạn trả lời | 15 phút (cần C10; hiện đồng bộ 15 phút, agent chạy theo lịch ngày) |
 | 2 | Hỏi giá/đặt hàng → P2; lỗi máy → P4 | Code | A | → Việc | Ngay |
 | 3 | Câu hỏi lặp lại khớp mẫu → trả lời theo mẫu | CSKH | B (A+ theo mẫu đã duyệt, trong cửa sổ 24 giờ) | → `outbound.*` | 1 giờ |
 | 4 | Khác → soạn trả lời; chủ/nhân viên duyệt và gửi | CSKH → Chủ | B | → trả lời | 4 giờ |
@@ -192,7 +192,7 @@ Quy tắc chung cho mọi quy trình:
 | 1 | Chi phí AI, ngân sách, approval, quyền | Auditor | A | Tuần (có) |
 | 2 | Số liệu Bảng tuần/đóng sổ khớp nguồn (đếm lại lần 2 bằng code) | Code + Auditor | A | Tuần, tháng |
 | 3 | Việc quá hạn, bàn giao rơi, Việc đóng thiếu bằng chứng, Việc đóng "Xử lý tay" nhiều bất thường | Auditor | A | Tuần |
-| 4 | Lấy mẫu 10% việc A+: đúng mẫu, đúng người nhận, trong hạn mức; tín hiệu xấu → bật cầu dao | Code + Auditor | A | Ngày |
+| 4 | Lấy mẫu 10% việc A+: đúng mẫu, đúng người nhận, trong hạn mức; tín hiệu xấu → bật cầu dao | Code + Auditor | A | Ngày (tổng hợp vào báo cáo tuần) |
 | 5 | Bất thường tiền: hủy đơn sau thu, chiết khấu lớn, công nợ khách mới tăng nhanh, chênh lệch nhận hàng | Auditor | A | Tuần |
 | 6 | Báo chủ cờ mức cao ngay; chủ xử lý | Chủ | C | Ngay |
 
