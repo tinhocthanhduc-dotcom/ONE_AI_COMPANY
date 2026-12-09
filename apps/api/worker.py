@@ -318,8 +318,9 @@ def main():
         LOGGER.error("outbound facebook disabled: ONE_CHANNEL_PRIVATE_KEY missing or invalid")
     brevo_key = outbound_wordpress.private_key() if outbound_brevo.enabled() else None
     brevo_url = outbound_brevo.public_base_url()
-    if outbound_brevo.enabled() and (brevo_key is None or brevo_url is None):
-        LOGGER.error("outbound brevo disabled: ONE_CHANNEL_PRIVATE_KEY or ONE_PUBLIC_BASE_URL missing or invalid")
+    if outbound_brevo.enabled() and (brevo_key is None or brevo_url is None or not outbound_brevo.hash_key_ready()):
+        LOGGER.error("outbound brevo disabled: ONE_CHANNEL_PRIVATE_KEY, ONE_PUBLIC_BASE_URL or ONE_CONTACT_HASH_KEY "
+                     "missing or invalid")
         brevo_key = None
     # A batch must finish inside the lease: stop sending a minute before it ends.
     brevo_budget = max(30, min(outbound_brevo.BUDGET_SECONDS, lease - 60))

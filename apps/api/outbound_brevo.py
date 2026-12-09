@@ -199,6 +199,15 @@ def public_base_url(env=None):
     return value
 
 
+def hash_key_ready(env=None):
+    """Review #134 L2: unsubscribe links need ONE_CONTACT_HASH_KEY; without it nothing may be sent."""
+    try:
+        consents.hash_key(env)
+    except consents.NotConfigured:
+        return False
+    return True
+
+
 # ---------------------------------------------------------------- worker side
 
 class BrevoChannel:
@@ -289,7 +298,7 @@ class BrevoChannel:
             data = check_payload(payload)
         except ValueError:
             raise RejectedDelivery("invalid_payload") from None
-        if not self._base_url:
+        if not self._base_url or not hash_key_ready():
             raise RejectedDelivery("not_connected")
         config, key = self._connection(execution_key, data["connection_id"])
         action_id = self._rows(execution_key, data["consent_ids"])

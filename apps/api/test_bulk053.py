@@ -329,3 +329,37 @@ def test_time_budget_marks_rest_skipped(bctx):
     assert run(ctx, fake, budget_seconds=50, clock=lambda: next(ticks)) == "sent"
     rows = recipients(ctx)
     assert len(fake.requests) == 2 and rows[ids[2]]["status"] == "skipped" and rows[ids[2]]["error_code"] == "time_budget"
+
+
+def test_nc_053_12_review134_worker_pins_connection_and_needs_hash_key(bctx, monkeypatch):
+    ctx = bctx
+    people(ctx, "an")
+    connect(ctx["owner_client"])
+    approved(ctx)
+    # Review #134 L2: no hash key -> refused before anyone is marked 'sending'.
+    monkeypatch.delenv("ONE_CONTACT_HASH_KEY")
+    assert not bulk.hash_key_ready()
+    fake = FakeBrevo()
+    assert run(ctx, fake) == "failed" and not fake.requests and not recipients(ctx)
+    assert outbound_rows(ctx)[-1]["last_error_code"] == "not_connected"
+
+
+def test_nc_053_13_review134_worker_refuses_changed_connection(bctx):
+    ctx = bctx
+    people(ctx, "an")
+    connect(ctx["owner_client"])
+    approved(ctx)
+    # Review #134 L1: the connection is replaced after approval; the worker itself refuses.
+    assert connect(ctx["owner_client"], sender_name="Tên mới").status_code == 201
+    fake = FakeBrevo()
+    assert run(ctx, fake) == "failed" and not fake.requests
+    assert outbound_rows(ctx)[-1]["last_error_code"] == "connection_changed"
+
+
+def test_nc_053_14_review134_prepare_admin_only(bctx):
+    ctx = bctx
+    people(ctx, "an")
+    connect(ctx["owner_client"])
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='operator' WHERE organization_id=:o AND role='admin'"), {"o": ctx["a"]})
+    assert prepare(ctx["admin2"], ctx).status_code == 403
