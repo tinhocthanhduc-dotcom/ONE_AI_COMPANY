@@ -82,7 +82,10 @@ def create_ticket(data: TicketCreate, request: Request):
     label, label_hits = support.mask(" ".join(data.customer_label.split()))
     if not message:
         raise HTTPException(422, "Invalid request")
-    priority = data.priority or support.default_priority(data.category)
+    # Neither category nor priority given: priority stays empty (due time from the normal default) so the
+    # agent's triage can set it, e.g. high for a complaint (review #140 L2). Staff values always win.
+    priority = data.priority or (support.default_priority(data.category) if data.category else None)
+    effective = priority or support.default_priority(None)
     ticket_id = uuid4()
     with _tx(s["organization_id"]) as c:
         c.execute(text("""INSERT INTO support_tickets(id, organization_id, channel, customer_label, message, received_at,
@@ -90,12 +93,12 @@ def create_ticket(data: TicketCreate, request: Request):
           VALUES (:id, :org, :channel, :label, :message, :received, :category, :priority, :due, :user)"""),
           {"id": ticket_id, "org": s["organization_id"], "channel": data.channel, "label": label[:support.MAX_LABEL],
            "message": message, "received": received, "category": data.category, "priority": priority,
-           "due": support.due_at(received, priority), "user": s["user_id"]})
+           "due": support.due_at(received, effective), "user": s["user_id"]})
         audit.record(c, s["organization_id"], "support.ticket_create", actor_id=s["user_id"], target_type="support_ticket",
                      target_id=ticket_id, request=request,
                      metadata={"channel": data.channel, "category": data.category, "priority": priority,
                                "masked_values": hits + label_hits, "chars": len(message)})
-    return {"id": str(ticket_id), "message": message, "priority": priority, "masked_values": hits + label_hits}
+    return {"id": str(ticket_id), "message": message, "priority": effective, "masked_values": hits + label_hits}
 
 
 def _ticket(c, ticket_id):

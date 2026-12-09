@@ -21,8 +21,10 @@ import agent_output
 import agent_store
 import biz_metrics
 import business_profile
+import ledger
 import model_input
 import onboard
+import ops_report
 from model_gateway import ClaimedRun, FakeProviderModel, ModelGateway
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
@@ -46,7 +48,8 @@ _CODE = re.compile(r"^[a-z_]{1,40}$")
 INSTRUCTIONS = (
     "You are the ONE engineering agent. ONE is the platform that runs the agents, schedules and data syncs "
     "of this business. From the counts the system computed (agent runs by outcome and error code, audit "
-    "events, data source syncs, schedules, agents, AI cost), propose practical technical improvements: fix a "
+    "events, data source syncs, schedules, agents, AI cost; for ONE's own organization also the nightly server "
+    "check under ops.*: backup age, restore test, disk, containers, log error counts, evaluation suite), propose practical technical improvements: fix a "
     "recurring failure, make a data sync reliable, tune a schedule, move an agent off the fake model, tighten "
     "a budget or access setting, add a check. Each proposal cites the metric keys it is based on and says "
     "what to change and how to verify it. Proposals are for the owner and the developers: you change nothing, "
@@ -169,7 +172,12 @@ def build_facts(engine, context: ClaimedRun, params, now=None):
         facts |= {f"agents.{k}": int(v) for k, v in agents.items()}
         facts["cost.actual_minor"] = int(conn.scalar(text("""SELECT coalesce(sum(amount_minor),0) FROM usage_ledger
           WHERE kind='actual' AND created_at >= :since"""), q))
-    meta = {"since": since, "until": now}
+    # ONE-059: the nightly server check (backup, restore test, logs, disk, containers, evals) describes the
+    # whole server, so only ONE's own organization sees it.
+    house = ledger.house_org_id()
+    if house is not None and context.tenant.organization_id == house:
+        facts |= ops_report.facts(ops_report.load(), now)
+    meta = {"since": since, "until": now, "ops": house is not None and context.tenant.organization_id == house}
     return facts, meta
 
 
@@ -201,7 +209,8 @@ def assemble(plan: EngineeringPlan, facts, meta, params):
     data = {"window": {"from": meta["since"].isoformat(), "to": meta["until"].isoformat()},
             "params": {"review_days": params["review_days"], "max_ideas": params["max_ideas"]}, "currency": "VND",
             "status": "proposal_only", "actions_taken": "none", "creates_dev_tickets": False,
-            "facts_source": "task_runs,audit_events,sync_runs,data_sources,agent_schedules,agents,usage_ledger",
+            "facts_source": "task_runs,audit_events,sync_runs,data_sources,agent_schedules,agents,usage_ledger"
+                            + (",ops_report" if meta.get("ops") else ""),
             "facts": facts, "summary": text_part["summary"], "proposals": proposals, "notes": text_part["notes"],
             "confidence": text_part["confidence"]}
     return data, hits

@@ -11,7 +11,7 @@ Script cố định `infra/ops/one_ops.py`, **không dùng model**, chạy bằn
 ```
 cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh
 ```
-Script được chép vào `/usr/local/lib/one-ops/` (root sở hữu). systemd chạy bản chép, không chạy file trong repo.
+Script được chép vào `/usr/local/lib/one-ops/` (root sở hữu). systemd chạy bản chép, không chạy file trong repo. Unit root vẫn dùng `compose.yaml`, `Dockerfile` và `infra/init-roles.sh` của repo, nên **chỉ người đã có quyền docker mới được ghi thư mục repo** trên máy chủ.
 
 Chạy thử ngay, không chờ đêm:
 ```
@@ -48,5 +48,9 @@ docker compose up -d --wait
 - `MemoryMax` của unit giới hạn script; `pg_dump`/`pg_restore` chạy trong container `db` nên dùng RAM của container đó. Khôi phục thử nhân đôi dung lượng DB trong vài giây rồi xóa.
 - Giờ trong `OnCalendar` theo `Asia/Ho_Chi_Minh` (systemd ≥ 235).
 
-## PR2 (chưa làm)
-User `one-runner` (không sudo, không nhóm docker) + rootless Podman + Claude Code/Codex CLI **chỉ đọc** `latest.json`, egress qua proxy allowlist, khóa API riêng có trần; nhập kết quả vào ONE (Engineering của tổ chức ONE) và ghi chi phí.
+## Agent Engineering đọc kết quả (ONE-059 PR2)
+Container `worker` mount `/var/lib/one-ops` **chỉ đọc** vào `/ops`. Khi agent Engineering chạy cho **tổ chức ONE** (`ONE_HOUSE_ORG_ID`), nó nhận thêm các số `ops.*`: tuổi bản sao lưu, khôi phục thử, đĩa, container, số lỗi log theo mã, evals. Tổ chức khách không bao giờ thấy. `ops_report.py` kiểm lại file (loại, phiên bản, ≤ 64 KB, chỉ số và mã trong danh sách) trước khi đưa cho model. Thiếu file hoặc cũ hơn 36 giờ thì báo `ops.report_missing`/`ops.report_stale`.
+
+Đặt lịch: trang Lịch chạy của tổ chức ONE, agent Engineering, mỗi ngày khoảng 04:00 (sau bản kiểm 03:15), `review_days` 7. Báo cáo hiện ở trang Báo cáo như các agent khác; chi phí model ghi vào sổ chi phí AI sẵn có.
+
+CLI chạy không người (Claude Code/Codex, user `one-runner`) **chưa làm**: để dành khi có máy chạy riêng hoặc model tại chỗ (ONE-060). Điều kiện khi làm: `one-runner` không có quyền ghi thư mục repo, không thuộc nhóm docker.

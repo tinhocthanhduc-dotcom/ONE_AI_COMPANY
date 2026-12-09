@@ -85,7 +85,8 @@ def test_nc_054_01_ticket_masks_contacts_admin_only(cctx):
     assert r.json()["masked_values"] == 2
     (row,) = rows(cctx, "support_tickets")
     assert "0912345678" not in row["message"] and "lan@example.com" not in row["message"] and "[REDACTED]" in row["message"]
-    assert row["priority"] == "normal" and row["due_at"] - row["received_at"] == timedelta(hours=24)
+    # No category or priority from staff: priority left for triage, due time from the normal default.
+    assert row["priority"] is None and row["due_at"] - row["received_at"] == timedelta(hours=24)
     assert ticket(owner, category="complaint", message="Máy in hỏng ngay ngày đầu").json()["priority"] == "high"
     for bad in ({"channel": "sms"}, {"message": " "}, {"received_at": (datetime.now(UTC) + timedelta(days=1)).isoformat()},
                 {"received_at": (datetime.now(UTC) - timedelta(days=91)).isoformat()}, {"category": "x"}):
@@ -179,6 +180,25 @@ def test_nc_054_06_staff_values_win_over_agent(cctx, monkeypatch):
     assert tf.run_worker(cctx)[1] is None
     (row,) = rows(cctx, "support_tickets")
     assert (row["category"], row["priority"]) == ("complaint", "high")
+
+
+def test_nc_054_09_agent_priority_used_when_staff_left_it_blank(cctx, monkeypatch):
+    owner = sign_in(cctx)
+    allow_messages(cctx)
+    ticket(owner)
+    capture(monkeypatch, plan(category="complaint", priority="high", template_refs=[]))
+    assert tf.run_worker(cctx)[1] is None
+    (row,) = rows(cctx, "support_tickets")
+    assert (row["category"], row["priority"]) == ("complaint", "high")
+    assert row["due_at"] - row["received_at"] == timedelta(hours=4)
+
+
+def test_nc_054_10_only_admins_assign_customer_care(cctx):
+    body = {"title": "Trả lời khách", "input": {"max_tickets": 5}, "assignee_type": "agent", "agent_id": str(cctx["agent"])}
+    for role, status in (("viewer", 403), ("operator", 403), ("admin", 201)):
+        member = as_role(cctx, role)
+        r = member.post("/org/tasks", json=body, headers={"Idempotency-Key": str(uuid4())})
+        assert r.status_code == status, (role, r.text)
 
 
 @pytest.mark.parametrize(("case", "bad"), [
