@@ -22,6 +22,7 @@ import ceo_agent
 import channels_api
 import consents_api
 import content_plan
+import contracts_api
 import cost_report
 import data_sources
 import dev_dispatch
@@ -1266,6 +1267,7 @@ app.router.routes.extend(einvoice_api.router.routes)
 # ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
 app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
+app.router.routes.extend(contracts_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)
 
