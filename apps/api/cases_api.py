@@ -10,6 +10,7 @@ from uuid import UUID
 
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
+import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import processes
 import quote_p2
 import recurring_p5  # noqa: F401  (registers the ink process)

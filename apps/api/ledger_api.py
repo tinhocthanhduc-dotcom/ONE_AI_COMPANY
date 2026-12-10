@@ -234,14 +234,8 @@ def list_invoices(request: Request, status: str | None = None):
 
 
 def _insert_invoice(c, org, s, customer_id, description, amount, issue_date, due_date, sub_id=None, month=None):
-    number = ledger.next_invoice_number(c, org, issue_date)
-    invoice_id = uuid4()
-    c.execute(text("""INSERT INTO ledger_invoices(id, organization_id, number, customer_id, subscription_id, period_month,
-        description, amount_minor, issue_date, due_date, created_by)
-      VALUES (:id, :org, :number, :cust, :sub, :month, :desc, :amount, :issue, :due, :user)"""),
-              {"id": invoice_id, "org": org, "number": number, "cust": customer_id, "sub": sub_id, "month": month,
-               "desc": description, "amount": amount, "issue": issue_date, "due": due_date, "user": s["user_id"]})
-    return invoice_id, number
+    return ledger.insert_invoice(c, org, s["user_id"], customer_id, description, amount, issue_date, due_date,
+                                 sub_id, month)
 
 
 @router.post("/invoices", status_code=201)
@@ -275,19 +269,7 @@ def invoices_from_subscriptions(data: ledger.InvoicesFromSubscriptions, request:
     def run():
         with _tx(org) as c:
             ledger.lock(c, org, "invoices")
-            subs = c.execute(text("""SELECT s.id, s.customer_id, s.monthly_price_minor, p.name AS plan_name
-              FROM ledger_subscriptions s
-              JOIN ledger_plans p ON p.organization_id = s.organization_id AND p.id = s.plan_id
-              WHERE s.start_month <= :m AND (s.end_month IS NULL OR s.end_month >= :m) AND s.monthly_price_minor > 0
-                AND NOT EXISTS (SELECT 1 FROM ledger_invoices i WHERE i.organization_id = s.organization_id
-                  AND i.subscription_id = s.id AND i.period_month = :m AND i.status <> 'void')
-              ORDER BY s.created_at, s.id"""), {"m": month}).mappings().all()
-            created = []
-            for sub in subs:
-                invoice_id, number = _insert_invoice(
-                    c, org, s, sub["customer_id"], f"{sub['plan_name']} - {month.isoformat()[:7]}"[:300],
-                    sub["monthly_price_minor"], data.issue_date, due, sub["id"], month)
-                created.append({"id": invoice_id, "number": number})
+            created = ledger.draft_from_subscriptions(c, org, s["user_id"], month, data.issue_date, due)
             _log(c, org, s, request, "invoice.from_subscriptions", None, None, month=month.isoformat()[:7],
                  created=len(created))
             return {"month": month, "created": created}

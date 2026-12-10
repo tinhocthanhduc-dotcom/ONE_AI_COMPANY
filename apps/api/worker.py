@@ -17,9 +17,11 @@ import collections_p6
 import customer_care_agent
 import engineering_agent
 import finance_agent
+import ledger
 import marketing_agent
 import model_catalog
 import model_input
+import one_billing
 import operations_agent
 import outbound
 import outbound_brevo
@@ -240,6 +242,7 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
 
 REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
 RECURRING_EVERY = 3600  # seconds between two recurring ink scans (ONE-087)
+BILLING_EVERY = 3600  # seconds between two passes of ONE's own billing round (ONE-089)
 
 
 AGENT_RUNNERS = {
@@ -352,6 +355,9 @@ def main():
     next_repurchase = 0.0
     recurring_enabled = cases_enabled and os.environ.get("RECURRING_ENABLED", "1") == "1"
     next_recurring = 0.0
+    # ONE-089: ONE's own monthly drafts and collection cases, only in the ONE organization (ONE_HOUSE_ORG_ID).
+    billing_enabled = cases_enabled and os.environ.get("ONE_BILLING_ENABLED", "1") == "1"
+    next_billing = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -415,6 +421,15 @@ def main():
                         recurring_p5.run(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("recurring pass failed for organization %s", org)
+        if billing_enabled and time.monotonic() >= next_billing:
+            next_billing = time.monotonic() + BILLING_EVERY
+            house = ledger.house_org_id()
+            if house is not None:
+                try:
+                    with tenant_transaction(engine, TenantContext(house)) as conn:
+                        one_billing.run(conn, house)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("billing pass failed")
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)
