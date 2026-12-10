@@ -174,7 +174,8 @@ def change(contract_id: UUID, data: ContractChange, request: Request):
 def add_item(contract_id: UUID, data: Item, request: Request):
     s = request.state.session
     with cases_api._tx(s["organization_id"]) as c:
-        _locked(c, contract_id)
+        if _locked(c, contract_id)["status"] != "active":
+            raise HTTPException(409, "Contract closed")
         if c.scalar(text("SELECT count(*) FROM contract_items WHERE contract_id = :id"), {"id": contract_id}) >= contracts.MAX_ITEMS:
             raise HTTPException(422, "Too many items")
         _insert_items(c, s["organization_id"], contract_id, [data.model_dump()])
@@ -188,7 +189,8 @@ def add_item(contract_id: UUID, data: Item, request: Request):
 def item_done(contract_id: UUID, item_id: UUID, data: ItemDone, request: Request):
     s = request.state.session
     with cases_api._tx(s["organization_id"]) as c:
-        _locked(c, contract_id)
+        if _locked(c, contract_id)["status"] != "active":  # review #216 I2: a closed contract stays as it was
+            raise HTTPException(409, "Contract closed")
         item = c.execute(text("SELECT * FROM contract_items WHERE id = :id AND contract_id = :cid FOR UPDATE"),
                          {"id": item_id, "cid": contract_id}).mappings().first()
         if item is None:

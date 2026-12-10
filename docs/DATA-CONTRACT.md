@@ -712,4 +712,5 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Tiến độ tính bằng code, chỉ đọc: số hạng mục giao/làm đã xong, đã thu, còn thu, hạng mục trễ hạn. Với `framework`: cộng đơn không hủy của khách từ ngày bắt đầu tới hôm nay (hoặc tới ngày hết hạn) so với cam kết, và mức lẽ ra đạt theo số ngày đã qua.
 - Cảnh báo (chỉ hợp đồng đang chạy): có hạng mục trễ hạn; hết hạn trong 30 ngày (cơ hội gia hạn); hợp đồng khung dưới 80% mức lẽ ra đạt.
 - API (admin+): `GET /org/contracts?status=active|done|cancelled|all`, `POST /org/contracts`, `POST /org/contracts/{id}` {status, note, ends_on}, `POST /org/contracts/{id}/items`, `POST /org/contracts/{id}/items/{item}/done` {done}. Audit chỉ ghi id, loại, số tiền, số hạng mục; không ghi tên khách, nội dung hay ghi chú. Web `/contracts` (menu Kinh doanh).
+- ONE-097 (review #216): mốc có số tiền được tính vào tiền phải thu và đã thu (dự án thu tiền theo mốc). Hợp đồng đã xong hoặc đã hủy không đánh dấu hay thêm hạng mục được nữa (409).
 - Không gửi gì ra ngoài, không ghi ngược về nguồn.
