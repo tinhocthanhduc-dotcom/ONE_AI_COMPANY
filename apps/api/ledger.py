@@ -6,7 +6,7 @@ the summary is computed by code from non-void documents; amounts are whole VND (
 import os
 from datetime import date, datetime, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import audit
@@ -166,6 +166,38 @@ def next_invoice_number(conn, org, issue_date):
     last = conn.scalar(text("""SELECT max(CAST(split_part(number, '-', 3) AS integer)) FROM ledger_invoices
       WHERE number LIKE :prefix"""), {"prefix": f"ONE-{year}-%"})
     return f"ONE-{year}-{(last or 0) + 1:04d}"
+
+
+def insert_invoice(conn, org, user_id, customer_id, description, amount, issue_date, due_date, sub_id=None,
+                   month=None):
+    """Insert a draft invoice with the next number. Caller holds lock(conn, org, "invoices")."""
+    number = next_invoice_number(conn, org, issue_date)
+    invoice_id = uuid4()
+    conn.execute(text("""INSERT INTO ledger_invoices(id, organization_id, number, customer_id, subscription_id,
+        period_month, description, amount_minor, issue_date, due_date, created_by)
+      VALUES (:id, :org, :number, :cust, :sub, :month, :desc, :amount, :issue, :due, :user)"""),
+                 {"id": invoice_id, "org": org, "number": number, "cust": customer_id, "sub": sub_id, "month": month,
+                  "desc": description, "amount": amount, "issue": issue_date, "due": due_date, "user": user_id})
+    return invoice_id, number
+
+
+def draft_from_subscriptions(conn, org, user_id, month, issue_date, due_date):
+    """One draft invoice per paid subscription active in `month` that has no live invoice for it yet.
+    Returns [{"id", "number"}]. Caller holds lock(conn, org, "invoices")."""
+    subs = conn.execute(text("""SELECT s.id, s.customer_id, s.monthly_price_minor, p.name AS plan_name
+      FROM ledger_subscriptions s
+      JOIN ledger_plans p ON p.organization_id = s.organization_id AND p.id = s.plan_id
+      WHERE s.start_month <= :m AND (s.end_month IS NULL OR s.end_month >= :m) AND s.monthly_price_minor > 0
+        AND NOT EXISTS (SELECT 1 FROM ledger_invoices i WHERE i.organization_id = s.organization_id
+          AND i.subscription_id = s.id AND i.period_month = :m AND i.status <> 'void')
+      ORDER BY s.created_at, s.id"""), {"m": month}).mappings().all()
+    created = []
+    for sub in subs:
+        invoice_id, number = insert_invoice(
+            conn, org, user_id, sub["customer_id"], f"{sub['plan_name']} - {month.isoformat()[:7]}"[:300],
+            sub["monthly_price_minor"], issue_date, due_date, sub["id"], month)
+        created.append({"id": invoice_id, "number": number})
+    return created
 
 
 def lock(conn, org, name):

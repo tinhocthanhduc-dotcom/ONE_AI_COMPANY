@@ -17,7 +17,9 @@ export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữ
   ordered: "Khách đã đặt hàng", no_need: "Hết nhu cầu", bought_elsewhere: "Mua nơi khác", price: "Chê giá",
   not_reached: "Không liên lạc được",
   // ONE-087: recurring ink (P5)
-  delivered: "Đã giao, có đơn" };
+  delivered: "Đã giao, có đơn",
+  // ONE-089: ONE's own billing
+  issued: "Đã phát hành hóa đơn", extended: "Gia hạn cho khách", paused: "Tạm ngưng dịch vụ" };
 const STEP = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_NOTE = 1000;
 
