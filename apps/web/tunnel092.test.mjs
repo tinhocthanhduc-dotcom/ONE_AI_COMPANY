@@ -6,7 +6,7 @@ import { clientIp } from "./app/lib/clientip.mjs";
 const file = readFileSync(new URL("../../infra/tunnel.compose.yaml", import.meta.url), "utf8");
 
 test("ONE-092: tunnel file pins cloudflared, needs a token and exposes only web", () => {
-  assert.match(file, /image: cloudflare\/cloudflared:\d{4}\.\d+\.\d+\n/);
+  assert.match(file, /image: cloudflare\/cloudflared:\d{4}\.\d+\.\d+@sha256:[0-9a-f]{64}\n/);
   assert.doesNotMatch(file, /:latest/);
   assert.match(file, /TUNNEL_TOKEN: \$\{ONE_TUNNEL_TOKEN:\?/);
   const services = file.split("\nnetworks:\n")[0];
