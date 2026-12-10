@@ -9,7 +9,11 @@ A step may carry a data check: a function (conn, case_row) -> CheckResult | None
 moves on facts, never on what an agent says. Checks only read the tenant's own tables.
 
 The first process (C01) is "manual": work an admin gives a person or agent by hand, done then checked.
-Business processes (debt collection, repairs, ink plans…) arrive with C05 onwards.
+Business processes arrive with C05 onwards: "collect" (debt collection, P6) lives in collections.py and is added to
+REGISTRY there, so its data checks stay next to the data they read.
+
+A data check may close a case (to DONE) even when the step does not list DONE: data saying "paid" ends the work
+whatever step a person is on (ONE-084).
 """
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -46,11 +50,15 @@ class Step:
     check: Callable | None = None
     check_every: timedelta = timedelta(hours=1)
     # Who the case goes to when it enters this step: None keeps the assignee; "creator" gives it to the person who
-    # opened the case (acceptance); "last_actor" gives it back to the person who last finished this step (rework).
+    # opened the case (acceptance); "last_actor" gives it back to the person who last finished this step (rework);
+    # "department" to the least loaded staff of the step's department (ONE-084); "owner" to the organization owner.
     assign_to: str | None = None
+    # ONE-084: a person may record a customer's promise (date, amount) here; the case moves to this step and waits
+    # until the promised day.
+    promise_to: str | None = None
 
     def __post_init__(self):
-        if self.assign_to not in (None, "creator", "last_actor"):
+        if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
             raise ValueError(f"unknown assign_to {self.assign_to}")
         if self.level not in LEVELS:
             raise ValueError(f"unknown level {self.level}")
@@ -78,6 +86,8 @@ class Process:
             for n in s.next:
                 if n != DONE and n not in mapping:
                     raise ValueError(f"{self.key}.{s.key} -> unknown step {n}")
+            if s.promise_to is not None and s.promise_to not in mapping:
+                raise ValueError(f"{self.key}.{s.key} promises to unknown step {s.promise_to}")
         object.__setattr__(self, "by_key", mapping)
 
     @property
@@ -98,6 +108,13 @@ MANUAL = Process(
 )
 
 REGISTRY = {p.key: p for p in (MANUAL,)}
+
+
+def register(process):
+    if process.key in REGISTRY:
+        raise ValueError(f"process {process.key} already registered")
+    REGISTRY[process.key] = process
+    return process
 
 
 def get(key):

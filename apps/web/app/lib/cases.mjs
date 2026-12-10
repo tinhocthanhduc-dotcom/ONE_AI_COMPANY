@@ -1,13 +1,17 @@
 // ONE-073 (ADR-0007 C01): "Việc" forms, checked before anything reaches the API (the API is the authority).
 import { isUuid } from "./api.mjs";
 import { field, uuid } from "./forms.mjs";
+import { amount } from "./goals.mjs";
 
 export const VIEWS = { open: "Đang mở", overdue: "Quá hạn", exceptions: "Chờ chủ", closed: "Đã đóng", all: "Tất cả" };
 export const LEVELS = { A: "Tự làm", "A+": "Tự làm theo quy tắc", B: "Chủ duyệt", C: "Chủ làm", person: "Người làm" };
 export const ESCALATION = { 0: "", 1: "Đã nhắc", 2: "Đã báo CEO", 3: "Chờ chủ xử lý" };
 export const EVENT_KINDS = { created: "Tạo", step: "Chuyển bước", note: "Ghi chú", assign: "Giao", reminder: "Nhắc (quá hạn)",
   escalate: "Báo CEO (quá hạn lần 2)", exception: "Chờ chủ (quá hạn lần 3)", closed: "Hoàn thành", cancelled: "Hủy", check: "Kiểm dữ liệu" };
-export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữa", failed: "Không làm được" };
+export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữa", failed: "Không làm được",
+  // ONE-084: debt collection (P6)
+  paid: "Đã thu đủ", partly_paid: "Thu một phần, chủ cho đóng", stop_credit: "Ngưng bán chịu khách này",
+  write_off: "Xóa nợ", legal: "Nhờ pháp lý" };
 const STEP = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_NOTE = 1000;
 
@@ -27,6 +31,22 @@ export function assignee(raw) {
   if (typeof raw !== "string") return undefined;
   const [type, id] = raw.split(":");
   return (type === "user" || type === "agent") && isUuid(id) && raw === `${type}:${id}` ? { type, id } : undefined;
+}
+
+// ONE-084: a customer's promise to pay: day (YYYY-MM-DD), optional amount and note; null when invalid.
+export function promiseBody(f) {
+  const day = f.get("promised_on");
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const note = optional(f, "note", 500);
+  if (note === null) return null;
+  const body = { promised_on: day, note };
+  const raw = f.get("amount_minor");
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const value = amount(raw);
+    if (value === null) return null;
+    body.amount_minor = value;
+  }
+  return body;
 }
 
 // op -> (form) => [path, body, okCode] or null when the input is invalid.
@@ -61,6 +81,11 @@ export const OPS = {
       body.outcome = outcome;
     }
     return [`/org/cases/${id}/advance`, body, "case_moved"];
+  },
+  promise: (f) => {
+    const id = uuid(f, "case_id");
+    const body = promiseBody(f);
+    return id && body ? [`/org/cases/${id}/promise`, body, "case_promised"] : null;
   },
   note: (f) => {
     const id = uuid(f, "case_id");

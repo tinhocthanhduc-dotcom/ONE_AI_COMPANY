@@ -57,6 +57,19 @@ export default async function CaseDetail({ params, searchParams }) {
                   <button type="submit">→ {text(n.title)}</button>
                 </form>
               ))}
+              {c.promise ? (
+                <>
+                  <h2>Khách hứa trả</h2>
+                  <form method="post" action="/actions/cases">
+                    <input type="hidden" name="op" value="promise" />
+                    <input type="hidden" name="case_id" value={c.id} />
+                    <label>Ngày <input type="date" name="promised_on" required /></label>{" "}
+                    <label>Số tiền <input name="amount_minor" inputMode="numeric" placeholder="VD 800.000" size={12} /></label>{" "}
+                    <label>Ghi chú <input name="note" maxLength={500} size={30} /></label>{" "}
+                    <button type="submit">Ghi lời hứa</button>
+                  </form>
+                </>
+              ) : null}
               <h2>Ghi chú</h2>
               <form method="post" action="/actions/cases">
                 <input type="hidden" name="op" value="note" />

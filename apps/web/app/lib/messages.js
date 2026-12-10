@@ -51,6 +51,8 @@ const OKS = {
   consent_erased: "Đã xóa địa chỉ và tên; chỉ giữ dấu để không liên hệ lại.",
   case_created: "Đã tạo Việc.",
   case_moved: "Đã chuyển bước.",
+  case_promised: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
+  my_promise: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   case_noted: "Đã ghi chú.",
   case_assigned: "Đã giao lại.",
   case_cancelled: "Đã hủy Việc.",

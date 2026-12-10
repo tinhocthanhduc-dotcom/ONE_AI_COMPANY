@@ -98,7 +98,7 @@ def test_downgrade_refuses_to_discard_agent_snapshots(budget_context):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and 'agent bindings would be lost' in result.stderr
     with ctx['admin'].connect() as c:
-        assert c.scalar(text('SELECT version_num FROM alembic_version')) == '049_ceo_brief'
+        assert c.scalar(text('SELECT version_num FROM alembic_version')) == '050_collections'
         assert c.scalar(text('SELECT agent_id FROM task_runs WHERE id=:id'), {'id': ctx['run']}) == ctx['agent']
 
 
