@@ -174,3 +174,33 @@ def run(conn, org, on=None):
     on = on or ledger.today()
     drafted = bill_month(conn, org, on)
     return {"drafted": drafted, "collect_opened": open_overdue(conn, org, on)}
+
+
+def brief_facts(conn, day):
+    """Figures of ONE itself for the morning brief (ONE-091, plan O6), computed by code from the ledger and the
+    lead list of the ONE organization. Amounts in VND; no names or contact details."""
+    month = day.replace(day=1)
+    subs = conn.execute(text("""SELECT coalesce(sum(monthly_price_minor), 0) AS mrr,
+        count(*) FILTER (WHERE monthly_price_minor > 0) AS paying, count(*) FILTER (WHERE monthly_price_minor = 0) AS free
+      FROM ledger_subscriptions WHERE start_month <= :m AND (end_month IS NULL OR end_month >= :m)"""),
+      {"m": month}).mappings().one()
+    inv = conn.execute(text("""SELECT
+        count(*) FILTER (WHERE i.status = 'draft') AS drafts,
+        coalesce(sum(i.amount_minor) FILTER (WHERE i.status = 'draft'), 0) AS drafts_minor,
+        count(*) FILTER (WHERE i.status = 'issued' AND i.due_date < :day AND i.amount_minor > p.paid) AS overdue,
+        coalesce(sum(i.amount_minor - p.paid) FILTER (WHERE i.status = 'issued' AND i.due_date < :day
+          AND i.amount_minor > p.paid), 0) AS overdue_minor,
+        coalesce(sum(p.paid) FILTER (WHERE i.period_month = :m), 0) AS collected_month
+      FROM ledger_invoices i
+      CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor), 0) AS paid FROM ledger_payments x
+        WHERE x.organization_id = i.organization_id AND x.invoice_id = i.id AND x.status = 'recorded') p"""),
+      {"day": day, "m": month}).mappings().one()
+    leads = conn.execute(text("""SELECT
+        count(*) FILTER (WHERE stage IN ('new', 'contacted', 'qualified', 'proposal')) AS open,
+        count(*) FILTER (WHERE stage = 'new' AND received_at < now() - interval '24 hours') AS new_late,
+        count(*) FILTER (WHERE received_at >= CAST(:day AS date) - 7) AS last_7_days,
+        count(*) FILTER (WHERE stage = 'won' AND stage_at >= CAST(:m AS date)) AS won_month
+      FROM one_leads WHERE erased_at IS NULL"""), {"day": day, "m": month}).mappings().one()
+    return {"month": month.isoformat()[:7], "mrr_minor": int(subs["mrr"]), "paying": int(subs["paying"]),
+            "free": int(subs["free"])} | {k: int(v) for k, v in inv.items()} | {
+            f"leads_{k}": int(v) for k, v in leads.items()}

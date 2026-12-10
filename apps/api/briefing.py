@@ -19,6 +19,8 @@ from zoneinfo import ZoneInfo
 import biz_metrics
 import cases_api
 import kpis
+import ledger
+import one_billing
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -39,6 +41,10 @@ ACTIONS = {
     "no_goals": "Tháng này chưa có mục tiêu: đặt ở trang Mục tiêu & KPI để CEO chia chỉ tiêu cho các phòng.",
     "approvals": "Có {n} việc chờ duyệt: xem trang Chờ duyệt.",
     "overdue": "Có {n} Việc quá hạn: nhắc người phụ trách hoặc dời hạn.",
+    # ONE-091: only in the ONE organization
+    "one_leads_late": "Có {n} lead mới của ONE quá 24 giờ chưa trả lời: mở trang Lead ONE.",
+    "one_overdue": "Có {n} hóa đơn khách ONE quá hạn chưa thu đủ: nhắc khách (Việc «Thu tiền khách ONE» tự mở sau 3 ngày quá hạn).",
+    "one_drafts": "Có {n} hóa đơn nháp của ONE chưa phát hành: xem Sổ cái ONE.",
 }
 
 
@@ -73,7 +79,8 @@ def _headline(month_view):
 
 
 def _actions(facts):
-    order = ["exceptions", "escalated", "unassigned", "revenue_behind", "debt_behind", "no_goals", "approvals", "overdue"]
+    order = ["exceptions", "escalated", "one_leads_late", "one_overdue", "one_drafts", "unassigned", "revenue_behind",
+             "debt_behind", "no_goals", "approvals", "overdue"]
     out = []
     for key in order:
         n = facts.get(key)
@@ -106,7 +113,12 @@ def morning(conn, org, day):
     facts = counts | {"revenue_behind": "sales.revenue" in behind_keys,
                       "debt_behind": "finance.receivables_overdue" in behind_keys,
                       "no_goals": all(g["target_minor"] is None for g in month_view["goals"])}
+    # ONE-091 (plan O6): the ONE organization also sees its own business (subscriptions, invoices, leads).
+    one = one_billing.brief_facts(conn, day) if org is not None and org == ledger.house_org_id() else None
+    if one is not None:
+        facts |= {"one_leads_late": one["leads_new_late"], "one_overdue": one["overdue"], "one_drafts": one["drafts"]}
     return {
+        "one": one,
         "headline": _headline(month_view), "month": month_view["month"],
         "days_elapsed": month_view["days_elapsed"], "days_in_month": month_view["days_in_month"],
         "behind": behind, "counts": counts,
