@@ -250,8 +250,10 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None,
                 raise CaseError("outcome")
             if not note.strip():
                 raise CaseError("reason")
+            if amount_minor is not None:  # review #196 L1: a "did not buy" close carries no money into the KPI
+                raise CaseError("amount")
             advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
-                    outcome_code=outcome, outcome_amount_minor=amount_minor)
+                    outcome_code=outcome)
             return
         # Close only where the process knows a plain "completed" outcome (manual work); a process with its own
         # outcomes (e.g. debt collection) is closed by its data check or by an admin choosing the outcome.

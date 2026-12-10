@@ -52,9 +52,11 @@ def case_for(ctx, customer):
           ORDER BY created_at DESC LIMIT 1"""), {"r": str(customer)}).mappings().first()
 
 
-def shift(ctx, case_id, **values):
+def shift(ctx, case_id, final=False, **values):
     sets = ", ".join(f"{k}=:{k}" for k in values)
     with ctx["admin"].begin() as c:
+        if final:  # move a closed case back in time (closed cases are final for the app)
+            c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text(f"UPDATE cases SET {sets}, version=version+1 WHERE id=:id"), values | {"id": case_id})
 
 
@@ -105,12 +107,21 @@ def test_nc_085_03_staff_close_with_reason_only_on_call(rctx):
     assert member.post(path, json={"note": ""}).status_code == 422  # call only closes, with a reason
     assert member.post(path, json={"note": "", "outcome": "price"}).status_code == 422  # reason text required
     assert member.post(path, json={"note": "chê giá", "outcome": "ordered"}).status_code == 422  # data-only outcome
+    # Review #196 L1: no amount on a "did not buy" close (KPI "Tiền đã thu" sums amount_minor).
+    assert member.post(path, json={"note": "chê giá", "outcome": "price", "amount_minor": 50_000_000}).status_code == 422
     assert member.post(path, json={"note": "chê giá cao", "outcome": "price"}).status_code == 200
     closed = case_for(rctx, ids["due"])
-    assert (closed["status"], closed["outcome_code"]) == ("done", "price")
-    # Review #194 I2: another person's closed case is 404 on the generic action route too.
+    assert (closed["status"], closed["outcome_code"], closed["outcome_amount_minor"]) == ("done", "price", None)
+    # Cool-down: the customer is still due, but was asked less than 30 days ago (review #196 L2).
+    assert open_due(rctx) == 0
+    shift(rctx, row["id"], final=True, created_at=datetime.now(UTC) - timedelta(days=31))
+    assert open_due(rctx) == 1 and case_for(rctx, ids["due"])["status"] == "open"
+    # Review #194 I2: another person's case is 404 on the generic action route, open or closed (review #196 L2).
     other = case_for(rctx, ids["upcoming"])
     shift(rctx, other["id"], assignee_type="user", assignee_id=rctx["owner"])
+    assert member.post(f"/org/my/cases/{other['id']}/start", json={}).status_code == 404
+    shift(rctx, other["id"], status="done", outcome_code="not_needed", closed_at=datetime.now(UTC), step_due_at=None,
+          next_check_at=None)
     assert member.post(f"/org/my/cases/{other['id']}/start", json={}).status_code == 404
 
 
