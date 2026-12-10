@@ -112,7 +112,7 @@ Nguyên tắc: (1) vòng ra tiền trước, (2) nền dùng chung trước vòn
 | 1 | C03 (ONE-081, #187) | **Nhân viên người**: phòng/kỹ năng cho membership, "Việc của tôi", nhận/xong/bằng chứng, nhắc + leo thang, thông báo chỉ trên web | Ảnh lưu `artifacts`, hạn lưu theo D6; chỉ dùng trong mạng cửa hàng (điểm 8) |
 | 1 | C04 (ONE-082 #189; ONE-083, DATA-CONTRACT §67–68) | **Bản tin sáng + chốt ngày** của CEO (code tính, agent tóm tắt), trang Chờ duyệt lọc ngoại lệ | Mở rộng `SUBTASK_ROLES` cho mọi phòng |
 | 2 – Vòng ra tiền | C05 (ONE-084, DATA-CONTRACT §69) | Quy trình **P6 Thu nợ** khép kín (nhắc 3 lần, hứa trả, khớp tiền về, leo thang) | Vòng đầu tiên chạy thật ở Thành Đức |
-| 2 | C06 | Quy trình **P2 Báo giá → chốt đơn** + **P1 Khách đến hạn mua lại** theo Việc | Dùng lại Sales agent |
+| 2 | C06 | Quy trình **P2 Báo giá → chốt đơn** + **P1 Khách đến hạn mua lại** theo Việc | Dùng lại Sales agent. PR1 ONE-085: P1 (DATA-CONTRACT §70); PR2: P2 |
 | 2 | C07 | **P5 Mực định kỳ**: `recurring_plans`, tạo Việc giao mực theo kỳ, giao cho nhân viên, xác nhận | |
 | 3 – Dịch vụ | C08 | **P4 Sửa máy**: `service_tickets`, agent `service` (thứ 12), điều kỹ thuật viên, báo giá sửa, bảo hành | |
 | 3 | C09 | **P7 Nhập hàng**: đề xuất số lượng, `purchase_requests` nháp, nhận hàng đối chiếu | Đặt/chuyển tiền mức C |
