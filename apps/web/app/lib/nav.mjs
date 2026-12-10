@@ -9,7 +9,7 @@ export function navGroups(role, ledger = false) {
     { title: "Tổng quan", items: [["/", "Trang chủ"], canGive && ["/my", "Việc của tôi"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/cases", "Việc"], admin && ["/goals", "Mục tiêu & KPI"]] },
     { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     { title: "Agent", items: [canGive && ["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
-    { title: "Kinh doanh", items: [admin && ["/metrics", "Số liệu bán hàng"], admin && ["/support", "Chăm sóc khách"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
+    { title: "Kinh doanh", items: [admin && ["/metrics", "Số liệu bán hàng"], admin && ["/plans", "Gói mực định kỳ"], admin && ["/support", "Chăm sóc khách"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Marketing", items: [admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"]] },
     { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
     { title: "Thiết lập", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/staff", "Nhân viên"], admin && ["/costs", "Chi phí AI"], role === "owner" && ["/setup", "Thiết lập"]] },

@@ -12,6 +12,7 @@ import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import processes
 import quote_p2
+import recurring_p5  # noqa: F401  (registers the ink process)
 import repurchase_p1  # noqa: F401  (registers the repurchase process)
 import support
 from fastapi import APIRouter, HTTPException, Request

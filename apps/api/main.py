@@ -37,6 +37,7 @@ import ledger_api
 import model_catalog
 import one_leads_api
 import outbound_api
+import recurring_api
 import sapo
 import scheduler
 import schedules_api
@@ -1246,6 +1247,7 @@ app.router.routes.extend(one_leads_api.router.routes)
 app.router.routes.extend(einvoice_api.router.routes)
 # ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
 app.router.routes.extend(cases_api.router.routes)
+app.router.routes.extend(recurring_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)
