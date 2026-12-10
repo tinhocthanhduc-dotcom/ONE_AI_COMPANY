@@ -63,9 +63,9 @@ export default async function CaseDetail({ params, searchParams }) {
               <p><small>Duyệt (→ Gửi báo giá) thì Việc quay lại người soạn để tự gửi khách. ONE không gửi gì.</small></p>
             </>
           ) : null}
-          {c.status === "open" && c.form === "quote" ? (
+          {c.status === "open" && (c.form === "quote" || (c.process_key === "quote" && ["owner_price", "approve"].includes(c.step_key))) ? (
             <>
-              <h2>Nhập báo giá</h2>
+              <h2>{c.form === "quote" ? "Nhập báo giá" : "Chủ chốt giá (ghi giá mới rồi chuyển người soạn gửi khách)"}</h2>
               <form method="post" action="/actions/cases">
                 <input type="hidden" name="op" value="quote" />
                 <input type="hidden" name="case_id" value={c.id} />

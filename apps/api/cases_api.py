@@ -96,13 +96,13 @@ class CaseQuote(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-def record_quote(c, org, row, data, user_id):
+def record_quote(c, org, row, data, user_id, by_owner=False):
     if any((line.product_id is None) == (line.code is None) for line in data.lines):
         raise HTTPException(422, "product")
     body, hits = support.mask(data.note)
     try:
         quote = quote_p2.submit(c, org, row, [line.model_dump() for line in data.lines], user_id=user_id,
-                                note=" ".join(body.split()))
+                                note=" ".join(body.split()), by_owner=by_owner)
     except quote_p2.QuoteError as error:
         raise HTTPException(422, error.code) from None
     except cases.CaseError as error:
@@ -315,7 +315,7 @@ def quote_case(case_id: UUID, data: CaseQuote, request: Request):
     s = request.state.session
     with _tx(s["organization_id"]) as c:
         row = _locked(c, case_id)
-        quote, hits = record_quote(c, s["organization_id"], row, data, s["user_id"])
+        quote, hits = record_quote(c, s["organization_id"], row, data, s["user_id"], by_owner=True)
     return {"id": str(case_id), "quote": quote, "masked_values": hits}
 
 

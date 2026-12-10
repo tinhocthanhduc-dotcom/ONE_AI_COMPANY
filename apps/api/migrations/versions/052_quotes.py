@@ -25,7 +25,7 @@ def upgrade():
       cost_minor bigint CHECK (cost_minor BETWEEN 0 AND 1000000000000000),
       margin_bp integer CHECK (margin_bp BETWEEN -1000000 AND 10000),
       flags varchar(30)[] NOT NULL DEFAULT '{{}}' CHECK (cardinality(flags) <= 10),
-      route varchar(20) NOT NULL CHECK (route IN ('approve', 'owner_price')),
+      route varchar(20) NOT NULL CHECK (route IN ('approve', 'owner_price', 'owner')),
       created_by uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
       FOREIGN KEY (organization_id, case_id) REFERENCES cases(organization_id, id),
       FOREIGN KEY (organization_id, created_by) REFERENCES memberships(organization_id, user_id)

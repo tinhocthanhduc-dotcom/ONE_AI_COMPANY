@@ -81,8 +81,11 @@ def test_nc_086_01_staff_quote_goes_to_owner_then_back(qctx):
     member = sign_in(qctx, "viewer")
     case = row(qctx, case_id)
     assert (case["step_key"], case["assignee_id"]) == ("send", qctx["viewer"])  # back to the person who drafted
-    quote = member.get(f"/org/my/cases/{case_id}").json()["quote"]
+    mine = member.get(f"/org/my/cases/{case_id}").json()
+    quote = mine["quote"]
     assert quote["total_minor"] == 500_000 and "margin_bp" not in quote
+    notes = " ".join(e["note"] for e in mine["events"])  # review #198 M1: no margin or cost in the timeline
+    assert "Báo giá 1 dòng" in notes and "lãi" not in notes and "60" not in notes and "vốn" not in notes
     listed = next(x for x in member.get("/org/my/cases").json()["cases"] if x["id"] == case_id)
     assert listed["quote"]["total_minor"] == 500_000 and "cost_minor" not in listed["quote"]["lines"][0]
     assert member.post(f"/org/my/cases/{case_id}/done", json={"note": "đã gửi Zalo"}).status_code == 200
@@ -105,8 +108,19 @@ def test_nc_086_02_owner_decides_price(qctx, lines, code, flag):
     case = row(qctx, case_id)
     assert (case["step_key"], case["assignee_id"]) == ("owner_price", qctx["owner"])
     # The owner sends it back; it returns to the person who drafted it, who can quote again.
-    assert sign_in(qctx).post(f"/org/cases/{case_id}/advance", json={"to_step": "draft", "note": "giá"}).status_code == 200
+    owner = sign_in(qctx)
+    assert owner.post(f"/org/cases/{case_id}/advance", json={"to_step": "draft", "note": "giá"}).status_code == 200
     assert row(qctx, case_id)["assignee_id"] == qctx["viewer"]
+    member = sign_in(qctx, "viewer")
+    assert member.post(f"/org/my/cases/{case_id}/quote", json={"lines": lines}).status_code == 200
+    # Or the owner enters the price they decided (review #198 I2): stored, then back to the drafter to send.
+    owner = sign_in(qctx)
+    fixed = [line | {"unit_price_minor": line["unit_price_minor"] + 1} for line in lines]
+    q = owner.post(f"/org/cases/{case_id}/quote", json={"lines": fixed})
+    assert q.status_code == 200, q.text
+    assert owner.get(f"/org/cases/{case_id}").json()["quote"]["route"] == "owner"
+    case = row(qctx, case_id)
+    assert (case["step_key"], case["assignee_id"]) == ("send", qctx["viewer"])
 
 
 def test_nc_086_03_stock_and_bad_lines(qctx):

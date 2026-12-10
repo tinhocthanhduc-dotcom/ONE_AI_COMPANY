@@ -65,11 +65,6 @@ class QuoteError(Exception):
         self.code = code
 
 
-def customer_exists(conn, customer_id):
-    return conn.scalar(text(f"""SELECT EXISTS(SELECT 1 FROM biz_customers c WHERE c.id = :id
-      AND {biz_metrics._LIVE.format(t="c")})"""), {"id": customer_id})
-
-
 def _products(conn, lines):
     """Products of the lines by id or code (live sources only), with the stock of the latest snapshots."""
     ids = [str(x["product_id"]) for x in lines if x.get("product_id")]
@@ -145,25 +140,34 @@ def _vnd(minor):
     return f"{int(minor):,}".replace(",", ".") + " đ"
 
 
-def submit(conn, org, row, lines, *, user_id, note=""):
-    """Store a priced quote on a case at its quote step and move it to the owner (C or B)."""
+OWNER_STEPS = ("owner_price", "approve")
+
+
+def submit(conn, org, row, lines, *, user_id, note="", by_owner=False):
+    """Store a priced quote on a case at its quote step and move it to the owner (C or B). The owner (admin+) may
+    also enter the price they decided on the owner's steps (review #198 I2): stored, then straight to "send"."""
     _process, step = cases._process_step(row)
-    if step.form != "quote":
+    owner_entry = by_owner and step.key in OWNER_STEPS
+    if step.form != "quote" and not owner_entry:
         raise cases.CaseError("step")
     customer = row["subject_ref"] if row["subject_type"] == SUBJECT and row["subject_ref"] else None
     quote = price(conn, lines, customer)
+    if owner_entry:
+        quote["route"] = "owner"
     conn.execute(text("""INSERT INTO case_quotes(id, organization_id, case_id, lines, total_minor, cost_minor, margin_bp,
         flags, route, created_by)
       VALUES (:id, :org, :case, CAST(:lines AS jsonb), :total, :cost, :margin, :flags, :route, :by)"""),
                  {"id": uuid4(), "org": org, "case": row["id"], "lines": _json(quote["lines"]), "total": quote["total_minor"],
                   "cost": quote["cost_minor"], "margin": quote["margin_bp"], "flags": quote["flags"],
                   "route": quote["route"], "by": user_id})
+    # No margin or cost in the note: the assignee reads the timeline (review #198 M1).
     summary = f"Báo giá {len(quote['lines'])} dòng, tổng {_vnd(quote['total_minor'])}"
-    if quote["margin_bp"] is not None:
-        summary += f", lãi gộp {quote['margin_bp'] / 100:.1f}%"
+    if owner_entry:
+        summary = "Chủ chốt giá: " + summary
     if note:
         summary += f". {note}"
-    cases.advance(conn, org, row, quote["route"], actor_type="user", actor_id=user_id, note=summary[:cases.MAX_NOTE])
+    to_step = "send" if owner_entry else quote["route"]
+    cases.advance(conn, org, row, to_step, actor_type="user", actor_id=user_id, note=summary[:cases.MAX_NOTE])
     return quote
 
 
