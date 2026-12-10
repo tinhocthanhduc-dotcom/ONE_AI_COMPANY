@@ -124,7 +124,8 @@ def test_nc_084_03_promise_waits_until_the_day_then_reminds(cctx):
     with cctx["admin"].connect() as c:
         ev = c.execute(text("SELECT note, amount_minor FROM case_events WHERE case_id=:id AND to_step='promised'"),
                        {"id": row["id"]}).mappings().one()
-    assert ev["amount_minor"] == 800_000 and "0912345678" not in ev["note"] and day.strftime("%d/%m/%Y") in ev["note"]
+    assert ev["amount_minor"] is None and "800.000 đ" in ev["note"]  # a promise is not money collected (M1)
+    assert "0912345678" not in ev["note"] and day.strftime("%d/%m/%Y") in ev["note"]
     past = datetime.now(UTC) - timedelta(minutes=1)
     shift(cctx, row["id"], next_check_at=past)
     tick(cctx)
@@ -146,12 +147,21 @@ def test_nc_084_04_staff_steps_and_owner_decision(cctx):
     # Staff "done" moves to the next step; it never closes a collection case.
     assert member.post(f"/org/my/cases/{row['id']}/done", json={"note": "đã nhắn Zalo"}).status_code == 200
     assert case_for(cctx, ids["overdue"])["step_key"] == "wait1"
+    # Review #194 L1: a waiting step does not move on a click.
+    assert member.post(f"/org/my/cases/{row['id']}/done", json={}).status_code == 409
+    assert case_for(cctx, ids["overdue"])["step_key"] == "wait1"
     other = case_for(cctx, ids["today"])
     shift(cctx, other["id"], step_key="call", assignee_type="user", assignee_id=cctx["owner"])
     day = datetime.now(VN).date().isoformat()
     assert member.post(f"/org/my/cases/{other['id']}/promise", json={"promised_on": day}).status_code == 404
     shift(cctx, other["id"], assignee_id=cctx["viewer"])
-    assert member.post(f"/org/my/cases/{other['id']}/promise", json={"promised_on": day}).status_code == 200
+    # Review #194 L2: the admin route needs admin+; an operator uses /org/my only.
+    assert member.post(f"/org/cases/{other['id']}/promise", json={"promised_on": day}).status_code == 403
+    assert member.post(f"/org/my/cases/{other['id']}/promise",
+                       json={"promised_on": day, "amount_minor": 50_000_000}).status_code == 200
+    with cctx["admin"].connect() as c:  # Review #194 M1: a promise never counts as money collected
+        assert c.scalar(text("""SELECT coalesce(sum(amount_minor), 0) FROM case_events
+          WHERE organization_id=:a AND actor_id=:v"""), cctx | {"v": cctx["viewer"]}) == 0
     # Owner step: given to the owner; only the owner/admin closes it with an outcome.
     shift(cctx, row["id"], step_key="remind3", assignee_id=cctx["viewer"], assignee_type="user")
     assert member.post(f"/org/my/cases/{row['id']}/done", json={}).status_code == 200
@@ -162,6 +172,9 @@ def test_nc_084_04_staff_steps_and_owner_decision(cctx):
     assert r.status_code == 422
     r = owner.post(f"/org/cases/{row['id']}/advance", json={"to_step": "done", "outcome": "write_off", "note": "xóa nợ"})
     assert r.status_code == 200, r.text
+    # Review #194 I2: someone else's closed case is 404, not 409.
+    member = as_role(cctx, "operator")
+    assert member.post(f"/org/my/cases/{row['id']}/promise", json={"promised_on": day}).status_code == 404
     assert case_for(cctx, ids["overdue"])["outcome_code"] == "write_off"
     assert open_due(cctx) == 0
 

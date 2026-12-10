@@ -239,6 +239,10 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None)
         conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
     elif action == "done":
         process, step = _process_step(row)
+        # A waiting step moves on data or time (its check), not on a click (review #194 L1); an admin can still
+        # move it by hand on the case page.
+        if step.level == "A" and step.check is not None:
+            raise CaseError("waiting")
         # Close only where the process knows a plain "completed" outcome (manual work); a process with its own
         # outcomes (e.g. debt collection) is closed by its data check or by an admin choosing the outcome.
         if processes.DONE in step.next and "completed" in process.outcomes:
@@ -270,9 +274,11 @@ def promise(conn, org, row, *, actor_id, promised_on, amount_minor, note="", tod
         raise CaseError("promise")
     if not today <= promised_on <= today + timedelta(days=PROMISE_DAYS):
         raise CaseError("promise_date")
-    text_note = f"Khách hứa trả ngày {promised_on.strftime('%d/%m/%Y')}" + (f". {note}" if note else "")
-    advance(conn, org, row, step.promise_to, actor_type="user", actor_id=actor_id, note=text_note,
-            amount_minor=amount_minor)
+    # The promised amount goes in the note, never in amount_minor: staff KPIs add amount_minor up as money
+    # collected, and a promise is not money (review #194 M1).
+    amount = f", số tiền {int(amount_minor):,} đ".replace(",", ".") if amount_minor is not None else ""
+    text_note = f"Khách hứa trả ngày {promised_on.strftime('%d/%m/%Y')}{amount}" + (f". {note}" if note else "")
+    advance(conn, org, row, step.promise_to, actor_type="user", actor_id=actor_id, note=text_note)
     conn.execute(text("""UPDATE cases SET step_due_at = ((CAST(:day AS date) + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
         - interval '1 second', version=version+1 WHERE id=:id"""), {"day": promised_on, "id": row["id"]})
     audit.record(conn, org, "case.promise", actor_id=actor_id, target_type="case", target_id=row["id"],

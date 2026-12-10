@@ -45,11 +45,21 @@ class Profile(BaseModel):
 
 
 def _refuse(error):
-    status = {"not_found": 404, "not_yours": 404, "closed": 409, "repeat": 409, "step": 409}.get(error.code, 422)
+    status = {"not_found": 404, "not_yours": 404, "closed": 409, "repeat": 409, "step": 409, "waiting": 409}.get(error.code, 422)
     raise HTTPException(status, error.code)
 
 
 MINE = "c.assignee_type = 'user' AND c.assignee_id = :me"
+
+
+def _mine(c, case_id, me):
+    """Lock a case only if it is assigned to `me`: another person's case is 404 whether open or closed."""
+    row = c.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": case_id}).mappings().first()
+    if row is None or row["assignee_type"] != "user" or row["assignee_id"] != me:
+        raise HTTPException(404, "Not found")
+    if row["status"] != "open":
+        raise HTTPException(409, "closed")
+    return row
 
 
 def _flags(c, case_ids, me):
@@ -109,12 +119,7 @@ def my_promise(case_id: UUID, data: cases_api.CasePromise, request: Request):
     """ONE-084: the assignee records a customer's promise to pay (declared before the generic action route)."""
     s = request.state.session
     with cases_api._tx(s["organization_id"]) as c:
-        try:
-            row = cases.lock(c, case_id)
-        except cases.CaseError as error:
-            _refuse(error)
-        if row["assignee_type"] != "user" or row["assignee_id"] != s["user_id"]:
-            raise HTTPException(404, "not_yours")
+        row = _mine(c, case_id, s["user_id"])
         hits = cases_api.record_promise(c, s["organization_id"], row, data, s["user_id"])
     return {"id": str(case_id), "promised_on": data.promised_on.isoformat(), "masked_values": hits}
 
