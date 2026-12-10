@@ -13,6 +13,7 @@ nothing here sends anything. A lead gets one case ever.
 from datetime import timedelta
 
 import cases
+import ledger
 import one_leads
 import processes
 from processes import DONE, CheckResult, Process, Step
@@ -63,7 +64,9 @@ def _owner(conn, org):
 
 def open_new(conn, org, limit=OPEN_PER_PASS):
     """Open a case for each open lead that never had one, on the step of its current stage. Call in the ONE
-    organization's transaction. Returns the number opened."""
+    organization's transaction (any other organization is left alone). Returns the number opened."""
+    if org is None or org != ledger.house_org_id():
+        return 0
     rows = conn.execute(text("""SELECT l.id, l.business_name, l.stage, l.source FROM one_leads l
       WHERE l.stage = ANY(:open) AND l.erased_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :p AND k.subject_type = :s
@@ -72,7 +75,8 @@ def open_new(conn, org, limit=OPEN_PER_PASS):
       {"open": list(one_leads.OPEN_STAGES), "p": PROCESS_KEY, "s": SUBJECT, "limit": limit}).mappings().all()
     opened = 0
     for r in rows:
-        name = one_leads.clean(r["business_name"], 80) or "lead"
+        # The title reaches staff who may not open the Lead page: phone numbers and e-mail addresses are masked.
+        name = one_leads.mask(r["business_name"], 80)[0] or "lead"
         who = cases.suggest_assignee(conn, org, "sales") or _owner(conn, org)
         case_id, created = cases.open_case(conn, org, LEAD, title=f"Lead {name}"[:200],
                                            assignee_type="user" if who else None, assignee_id=who,
