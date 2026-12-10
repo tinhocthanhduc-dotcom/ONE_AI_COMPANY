@@ -22,6 +22,7 @@ import marketing_agent
 import model_catalog
 import model_input
 import one_billing
+import one_lead_cases
 import operations_agent
 import outbound
 import outbound_brevo
@@ -430,6 +431,11 @@ def main():
                         one_billing.run(conn, house)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("billing pass failed")
+                try:  # ONE-090: one case per open lead of ONE
+                    with tenant_transaction(engine, TenantContext(house)) as conn:
+                        one_lead_cases.open_new(conn, house)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("lead case pass failed")
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)
