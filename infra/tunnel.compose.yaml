@@ -1,0 +1,30 @@
+# ONE-092: put the ONE web app on the Internet through a Cloudflare Tunnel (no router port, no fixed IP).
+# Use it by adding to .env (keep the other files you already list):
+#   COMPOSE_FILE=compose.yaml:infra/tunnel.compose.yaml
+#   ONE_TUNNEL_TOKEN=<token of a tunnel made for ONE in Cloudflare Zero Trust>
+# In Cloudflare, the tunnel's public hostname (e.g. one.<domain>) points to the HTTP service web:3000.
+# Only web is on the tunnel's network: api, db, sync and worker stay unreachable from the Internet.
+# web trusts X-Forwarded-For only from cloudflared's fixed address, so login limits see the real visitor.
+services:
+  web:
+    networks: [default, edge]
+    environment:
+      WEB_TRUSTED_PROXIES: 172.31.250.2
+  cloudflared:
+    # Tag and multi-arch index digest pinned together (review #208 I2); update both when upgrading.
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${ONE_TUNNEL_TOKEN:?set ONE_TUNNEL_TOKEN in .env}
+    networks:
+      edge:
+        ipv4_address: 172.31.250.2
+    depends_on:
+      web:
+        condition: service_healthy
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/29
