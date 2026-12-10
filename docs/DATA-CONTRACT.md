@@ -693,3 +693,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 
 - Chỉ khi tổ chức là tổ chức ONE (`ONE_HOUSE_ORG_ID`), bản tin sáng (§67, lưu và "Số liệu lúc này") có thêm khối `one`: tháng, doanh thu định kỳ (tổng giá tháng các đăng ký đang chạy), số khách trả phí / miễn phí, số đã thu cho kỳ tháng này (chỉ hóa đơn lập từ đăng ký, có kỳ tháng; hóa đơn lập tay không tính), số và tiền hóa đơn nháp, hóa đơn đã phát hành quá hạn còn nợ từ 1 ngày (số, tiền còn lại; Việc thu tiền §73 mở sau 3 ngày), lead đang mở, lead mới quá 24 giờ, lead mới 7 ngày, lead chốt trong tháng. Chỉ số đếm và tổng tiền, không tên khách, không địa chỉ liên hệ. Tổ chức khác: `one = null`.
 - Việc nên làm thêm 3 câu cố định (ưu tiên sau "Chờ chủ" và "Đã báo CEO"): lead mới quá 24 giờ, hóa đơn khách ONE quá hạn, hóa đơn nháp chưa phát hành. Web `/brief` thêm bảng "Công ty ONE".
+
+## 76. Doanh thu tháng: tăng giảm và kế hoạch tháng sau (ONE-095) — E2 (chỉ đọc, không migration)
+
+- Founder yêu cầu 10/12/2026 21:54 giờ VN, thay cho mục mực định kỳ ở phòng Kinh doanh. Áp dụng cho mọi khách của ONE.
+- `GET /org/revenue?month=YYYY-MM` (admin+, mặc định tháng hiện tại theo múi giờ hồ sơ, xem lùi 24 tháng, không xem tháng tương lai). Tính bằng code trong snapshot của tổ chức, không gọi model, không ghi gì:
+  - 12 tháng tới tháng chọn: doanh thu, số đơn, số khách (đơn không hủy, nguồn còn sống). Tháng đang chạy tính tới hôm nay.
+  - So sánh: tháng đang chạy so với **cùng số ngày** tháng trước; tháng đã qua so với cả tháng trước.
+  - Khách và sản phẩm thay đổi nhiều nhất (5 tăng, 5 giảm). Tên khách được làm sạch như Sales (`_display`, 80 ký tự).
+  - Chỉ tháng đang chạy: 3 gợi ý mục tiêu doanh thu tháng sau, làm tròn 100.000 đ. Giữ trung bình 3 tháng đủ gần nhất; tăng 10%; bằng tháng cao nhất 11 tháng qua. Kèm mục tiêu đã đặt (nếu có).
+- Web `/revenue` (menu Kinh doanh). Chủ bấm "Đặt mục tiêu này" thì gửi qua `/actions/goals` → `POST /org/goals/{tháng sau}/goal` (owner, đã có từ ONE-079). Trang này không tự đặt gì.
