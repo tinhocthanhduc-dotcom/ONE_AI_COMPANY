@@ -3,6 +3,7 @@
 import { field, uuid } from "./forms.mjs";
 import { OUTCOMES, promiseBody } from "./cases.mjs";
 import { amount } from "./goals.mjs";
+import { openQuoteBody, quoteBody } from "./quote.mjs";
 
 const MAX_NOTE = 1000;
 export const ACTIONS = { accept: "Nhận việc", start: "Đang làm", done: "Xong", decline: "Không làm được" };
@@ -15,8 +16,17 @@ function optional(f, name, max) {
 
 // op -> (form) => [path, body, okCode] or null when the input is invalid.
 export function myAction(f) {
-  const id = uuid(f, "case_id");
   const action = f.get("action");
+  // ONE-086: open a quote case for oneself (no case id yet), and enter the quote on it.
+  if (action === "open_quote") {
+    const body = openQuoteBody(f);
+    return body ? ["/org/my/cases", body, "my_quote_opened"] : null;
+  }
+  const id = uuid(f, "case_id");
+  if (action === "quote") {
+    const body = quoteBody(f);
+    return id && body ? [`/org/my/cases/${id}/quote`, body, "my_quote"] : null;
+  }
   // ONE-084: the customer promised to pay (debt collection, step "Gọi khách").
   if (action === "promise") {
     const body = promiseBody(f);

@@ -37,7 +37,10 @@ OUTCOMES = ("ordered", *LOST, "not_needed")
 
 
 def ordered(conn, row):
-    """Close when the customer has a live, not cancelled order placed since the case was opened."""
+    """Close when the customer has a live, not cancelled order placed since the case was opened (cases about a
+    customer only: a quote for a new lead has none to watch)."""
+    if row["subject_type"] != "customer" or not row["subject_ref"]:
+        return None
     total = conn.scalar(text(f"""SELECT sum(o.total_minor) FROM biz_orders o
       WHERE o.customer_id = CAST(:c AS uuid) AND o.ordered_at >= :since
         AND NOT {biz_metrics._CANCELLED_SQL.format(col="o.status")} AND {biz_metrics._LIVE.format(t="o")}"""),

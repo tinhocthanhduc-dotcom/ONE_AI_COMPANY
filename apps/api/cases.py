@@ -145,7 +145,7 @@ def _assignee_for(conn, row, step):
     elif step.assign_to == "last_actor":
         who = conn.scalar(text("""SELECT actor_id FROM case_events WHERE case_id=:id AND kind IN ('step', 'closed')
           AND from_step=:step AND actor_type='user' ORDER BY created_at DESC, id DESC LIMIT 1"""),
-          {"id": row["id"], "step": step.key})
+          {"id": row["id"], "step": step.actor_of or step.key})
     else:
         return keep
     return ("user", who) if _active_member(conn, row["organization_id"], who) else keep
@@ -245,6 +245,8 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None,
         # move it by hand on the case page.
         if step.level == "A" and step.check is not None:
             raise CaseError("waiting")
+        if step.form is not None:  # ONE-086: e.g. the quote step moves when the quote is entered
+            raise CaseError("form")
         if outcome is not None:  # ONE-085: close with a reason the step allows (Step.staff_outcomes)
             if outcome not in step.staff_outcomes:
                 raise CaseError("outcome")

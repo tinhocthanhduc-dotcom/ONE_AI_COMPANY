@@ -1,5 +1,6 @@
 import { isUuid } from "../lib/api.mjs";
 import { ESCALATION, OUTCOMES } from "../lib/cases.mjs";
+import { FLAGS, QUOTE_ROWS, money } from "../lib/quote.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -23,6 +24,37 @@ function Act({ id, action, label, quiet, children }) {
   );
 }
 
+// ONE-086: the latest quote of a quote case (staff see flags, never cost or margin).
+function QuoteView({ quote }) {
+  if (!quote || !Array.isArray(quote.lines)) return null;
+  const flags = Array.isArray(quote.flags) ? quote.flags.filter((f) => Object.hasOwn(FLAGS, f)) : [];
+  return (
+    <div className="row-meta">
+      Báo giá: {quote.lines.map((l, i) => <span key={i}>{i ? "; " : ""}{text(l.code)} {text(l.label)} × {Number(l.quantity) || 0} = {money(l.line_total_minor)}</span>)}
+      {" "}· <strong>Tổng {money(quote.total_minor)}</strong>{flags.length ? ` · ${flags.map((f) => FLAGS[f]).join(", ")}` : ""}
+    </div>
+  );
+}
+
+function QuoteForm({ id }) {
+  return (
+    <details>
+      <summary className="btn">Nhập báo giá</summary>
+      <Act id={id} action="quote" label="Gửi chủ duyệt">
+        {Array.from({ length: QUOTE_ROWS }, (_, i) => i + 1).map((n) => (
+          <fieldset key={n} className="quote-row">
+            <legend>Dòng {n}</legend>
+            <label>Mã sản phẩm <input name={`code_${n}`} list="quote-products" maxLength={100} required={n === 1} /></label>
+            <label>Số lượng <input name={`qty_${n}`} inputMode="decimal" size={6} required={n === 1} /></label>
+            <label>Đơn giá <input name={`price_${n}`} inputMode="numeric" placeholder="VD 250.000" size={12} required={n === 1} /></label>
+          </fieldset>
+        ))}
+        <label>Ghi chú cho chủ <input name="note" maxLength={500} /></label>
+      </Act>
+    </details>
+  );
+}
+
 // ONE-081 (ADR-0007 D7): a staff member's own cases, by deadline. Works on a phone: one card per case, big
 // buttons. Only the person's own cases are shown; notifications stay inside ONE (no e-mail, no Zalo).
 export default async function MyCases({ searchParams }) {
@@ -34,6 +66,10 @@ export default async function MyCases({ searchParams }) {
   const open = all.filter((c) => c.status === "open");
   const closed = all.filter((c) => c.status !== "open");
   const counts = body.counts || {};
+  // ONE-086: the price list (code, name, list price) only when a case waits for a quote.
+  const quoting = open.some((c) => c.form === "quote");
+  const catalogue = quoting ? await load("/org/my/products") : null;
+  const products = Array.isArray(catalogue?.body?.products) ? catalogue.body.products.filter((p) => typeof p?.code === "string") : [];
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -43,6 +79,21 @@ export default async function MyCases({ searchParams }) {
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {data.status === 200 ? (
         <>
+          <details>
+            <summary className="btn btn-quiet">Mở Việc báo giá</summary>
+            <form method="post" action="/actions/my" className="my-act">
+              <input type="hidden" name="action" value="open_quote" />
+              <label>Khách hỏi gì <input name="title" required maxLength={200} placeholder="VD Báo giá 10 hộp mực 12A" /></label>
+              <label>Mã khách trong phần mềm bán hàng (nếu có) <input name="customer_code" maxLength={100} /></label>
+              <label>Ghi chú <input name="note" maxLength={1000} /></label>
+              <button type="submit" className="btn">Mở Việc</button>
+            </form>
+          </details>
+          {products.length ? (
+            <datalist id="quote-products">
+              {products.map((p) => <option key={p.code} value={p.code}>{text(p.name)} · {money(p.price_minor)}</option>)}
+            </datalist>
+          ) : null}
           <p>Đang có <strong>{Number(counts.open) || 0}</strong> việc · <strong>{Number(counts.new) || 0} việc mới</strong> chưa nhận · quá hạn {Number(counts.overdue) || 0}</p>
           {open.length === 0 ? <p className="empty">Bạn chưa có việc nào. Việc mới được giao sẽ hiện ở đây.</p> : (
             <ul className="rows my-cards">
@@ -52,6 +103,7 @@ export default async function MyCases({ searchParams }) {
                     <span className="row-meta">{c.accepted ? (c.started ? "Đang làm" : "Đã nhận") : <strong>Mới</strong>} · {text(c.department_name)} · {text(c.step_title)}</span>
                     <span className="row-title">{text(c.title)}</span>
                     <span className="row-meta">Hạn {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
+                    <QuoteView quote={c.quote} />
                   </div>
                   <div className="my-actions">
                     {!c.accepted ? <Act id={c.id} action="accept" label="Nhận việc" /> : null}
@@ -74,7 +126,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

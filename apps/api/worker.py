@@ -28,6 +28,7 @@ import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
 import product_agent
+import quote_p2  # noqa: F401  (registers the quote process for the case tick)
 import repurchase_p1
 import research_agent
 import sales_agent

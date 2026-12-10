@@ -13,6 +13,7 @@ import cases
 import cases_api
 import kpis
 import processes
+import quote_p2
 import staff
 import support
 from fastapi import APIRouter, HTTPException, Request
@@ -21,6 +22,7 @@ from sqlalchemy import text
 
 router = APIRouter()
 MY_LIMIT = 200
+PRODUCTS_LIMIT = 2000
 RECENT_DAYS = 7
 
 
@@ -38,6 +40,26 @@ class StaffAction(BaseModel):
     outcome: str | None = Field(default=None, max_length=40)  # ONE-085: a reason the step allows
 
 
+class StaffCreate(BaseModel):
+    """ONE-086: a person opens a case for themselves (processes with staff_create, e.g. a quote)."""
+    model_config = ConfigDict(extra="forbid")
+    process: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1, max_length=200)
+    customer_code: str | None = Field(default=None, min_length=1, max_length=100)
+    note: str = Field(default="", max_length=cases.MAX_NOTE)
+
+
+STAFF_QUOTE_HIDDEN = ("cost_minor", "margin_bp")  # the owner's figures: staff see flags, not cost
+
+
+def staff_quote(quote):
+    if quote is None:
+        return None
+    out = {k: v for k, v in quote.items() if k not in STAFF_QUOTE_HIDDEN}
+    out["lines"] = [{k: v for k, v in line.items() if k != "cost_minor"} for line in quote["lines"]]
+    return out
+
+
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     department: Literal[processes.DEPARTMENTS]
@@ -46,7 +68,8 @@ class Profile(BaseModel):
 
 
 def _refuse(error):
-    status = {"not_found": 404, "not_yours": 404, "closed": 409, "repeat": 409, "step": 409, "waiting": 409}.get(error.code, 422)
+    status = {"not_found": 404, "not_yours": 404, "closed": 409, "repeat": 409, "step": 409, "waiting": 409,
+              "form": 409}.get(error.code, 422)
     raise HTTPException(status, error.code)
 
 
@@ -87,10 +110,12 @@ def my_cases(request: Request):
           ORDER BY (c.status = 'open') DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id LIMIT :limit"""),
           {"me": me, "days": RECENT_DAYS, "limit": MY_LIMIT}).mappings().all()
         flags = _flags(c, [r["id"] for r in rows if r["status"] == "open"], me)
+        quotes = quote_p2.latest_many(c, [r["id"] for r in rows if r["process_key"] == quote_p2.PROCESS_KEY])
     items = []
     for r in rows:
         done = flags.get(r["id"], set())
-        items.append(cases_api._case(r) | {"accepted": "accept" in done, "started": "start" in done})
+        items.append(cases_api._case(r) | {"accepted": "accept" in done, "started": "start" in done,
+                                           "quote": staff_quote(quotes.get(r["id"]))})
     open_items = [i for i in items if i["status"] == "open"]
     return {"cases": items, "counts": {"open": len(open_items), "new": sum(not i["accepted"] for i in open_items),
                                        "overdue": sum(bool(i["overdue"]) for i in open_items)}}
@@ -111,7 +136,51 @@ def my_case(case_id: UUID, request: Request):
               WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = e.actor_id) END AS actor_label
           FROM case_events e WHERE e.case_id = :id ORDER BY e.created_at, e.id LIMIT 500"""), {"id": case_id}).mappings()]
         done = _flags(c, [row["id"]], s["user_id"]).get(row["id"], set()) if row["status"] == "open" else set()
-    return {"case": cases_api._case(row) | {"accepted": "accept" in done, "started": "start" in done}, "events": events}
+        quote = staff_quote(quote_p2.latest(c, case_id))
+    return {"case": cases_api._case(row) | {"accepted": "accept" in done, "started": "start" in done}, "events": events,
+            "quote": quote}
+
+
+@router.post("/org/my/cases", status_code=201)
+@access("operator")
+def my_create(data: StaffCreate, request: Request):
+    """ONE-086: open a quote case for oneself (the customer by its code; one open quote per customer)."""
+    s = request.state.session
+    process = processes.get(data.process)
+    if process is None or not process.staff_create:
+        raise HTTPException(422, "process")
+    title, title_hits = cases_api._clean(data.title)
+    body, note_hits = support.mask(data.note)
+    if not title:
+        raise HTTPException(422, "Invalid request")
+    with cases_api._tx(s["organization_id"]) as c:
+        case_id = cases_api.open_quote(c, s["organization_id"], title=title[:200], customer_code=data.customer_code,
+                                       assignee_id=s["user_id"], created_by=s["user_id"], note=" ".join(body.split()))
+    return {"id": str(case_id), "masked_values": title_hits + note_hits}
+
+
+@router.get("/org/my/products")
+@access("operator")
+def my_products(request: Request):
+    """ONE-086: the price list for entering a quote (code, name, list price); no cost, no stock value."""
+    with cases_api._tx(request.state.session["organization_id"]) as c:
+        rows = c.execute(text("""SELECT DISTINCT ON (p.code) p.code, p.name, p.price_minor FROM biz_products p
+          WHERE p.code IS NOT NULL AND p.code <> ''
+            AND p.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)
+          ORDER BY p.code, p.synced_at DESC, p.id LIMIT :limit"""), {"limit": PRODUCTS_LIMIT}).mappings().all()
+    return {"products": [{"code": r["code"], "name": quote_p2.sales_agent._display(r["name"]),
+                          "price_minor": r["price_minor"]} for r in rows], "truncated": len(rows) >= PRODUCTS_LIMIT}
+
+
+@router.post("/org/my/cases/{case_id}/quote")
+@access("operator")
+def my_quote(case_id: UUID, data: cases_api.CaseQuote, request: Request):
+    """ONE-086: the assignee enters the quote; it goes to the owner (declared before the generic action route)."""
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        row = _mine(c, case_id, s["user_id"])
+        quote, hits = cases_api.record_quote(c, s["organization_id"], row, data, s["user_id"])
+    return {"id": str(case_id), "quote": staff_quote(quote), "masked_values": hits}
 
 
 @router.post("/org/my/cases/{case_id}/promise")
