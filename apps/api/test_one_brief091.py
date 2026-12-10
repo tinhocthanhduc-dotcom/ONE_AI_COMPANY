@@ -31,6 +31,10 @@ def test_nc_091_01_brief_has_one_figures_only_in_the_one_organization(kctx, monk
     r = owner.post("/org/ledger/payments", json={"invoice_id": late["id"], "amount_minor": 500_000,
                                                  "received_on": due, "method": "bank"})
     assert r.status_code == 201, r.text
+    settled = invoice(owner, paying, 300_000, issue=past, due=due)  # overdue but paid in full: not counted
+    r = owner.post("/org/ledger/payments", json={"invoice_id": settled["id"], "amount_minor": 300_000,
+                                                 "received_on": due, "method": "bank"})
+    assert r.status_code == 201, r.text
     invoice(owner, paying, 700_000, issue=today.isoformat(), due=today.isoformat(), issue_it=False)
     old = lead(owner)
     lead(owner, "Shop Mới", "moi@example.invalid")
