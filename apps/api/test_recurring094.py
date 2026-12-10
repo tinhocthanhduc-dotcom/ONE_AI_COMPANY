@@ -34,3 +34,9 @@ def test_nc_094_03_old_ink_cases_still_close():
 
 def test_nc_094_04_repurchase_no_longer_skips_plan_customers():
     assert "recurring_plans" not in inspect.getsource(repurchase_p1)
+
+
+def test_nc_094_05_image_no_longer_copies_the_removed_module():
+    from pathlib import Path
+    dockerfile = (Path(__file__).parent / "Dockerfile").read_text()
+    assert "recurring_api.py" not in dockerfile and "recurring_p5.py" in dockerfile
