@@ -91,6 +91,28 @@ def test_nc_089_02_month_case_closes_when_no_draft_is_left(bctx):
     assert done["status"] == "done" and done["outcome_code"] == "issued"
 
 
+def test_nc_089_07_title_counts_drafts_the_owner_made_first(bctx):
+    owner = sign_in(bctx)
+    subscribed(owner)
+    r = owner.post("/org/ledger/invoices/from-subscriptions", json={"month": "2026-11", "issue_date": "2026-11-01"})
+    assert r.status_code == 201, r.text
+    assert run(bctx, date(2026, 11, 2)) == 0
+    row = case(bctx, "one_bill", "2026-11")
+    assert row["status"] == "open" and "1 hóa đơn nháp, 2.000.000 đ" in row["title"]
+
+
+def test_nc_089_08_button_does_not_redraft_a_voided_month(bctx):
+    """The owner's button skips only live invoices: after a void it drafts again (by hand, on purpose)."""
+    owner = sign_in(bctx)
+    subscribed(owner)
+    body = {"month": "2026-11", "issue_date": "2026-11-01"}
+    first = owner.post("/org/ledger/invoices/from-subscriptions", json=body).json()["created"]
+    assert len(first) == 1
+    assert owner.post("/org/ledger/invoices/from-subscriptions", json=body).json()["created"] == []
+    assert owner.post(f"/org/ledger/invoices/{first[0]['id']}/void", json={"reason": "sai"}).status_code == 200
+    assert len(owner.post("/org/ledger/invoices/from-subscriptions", json=body).json()["created"]) == 1
+
+
 def test_nc_089_03_empty_month_is_closed_at_once(bctx):
     sign_in(bctx)
     assert run(bctx, date(2026, 12, 1)) == 0
@@ -152,12 +174,17 @@ def test_nc_089_05_collection_moves_on_time_and_voiding_closes(bctx):
     assert done["status"] == "done" and done["outcome_code"] == "not_needed"
 
 
-def test_nc_089_06_worker_pass_only_runs_where_called(bctx):
-    """run() touches only the transaction's organization: org B (not the ONE organization) sees nothing."""
+def test_nc_089_06_worker_pass_only_in_the_one_organization(bctx, monkeypatch):
+    """run() does nothing outside the ONE organization (review #202 L1)."""
     owner = sign_in(bctx)
     subscribed(owner)
     with tenant_transaction(engine(), TenantContext(bctx["b"])) as c:
-        result = one_billing.run(c, bctx["b"], date(2026, 11, 1))
-    assert result["drafted"] in (0, None) and result["collect_opened"] == 0
+        assert one_billing.run(c, bctx["b"], date(2026, 11, 1)) == {"drafted": None, "collect_opened": 0}
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(bctx["b"]))
+    assert run(bctx, date(2026, 11, 1), one_billing.run) == {"drafted": None, "collect_opened": 0}
+    with bctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM cases WHERE organization_id IN (:a, :b)"), bctx) == 0
+    assert drafts(bctx, date(2026, 11, 1)) == []
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(bctx["a"]))
     assert drafts(bctx, date(2026, 11, 1)) == []
     assert run(bctx, date(2026, 11, 1), one_billing.run) == {"drafted": 1, "collect_opened": 0}

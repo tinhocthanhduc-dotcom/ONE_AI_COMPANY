@@ -80,18 +80,18 @@ def bill_month(conn, org, on):
     if owner is None:
         return None
     created = ledger.draft_from_subscriptions(conn, org, owner, month, on, on + timedelta(days=ledger.DEFAULT_DUE_DAYS))
-    total = conn.scalar(text("""SELECT coalesce(sum(amount_minor), 0) FROM ledger_invoices
-      WHERE status = 'draft' AND period_month = :m"""), {"m": month})
-    if not created and total == 0:
+    count, total = conn.execute(text("""SELECT count(*), coalesce(sum(amount_minor), 0) FROM ledger_invoices
+      WHERE status = 'draft' AND period_month = :m"""), {"m": month}).one()
+    if count == 0:
         # Nothing to issue: still mark the month as done so it is not looked at again.
         title = f"Hóa đơn tháng {month.strftime('%m/%Y')}: không có gói nào cần thu"
     else:
-        title = f"Phát hành hóa đơn tháng {month.strftime('%m/%Y')}: {len(created)} hóa đơn nháp, {_vnd(total)}"
+        title = f"Phát hành hóa đơn tháng {month.strftime('%m/%Y')}: {count} hóa đơn nháp, {_vnd(total)}"
     case_id, _new = cases.open_case(conn, org, BILL, title=title[:200], assignee_type="user", assignee_id=owner,
                                     subject_type=BILL_SUBJECT, subject_ref=ref)
     audit.record(conn, org, "ledger.invoice.auto_draft", actor_type="system", target_type="case", target_id=case_id,
                  metadata={"month": ref, "created": len(created)})
-    if not created and total == 0:
+    if count == 0:
         row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": case_id}).mappings().first()
         cases.advance(conn, org, row, DONE, actor_type="system", note="Không có hóa đơn nào.", outcome_code="issued")
     return len(created)
@@ -168,7 +168,9 @@ def open_overdue(conn, org, on, limit=OPEN_PER_PASS):
 
 
 def run(conn, org, on=None):
-    """One worker pass in the ONE organization's transaction."""
+    """One worker pass in the ONE organization's transaction; any other organization is left alone."""
+    if org is None or org != ledger.house_org_id():
+        return {"drafted": None, "collect_opened": 0}
     on = on or ledger.today()
     drafted = bill_month(conn, org, on)
     return {"drafted": drafted, "collect_opened": open_overdue(conn, org, on)}
