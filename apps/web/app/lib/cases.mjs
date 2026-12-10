@@ -11,7 +11,10 @@ export const EVENT_KINDS = { created: "Tạo", step: "Chuyển bước", note: "
 export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữa", failed: "Không làm được",
   // ONE-084: debt collection (P6)
   paid: "Đã thu đủ", partly_paid: "Thu một phần, chủ cho đóng", stop_credit: "Ngưng bán chịu khách này",
-  write_off: "Xóa nợ", legal: "Nhờ pháp lý" };
+  write_off: "Xóa nợ", legal: "Nhờ pháp lý",
+  // ONE-085: customers due to buy again (P1)
+  ordered: "Khách đã đặt hàng", no_need: "Hết nhu cầu", bought_elsewhere: "Mua nơi khác", price: "Chê giá",
+  not_reached: "Không liên lạc được" };
 const STEP = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_NOTE = 1000;
 

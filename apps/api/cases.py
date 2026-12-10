@@ -216,7 +216,7 @@ def note(conn, org, row, *, actor_id, body):
 STAFF_ACTIONS = ("accept", "start", "done", "decline")
 
 
-def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None):
+def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None, outcome=None):
     """Nhận / Đang làm / Xong / Không làm được on a locked open case assigned to `user_id`.
 
     done: closes the case ("completed") when the step may end it, otherwise moves it to the step's first next step
@@ -228,6 +228,8 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None)
         raise CaseError("not_yours")
     if amount_minor is not None and action != "done":
         raise CaseError("amount")
+    if outcome is not None and action != "done":
+        raise CaseError("outcome")
     if action in ("accept", "start"):
         done_before = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_events WHERE case_id=:id AND kind=:kind
           AND actor_type='user' AND actor_id=:user AND created_at >= :since)"""),
@@ -243,14 +245,25 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None)
         # move it by hand on the case page.
         if step.level == "A" and step.check is not None:
             raise CaseError("waiting")
+        if outcome is not None:  # ONE-085: close with a reason the step allows (Step.staff_outcomes)
+            if outcome not in step.staff_outcomes:
+                raise CaseError("outcome")
+            if not note.strip():
+                raise CaseError("reason")
+            advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
+                    outcome_code=outcome, outcome_amount_minor=amount_minor)
+            return
         # Close only where the process knows a plain "completed" outcome (manual work); a process with its own
         # outcomes (e.g. debt collection) is closed by its data check or by an admin choosing the outcome.
         if processes.DONE in step.next and "completed" in process.outcomes:
             advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
                     outcome_code="completed", outcome_amount_minor=amount_minor)
         else:
-            advance(conn, org, row, next(n for n in step.next if n != processes.DONE), actor_type="user",
-                    actor_id=user_id, note=note, amount_minor=amount_minor)
+            following = next((n for n in step.next if n != processes.DONE), None)
+            if following is None:
+                raise CaseError("outcome")  # the step only closes, with one of its staff outcomes
+            advance(conn, org, row, following, actor_type="user", actor_id=user_id, note=note,
+                    amount_minor=amount_minor)
         return
     else:
         if not note.strip():
@@ -276,7 +289,7 @@ def promise(conn, org, row, *, actor_id, promised_on, amount_minor, note="", tod
         raise CaseError("promise_date")
     # The promised amount goes in the note, never in amount_minor: staff KPIs add amount_minor up as money
     # collected, and a promise is not money (review #194 M1).
-    amount = f", số tiền {int(amount_minor):,} đ".replace(",", ".") if amount_minor is not None else ""
+    amount = (", số tiền " + f"{int(amount_minor):,}".replace(",", ".") + " đ") if amount_minor is not None else ""
     text_note = f"Khách hứa trả ngày {promised_on.strftime('%d/%m/%Y')}{amount}" + (f". {note}" if note else "")
     advance(conn, org, row, step.promise_to, actor_type="user", actor_id=actor_id, note=text_note)
     conn.execute(text("""UPDATE cases SET step_due_at = ((CAST(:day AS date) + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')

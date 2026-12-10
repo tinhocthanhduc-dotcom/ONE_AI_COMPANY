@@ -35,6 +35,7 @@ class StaffAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: str = Field(default="", max_length=cases.MAX_NOTE)
     amount_minor: int | None = Field(default=None, ge=0, le=kpis.MAX_MINOR)
+    outcome: str | None = Field(default=None, max_length=40)  # ONE-085: a reason the step allows
 
 
 class Profile(BaseModel):
@@ -131,10 +132,10 @@ def my_action(case_id: UUID, action: Literal[cases.STAFF_ACTIONS], data: StaffAc
     body, hits = support.mask(data.note)
     body = " ".join(body.split())
     with cases_api._tx(s["organization_id"]) as c:
+        row = _mine(c, case_id, s["user_id"])  # review #194 I2: another person's case is 404, open or closed
         try:
-            row = cases.lock(c, case_id)
             cases.staff_action(c, s["organization_id"], row, action, user_id=s["user_id"], note=body,
-                               amount_minor=data.amount_minor)
+                               amount_minor=data.amount_minor, outcome=data.outcome)
         except cases.CaseError as error:
             _refuse(error)
     return {"id": str(case_id), "action": action, "masked_values": hits}

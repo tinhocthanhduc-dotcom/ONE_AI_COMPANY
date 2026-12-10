@@ -1,5 +1,5 @@
 import { isUuid } from "../lib/api.mjs";
-import { ESCALATION } from "../lib/cases.mjs";
+import { ESCALATION, OUTCOMES } from "../lib/cases.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -66,7 +66,15 @@ export default async function MyCases({ searchParams }) {
                         </Act>
                       </details>
                     ) : null}
-                    {c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    {Array.isArray(c.staff_outcomes) && c.staff_outcomes.length ? (
+                      <details>
+                        <summary className="btn btn-quiet">Đóng Việc (ghi lý do)</summary>
+                        <Act id={c.id} action="done" label="Đóng Việc">
+                          <label>Kết quả <select name="outcome" required>{c.staff_outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)).map((o) => <option key={o} value={o}>{OUTCOMES[o]}</option>)}</select></label>
+                          <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
+                        </Act>
+                      </details>
+                    ) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

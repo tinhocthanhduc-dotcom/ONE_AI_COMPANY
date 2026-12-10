@@ -1,7 +1,7 @@
 // ONE-081 (ADR-0007 D7, C03): "Việc của tôi" and staff profiles. Checked here before anything reaches the API
 // (the API is the authority: a person can act only on their own cases).
 import { field, uuid } from "./forms.mjs";
-import { promiseBody } from "./cases.mjs";
+import { OUTCOMES, promiseBody } from "./cases.mjs";
 import { amount } from "./goals.mjs";
 
 const MAX_NOTE = 1000;
@@ -23,9 +23,14 @@ export function myAction(f) {
     return id && body ? [`/org/my/cases/${id}/promise`, body, "my_promise"] : null;
   }
   if (!id || typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) return null;
-  const note = action === "decline" ? field(f, "note", MAX_NOTE) : optional(f, "note", MAX_NOTE);
+  const outcome = f.get("outcome");
+  const closing = action === "done" && typeof outcome === "string" && outcome !== "";
+  if (closing && !Object.hasOwn(OUTCOMES, outcome)) return null;
+  // A reason is required to decline, and to close with an outcome (ONE-085: "khách không mua").
+  const note = action === "decline" || closing ? field(f, "note", MAX_NOTE) : optional(f, "note", MAX_NOTE);
   if (note === null) return null;
   const body = { note };
+  if (closing) body.outcome = outcome;
   const raw = f.get("amount_minor");
   if (action === "done" && typeof raw === "string" && raw.trim() !== "") {
     const value = amount(raw);

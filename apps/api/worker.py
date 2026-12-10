@@ -28,6 +28,7 @@ import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
 import product_agent
+import repurchase_p1
 import research_agent
 import sales_agent
 import scheduler
@@ -235,6 +236,9 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
     return True
 
 
+REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
+
+
 AGENT_RUNNERS = {
     ceo_agent.ROLE_KEY: (ceo_agent, "run_ceo"),
     auditor_agent.ROLE_KEY: (auditor_agent, "run_audit"),
@@ -340,6 +344,9 @@ def main():
     cases_enabled = os.environ.get("CASES_ENABLED", "1") == "1"
     # ONE-084 (ADR-0007 C05): open a "Thu nợ" case for each synced receivable that falls due; internal only.
     collections_enabled = cases_enabled and os.environ.get("COLLECTIONS_ENABLED", "1") == "1"
+    # ONE-085 (ADR-0007 C06): open a "Khách đến hạn mua lại" case per customer due to buy again; internal only.
+    repurchase_enabled = cases_enabled and os.environ.get("REPURCHASE_ENABLED", "1") == "1"
+    next_repurchase = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -375,6 +382,20 @@ def main():
                         collections_p6.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("collection pass failed for organization %s", org)
+        if repurchase_enabled and time.monotonic() >= next_repurchase:
+            # ONE-085: reads the whole order history, so at most every REPURCHASE_EVERY seconds.
+            next_repurchase = time.monotonic() + REPURCHASE_EVERY
+            try:
+                repurchase_orgs = repurchase_p1.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("repurchase discovery failed")
+                repurchase_orgs = []
+            for org in repurchase_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        repurchase_p1.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("repurchase pass failed for organization %s", org)
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)

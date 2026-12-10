@@ -56,6 +56,8 @@ class Step:
     # ONE-084: a person may record a customer's promise (date, amount) here; the case moves to this step and waits
     # until the promised day.
     promise_to: str | None = None
+    # ONE-085: outcomes a person on this step may close the case with (e.g. "the customer will not buy: price").
+    staff_outcomes: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
@@ -86,6 +88,8 @@ class Process:
             for n in s.next:
                 if n != DONE and n not in mapping:
                     raise ValueError(f"{self.key}.{s.key} -> unknown step {n}")
+            if s.staff_outcomes and (DONE not in s.next or not set(s.staff_outcomes) <= set(self.outcomes)):
+                raise ValueError(f"{self.key}.{s.key} staff outcomes must be process outcomes on a closing step")
             if s.promise_to is not None and s.promise_to not in mapping:
                 raise ValueError(f"{self.key}.{s.key} promises to unknown step {s.promise_to}")
         object.__setattr__(self, "by_key", mapping)

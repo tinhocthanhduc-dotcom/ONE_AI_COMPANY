@@ -10,6 +10,7 @@ from uuid import UUID
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import processes
+import repurchase_p1  # noqa: F401  (registers the repurchase process)
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -108,12 +109,12 @@ def _step_info(process_key, step_key):
     step = process.step(step_key) if process else None
     if step is None:
         return {"process_title": process.title if process else process_key, "step_title": step_key, "level": None,
-                "next": [], "outcomes": [], "promise": False}
+                "next": [], "outcomes": [], "promise": False, "staff_outcomes": []}
     return {"process_title": process.title, "step_title": step.title, "level": step.level,
             "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title}
                      for n in step.next],
             "outcomes": list(process.outcomes) if processes.DONE in step.next else [],
-            "promise": step.promise_to is not None}
+            "promise": step.promise_to is not None, "staff_outcomes": list(step.staff_outcomes)}
 
 
 CASE_COLUMNS = """c.id, c.process_key, c.title, c.status, c.step_key, c.step_started_at, c.step_due_at, c.due_at,
