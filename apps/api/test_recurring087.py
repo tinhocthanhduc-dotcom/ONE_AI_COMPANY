@@ -131,6 +131,21 @@ def test_nc_087_03_owner_cycle_dismiss_and_access(pctx):
     run(pctx)
     plan = plans(pctx)[ids["regular"]]
     assert (plan["basis"], plan["cycle_days"], plan["next_due"]) == ("owner", 45, TODAY + timedelta(days=44))
+    # Review #200 L1: pausing a plan closes its open delivery case at the next check.
+    run(pctx, TODAY + timedelta(days=42))
+    case = ink_case(pctx)
+    assert case["status"] == "open"
+    assert owner.post(path, json={"status": "paused"}).status_code == 200
+    shift(pctx, case["id"], next_check_at=datetime.now(UTC) - timedelta(minutes=1))
+    cases.run_due(engine(), pctx["a"])
+    assert (ink_case(pctx)["status"], ink_case(pctx)["outcome_code"]) == ("done", "not_needed")
+    # Review #200 I1: a customer who stopped buying for 3 cycles gets no more cases.
+    assert owner.post(path, json={"status": "active"}).status_code == 200
+    with pctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE cases SET created_at = now() - interval '60 days' WHERE organization_id = :a"), pctx)
+    assert run(pctx, TODAY + timedelta(days=4 * 45)) == 0
+    assert run(pctx, TODAY + timedelta(days=60)) == 1
     assert owner.post(path, json={"status": "dismissed"}).status_code == 200
     run(pctx)
     assert plans(pctx)[ids["regular"]]["status"] == "dismissed"  # never suggested again

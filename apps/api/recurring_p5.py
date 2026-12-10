@@ -35,6 +35,7 @@ MIN_CYCLE, MAX_CYCLE = 7, 180
 MAX_SPREAD_PCT = 50  # spread of the gaps around the median (median absolute deviation / median)
 LOOKBACK_DAYS = 730
 LEAD_DAYS = 3
+LAPSED_CYCLES = 3  # no purchase for 3 cycles: the customer stopped; no more cases (review #200 I1)
 MAX_PAIRS = 2000
 OPEN_PER_PASS = 20
 MAX_OPEN = 60
@@ -46,10 +47,10 @@ OUTCOMES = ("delivered", *STAFF_LOST, "not_needed")
 
 def delivered(conn, row):
     """Close when the customer has a live, not cancelled order with the plan's product since the case was opened."""
-    plan = conn.execute(text("SELECT customer_id, product_id FROM recurring_plans WHERE id = CAST(:id AS uuid)"),
-                        {"id": row["subject_ref"]}).mappings().first()
-    if plan is None:
-        return CheckResult(DONE, "Không còn gói định kỳ.", "not_needed")
+    plan = conn.execute(text("""SELECT customer_id, product_id, status FROM recurring_plans
+      WHERE id = CAST(:id AS uuid)"""), {"id": row["subject_ref"]}).mappings().first()
+    if plan is None or plan["status"] != "active":  # review #200 L1: paused or dismissed by the owner
+        return CheckResult(DONE, "Gói định kỳ không còn chạy.", "not_needed")
     total = conn.scalar(text(f"""SELECT sum(l.line_total_minor) FROM biz_order_lines l
       JOIN biz_orders o ON o.organization_id = l.organization_id AND o.id = l.order_id
       WHERE o.customer_id = :c AND l.product_id = :p AND o.ordered_at >= :since
@@ -158,11 +159,12 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
       JOIN biz_customers c ON c.id = r.customer_id AND {biz_metrics._LIVE.format(t="c")}
       JOIN biz_products p ON p.id = r.product_id AND {biz_metrics._LIVE.format(t="p")}
       WHERE r.status = 'active' AND r.next_due <= :until
+        AND r.last_order_on >= CAST(:today AS date) - CAST(:lapsed AS integer) * r.cycle_days
         AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :proc AND k.subject_type = :s
           AND k.subject_ref = r.id::text
           AND (k.status = 'open' OR k.created_at >= now() - make_interval(days => greatest(7, r.cycle_days / 2))))
       ORDER BY r.next_due, r.id LIMIT :limit"""),
-                        {"until": today + timedelta(days=LEAD_DAYS), "proc": PROCESS_KEY, "s": SUBJECT,
+                        {"until": today + timedelta(days=LEAD_DAYS), "today": today, "lapsed": LAPSED_CYCLES, "proc": PROCESS_KEY, "s": SUBJECT,
                          "limit": min(limit, room)}).mappings().all()
     opened = 0
     for r in rows:
