@@ -149,6 +149,13 @@ summary { cursor: pointer; font-weight: 600; }
 .meter { display: block; height: 6px; background: #e8edeb; border-radius: 3px; margin: 6px 0 2px; overflow: hidden; }
 .meter-bar { display: block; height: 100%; background: var(--brand); }
 .meter-bar.warn { background: var(--warn); }
+/* ONE-095: revenue bar beside the figure in the 12-month table */
+.rev-meter { display: inline-block; width: 120px; vertical-align: middle; margin: 0 8px 0 0; }
+tr[aria-current] th, tr[aria-current] td { background: var(--brand-soft); }
+.rev-block { margin: 20px 0; }
+.rev-cols > .panel { flex: 1 1 360px; min-width: 0; }
+.rev-cols .rows { margin-bottom: 0; }
+.rev-cols .rows:last-child { margin-bottom: -16px; }
 .home-cols { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
 .home-main { flex: 3 1 460px; min-width: 0; }
 .home-side { flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }

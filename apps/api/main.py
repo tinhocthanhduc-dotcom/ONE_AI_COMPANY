@@ -31,12 +31,14 @@ import facebook_messenger
 import file_reader
 import google_reviews
 import kiotviet
+import kpis
 import kpis_api
 import ledger
 import ledger_api
 import model_catalog
 import one_leads_api
 import outbound_api
+import revenue_trend
 import sapo
 import scheduler
 import schedules_api
@@ -1166,6 +1168,23 @@ def get_business_metrics(request: Request, start: Annotated[date, Query(alias="f
     org = request.state.session["organization_id"]
     with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
         return biz_metrics.build_metrics(c, org, start, end)
+
+
+@app.get("/org/revenue")
+@access("admin")
+def get_revenue(request: Request, month: Annotated[str | None, Query()] = None):
+    """ONE-095: monthly revenue up/down by customer and product, and suggested goals for next month; read-only."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        today = kpis.today_in(biz_metrics._timezone(c))
+        try:
+            m = kpis.parse_month(month) if month is not None else today.replace(day=1)
+            kpis.check_month(m, today, write=False)
+            if m > today.replace(day=1):
+                raise kpis.KpiError("month")
+        except kpis.KpiError:
+            raise HTTPException(422, "Invalid month") from None
+        return revenue_trend.build(c, org, m, today)
 
 
 @app.get("/org/board/weekly")

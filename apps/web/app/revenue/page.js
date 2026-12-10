@@ -1,0 +1,132 @@
+import Link from "next/link";
+import { month as pickMonth, shiftMonth } from "../lib/goals.mjs";
+import { vnToday } from "../lib/forms.mjs";
+import { Nav, Notice } from "../lib/messages.js";
+import { text } from "../lib/report.mjs";
+import { barWidth, int, monthLabel, months, movers, pct, signed, suggestions, vnd } from "../lib/revenue.mjs";
+import { load } from "../lib/session.js";
+
+export const dynamic = "force-dynamic";
+
+function Movers({ title, group, empty }) {
+  const { up, down } = movers(group);
+  const Row = ({ r }) => (
+    <li className="row">
+      <span>{text(r.label) || "(không tên)"}</span>
+      <span className={int(r.change_minor) >= 0 ? "badge state-ok" : "badge state-bad"}>{signed(r.change_minor)}</span>
+      <small>{vnd(r.before_minor)} → {vnd(r.now_minor)}</small>
+    </li>
+  );
+  return (
+    <section className="panel" aria-label={title}>
+      <div className="panel-head"><h2>{title}</h2></div>
+      {up.length + down.length === 0 ? <p className="empty">{empty}</p> : null}
+      {up.length ? <><h3>Tăng nhiều nhất</h3><ul className="rows">{up.map((r, i) => <Row key={`u${i}`} r={r} />)}</ul></> : null}
+      {down.length ? <><h3>Giảm nhiều nhất</h3><ul className="rows">{down.map((r, i) => <Row key={`d${i}`} r={r} />)}</ul></> : null}
+    </section>
+  );
+}
+
+// ONE-095 (owner's request 10/12/2026): revenue up/down month by month, where it came from or went, and a
+// revenue goal for next month the owner picks (saved as the month's goal on the Goals page; nothing else changes).
+export default async function Revenue({ searchParams }) {
+  const { ok, error, month: raw } = await searchParams;
+  const me = await load("/me");
+  const role = me.body?.role;
+  const nav = <Nav role={role} ledger={me.body?.ledger === true} />;
+  if (role !== "admin" && role !== "owner") {
+    return <main>{nav}<h1>Doanh thu tháng</h1><p role="alert">Chỉ admin và chủ xem được doanh thu.</p></main>;
+  }
+  const current = vnToday().slice(0, 7);
+  const m = pickMonth(raw) || current;
+  const data = await load(`/org/revenue?month=${m}`);
+  const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
+  const rows = months(body);
+  const max = Math.max(0, ...rows.map((r) => int(r.revenue_minor)));
+  const cmp = body?.compare || {};
+  const next = body?.next || {};
+  const options = suggestions(next);
+  const owner = role === "owner";
+  return (
+    <main>
+      {nav}
+      <div className="page-head">
+        <h1>Doanh thu tháng</h1>
+        <Link href="/goals" className="btn btn-quiet">Mục tiêu & KPI</Link>
+      </div>
+      <Notice ok={ok} error={error} />
+      <p><Link href={`/revenue?month=${shiftMonth(m, -1)}`}>‹ Tháng trước</Link> · <strong>Tháng {monthLabel(m)}</strong>{m < current ? <> · <Link href={`/revenue?month=${shiftMonth(m, 1)}`}>Tháng sau ›</Link></> : null}</p>
+      {data.status === 422 ? <p role="alert">Tháng này nằm ngoài khoảng xem được (24 tháng trước đến tháng này).</p> : null}
+      {data.status !== 200 && data.status !== 422 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {body ? (
+        <>
+          <div className="facts">
+            <div className="fact">
+              <span className="fact-label">{body.running ? "Doanh thu tới hôm nay" : "Doanh thu cả tháng"}</span>
+              <span className="fact-value">{vnd(cmp.now_minor)}</span>
+              <span className="fact-note">{body.running ? "So với cùng số ngày tháng trước" : "So với cả tháng trước"}: {vnd(cmp.before_minor)}</span>
+            </div>
+            <div className="fact">
+              <span className="fact-label">Tăng / giảm</span>
+              <span className="fact-value">{pct(cmp.change_percent)}</span>
+              <span className="fact-note">{signed(cmp.change_minor)}</span>
+            </div>
+          </div>
+
+          <section className="panel rev-block" aria-label="12 tháng gần nhất">
+            <div className="panel-head"><h2>12 tháng gần nhất</h2></div>
+            <table>
+              <thead><tr><th scope="col">Tháng</th><th scope="col">Doanh thu</th><th scope="col">Đơn</th><th scope="col">Khách</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.month} aria-current={r.month === m ? "true" : undefined}>
+                    <th scope="row"><Link href={`/revenue?month=${r.month}`}>{monthLabel(r.month)}</Link></th>
+                    <td><span className="meter rev-meter" aria-hidden="true"><span className="meter-bar" style={{ width: `${barWidth(r.revenue_minor, max)}%` }} /></span> {vnd(r.revenue_minor)}</td>
+                    <td>{int(r.orders).toLocaleString("vi-VN")}</td>
+                    <td>{int(r.customers).toLocaleString("vi-VN")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p><small>Từ đơn đã đồng bộ, không tính đơn hủy. Tháng đang chạy chỉ tính tới hôm nay.</small></p>
+          </section>
+
+          <div className="home-cols rev-cols">
+            <Movers title="Theo khách hàng" group={body.customers} empty="Không có khách nào thay đổi so với tháng trước." />
+            <Movers title="Theo sản phẩm" group={body.products} empty="Không có sản phẩm nào thay đổi so với tháng trước." />
+          </div>
+
+          {body.running ? (
+            <section className="panel rev-block" aria-label="Kế hoạch tháng sau">
+              <div className="panel-head"><h2>Kế hoạch tháng {monthLabel(next.month)}</h2></div>
+              {Number.isSafeInteger(next.goal_minor) ? <p>Đã đặt mục tiêu doanh thu: <strong>{vnd(next.goal_minor)}</strong>. <Link href={`/goals?month=${text(next.month)}`}>Xem và chia chỉ tiêu</Link></p> : null}
+              {options.length === 0 ? <p className="empty">Chưa đủ số liệu 3 tháng gần nhất để gợi ý.</p> : (
+                <>
+                  <p>Gợi ý tính từ doanh thu 3 tháng gần nhất. {owner ? "Chọn một mức để đặt làm mục tiêu doanh thu tháng sau, rồi chia chỉ tiêu cho từng phòng ở trang Mục tiêu & KPI." : "Chỉ chủ đặt được mục tiêu."}</p>
+                  <ul className="rows">
+                    {options.map((s) => (
+                      <li key={s.key} className="row">
+                        <span>{text(s.label)}</span>
+                        <strong>{vnd(s.target_minor)}</strong>
+                        {owner ? (
+                          <form method="post" action="/actions/goals" className="inline">
+                            <input type="hidden" name="month" value={text(next.month)} />
+                            <input type="hidden" name="op" value="goal" />
+                            <input type="hidden" name="key" value="revenue" />
+                            <input type="hidden" name="target_minor" value={String(s.target_minor)} />
+                            <input type="hidden" name="note" value={`Chọn ở trang Doanh thu tháng: ${text(s.label)}`.slice(0, 300)} />
+                            <button type="submit" className="btn btn-quiet">Đặt mục tiêu này</button>
+                          </form>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          ) : null}
+        </>
+      ) : null}
+    </main>
+  );
+}
