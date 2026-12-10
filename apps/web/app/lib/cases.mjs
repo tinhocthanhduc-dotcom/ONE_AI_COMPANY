@@ -2,6 +2,7 @@
 import { isUuid } from "./api.mjs";
 import { field, uuid } from "./forms.mjs";
 import { amount } from "./goals.mjs";
+import { quoteBody } from "./quote.mjs";
 
 export const VIEWS = { open: "Đang mở", overdue: "Quá hạn", exceptions: "Chờ chủ", closed: "Đã đóng", all: "Tất cả" };
 export const LEVELS = { A: "Tự làm", "A+": "Tự làm theo quy tắc", B: "Chủ duyệt", C: "Chủ làm", person: "Người làm" };
@@ -54,6 +55,12 @@ export function promiseBody(f) {
 
 // op -> (form) => [path, body, okCode] or null when the input is invalid.
 export const OPS = {
+  // ONE-086: the owner (admin+) enters or corrects a quote on a quote case at its quote step.
+  quote: (f) => {
+    const id = uuid(f, "case_id");
+    const body = quoteBody(f);
+    return id && body ? [`/org/cases/${id}/quote`, body, "case_quoted"] : null;
+  },
   create: (f) => {
     const title = field(f, "title", 200);
     const department = f.get("department");

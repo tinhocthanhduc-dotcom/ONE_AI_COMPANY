@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "../../lib/forms.mjs";
 import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
 import { AssigneeOptions } from "../../lib/caseviews.js";
+import { FLAGS, QUOTE_ROWS, money } from "../../lib/quote.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function CaseDetail({ params, searchParams }) {
   const people = Array.isArray(list?.body?.people) ? list.body.people.filter((p) => isUuid(p?.id)) : [];
   const agents = Array.isArray(list?.body?.agents) ? list.body.agents.filter((a) => isUuid(a?.id)) : [];
   const next = Array.isArray(c?.next) ? c.next.filter((n) => typeof n?.key === "string") : [];
+  const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
     <main>
@@ -44,6 +46,40 @@ export default async function CaseDetail({ params, searchParams }) {
           <p>{text(c.process_title)} · bước <strong>{text(c.step_title)}</strong> {c.level ? `(${LEVELS[c.level] || text(c.level)})` : ""} · phòng {text(c.department_name)}</p>
           <p>Phụ trách: {c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "chưa giao"} · hạn bước {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{c.due_at ? ` · hạn chung ${vn(c.due_at)}` : ""}</p>
           <p>Trạng thái: {c.status === "open" ? <strong>{ESCALATION[c.escalation] || "Đang làm"}</strong> : c.status === "done" ? `Xong${c.outcome_code ? ` – ${OUTCOMES[c.outcome_code] || text(c.outcome_code)}` : ""}` : "Đã hủy"}</p>
+          {quote ? (
+            <>
+              <h2>Báo giá</h2>
+              <table>
+                <thead><tr><th>Mã</th><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>Giá niêm yết</th><th>Giá vốn</th><th>Tồn</th><th>Thành tiền</th></tr></thead>
+                <tbody>
+                  {quote.lines.map((l, i) => (
+                    <tr key={i}><td>{text(l.code)}</td><td>{text(l.label)}</td><td>{Number(l.quantity) || 0}</td><td>{money(l.unit_price_minor)}</td>
+                      <td>{money(l.list_price_minor)}</td><td>{money(l.cost_minor)}</td><td>{l.stock === null || l.stock === undefined ? "—" : Number(l.stock)}</td><td>{money(l.line_total_minor)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <p>Tổng <strong>{money(quote.total_minor)}</strong> · giá vốn {money(quote.cost_minor)} · lãi gộp {Number.isInteger(quote.margin_bp) ? `${(quote.margin_bp / 100).toLocaleString("vi-VN")}%` : "—"}</p>
+              {Array.isArray(quote.flags) && quote.flags.length ? <p role="note">Cần chủ xem: {quote.flags.filter((f) => Object.hasOwn(FLAGS, f)).map((f) => FLAGS[f]).join(", ")}</p> : null}
+              <p><small>Duyệt (→ Gửi báo giá) thì Việc quay lại người soạn để tự gửi khách. ONE không gửi gì.</small></p>
+            </>
+          ) : null}
+          {c.status === "open" && (c.form === "quote" || (c.process_key === "quote" && ["owner_price", "approve"].includes(c.step_key))) ? (
+            <>
+              <h2>{c.form === "quote" ? "Nhập báo giá" : "Chủ chốt giá (ghi giá mới rồi chuyển người soạn gửi khách)"}</h2>
+              <form method="post" action="/actions/cases">
+                <input type="hidden" name="op" value="quote" />
+                <input type="hidden" name="case_id" value={c.id} />
+                {Array.from({ length: QUOTE_ROWS }, (_, i) => i + 1).map((n) => (
+                  <p key={n}>
+                    <label>Mã <input name={`code_${n}`} maxLength={100} size={12} required={n === 1} /></label>{" "}
+                    <label>SL <input name={`qty_${n}`} inputMode="decimal" size={6} required={n === 1} /></label>{" "}
+                    <label>Đơn giá <input name={`price_${n}`} inputMode="numeric" size={12} required={n === 1} /></label>
+                  </p>
+                ))}
+                <label>Ghi chú <input name="note" maxLength={500} size={50} /></label> <button type="submit">Ghi báo giá</button>
+              </form>
+            </>
+          ) : null}
           {c.status === "open" ? (
             <>
               <h2>Chuyển bước</h2>

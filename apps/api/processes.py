@@ -58,6 +58,11 @@ class Step:
     promise_to: str | None = None
     # ONE-085: outcomes a person on this step may close the case with (e.g. "the customer will not buy: price").
     staff_outcomes: tuple[str, ...] = ()
+    # ONE-086: with assign_to="last_actor", the step whose last finisher gets the case (default: this step), e.g.
+    # the quote goes back to the person who drafted it once the owner approved.
+    actor_of: str | None = None
+    # ONE-086: the step moves only through its own form (e.g. "quote"), never by a plain "Xong".
+    form: str | None = None
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
@@ -68,6 +73,10 @@ class Step:
             raise ValueError(f"unknown department {self.department}")
         if not self.next:
             raise ValueError("a step needs at least one next step")
+        if self.form not in (None, "quote"):
+            raise ValueError(f"unknown form {self.form}")
+        if self.actor_of is not None and self.assign_to != "last_actor":
+            raise ValueError("actor_of needs assign_to='last_actor'")
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,7 @@ class Process:
     title: str
     steps: tuple[Step, ...]
     manual_create: bool = False  # admins may open one by hand from the Việc page
+    staff_create: bool = False  # ONE-086: a staff member may open one for themselves ("Việc của tôi")
     outcomes: tuple[str, ...] = ()  # outcome codes a person may record when closing
     by_key: dict = field(init=False, repr=False, compare=False)
 
@@ -90,6 +100,8 @@ class Process:
                     raise ValueError(f"{self.key}.{s.key} -> unknown step {n}")
             if s.staff_outcomes and (DONE not in s.next or not set(s.staff_outcomes) <= set(self.outcomes)):
                 raise ValueError(f"{self.key}.{s.key} staff outcomes must be process outcomes on a closing step")
+            if s.actor_of is not None and s.actor_of not in mapping:
+                raise ValueError(f"{self.key}.{s.key} takes the actor of unknown step {s.actor_of}")
             if s.promise_to is not None and s.promise_to not in mapping:
                 raise ValueError(f"{self.key}.{s.key} promises to unknown step {s.promise_to}")
         object.__setattr__(self, "by_key", mapping)

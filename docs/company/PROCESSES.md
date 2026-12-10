@@ -62,6 +62,8 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI:** thời gian yêu cầu → báo giá; tỉ lệ báo giá → đơn; biên lãi bình quân đơn từ báo giá.
 
+**Bản code (ONE-086):** process `quote`; bước 5 làm ở mức B (chủ duyệt), người soạn tự gửi khách; mức A+ chưa bật (C12). Ngưỡng hiện là hằng số trong code: lãi gộp tối thiểu 10%, hạn mức khách mới 20.000.000 đ (DATA-CONTRACT §71).
+
 ## P3. Xử lý đơn và giao hàng
 **Kích hoạt:** đơn mới trong `biz_orders` cần giao. **Kết thúc:** đã giao + đã thu (hoặc bàn giao P6).
 
