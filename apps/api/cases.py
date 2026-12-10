@@ -11,6 +11,7 @@
 import logging
 from datetime import timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import audit
 import processes
@@ -23,6 +24,7 @@ ESCALATION_KINDS = {1: "reminder", 2: "escalate", 3: "exception"}
 MAX_PER_PASS = 50  # cases handled for one organization in one worker pass
 MAX_NOTE = 1000
 ASSIGNABLE_ROLES = ("operator", "admin", "owner")
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 class CaseError(ValueError):
@@ -133,7 +135,12 @@ def _active_member(conn, org, user_id):
 def _assignee_for(conn, row, step):
     """Assignee when the case enters `step` (Step.assign_to); falls back to the current one."""
     keep = (row["assignee_type"], row["assignee_id"])
-    if step.assign_to == "creator":
+    if step.assign_to == "department":
+        who = suggest_assignee(conn, row["organization_id"], step.department or row["department"])
+    elif step.assign_to == "owner":
+        who = conn.scalar(text("""SELECT user_id FROM memberships WHERE organization_id=:org AND role='owner'
+          AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": row["organization_id"]})
+    elif step.assign_to == "creator":
         who = row["created_by"]
     elif step.assign_to == "last_actor":
         who = conn.scalar(text("""SELECT actor_id FROM case_events WHERE case_id=:id AND kind IN ('step', 'closed')
@@ -149,7 +156,9 @@ def advance(conn, org, row, to_step, *, actor_type, actor_id=None, note="", outc
     """Move a locked open case to a listed next step, or close it with DONE."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     process, step = _process_step(row)
-    if to_step not in step.next:
+    # A data check may always close the case (e.g. the debt was paid), whatever step it is on (ONE-084).
+    by_check = actor_type == "system" and step.check is not None and to_step == processes.DONE
+    if to_step not in step.next and not by_check:
         raise CaseError("step")
     if outcome_code is not None and to_step != processes.DONE:
         raise CaseError("outcome")
@@ -229,13 +238,15 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None)
               due_at=row["step_due_at"])
         conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
     elif action == "done":
-        _process, step = _process_step(row)
-        if processes.DONE in step.next:
+        process, step = _process_step(row)
+        # Close only where the process knows a plain "completed" outcome (manual work); a process with its own
+        # outcomes (e.g. debt collection) is closed by its data check or by an admin choosing the outcome.
+        if processes.DONE in step.next and "completed" in process.outcomes:
             advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
                     outcome_code="completed", outcome_amount_minor=amount_minor)
         else:
-            advance(conn, org, row, step.next[0], actor_type="user", actor_id=user_id, note=note,
-                    amount_minor=amount_minor)
+            advance(conn, org, row, next(n for n in step.next if n != processes.DONE), actor_type="user",
+                    actor_id=user_id, note=note, amount_minor=amount_minor)
         return
     else:
         if not note.strip():
@@ -246,6 +257,26 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None)
               due_at=row["step_due_at"])
     audit.record(conn, org, f"case.{action}", actor_id=user_id, target_type="case", target_id=row["id"],
                  metadata={"process": row["process_key"], "step": row["step_key"], "note_chars": len(note or "")})
+
+
+PROMISE_DAYS = 60  # how far ahead a customer's promise may be
+
+
+def promise(conn, org, row, *, actor_id, promised_on, amount_minor, note="", today):
+    """Record a customer's promise to pay on a step that allows it (Step.promise_to). The case moves to that step and
+    its deadline becomes the end of the promised day (Vietnam time); the step's check takes over from there."""
+    _process, step = _process_step(row)
+    if step.promise_to is None:
+        raise CaseError("promise")
+    if not today <= promised_on <= today + timedelta(days=PROMISE_DAYS):
+        raise CaseError("promise_date")
+    text_note = f"Khách hứa trả ngày {promised_on.strftime('%d/%m/%Y')}" + (f". {note}" if note else "")
+    advance(conn, org, row, step.promise_to, actor_type="user", actor_id=actor_id, note=text_note,
+            amount_minor=amount_minor)
+    conn.execute(text("""UPDATE cases SET step_due_at = ((CAST(:day AS date) + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+        - interval '1 second', version=version+1 WHERE id=:id"""), {"day": promised_on, "id": row["id"]})
+    audit.record(conn, org, "case.promise", actor_id=actor_id, target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "step": row["step_key"], "days_ahead": (promised_on - today).days})
 
 
 def suggest_assignee(conn, org, department):

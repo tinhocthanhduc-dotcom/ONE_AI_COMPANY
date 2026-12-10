@@ -103,6 +103,22 @@ def my_case(case_id: UUID, request: Request):
     return {"case": cases_api._case(row) | {"accepted": "accept" in done, "started": "start" in done}, "events": events}
 
 
+@router.post("/org/my/cases/{case_id}/promise")
+@access("operator")
+def my_promise(case_id: UUID, data: cases_api.CasePromise, request: Request):
+    """ONE-084: the assignee records a customer's promise to pay (declared before the generic action route)."""
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            row = cases.lock(c, case_id)
+        except cases.CaseError as error:
+            _refuse(error)
+        if row["assignee_type"] != "user" or row["assignee_id"] != s["user_id"]:
+            raise HTTPException(404, "not_yours")
+        hits = cases_api.record_promise(c, s["organization_id"], row, data, s["user_id"])
+    return {"id": str(case_id), "promised_on": data.promised_on.isoformat(), "masked_values": hits}
+
+
 @router.post("/org/my/cases/{case_id}/{action}")
 @access("operator")
 def my_action(case_id: UUID, action: Literal[cases.STAFF_ACTIONS], data: StaffAction, request: Request):

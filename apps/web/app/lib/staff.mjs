@@ -1,6 +1,7 @@
 // ONE-081 (ADR-0007 D7, C03): "Việc của tôi" and staff profiles. Checked here before anything reaches the API
 // (the API is the authority: a person can act only on their own cases).
 import { field, uuid } from "./forms.mjs";
+import { promiseBody } from "./cases.mjs";
 import { amount } from "./goals.mjs";
 
 const MAX_NOTE = 1000;
@@ -16,6 +17,11 @@ function optional(f, name, max) {
 export function myAction(f) {
   const id = uuid(f, "case_id");
   const action = f.get("action");
+  // ONE-084: the customer promised to pay (debt collection, step "Gọi khách").
+  if (action === "promise") {
+    const body = promiseBody(f);
+    return id && body ? [`/org/my/cases/${id}/promise`, body, "my_promise"] : null;
+  }
   if (!id || typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) return null;
   const note = action === "decline" ? field(f, "note", MAX_NOTE) : optional(f, "note", MAX_NOTE);
   if (note === null) return null;

@@ -13,6 +13,7 @@ import bank_feed
 import briefing
 import cases
 import ceo_agent
+import collections_p6
 import customer_care_agent
 import engineering_agent
 import finance_agent
@@ -337,6 +338,8 @@ def main():
     schedules_enabled = os.environ.get("SCHEDULER_ENABLED", "1") == "1"
     # ONE-073 (ADR-0007 C01): reminders, escalation and data checks of open cases; internal only.
     cases_enabled = os.environ.get("CASES_ENABLED", "1") == "1"
+    # ONE-084 (ADR-0007 C05): open a "Thu nợ" case for each synced receivable that falls due; internal only.
+    collections_enabled = cases_enabled and os.environ.get("COLLECTIONS_ENABLED", "1") == "1"
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -360,6 +363,18 @@ def main():
                     scheduler.run_due(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("schedule pass failed for organization %s", org)
+        if collections_enabled:
+            try:
+                collection_orgs = collections_p6.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("collection discovery failed")
+                collection_orgs = []
+            for org in collection_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        collections_p6.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("collection pass failed for organization %s", org)
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)

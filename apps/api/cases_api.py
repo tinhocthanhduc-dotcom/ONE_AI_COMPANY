@@ -3,11 +3,12 @@
 Admin+ in this wave (C03 opens a person's own cases to operators). Notes are masked like support messages
 (e-mail addresses and phone numbers never stored). Audit metadata holds ids, process, steps and counts only.
 """
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 import cases
+import collections_p6  # noqa: F401  (registers the collect process)
 import processes
 import support
 from fastapi import APIRouter, HTTPException, Request
@@ -58,6 +59,24 @@ class CaseAdvance(BaseModel):
     amount_minor: int | None = Field(default=None, ge=0, le=10**15)
 
 
+class CasePromise(BaseModel):
+    """ONE-084: a customer's promise to pay, recorded on a step that allows it."""
+    model_config = ConfigDict(extra="forbid")
+    promised_on: date
+    amount_minor: int | None = Field(default=None, ge=0, le=10**15)
+    note: str = Field(default="", max_length=500)
+
+
+def record_promise(c, org, row, data, user_id):
+    body, hits = support.mask(data.note)
+    try:
+        cases.promise(c, org, row, actor_id=user_id, promised_on=data.promised_on, amount_minor=data.amount_minor,
+                      note=" ".join(body.split()), today=datetime.now(cases.VN).date())
+    except cases.CaseError as error:
+        _refuse(error)
+    return hits
+
+
 class CaseNote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: str = Field(min_length=1, max_length=cases.MAX_NOTE)
@@ -80,7 +99,7 @@ def _clean(value):
 
 def _refuse(error):
     status = {"not_found": 404, "not_yours": 404, "closed": 409, "step": 409, "repeat": 409, "outcome": 422,
-              "assignee": 422, "department": 422, "unknown_step": 409}.get(error.code, 422)
+              "assignee": 422, "department": 422, "unknown_step": 409, "promise": 409}.get(error.code, 422)
     raise HTTPException(status, error.code)
 
 
@@ -89,11 +108,12 @@ def _step_info(process_key, step_key):
     step = process.step(step_key) if process else None
     if step is None:
         return {"process_title": process.title if process else process_key, "step_title": step_key, "level": None,
-                "next": [], "outcomes": []}
+                "next": [], "outcomes": [], "promise": False}
     return {"process_title": process.title, "step_title": step.title, "level": step.level,
             "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title}
                      for n in step.next],
-            "outcomes": list(process.outcomes) if processes.DONE in step.next else []}
+            "outcomes": list(process.outcomes) if processes.DONE in step.next else [],
+            "promise": step.promise_to is not None}
 
 
 CASE_COLUMNS = """c.id, c.process_key, c.title, c.status, c.step_key, c.step_started_at, c.step_due_at, c.due_at,
@@ -212,6 +232,16 @@ def advance_case(case_id: UUID, data: CaseAdvance, request: Request):
         except cases.CaseError as error:
             _refuse(error)
     return {"id": str(case_id), "step": data.to_step, "masked_values": hits}
+
+
+@router.post("/{case_id}/promise")
+@access("admin")
+def promise_case(case_id: UUID, data: CasePromise, request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        hits = record_promise(c, s["organization_id"], row, data, s["user_id"])
+    return {"id": str(case_id), "promised_on": data.promised_on.isoformat(), "masked_values": hits}
 
 
 @router.post("/{case_id}/note")

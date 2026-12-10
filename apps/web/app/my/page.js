@@ -56,6 +56,16 @@ export default async function MyCases({ searchParams }) {
                   <div className="my-actions">
                     {!c.accepted ? <Act id={c.id} action="accept" label="Nhận việc" /> : null}
                     {c.accepted && !c.started ? <Act id={c.id} action="start" label="Đang làm" quiet /> : null}
+                    {c.promise ? (
+                      <details>
+                        <summary className="btn">Khách hứa trả</summary>
+                        <Act id={c.id} action="promise" label="Ghi lời hứa">
+                          <label>Ngày khách hứa trả <input type="date" name="promised_on" required /></label>
+                          <label>Số tiền hứa (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 800.000" /></label>
+                          <label>Ghi chú <input name="note" maxLength={500} /></label>
+                        </Act>
+                      </details>
+                    ) : null}
                     <details>
                       <summary className="btn btn-quiet">Báo xong</summary>
                       <Act id={c.id} action="done" label="Xác nhận xong">
