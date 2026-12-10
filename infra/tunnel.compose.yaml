@@ -7,7 +7,11 @@
 # web trusts X-Forwarded-For only from cloudflared's fixed address, so login limits see the real visitor.
 services:
   web:
-    networks: [default, edge]
+    # Fixed too: web starts first, and a free-for-all address would take cloudflared's (ONE-093).
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.31.250.3
     environment:
       WEB_TRUSTED_PROXIES: 172.31.250.2
   cloudflared:
