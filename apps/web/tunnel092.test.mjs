@@ -20,3 +20,10 @@ test("ONE-092: web trusts X-Forwarded-For only from cloudflared's fixed address"
   assert.equal(clientIp(trusted, "203.0.113.9", trusted), "203.0.113.9");
   assert.equal(clientIp("172.31.250.3", "203.0.113.9", trusted), "172.31.250.3"); // any other peer: its own address
 });
+
+test("ONE-093: web and cloudflared both have fixed, different addresses on edge", () => {
+  const addrs = [...file.matchAll(/ipv4_address: (\S+)/g)].map((m) => m[1]);
+  assert.equal(addrs.length, 2);
+  assert.notEqual(addrs[0], addrs[1]);
+  assert.match(file, /web:\n(?:.*\n)*?\s+ipv4_address: 172\.31\.250\.3\n/);
+});
