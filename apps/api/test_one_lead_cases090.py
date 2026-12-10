@@ -92,3 +92,23 @@ def test_nc_090_03_lost_and_erased_close_the_case(kctx):
         tick(kctx, case(kctx, lid)["id"])
         row = case(kctx, lid)
         assert row["status"] == "done" and row["outcome_code"] == outcome, lid
+
+
+def test_nc_090_04_title_masks_contacts_and_only_in_the_one_organization(kctx, monkeypatch):
+    owner = sign_in(kctx)
+    lid = lead(owner, "Anh Minh 0912345678 minh@example.invalid", "minh2@example.invalid")
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(kctx["b"]))
+    assert open_new(kctx) == 0 and case(kctx, lid) is None
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(kctx["a"]))
+    assert open_new(kctx) == 1
+    title = case(kctx, lid)["title"]
+    assert "Anh Minh" in title and "0912345678" not in title and "minh@example.invalid" not in title
+
+
+def test_nc_090_05_one_case_per_lead_ever(kctx):
+    """A case cancelled by the owner is not reopened while the lead stays open."""
+    owner = sign_in(kctx)
+    lid = lead(owner)
+    open_new(kctx)
+    assert owner.post(f"/org/cases/{case(kctx, lid)['id']}/cancel", json={"note": "trùng lead"}).status_code == 200
+    assert open_new(kctx) == 0
