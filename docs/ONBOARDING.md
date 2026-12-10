@@ -291,3 +291,20 @@ ONE_LOCAL_MODEL_NAME=qwen3:8b
 ```
 
 Đo trước khi giao việc thật (trong container worker): `python -m evals --model local:openai-compatible --max-vnd 1000 --preset vi-simple`. Địa chỉ phải là máy trong mạng nội bộ; địa chỉ Internet bị từ chối.
+
+## Mở ONE ra Internet qua Cloudflare Tunnel (ONE-092)
+
+Dùng khi tên miền đã quản lý DNS ở Cloudflare. Không mở cổng modem, không cần IP tĩnh. Chỉ web đi qua tunnel; API, cơ sở dữ liệu, sync và worker vẫn không vào được từ Internet.
+
+1. Cloudflare → Zero Trust → Networks → Tunnels → **Create a tunnel** (Cloudflared), đặt tên riêng cho ONE (không dùng chung tunnel của app khác, để tắt riêng được). Chép **token** ở bước cài đặt.
+2. Tab **Public Hostname**: tên miền phụ (ví dụ `one`), tên miền, Service **HTTP**, URL `web:3000`. Không thêm hostname nào trỏ tới `api:8000`.
+3. Nên bật **Access** trong thời gian chưa có khách ngoài: Zero Trust → Access → Applications → Self-hosted, cùng tên miền phụ, chính sách Allow theo email của chủ và nhân viên (mã gửi qua email). Người lạ bị chặn ở Cloudflare trước khi tới ONE.
+4. Trên máy chủ, thêm vào `.env` (giữ các file đã có trong COMPOSE_FILE, ngăn bằng dấu `:`):
+   ```
+   COMPOSE_FILE=compose.yaml:infra/tunnel.compose.yaml
+   ONE_TUNNEL_TOKEN=<token bước 1>
+   ```
+   rồi `docker compose up -d --build`. Kiểm tra: `docker compose logs cloudflared | tail` có dòng "Registered tunnel connection".
+5. Mở `https://<tên miền phụ>` và đăng nhập. Web chỉ tin địa chỉ khách do cloudflared (IP cố định 172.31.250.2) chuyển tới, nên giới hạn đăng nhập sai và audit dùng IP thật.
+
+Trước khi cho khách ngoài dùng: đổi mọi mật khẩu mẫu trong `.env` (`local_*_only`), bật sao lưu ban đêm (mục ONE-059) có bản ra ngoài máy, đặt mật khẩu mạnh cho mọi tài khoản. Tắt tunnel: bỏ `infra/tunnel.compose.yaml` khỏi COMPOSE_FILE và `docker compose up -d --remove-orphans`, hoặc xóa tunnel trên Cloudflare.
