@@ -107,3 +107,21 @@ def test_nc_095_04_suggestion_rule_is_pure_and_rounded():
     got = {s["key"]: s["target_minor"] for s in revenue_trend.suggestions(series, cur)}
     assert got == {"keep": 400_000, "grow": 500_000, "best": 1_200_000}
     assert revenue_trend.suggestions({}, cur) == []
+
+
+def test_nc_095_05_running_month_compares_the_same_number_of_days(rctx):
+    """Review #214 L1: 3 days into March, February counts only its first 3 days (1tr), not the 10th (5tr)."""
+    from datetime import date
+
+    from main import engine
+    from tenant import TenantContext, tenant_transaction
+    with rctx["admin"].begin() as c:
+        s = Seed(c, rctx["a"], rctx["owner"], synced=datetime.now(UTC))
+        for when, total in ((datetime(2026, 2, 2, 3, tzinfo=UTC), 1_000_000), (datetime(2026, 2, 10, 3, tzinfo=UTC), 5_000_000),
+                            (datetime(2026, 3, 2, 3, tzinfo=UTC), 2_000_000)):
+            s.row("biz_orders", ordered_at=when, total_minor=total)
+    with tenant_transaction(engine(), TenantContext(rctx["a"])) as c:
+        body = revenue_trend.build(c, rctx["a"], date(2026, 3, 1), date(2026, 3, 3))
+    assert body["running"] is True
+    assert (body["compare"]["now_minor"], body["compare"]["before_minor"]) == (2_000_000, 1_000_000)
+    assert (body["compare"]["before_from"], body["compare"]["before_to"]) == ("2026-02-01", "2026-02-03")

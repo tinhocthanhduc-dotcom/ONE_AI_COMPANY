@@ -156,6 +156,10 @@ tr[aria-current] th, tr[aria-current] td { background: var(--brand-soft); }
 .rev-cols > .panel { flex: 1 1 360px; min-width: 0; }
 .rev-cols .rows { margin-bottom: 0; }
 .rev-cols .rows:last-child { margin-bottom: -16px; }
+/* ONE-096: contract card */
+.contract-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.contract-actions form, .approval-card details form.inline { margin: 0; }
+.approval-card .meter { margin: 4px 0 10px; }
 .home-cols { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
 .home-main { flex: 3 1 460px; min-width: 0; }
 .home-side { flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }

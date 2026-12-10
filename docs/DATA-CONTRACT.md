@@ -703,3 +703,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - Khách và sản phẩm thay đổi nhiều nhất (5 tăng, 5 giảm). Tên khách được làm sạch như Sales (`_display`, 80 ký tự).
   - Chỉ tháng đang chạy: 3 gợi ý mục tiêu doanh thu tháng sau, làm tròn 100.000 đ. Giữ trung bình 3 tháng đủ gần nhất; tăng 10%; bằng tháng cao nhất 11 tháng qua. Kèm mục tiêu đã đặt (nếu có).
 - Web `/revenue` (menu Kinh doanh). Chủ bấm "Đặt mục tiêu này" thì gửi qua `/actions/goals` → `POST /org/goals/{tháng sau}/goal` (owner, đã có từ ONE-079). Trang này không tự đặt gì.
+
+## 77. Hợp đồng với khách: 5 mẫu, lịch giao/thu, tiến độ (ONE-096) — E2 (migration 054, bảng mới)
+
+- Founder yêu cầu 10/12/2026 21:54 giờ VN ("theo dõi tiến độ hợp đồng", "lấy mẫu một số hợp đồng hay dùng"). Áp dụng cho mọi khách của ONE. Phần mềm bán hàng thường không có hợp đồng nên người dùng nhập trên web. Nhập Excel làm sau.
+- Bảng `contracts` (RLS theo tổ chức, không xóa, cập nhật có `version`): loại `sale` (mua bán một lần) | `framework` (khung, giá trị cam kết) | `service` (dịch vụ định kỳ) | `rental` (cho thuê) | `project` (dự án theo mốc), số và tên hợp đồng, khách (`customer_id` nếu nhập mã khách có trong dữ liệu đồng bộ, hoặc tên tự ghi), giá trị, ngày ký, bắt đầu, hết hạn, trạng thái `active` | `done` | `cancelled`, ghi chú.
+- Bảng `contract_items`: hạng mục `delivery` | `payment` | `milestone`, nội dung, hạn, số tiền, ngày xong, người đánh dấu. Với `service`/`rental`, lịch tạo theo số kỳ và số tháng mỗi kỳ (1–60 kỳ, 1–12 tháng). Giá trị chia đều, phần dư cộng vào kỳ cuối, ngày cuối tháng được giữ. Dịch vụ có thêm một hạng mục "thực hiện" mỗi kỳ.
+- Tiến độ tính bằng code, chỉ đọc: số hạng mục giao/làm đã xong, đã thu, còn thu, hạng mục trễ hạn. Với `framework`: cộng đơn không hủy của khách từ ngày bắt đầu tới hôm nay (hoặc tới ngày hết hạn) so với cam kết, và mức lẽ ra đạt theo số ngày đã qua.
+- Cảnh báo (chỉ hợp đồng đang chạy): có hạng mục trễ hạn; hết hạn trong 30 ngày (cơ hội gia hạn); hợp đồng khung dưới 80% mức lẽ ra đạt.
+- API (admin+): `GET /org/contracts?status=active|done|cancelled|all`, `POST /org/contracts`, `POST /org/contracts/{id}` {status, note, ends_on}, `POST /org/contracts/{id}/items`, `POST /org/contracts/{id}/items/{item}/done` {done}. Audit chỉ ghi id, loại, số tiền, số hạng mục; không ghi tên khách, nội dung hay ghi chú. Web `/contracts` (menu Kinh doanh).
+- Không gửi gì ra ngoài, không ghi ngược về nguồn.
