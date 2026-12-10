@@ -4,6 +4,7 @@ import { ESCALATION } from "../lib/cases.mjs";
 import { figure } from "../lib/goals.mjs";
 import { Nav } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
+import { oneRows } from "../lib/onebrief.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +89,7 @@ export default async function Brief({ searchParams }) {
                   ))}
                 </tbody>
               </table>
+              {oneRows(b.one).length ? (<><h2>Công ty ONE (tháng {text(b.one.month)})</h2><table><tbody>{oneRows(b.one).map(([label, value]) => <tr key={label}><td>{label}</td><td className="num">{value}</td></tr>)}</tbody></table></>) : null}
               {Array.isArray(b.behind) && b.behind.length ? (<><h3>KPI đang chậm</h3><ul>{b.behind.map((k) => <li key={text(k?.key)}>{text(k?.title)}: {figure(k?.unit, k?.actual)} / chỉ tiêu {figure(k?.unit, k?.target)}</li>)}</ul></>) : null}
               <h2>Việc</h2>
               <ul><Count label="Đang mở" value={counts.open} /><Count label="Quá hạn" value={counts.overdue} /><Count label="Chờ chủ" value={counts.exceptions} /><Count label="Đã báo CEO" value={counts.escalated} /><Count label="Chưa có người phụ trách" value={counts.unassigned} /><Count label="Chờ duyệt" value={counts.approvals} /></ul>
