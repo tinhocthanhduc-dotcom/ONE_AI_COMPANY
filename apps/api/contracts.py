@@ -63,7 +63,8 @@ def progress(contract, items, today, actual_minor=None):
     """Figures and alerts of one contract. Pure function (actual_minor: framework orders, computed by the caller)."""
     value = contract["value_minor"]
     work = [i for i in items if i["kind"] in ("delivery", "milestone")]
-    pay = [i for i in items if i["kind"] == "payment"]
+    # A project is paid by milestone: a milestone with an amount counts as money due (review #216 I1).
+    pay = [i for i in items if i["kind"] == "payment" or (i["kind"] == "milestone" and i["amount_minor"] > 0)]
     paid = sum(i["amount_minor"] for i in pay if i["done_on"])
     overdue = [i for i in items if not i["done_on"] and i["due_on"] < today]
     upcoming = sorted((i for i in items if not i["done_on"]), key=lambda i: (i["due_on"], i["title"]))

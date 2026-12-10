@@ -148,3 +148,25 @@ def test_nc_096_05_pure_rules():
     row = {"value_minor": 0, "status": "active", "ends_on": None, "kind": "sale", "starts_on": date(2026, 1, 1)}
     p = contracts.progress(row, [], date(2026, 6, 1))
     assert p["paid_percent"] is None and p["unpaid_minor"] is None and p["alerts"] == [] and p["next"] is None
+
+
+def test_nc_097_01_item_of_another_contract_closed_contract_and_paid_milestones(kctx):
+    """Review #216: L1 an item id from another contract is refused; I1 milestone amounts are money collected;
+    I2 a done or cancelled contract cannot be changed item by item."""
+    client = kctx["client"]
+    a = create(client, kind="project", title="Lắp đặt mạng", value_minor=100, starts_on="2026-01-01", items=[
+        {"kind": "milestone", "title": "Nghiệm thu 1", "due_on": "2026-02-01", "amount_minor": 40},
+        {"kind": "milestone", "title": "Khảo sát", "due_on": "2026-01-10"}])
+    b = create(client, kind="sale", title="Bán máy", value_minor=10, starts_on="2026-01-01",
+               items=[{"kind": "payment", "title": "Thu đủ", "due_on": "2026-01-05", "amount_minor": 10}])
+    body = listed(client, "all")
+    item_a = next(i for i in one(body, a)["items"] if i["title"] == "Nghiệm thu 1")
+    item_b = one(body, b)["items"][0]
+    assert client.post(f"/org/contracts/{a}/items/{item_b['id']}/done", json={"done": True}).status_code == 404
+    assert client.post(f"/org/contracts/{a}/items/{item_a['id']}/done", json={"done": True}).status_code == 200
+    p = one(listed(client, "all"), a)["progress"]
+    assert (p["paid_minor"], p["unpaid_minor"], p["paid_percent"], p["work_done"], p["work_total"]) == (40, 60, 40, 1, 2)
+    assert client.post(f"/org/contracts/{b}", json={"status": "cancelled"}).status_code == 200
+    assert client.post(f"/org/contracts/{b}/items/{item_b['id']}/done", json={"done": True}).status_code == 409
+    assert client.post(f"/org/contracts/{b}/items", json={"kind": "payment", "title": "x", "due_on": "2026-02-01"}).status_code == 409
+    assert one(listed(client, "all"), b)["items"][0]["done_on"] is None
