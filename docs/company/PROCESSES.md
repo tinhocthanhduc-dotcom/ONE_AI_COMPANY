@@ -97,6 +97,9 @@ Quy tắc chung cho mọi quy trình:
 **KPI:** tiếp nhận → sửa xong (giờ); % sửa xong lần đầu; % báo giá được đồng ý; doanh thu dịch vụ/KTV.
 
 ## P5. Mực định kỳ (gói thuê/giao mực theo chu kỳ)
+
+> **Đã bỏ (ONE-094, Founder quyết 10/12/2026 21:54 giờ VN):** mực định kỳ là nghiệp vụ riêng của Thành Đức, không phải tính năng bán hàng chung của ONE. Đã gỡ API `/org/recurring-plans`, trang `/plans`, lượt worker (biến `RECURRING_ENABLED` không còn). Giữ bảng `recurring_plans` và dữ liệu (không migration xóa) và định nghĩa quy trình `ink` để Việc mở trước đó vẫn tự đóng. P1 (mua lại) không còn bỏ qua khách có gói. Thay bằng Tiến độ hợp đồng (5 mẫu, có mẫu dịch vụ định kỳ) và Doanh thu tháng, làm ở ticket sau.
+
 **Kích hoạt:** kỳ giao trong `recurring_plans` còn ≤ 3 ngày. **Kết thúc:** đã giao + đã thu kỳ đó; kỳ sau được lên lịch.
 
 | # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
