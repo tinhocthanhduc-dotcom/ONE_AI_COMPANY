@@ -43,7 +43,7 @@ ACTIONS = {
     "overdue": "Có {n} Việc quá hạn: nhắc người phụ trách hoặc dời hạn.",
     # ONE-091: only in the ONE organization
     "one_leads_late": "Có {n} lead mới của ONE quá 24 giờ chưa trả lời: mở trang Lead ONE.",
-    "one_overdue": "Có {n} hóa đơn khách ONE quá hạn chưa thu đủ: xem Việc «Thu tiền khách ONE».",
+    "one_overdue": "Có {n} hóa đơn khách ONE quá hạn chưa thu đủ: nhắc khách (Việc «Thu tiền khách ONE» tự mở sau 3 ngày quá hạn).",
     "one_drafts": "Có {n} hóa đơn nháp của ONE chưa phát hành: xem Sổ cái ONE.",
 }
 
