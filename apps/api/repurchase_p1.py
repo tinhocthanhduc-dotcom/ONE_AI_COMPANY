@@ -105,6 +105,7 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
       WHERE NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :p AND k.subject_type = :s
           AND k.subject_ref = o.customer_id::text
           AND (k.status = 'open' OR k.created_at >= now() - make_interval(days => :cool)))
+        AND NOT EXISTS (SELECT 1 FROM recurring_plans rp WHERE rp.customer_id = o.customer_id AND rp.status = 'active')
       GROUP BY o.customer_id, c.display_name"""),
       {"tz": tz, "start": today - timedelta(days=LOOKBACK_DAYS), "p": PROCESS_KEY, "s": SUBJECT, "cool": COOL_DOWN,
        "cancelled": list(biz_metrics.CANCELLED)}).mappings().all()

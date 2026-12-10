@@ -54,6 +54,8 @@ const OKS = {
   case_promised: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   my_quote_opened: "Đã mở Việc báo giá. Nhập dòng hàng ở thẻ Việc bên dưới.",
   my_quote: "Đã gửi báo giá cho chủ duyệt. Khi chủ duyệt, Việc quay lại bạn để gửi khách.",
+  plan_saved: "Đã lưu gói định kỳ.",
+  plans_inferred: "Đã đoán lại từ dữ liệu đơn.",
   case_quoted: "Đã ghi báo giá và chuyển bước.",
   my_promise: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   case_noted: "Đã ghi chú.",

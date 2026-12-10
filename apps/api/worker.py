@@ -29,6 +29,7 @@ import outbound_messenger
 import outbound_wordpress
 import product_agent
 import quote_p2  # noqa: F401  (registers the quote process for the case tick)
+import recurring_p5
 import repurchase_p1
 import research_agent
 import sales_agent
@@ -238,6 +239,7 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
 
 
 REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
+RECURRING_EVERY = 3600  # seconds between two recurring ink scans (ONE-087)
 
 
 AGENT_RUNNERS = {
@@ -348,6 +350,8 @@ def main():
     # ONE-085 (ADR-0007 C06): open a "Khách đến hạn mua lại" case per customer due to buy again; internal only.
     repurchase_enabled = cases_enabled and os.environ.get("REPURCHASE_ENABLED", "1") == "1"
     next_repurchase = 0.0
+    recurring_enabled = cases_enabled and os.environ.get("RECURRING_ENABLED", "1") == "1"
+    next_recurring = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -397,6 +401,20 @@ def main():
                         repurchase_p1.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repurchase pass failed for organization %s", org)
+        if recurring_enabled and time.monotonic() >= next_recurring:
+            # ONE-087: refresh plans from the order lines, then open delivery cases for active plans due soon.
+            next_recurring = time.monotonic() + RECURRING_EVERY
+            try:
+                recurring_orgs = recurring_p5.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("recurring discovery failed")
+                recurring_orgs = []
+            for org in recurring_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        recurring_p5.run(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("recurring pass failed for organization %s", org)
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)

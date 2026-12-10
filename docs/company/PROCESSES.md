@@ -112,6 +112,8 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI:** % kỳ giao đúng hạn; số hợp đồng mực đang chạy; tỉ lệ gia hạn; doanh thu định kỳ tháng.
 
+**Bản code (ONE-087):** phần mềm bán hàng của khách thử có hợp đồng mực nhưng không có lịch (khách gọi mới giao), nên `recurring_plans` được ONE đoán từ dòng đơn và chủ xác nhận từng gói; Việc giao mực = bước 1, 3 (giao người phòng Dịch vụ), 5. Bước 2, 4, 6, 7, 8 làm sau (DATA-CONTRACT §72).
+
 ## P6. Thu tiền và công nợ
 **Kích hoạt:** hóa đơn/đơn còn nợ đến hạn (từ `biz_receivables`) hoặc bàn giao từ P3/P4/P5. **Kết thúc:** đã thu đủ (dữ liệu xác nhận) hoặc chủ quyết xử lý nợ khó đòi.
 
