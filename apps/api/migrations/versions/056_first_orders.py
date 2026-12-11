@@ -6,6 +6,9 @@
   its first order was found first); `first_reply_at` is then only the closing time and is not counted as an answer.
 - `inquiries`: the customer and first order found for it (copied values: a synced row may later disappear), and
   whether the customer had bought before the inquiry (`customer_was_new`). Written once by the worker's matcher.
+- `inquiries.counted_new` (review #222 M1): the one inquiry that counts this new customer. A person who called and
+  then wrote on Zalo makes two inquiries with the same first order; only the earliest counts, so the monthly report
+  (the basis of the fee per new customer) never counts one customer or one order twice. Unique indexes hold it.
 """
 from alembic import op
 
@@ -32,20 +35,25 @@ def upgrade():
       ADD COLUMN first_order_at timestamptz,
       ADD COLUMN first_order_minor bigint CHECK (first_order_minor IS NULL OR first_order_minor >= 0),
       ADD COLUMN customer_was_new boolean,
+      ADD COLUMN counted_new boolean,
       ADD COLUMN no_reply boolean NOT NULL DEFAULT false,
       ADD CONSTRAINT inquiries_match_complete CHECK ((matched_at IS NULL) = (first_order_at IS NULL)
-        AND (matched_at IS NULL) = (customer_was_new IS NULL) AND (matched_at IS NULL) = (matched_by IS NULL));
+        AND (matched_at IS NULL) = (customer_was_new IS NULL) AND (matched_at IS NULL) = (matched_by IS NULL)
+        AND (matched_at IS NULL) = (counted_new IS NULL)),
+      ADD CONSTRAINT inquiries_counted_is_new CHECK (NOT counted_new OR customer_was_new);
+    CREATE UNIQUE INDEX inquiries_counted_order ON inquiries (organization_id, first_order_id) WHERE counted_new;
+    CREATE UNIQUE INDEX inquiries_counted_customer ON inquiries (organization_id, customer_id) WHERE counted_new;
     CREATE INDEX inquiries_unmatched ON inquiries (organization_id, received_at) WHERE matched_at IS NULL;
     CREATE INDEX inquiries_first_order ON inquiries (organization_id, first_order_at) WHERE matched_at IS NOT NULL;
     GRANT UPDATE (matched_at, matched_by, customer_id, customer_name, first_order_id, first_order_at, first_order_minor,
-      customer_was_new, no_reply) ON inquiries TO one_app;
+      customer_was_new, counted_new, no_reply) ON inquiries TO one_app;
 
     CREATE FUNCTION inquiry_match_once() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
     BEGIN
       IF OLD.matched_at IS NOT NULL AND (NEW.matched_at, NEW.matched_by, NEW.customer_id, NEW.first_order_id,
-          NEW.first_order_at, NEW.first_order_minor, NEW.customer_was_new)
+          NEW.first_order_at, NEW.first_order_minor, NEW.customer_was_new, NEW.counted_new)
           IS DISTINCT FROM (OLD.matched_at, OLD.matched_by, OLD.customer_id, OLD.first_order_id, OLD.first_order_at,
-          OLD.first_order_minor, OLD.customer_was_new) THEN
+          OLD.first_order_minor, OLD.customer_was_new, OLD.counted_new) THEN
         RAISE EXCEPTION 'first order match is final' USING ERRCODE = '42501';
       END IF;
       RETURN NEW;
@@ -58,9 +66,12 @@ def downgrade():
     op.execute("""
     DROP TRIGGER inquiries_match_once ON inquiries;
     DROP FUNCTION inquiry_match_once();
+    DROP INDEX inquiries_counted_customer;
+    DROP INDEX inquiries_counted_order;
     DROP INDEX inquiries_first_order;
     DROP INDEX inquiries_unmatched;
-    ALTER TABLE inquiries DROP CONSTRAINT inquiries_match_complete, DROP COLUMN no_reply, DROP COLUMN customer_was_new,
+    ALTER TABLE inquiries DROP CONSTRAINT inquiries_counted_is_new,
+      DROP CONSTRAINT inquiries_match_complete, DROP COLUMN no_reply, DROP COLUMN counted_new, DROP COLUMN customer_was_new,
       DROP COLUMN first_order_minor, DROP COLUMN first_order_at, DROP COLUMN first_order_id, DROP COLUMN customer_name,
       DROP COLUMN customer_id, DROP COLUMN matched_by, DROP COLUMN matched_at;
     DROP INDEX biz_customers_tax_hash;

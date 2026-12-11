@@ -205,7 +205,7 @@ Cài một lần: `cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh` (chạy 
 
 Cần cặp khóa kênh (mục "Bật đăng WordPress", bước 1) để mã hóa địa chỉ. Chưa gửi gì.
 
-1. `.env`: thêm khóa băm (giữ cố định, không đổi sau khi đã dùng):
+1. `.env`: thêm khóa băm (giữ cố định, **không đổi sau khi đã dùng**: khóa này dùng chung cho sổ đồng ý và việc ghép khách hỏi với đơn đầu (ONE-099); đổi khóa là mất cả hai. Sao lưu khóa riêng, ngoài bản sao lưu DB):
    ```
    echo "ONE_CONTACT_HASH_KEY=$(openssl rand -base64 48 | tr -d '\n')" >> .env && docker compose up -d --wait
    ```

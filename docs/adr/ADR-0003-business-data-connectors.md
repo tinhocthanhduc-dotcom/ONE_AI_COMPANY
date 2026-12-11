@@ -78,6 +78,13 @@ Bảng chuẩn, mỗi dòng có `organization_id`, `source_id`, `external_id`, `
 4. **Đồng bộ mặc định**: mỗi giờ, kèm nút "Đồng bộ ngay".
 5. **Lưu dữ liệu sau khi xóa nguồn hoặc khách ngừng dùng**: 30 ngày, rồi xóa.
 
+### Sửa đổi điểm 1 (11/12/2026, ONE-099)
+Sáng 11/12/2026 (08:40 giờ VN) Founder "chốt" định vị "phòng kinh doanh thuê ngoài, tính tiền theo đơn", trong đó có việc **khớp đơn đầu tiên trong phần mềm bán hàng theo SĐT/MST** của khách hỏi. Từ đó điểm 1 được sửa như sau:
+- Vẫn **không lưu** SĐT, email, địa chỉ chi tiết của khách hàng đồng bộ.
+- SĐT và MST của khách hàng được đọc từ nguồn **chỉ để tính mã băm có khóa** rồi bỏ số gốc: HMAC-SHA256 với `ONE_CONTACT_HASH_KEY`, thông điệp `match:<id tổ chức>:<loại>:<số chuẩn hóa>`. Có id tổ chức trong thông điệp nên cùng một số cho ra mã khác nhau ở mỗi tổ chức; người đọc được DB không nối được một người qua nhiều khách của ONE.
+- Đây là bút danh hóa, không phải ẩn danh: ai có cả DB lẫn khóa thì dò lại được số (không gian SĐT nhỏ). Khóa chỉ nằm trong `.env` của api, worker, sync; không nằm trong DB hay bản sao lưu DB. Khóa dùng chung với sổ đồng ý (ONE-052): **không đổi khóa** sau khi đã dùng, đổi là mất cả ghép đơn lẫn sổ đồng ý.
+- Chi tiết: DATA-CONTRACT §79.
+
 ## Hệ quả
 - Một mô hình dữ liệu cho mọi khách: agent và báo cáo viết một lần, dùng cho tất cả.
 - Mất một phần độ chi tiết riêng của từng phần mềm (để trong `extra`, không dùng mặc định).

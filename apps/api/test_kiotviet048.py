@@ -149,7 +149,7 @@ def test_nc_048_04_customers_keep_no_contact_details(yctx, keys, monkeypatch):  
     assert "0909" not in dump and "Lê Lợi" not in dump and "@" not in dump
     with yctx["admin"].connect() as c:
         hashed = c.scalar(text("SELECT phone_hash FROM biz_customers WHERE source_id=:s AND external_id='7'"), {"s": customers["id"]})
-    assert bytes(hashed) == match_keys.digest("phone", "0909000000")
+    assert bytes(hashed) == match_keys.digest("phone", "0909000000", yctx["a"])
     # Only positive debt is a receivable.
     assert debt == [("7", 300000, "KH07")]
 

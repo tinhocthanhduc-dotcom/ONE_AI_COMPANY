@@ -65,7 +65,7 @@ export default async function Inquiries({ searchParams }) {
             <>
               <h2>Khách mới tháng {text(nc.month)}</h2>
               {nc.matching ? null : <p role="alert">Chưa ghép được đơn: máy chủ chưa đặt khóa băm ONE_CONTACT_HASH_KEY (xem hướng dẫn cài đặt).</p>}
-              <p>Khách mới có đơn đầu tháng này: <strong>{n(nc.all_new_customers)}</strong> (mọi khách trong phần mềm bán hàng) · qua khách hỏi: <strong>{n(nc.via_inquiries)}</strong>, đơn đầu {money(nc.via_inquiries_minor)} · khách cũ quay lại qua khách hỏi: {n(nc.returning_via_inquiries)}</p>
+              <p>Khách mới có đơn đầu tháng này: <strong>{n(nc.all_new_customers)}</strong> (mọi khách trong phần mềm bán hàng) · qua khách hỏi: <strong>{n(nc.via_inquiries)}</strong>, đơn đầu {money(nc.via_inquiries_minor)} · khách cũ quay lại qua khách hỏi: {n(nc.returning_via_inquiries)}{nc.repeat_inquiries ? ` · hỏi lại (không tính thêm): ${n(nc.repeat_inquiries)}` : ""}</p>
               {Array.isArray(nc.by_source) && nc.by_source.length ? (
                 <table>
                   <thead><tr><th>Nguồn</th><th>Khách mới có đơn</th><th>Tổng đơn đầu</th></tr></thead>
@@ -85,7 +85,7 @@ export default async function Inquiries({ searchParams }) {
                     <td>{vn(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vn(i.reply_due_at)}</small></> : null}</td>
                     <td>{text(i.name)}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}</small></td>
                     <td>{SOURCES[i.source] || text(i.source)}{i.source_detail ? ` (${text(i.source_detail)})` : ""}<br /><small>{text(i.need)}</small></td>
-                    <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vn(i.first_order_at)}: {money(i.first_order_minor)}{i.customer_was_new ? " (khách mới)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
+                    <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vn(i.first_order_at)}: {money(i.first_order_minor)}{i.counted_new ? " (khách mới)" : i.customer_was_new ? " (khách mới, đã tính ở lần hỏi trước)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
                     <td>{text(i.assignee_label) || "—"}</td>
                     <td><StageForms id={i.id} stage={i.stage} back="/inquiries" /></td>
                   </tr>

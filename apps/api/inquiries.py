@@ -197,7 +197,7 @@ def match_orders(conn, org, limit=MATCH_PER_PASS):
     matched = 0
     params = {"cancelled": list(biz_metrics.CANCELLED)}
     for r in rows:
-        ph, th = match_keys.digest("phone", r["phone"]), match_keys.digest("tax", r["tax_code"])
+        ph, th = match_keys.digest("phone", r["phone"], org), match_keys.digest("tax", r["tax_code"], org)
         if ph is None and th is None:
             continue
         customers = conn.execute(text(f"""SELECT c.id, c.display_name, (c.phone_hash = :ph) AS by_phone
@@ -215,19 +215,23 @@ def match_orders(conn, org, limit=MATCH_PER_PASS):
         bought_before = conn.scalar(text(f"""SELECT EXISTS(SELECT 1 FROM biz_orders o WHERE o.customer_id = ANY(:ids)
           AND o.ordered_at < :since AND {_live("o")} AND {_not_cancelled("o.status")})"""), params | {"ids": ids, "since": since})
         customer = next(c for c in customers if c["id"] == order["customer_id"])
+        # Review #222 M1: a person who asked twice (a call, then Zalo) is one new customer. Only the earliest
+        # inquiry of this customer/first order counts; the others close as won but are not counted again.
+        counted = not bought_before and not conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM inquiries
+          WHERE counted_new AND (first_order_id = :oid OR customer_id = ANY(:ids)))"""), {"oid": order["id"], "ids": ids})
         conn.execute(text("""UPDATE inquiries SET matched_at=clock_timestamp(), matched_by=:by, customer_id=:cid,
             customer_name=:cname, first_order_id=:oid, first_order_at=:oat, first_order_minor=:total,
-            customer_was_new=:new, no_reply = no_reply OR stage = 'new',
+            customer_was_new=:new, counted_new=:counted, no_reply = no_reply OR stage = 'new',
             stage=CASE WHEN stage IN ('new', 'replied', 'quoted') THEN 'won' ELSE stage END,
             first_reply_at=COALESCE(first_reply_at, GREATEST(received_at, LEAST(CAST(:oat AS timestamptz), clock_timestamp()))),
             updated_at=now(), version=version+1 WHERE id=:id"""),
                      {"by": "phone" if customer["by_phone"] else "tax_code", "cid": customer["id"],
                       "cname": one_leads.mask(sales_agent._display(customer["display_name"], 300), 300)[0], "oid": order["id"],
-                      "oat": order["ordered_at"], "total": order["total_minor"], "new": not bought_before, "id": r["id"]})
+                      "oat": order["ordered_at"], "total": order["total_minor"], "new": not bought_before, "counted": counted, "id": r["id"]})
         sync_case(conn, org, r["id"])
         audit.record(conn, org, "inquiry.match", actor_type="system", target_type="inquiry", target_id=r["id"],
                      metadata={"matched_by": "phone" if customer["by_phone"] else "tax_code",
-                               "customer_was_new": not bought_before, "stage_before": r["stage"]})
+                               "customer_was_new": not bought_before, "counted_new": counted, "stage_before": r["stage"]})
         matched += 1
     return matched
 
@@ -242,7 +246,7 @@ def new_customers(conn, month_start, month_end):
     """New customers whose first order falls in [month_start, month_end) (Vietnam dates): through inquiries by
     source (first order total), and every customer of the sales software whose first ever order is in the month."""
     rows = conn.execute(text("""SELECT source, count(*) AS customers, coalesce(sum(first_order_minor), 0) AS first_orders_minor
-      FROM inquiries WHERE matched_at IS NOT NULL AND customer_was_new
+      FROM inquiries WHERE counted_new
         AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
         AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end
       GROUP BY source ORDER BY count(*) DESC, source"""), {"start": month_start, "end": month_end}).mappings().all()
@@ -257,7 +261,10 @@ def new_customers(conn, month_start, month_end):
     returning = conn.scalar(text("""SELECT count(*) FROM inquiries WHERE matched_at IS NOT NULL AND NOT customer_was_new
         AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
         AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end"""), {"start": month_start, "end": month_end})
-    return {"by_source": by_source, "via_inquiries": sum(s["customers"] for s in by_source),
+    repeated = conn.scalar(text("""SELECT count(*) FROM inquiries WHERE customer_was_new AND NOT counted_new
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end"""), {"start": month_start, "end": month_end})
+    return {"by_source": by_source, "repeat_inquiries": int(repeated), "via_inquiries": sum(s["customers"] for s in by_source),
             "via_inquiries_minor": sum(s["first_orders_minor"] for s in by_source),
             "returning_via_inquiries": int(returning), "all_new_customers": int(all_new or 0)}
 

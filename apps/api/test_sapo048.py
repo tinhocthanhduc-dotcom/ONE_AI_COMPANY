@@ -141,7 +141,7 @@ def test_nc_048_s04_customers_name_only(yctx, keys, monkeypatch):  # noqa: F811
     assert "0909" not in dump and "Lê Lợi" not in dump and "@" not in dump
     with yctx["admin"].connect() as c:
         hashed = c.scalar(text("SELECT phone_hash FROM biz_customers WHERE source_id=:s AND external_id='7'"), {"s": src["id"]})
-    assert bytes(hashed) == match_keys.digest("phone", "0909000000")
+    assert bytes(hashed) == match_keys.digest("phone", "0909000000", yctx["a"])
 
 
 def test_nc_048_s05_inventory_tracked_variants(yctx, keys):  # noqa: F811

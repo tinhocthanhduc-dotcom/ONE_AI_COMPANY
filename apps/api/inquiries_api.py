@@ -25,7 +25,7 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter()
 COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.need, i.stage, i.stage_at,
   i.first_reply_at, i.lost_reason, i.received_at, i.matched_at, i.matched_by, i.customer_name, i.first_order_at,
-  i.first_order_minor, i.customer_was_new, i.no_reply"""
+  i.first_order_minor, i.customer_was_new, i.counted_new, i.no_reply"""
 CASE_OF = """(SELECT c.id FROM cases c WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry'
     AND c.subject_ref = i.id::text ORDER BY c.created_at DESC LIMIT 1)"""
 
