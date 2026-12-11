@@ -1,7 +1,8 @@
 """Owner-managed connections of outbound channels (ONE-046, ADR-0006 D3).
 
 The owner enters the WordPress site, a dedicated Author/Editor user and its application password,
-or (ONE-049) the Facebook Page id and a Page access token from the customer's own Meta app.
+or (ONE-049) the Facebook Page id and a Page access token from the customer's own Meta app, or (ONE-118) the
+address and key of the website's inquiry feed (read by the worker, web_form.py).
 The API seals the password with ONE_CHANNEL_PUBLIC_KEY (it cannot open it) and never returns it;
 only the worker, which holds ONE_CHANNEL_PRIVATE_KEY, opens it while sending an approved action.
 """
@@ -13,6 +14,7 @@ import outbound_brevo as bulk
 import outbound_facebook as fb
 import outbound_wordpress as wp
 import secret_box
+import web_form
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -48,6 +50,12 @@ class FacebookConnection(BaseModel):
     access_token: str = Field(min_length=40, max_length=500, repr=False)
 
 
+class WebFormConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    feed_url: str = Field(min_length=10, max_length=web_form.MAX_URL)
+    key: str = Field(min_length=24, max_length=200, repr=False)
+
+
 class BrevoConnection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sender_email: str = Field(min_length=3, max_length=254)
@@ -64,6 +72,7 @@ def view(row):
             "username": config.get("username"), "page_id": config.get("page_id"), "page_name": config.get("page_name"),
             "sender_email": config.get("sender_email"), "sender_name": config.get("sender_name"),
             "phone": config.get("phone"), "address": config.get("address"), "website": config.get("website"),
+            "feed_url": config.get("feed_url"),
             "has_secret": row["secret_key_id"] is not None,
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
@@ -134,6 +143,36 @@ def set_wordpress(data: WordPressConnection, request: Request):
 @access("owner")
 def delete_wordpress(request: Request):
     return _delete(request, wp.CHANNEL)
+
+
+@router.post("/web-form", status_code=201)
+@access("owner")
+def set_web_form(data: WebFormConnection, request: Request):
+    """ONE-118: the website's inquiry feed (https address) and the key the site generated (sealed)."""
+    try:
+        key = data.key.strip()
+        feed_url, host = web_form.check_feed(data.feed_url, key)
+        secret_box.check_secret(key)
+    except (web_form.ConfigError, secret_box.SecretRejected):
+        raise HTTPException(422, "Invalid request") from None
+    return _store(request, web_form.CHANNEL, {"feed_url": feed_url}, key, {"host": host})
+
+
+@router.delete("/web-form")
+@access("owner")
+def delete_web_form(request: Request):
+    return _delete(request, web_form.CHANNEL)
+
+
+@router.get("/web-form/status")
+@access("admin")
+def web_form_status(request: Request):
+    """ONE-118: when the feed was last read, the error code if any, how many inquiries it opened."""
+    with tenant_transaction(_engine(), TenantContext(request.state.session["organization_id"])) as c:
+        row = c.execute(text("""SELECT checked_at, ok_at, error_code, last_created, total_created
+          FROM web_form_status""")).mappings().first()
+    return dict(row) if row else {"checked_at": None, "ok_at": None, "error_code": None, "last_created": 0,
+                                  "total_created": 0}
 
 
 @router.post("/facebook", status_code=201)

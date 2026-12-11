@@ -37,6 +37,8 @@ const OKS = {
   bulk_prepared: "Đã tạo yêu cầu gửi email hàng loạt. Chưa gửi gì: chủ (owner) xem danh sách và duyệt bên dưới.",
   brevo_connected: "Đã lưu kết nối Brevo (khóa API đã mã hóa, không hiển thị lại).",
   brevo_deleted: "Đã xóa kết nối Brevo.",
+  web_form_connected: "Đã lưu cổng form web (khóa đã mã hóa, không hiển thị lại). Yêu cầu mới sẽ vào Khách hỏi trong khoảng 1 phút.",
+  web_form_deleted: "Đã ngắt cổng form web.",
   lead_added: "Đã thêm khách tiềm năng.",
   lead_stage: "Đã cập nhật giai đoạn.",
   lead_follow_up: "Đã lưu lịch liên hệ lại.",

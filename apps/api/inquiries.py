@@ -127,16 +127,19 @@ def _owner(conn, org):
 
 
 def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", need="", assignee=None,
-           campaign_code=None):
+           campaign_code=None, received_at=None, ext_ref=None):
     """Insert an inquiry (values already cleaned and normalized) and open its answering case in the same
-    transaction. Returns (inquiry id, case id, received at)."""
+    transaction. Returns (inquiry id, case id, received at). ONE-118: a request read from the website keeps the
+    time the customer sent it (`received_at`, never later than now) and the feed's id (`ext_ref`)."""
     inquiry_id = uuid4()
-    received = conn.scalar(text("SELECT clock_timestamp()"))
+    now = conn.scalar(text("SELECT clock_timestamp()"))
+    received = min(received_at, now) if received_at is not None else now
     conn.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
-        campaign_code, received_at, created_by)
-        VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :campaign, :at, :user)"""),
+        campaign_code, received_at, created_by, ext_ref)
+        VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :campaign, :at, :user, :ext)"""),
                  {"id": inquiry_id, "org": org, "name": name, "phone": phone, "code": tax_code, "source": source,
-                  "detail": source_detail, "need": need, "campaign": campaign_code, "at": received, "user": user})
+                  "detail": source_detail, "need": need, "campaign": campaign_code, "at": received, "user": user,
+                  "ext": ext_ref})
     case_id = open_case(conn, org, inquiry_id, name, received, user, assignee=assignee)
     return inquiry_id, case_id, received
 

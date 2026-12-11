@@ -207,6 +207,33 @@ export function brevoConnectionBody(form) {
   return body;
 }
 
+// ONE-118: the website's inquiry feed (https, no query, no credentials) and the key the site generated.
+export function webFormBody(form) {
+  const feed = text(form, "feed_url", 300)?.trim() ?? "";
+  const key = text(form, "key", 200)?.trim() ?? "";
+  let url;
+  try {
+    url = new URL(feed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash) return null;
+  if (!/^[A-Za-z0-9_.~+/=-]{24,200}$/.test(key)) return null;
+  return { feed_url: feed, key };
+}
+
+// ONE-118: the worker's last read of the feed, in words.
+const WEB_FORM_ERRORS = {
+  unauthorized: "web từ chối khóa (khóa sai hoặc đã đổi)", not_found: "không thấy địa chỉ cổng trên web",
+  http_error: "web báo lỗi", connect_failed: "không kết nối được web", bad_response: "web trả dữ liệu sai mẫu",
+  too_large: "dữ liệu quá lớn", secret_unavailable: "không mở được khóa đã lưu (lưu lại kết nối)",
+};
+export function webFormStatus(row) {
+  if (!row || !row.checked_at) return "chưa đọc lần nào";
+  if (row.error_code) return `lỗi: ${WEB_FORM_ERRORS[row.error_code] || "không rõ"}`;
+  return `đọc tốt · lần này ${Number(row.last_created) || 0} yêu cầu mới · tổng ${Number(row.total_created) || 0}`;
+}
+
 // "brevo:12/15" (provider_message_id of a batch) -> "đã gửi 12/15 người".
 export function bulkSummary(value) {
   const m = /^brevo:(\d{1,3})\/(\d{1,3})$/.exec(value || "");
