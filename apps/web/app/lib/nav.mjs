@@ -9,10 +9,11 @@ export function navGroups(role, ledger = false) {
     { title: "Tổng quan", items: [["/", "Trang chủ"], canGive && ["/my", "Việc của tôi"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/cases", "Việc"], admin && ["/goals", "Mục tiêu & KPI"]] },
     { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     { title: "Agent", items: [canGive && ["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
-    // ONE-098: Khách hỏi (every organization's inquiry funnel) first. ONE-094: sales pages shared by every client of ONE (no business-specific modules such as recurring ink).
-    { title: "Kinh doanh", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/reviews", "Đánh giá & giới thiệu"], admin && ["/ads", "Quảng cáo Google"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/contracts", "Hợp đồng"], admin && ["/metrics", "Số liệu bán hàng"]] },
-    { title: "Khách hàng", items: [admin && ["/support", "Chăm sóc khách"]] },
-    { title: "Marketing", items: [admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
+    // ONE-114: Kinh doanh = the path from a question to money (inquiry → quote → order → contract → revenue);
+    // Khách hàng = customers already won; finding new customers is Marketing. Shared by every client of ONE.
+    { title: "Kinh doanh", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/metrics", "Số liệu bán hàng"]] },
+    { title: "Khách hàng", items: [admin && ["/repurchase", "Khách cũ mua lại"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/support", "Chăm sóc khách"], admin && ["/reviews", "Đánh giá & giới thiệu"]] },
+    { title: "Marketing", items: [admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
     { title: "Thiết lập", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/staff", "Nhân viên"], admin && ["/costs", "Chi phí AI"], role === "owner" && ["/setup", "Thiết lập"]] },
   ];

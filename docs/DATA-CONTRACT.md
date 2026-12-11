@@ -854,3 +854,11 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Mạng: mạng riêng `one_inquiry_feed` (`internal`, tên cố định) chỉ có dịch vụ `api` với bí danh `one-api`. Phần mềm khác trên cùng máy chủ nối vào mạng này (external) để gọi `http://one-api:8000`, không thấy database, sync, worker hay web của ONE. Cổng 8000 vẫn chỉ mở ở 127.0.0.1.
 - Khóa: một khóa cho một tổ chức, người vận hành đặt trong `.env` của máy chủ (không do chủ tạo trên web, không lưu trong database). Đổi/thu hồi = sửa `.env` và khởi động lại `api`. Khi có tổ chức thứ hai cần cổng này: chuyển sang khóa theo tổ chức do owner tạo/thu hồi trên web, lưu dạng băm.
 - Chỉ đọc, ONE không gửi gì: phần mềm kia tự kéo. Rollback: xóa hai biến môi trường (cổng tắt ngay); `alembic downgrade 062_staff_accounts` bỏ cột, nhưng từ chối nếu đã có khách hỏi mang mã chiến dịch ("inquiry campaign codes would be lost").
+
+## 87. Trang Báo giá, Đơn hàng, Khách cũ mua lại cho mọi khách của ONE (ONE-114) — không migration, chỉ đọc
+
+- `GET /org/sales-cases?process=quote|repurchase&month=YYYY-MM` (admin+): Việc đang mở của quy trình (tối đa 200; bước, hạn, người phụ trách, khách theo dữ liệu đồng bộ của nguồn còn sống, tổng báo giá bản mới nhất ở `case_quotes`) và kết quả tháng theo múi giờ doanh nghiệp: mở mới, có đơn, tiền về (chỉ Việc tự đóng theo dữ liệu, `closed_by IS NULL`), tiền admin ghi tay để riêng, không mua theo lý do (bỏ `not_needed`), tỉ lệ chốt = có đơn / (có đơn + không mua), `null` khi chưa có Việc nào đóng. Tháng ngoài khoảng xem được, tháng tương lai, quy trình khác → 422.
+- `GET /org/orders?days=7|30|90&customer=<mã khách>` (admin+): tối đa 200 đơn mới nhất của nguồn còn sống, kèm số đơn, tổng tiền, số khách, trung bình (đơn hủy hiện trong danh sách, không tính vào tổng). Lọc theo đúng mã khách. Số ngày khác → 422.
+- Tên khách, số đơn, kênh, trạng thái làm sạch ký tự điều khiển/ẩn trước khi trả về. Không ghi gì, không audit (chỉ đọc).
+- Menu (mọi khách của ONE): Kinh doanh = Khách hỏi, Báo giá, Đơn hàng, Hợp đồng, Doanh thu tháng, Số liệu bán hàng; Khách hàng = Khách cũ mua lại, Duyệt khách mới, Chăm sóc khách, Đánh giá & giới thiệu; Marketing thêm Tìm khách quanh đây, Quảng cáo Google.
+- Form hợp đồng (§77) ghi chú: mỗi khoản tiền ghi một lần (dòng Thu tiền hoặc Mốc nghiệm thu), ghi cả hai thì số đã thu cộng đôi (review #218 Info).
