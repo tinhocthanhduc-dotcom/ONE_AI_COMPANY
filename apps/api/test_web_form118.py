@@ -216,7 +216,7 @@ def test_nc_118_12_downgrade_refuses_to_drop_web_inquiries(wf):
     assert raised == [("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) web form inquiries or "
                        "connections would be lost")]
     with wf["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "068_app_results_briefs"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "070_app_results_briefs"
 
 
 def test_nc_119_20_long_feed_read_in_part_and_hourly_cap(wf, monkeypatch):

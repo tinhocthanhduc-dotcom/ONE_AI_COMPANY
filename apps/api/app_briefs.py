@@ -1,4 +1,4 @@
-"""ONE-121: work ONE hands to a department app, and the results the app reports back (DATA-CONTRACT §92).
+"""ONE-121: work ONE hands to a department app, and the results the app reports back (DATA-CONTRACT §93).
 
 The loop (Founder 12/12/2026): the owner sets the month's goals, the CEO split gives each department its targets,
 ONE hands the work to the department's app (a brief), the app does it, and the app's figures come back to ONE where

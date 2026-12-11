@@ -17,11 +17,14 @@ import kiotviet
 import pg_source
 import sapo
 import secret_box
+import thanhduc_api
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations", "quotes")
-MAX_SOURCES_PER_ORG = 20
+KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "thanhduc_api", "fake")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations", "quotes",
+            "receipts", "service_tickets")
+# ONE-123: 30 (was 20) so a business can run its API sources next to the database sources they replace.
+MAX_SOURCES_PER_ORG = 30
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
 # No email or street address field exists (ADR-0003 point 1), so they cannot be mapped. ONE-099: a customer's
@@ -47,6 +50,12 @@ FIELDS = {
     "conversations": ({"external_id", "customer_ref", "last_customer_at"}, {"last_page_at", "message"}),
     # ONE-119: quotes made in the business's own sales software, with the code of the ONE inquiry they answer.
     "quotes": ({"external_id", "quoted_at", "total"}, {"customer_external_id", "number", "status", "one_ref"}),
+    # ONE-123: payments the business recorded against an order, a service ticket or an opening debt (Báo thu).
+    "receipts": ({"external_id", "date", "amount"}, {"number", "customer_external_id", "status", "method", "source_type",
+                                                     "source_external_id", "decided_at"}),
+    # ONE-123: repair/service tickets that carry money (priced or owed).
+    "service_tickets": ({"external_id", "opened_at"}, {"number", "customer_external_id", "kind", "status", "priced_at",
+                                                       "completed_at", "total", "vat_total", "receivable"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
@@ -74,6 +83,21 @@ SAPO_MAPPING = {entity: {name: name for name in names} for entity, names in SAPO
 # ONE-067: a read-only PostgreSQL source reads view one_export.<entity> whose columns carry the canonical
 # names, so its mapping is every canonical field of the entity (missing columns stay empty).
 POSTGRES_MAPPING = {entity: {name: name for name in FIELDS[entity][0] | FIELDS[entity][1]} for entity in pg_source.ENTITIES}
+
+
+# ONE-123: the app API source (thanhduc_api.py) fills canonical names for these fields; orders carry their lines.
+THANHDUC_API_FIELDS = {
+    "products": ("external_id", "name", "code", "category", "unit", "price", "cost", "status"),
+    "customers": ("external_id", "display_name", "code", "segment", "phone", "tax_code"),
+    "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign",
+               "one_ref", "seller"),
+    "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
+    "receivables": ("external_id", "amount", "customer_external_id", "paid", "due_date", "status"),
+    "quotes": ("external_id", "quoted_at", "total", "customer_external_id", "number", "status", "one_ref"),
+    "receipts": tuple(sorted(FIELDS["receipts"][0] | FIELDS["receipts"][1])),
+    "service_tickets": tuple(sorted(FIELDS["service_tickets"][0] | FIELDS["service_tickets"][1])),
+}
+THANHDUC_API_MAPPING = {entity: {name: name for name in names} for entity, names in THANHDUC_API_FIELDS.items()}
 
 
 def _without_campaign(mapping):
@@ -220,6 +244,20 @@ class SourceCreate(BaseModel):
                 raise ValueError("postgres_ro needs the secret role:password")
             self.config = {"host": host, "port": port, "database": database}
             self.mapping = dict(POSTGRES_MAPPING[self.entity])
+            return self
+        if self.kind == "thanhduc_api":
+            if self.entity not in THANHDUC_API_MAPPING:
+                raise ValueError("thanhduc_api fills " + ", ".join(THANHDUC_API_MAPPING))
+            host, port = pg_source.check_host(self.config.get("host")), pg_source.check_port(self.config.get("port"))
+            mode = thanhduc_api.check_mode(self.config.get("mode", "compare"))
+            if None in (host, port, mode) or not set(self.config) <= {"host", "port", "mode"} or host in pg_source.RESERVED:
+                raise ValueError("thanhduc_api needs config.host and config.port, and config.mode compare or primary")
+            if self.source_ref is not None or self.mapping not in ({}, THANHDUC_API_MAPPING[self.entity]):
+                raise ValueError("thanhduc_api takes no source_ref or mapping")
+            if self.secret is None or not thanhduc_api.KEY.fullmatch(self.secret):
+                raise ValueError("thanhduc_api needs the app key tdai_... as secret")
+            self.config = {"host": host, "port": port, "mode": mode}
+            self.mapping = dict(THANHDUC_API_MAPPING[self.entity])
             return self
         required, optional = FIELDS[self.entity]
         keys = set(self.mapping)

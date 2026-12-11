@@ -1,0 +1,20 @@
+# ONE-123: lets only the sync service reach a business app's read-only data API on the same server (for example the
+# /one/v1 gate of Thành Đức's app, Docker network thanhduc_one_feed, name thanhduc-api). Use it by adding to .env:
+#   COMPOSE_FILE=compose.yaml:infra/app-api.compose.yaml   (keep infra/pg-source.compose.yaml too while comparing)
+#   ONE_APP_API_NETWORK=thanhduc_one_feed
+#   ONE_APP_API_HOSTS=thanhduc-api:8000
+# That network is internal to the app (only its api service, no database, no Internet). api, worker, web and db of ONE
+# stay off it. sync reaches ONE's own database by the alias one-db, which only exists on ONE's network.
+services:
+  db:
+    networks:
+      default:
+        aliases: [one-db]
+  sync:
+    networks: [default, app_api]
+    environment:
+      SYNC_DATABASE_HOST: one-db
+networks:
+  app_api:
+    external: true
+    name: ${ONE_APP_API_NETWORK:?set ONE_APP_API_NETWORK in .env}

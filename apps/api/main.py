@@ -55,6 +55,7 @@ import schedules_api
 import secret_box
 import staff_api
 import support_api
+import thanhduc_api
 import weekly_board
 from approvals import (
     OUTBOUND_CHANNELS,
@@ -850,6 +851,8 @@ def data_source_connectors(request: Request):
             "facebook_page": {"post_days": facebook_insights.POST_DAYS, "metrics": list(facebook_insights.METRICS)},
             # ONE-055: the customer's own approved OAuth client + a manager's refresh token; read only.
             "google_business": {"scope": google_reviews.SCOPE, "max_reviews": google_reviews.MAX_REVIEWS},
+            # ONE-123: the business app's own read-only data API on the server's private network (key tdai_...).
+            "thanhduc_api": {"entities": list(data_sources.THANHDUC_API_FIELDS), "modes": list(thanhduc_api.MODES)},
             # ONE-066: the Page's own token with pages_messaging; read only (replies go out via owner approval).
             "facebook_messenger": {"conversation_days": facebook_messenger.CONVERSATION_DAYS,
                                    "max_conversations": facebook_messenger.MAX_CONVERSATIONS,
@@ -884,6 +887,8 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
             raise HTTPException(422, "Facebook secret must be a Page access token")
         if row["kind"] == "facebook_messenger" and not facebook_messenger.TOKEN.fullmatch(data.secret):
             raise HTTPException(422, "Messenger secret must be a Page access token")
+        if row["kind"] == "thanhduc_api" and not thanhduc_api.KEY.fullmatch(data.secret):
+            raise HTTPException(422, "App API secret must be the app key tdai_...")
         if row["kind"] == "google_business" and google_reviews.parse_secret(data.secret) is None:
             raise HTTPException(422, "Google Business secret must be {client_id, client_secret, refresh_token}")
         c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
@@ -983,6 +988,19 @@ def _store_upload(source_id, request, content, file_format):
                                                 "sync_run_id": str(run_id) if run_id else None})
     return {"source_id": str(source_id), "format": file_format, "size_bytes": len(content), "sha256": digest,
             "sync_run_id": str(run_id) if run_id else None, "sync_pending": open_run}
+
+
+@app.get("/org/data-sources/{source_id}/comparisons")
+@access("admin")
+def list_source_comparisons(source_id: UUID, request: Request):
+    """ONE-123: what each compare-mode read of an app API source found against the primary source (latest first)."""
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        _source_or_404(c, source_id)
+        rows = c.execute(text("""SELECT sync_run_id, entity, api_rows, primary_rows, only_api, only_primary, mismatched,
+            api_sum, primary_sum, samples, created_at FROM source_comparisons WHERE source_id=:id
+          ORDER BY created_at DESC, entity LIMIT 100"""), {"id": source_id}).mappings()
+        return [dict(r) | {"api_sum": str(r["api_sum"]), "primary_sum": None if r["primary_sum"] is None else str(r["primary_sum"])}
+                for r in rows]
 
 
 @app.get("/org/data-sources/{source_id}/sync-runs")

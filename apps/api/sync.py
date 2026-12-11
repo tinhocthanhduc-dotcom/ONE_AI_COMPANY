@@ -35,6 +35,7 @@ import pg_source
 import sapo
 import secret_box
 import sheets
+import thanhduc_api
 from model_input import CONTROL, INVISIBLE
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -99,7 +100,7 @@ CONNECTORS = {"fake": fake_connector, "xlsx_upload": upload_connector, "google_s
               "sapo": sapo.make_connector(), "facebook_page": facebook_insights.make_connector(),
               "google_business": google_reviews.make_connector(),
               "facebook_messenger": facebook_messenger.make_connector(),
-              "postgres_ro": pg_source.make_connector()}
+              "postgres_ro": pg_source.make_connector(), "thanhduc_api": thanhduc_api.make_connector()}
 # The owner uploads these files through the authenticated API, which is the proof of control;
 # there is no ONE_VERIFY sheet to read.
 SELF_VERIFIED = frozenset({"xlsx_upload"})
@@ -192,11 +193,17 @@ TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300
                # ONE-047 search terms (text of strangers' searches and page addresses: data only)
                "query": 500, "page": 1000, "number": 40,
                # ONE-120: code of the person who sold (matched to staff_profiles.seller_code)
-               "seller": 100}
+               "seller": 100,
+               # ONE-123: Báo thu and service tickets of the app API source.
+               "method": 50, "source_type": 50, "source_external_id": 200, "kind": 50}
 # ONE-119: the code of a ONE inquiry carried by a quote or an order; anything else is dropped, not an error.
 ONE_REF = re.compile(r"ONE-[0-9A-F]{8}")
 QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
-MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
+# ONE-123: statuses of Báo thu and service tickets as the app API names them; anything else is stored as NULL.
+RECEIPT_STATUSES = ("pending", "confirmed", "rejected", "cancelled")
+RECEIPT_SOURCES = ("order", "service_ticket", "opening_debt")
+TICKET_STATUSES = ("open", "completed", "failed", "cancelled")
+MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid", "vat_total", "receivable"}
 COUNTS = {"clicks", "impressions", "reactions", "comments", "shares", "views"}
 
 
@@ -292,7 +299,8 @@ def map_row(entity, mapping, row, org=None):
                 out[canonical] = clean_text(value, TEXT_LIMITS["seller"])
             except ValueError:
                 out[canonical] = None
-        elif canonical in ("ordered_at", "snapshot_at", "posted_at", "quoted_at"):
+        elif canonical in ("ordered_at", "snapshot_at", "posted_at", "quoted_at", "opened_at", "priced_at", "completed_at",
+                           "decided_at"):
             out[canonical] = parse_timestamp(value)
         elif canonical in ("due_date", "date"):
             out[canonical] = parse_date(value)
@@ -317,13 +325,15 @@ def map_row(entity, mapping, row, org=None):
 
 # Sources whose ids are only meaningful within the same provider (KiotViet ids are small numbers
 # that an Excel sheet may reuse): their references resolve only to rows of the same kind (#115 L2).
-SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo", "postgres_ro"})
+SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo", "postgres_ro", "thanhduc_api"})
 # Shop sources whose orders carry their lines and cover a recent window only.
 SHOP_KINDS = frozenset({"kiotviet", "sapo"})
+# Sources whose orders carry their lines (ONE-123: the app API reads all orders, so missing ones are removed).
+LINE_KINDS = SHOP_KINDS | {"thanhduc_api"}
 # Connectors that fill canonical names. A source keeps the mapping of the day it was made, so fields added later
 # (ONE-050 campaign, ONE-099 phone/tax_code) come from the current definition instead of staying unread.
 CANONICAL_MAPPINGS = {"kiotviet": data_sources.KIOTVIET_MAPPING, "sapo": data_sources.SAPO_MAPPING,
-                      "postgres_ro": data_sources.POSTGRES_MAPPING}
+                      "postgres_ro": data_sources.POSTGRES_MAPPING, "thanhduc_api": data_sources.THANHDUC_API_MAPPING}
 
 
 def effective_mapping(source):
@@ -415,6 +425,22 @@ def write_row(conn, org, source_id, entity, v, cache):
             return "bad_date"
         _upsert(conn, "biz_conversations", org, source_id, {k: v.get(k) for k in (
                 "external_id", "customer_ref", "last_customer_at", "last_page_at", "message")})
+    elif entity == "receipts":
+        status, source_type = (v.get("status") or "").lower(), (v.get("source_type") or "").lower()
+        _upsert(conn, "biz_receipts", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "number": (v.get("number") or "")[:40] or None, "received_on": v["date"], "amount_minor": v["amount"],
+                "status": status if status in RECEIPT_STATUSES else None, "method": v.get("method"),
+                "source_type": source_type if source_type in RECEIPT_SOURCES else None,
+                "source_external_id": v.get("source_external_id"), "decided_at": v.get("decided_at")})
+    elif entity == "service_tickets":
+        status = (v.get("status") or "").lower()
+        _upsert(conn, "biz_service_tickets", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "number": (v.get("number") or "")[:40] or None, "kind": v.get("kind"), "opened_at": v["opened_at"],
+                "status": status if status in TICKET_STATUSES else None, "priced_at": v.get("priced_at"),
+                "completed_at": v.get("completed_at"), "total_minor": v.get("total"), "vat_minor": v.get("vat_total"),
+                "receivable_minor": v.get("receivable")})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -444,6 +470,133 @@ def write_lines(conn, org, source_id, order_external_id, lines, cache, counts):
             counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
     conn.execute(text("""DELETE FROM biz_order_lines WHERE source_id=:s AND order_id=:o AND external_id <> ALL(:kept)"""),
                  {"s": source_id, "o": order, "kept": kept})
+
+
+# ---------------------------------------------------------------- compare mode (ONE-123)
+
+COMPARE_SAMPLES = 10
+# Per entity: biz table, the canonical fields compared, the SQL giving them for the primary rows, and the figure summed.
+# Order status is compared as "cancelled or not": the database view kept the app's own codes, the API standard ones.
+_CUSTOMER = "(SELECT cu.external_id FROM biz_customers cu WHERE cu.id = t.customer_id)"
+COMPARE = {
+    "products": ("biz_products", {"name": "t.name", "price": "t.price_minor", "cost": "t.cost_minor", "status": "t.status"}, None),
+    "customers": ("biz_customers", {"display_name": "t.display_name", "phone": "t.phone_hash", "tax_code": "t.tax_hash"}, None),
+    "orders": ("biz_orders", {"total": "t.total_minor", "customer_external_id": _CUSTOMER, "one_ref": "t.extra->>'one_ref'",
+                              "cancelled": "(t.status = 'cancelled')"}, "total"),
+    "order_lines": ("biz_order_lines", {"quantity": "t.quantity", "line_total": "t.line_total_minor",
+                                        "order_external_id": "(SELECT o.external_id FROM biz_orders o WHERE o.id = t.order_id)"},
+                    "line_total"),
+    "inventory": ("biz_inventory", {"quantity": "t.quantity"}, "quantity"),
+    "receivables": ("biz_receivables", {"amount": "t.amount_minor", "paid": "t.paid_minor",
+                                        "customer_external_id": _CUSTOMER}, "owed"),
+    "quotes": ("biz_quotes", {"total": "t.total_minor", "status": "t.status", "one_ref": "t.one_ref",
+                              "customer_external_id": _CUSTOMER}, "total"),
+    "receipts": ("biz_receipts", {"amount": "t.amount_minor", "status": "t.status"}, "amount"),
+    "service_tickets": ("biz_service_tickets", {"total": "t.total_minor", "status": "t.status"}, "total"),
+}
+
+
+def compare_mode(source):
+    return source["kind"] == "thanhduc_api" and (source.get("config") or {}).get("mode", "compare") == "compare"
+
+
+def _comparable(entity, field, value):
+    if isinstance(value, memoryview):
+        value = bytes(value)
+    if entity == "orders" and field == "cancelled":
+        return bool(value)
+    if isinstance(value, Decimal):
+        return value.normalize()
+    return value
+
+
+def _figure(entity, values):
+    key = COMPARE[entity][2]
+    if key is None:
+        return Decimal(0)
+    if key == "owed":
+        return Decimal((values.get("amount") or 0) - (values.get("paid") or 0))
+    return Decimal(values.get(key) or 0)
+
+
+def _primary(conn, source, entity):
+    """{external_id: {field: value}} of this entity in the organization's primary sources (live, not in compare
+    mode, not this source); None when there is no such source. Order lines come from order_lines or orders sources."""
+    table, fields, _ = COMPARE[entity]
+    entities = ["order_lines", "orders"] if entity == "order_lines" else [entity]
+    sources = conn.execute(text("""SELECT id FROM data_sources WHERE deleted_at IS NULL AND id <> :s AND entity = ANY(:e)
+      AND NOT (kind = 'thanhduc_api' AND coalesce(config->>'mode', 'compare') = 'compare')"""),
+                           {"s": source["id"], "e": entities}).scalars().all()
+    if not sources:
+        return None
+    columns = ", ".join(f"{sql} AS {name}" for name, sql in fields.items())
+    rows = conn.execute(text(f"SELECT t.external_id, {columns} FROM {table} t WHERE t.source_id = ANY(:ids)"),
+                        {"ids": list(sources)}).mappings().all()
+    out = {}
+    for r in rows:
+        values = {name: r[name] for name in fields}
+        if entity == "orders":
+            values["cancelled"] = bool(values["cancelled"])
+        out[r["external_id"]] = values
+    return out
+
+
+def _compare_one(conn, org, source, run_id, entity, api):
+    fields = COMPARE[entity][1]
+    primary = _primary(conn, source, entity)
+    only_api = sorted(set(api) - set(primary or {})) if primary is not None else []
+    only_primary = sorted(set(primary) - set(api)) if primary is not None else []
+    mismatched, by_field = [], {}
+    for external_id in sorted(set(api) & set(primary or {})):
+        differs = [f for f in fields if _comparable(entity, f, api[external_id].get(f))
+                   != _comparable(entity, f, primary[external_id].get(f))]
+        if differs:
+            mismatched.append(external_id)
+            for f in differs:
+                by_field[f] = by_field.get(f, 0) + 1
+    api_sum = sum((_figure(entity, v) for v in api.values()), Decimal(0))
+    primary_sum = sum((_figure(entity, v) for v in primary.values()), Decimal(0)) if primary is not None else None
+    samples = {"only_api": only_api[:COMPARE_SAMPLES], "only_primary": only_primary[:COMPARE_SAMPLES],
+               "mismatched": mismatched[:COMPARE_SAMPLES], "fields": by_field}
+    conn.execute(text("""INSERT INTO source_comparisons(id, organization_id, source_id, sync_run_id, entity, api_rows,
+        primary_rows, only_api, only_primary, mismatched, api_sum, primary_sum, samples)
+      VALUES (:id, :org, :s, :run, :entity, :api_rows, :primary_rows, :only_api, :only_primary, :mismatched, :api_sum,
+        :primary_sum, CAST(:samples AS jsonb))"""),
+                 {"id": uuid4(), "org": org, "s": source["id"], "run": run_id, "entity": entity, "api_rows": len(api),
+                  "primary_rows": None if primary is None else len(primary), "only_api": len(only_api),
+                  "only_primary": len(only_primary), "mismatched": len(mismatched), "api_sum": api_sum,
+                  "primary_sum": primary_sum, "samples": _json(samples)})
+
+
+def compare(conn, org, source, run_id, rows, mapping, counts):
+    """Map the read like a normal run, then record how it differs from the primary source(s) of the entity: rows only
+    on one side, rows whose compared fields differ (names of fields only, never values) and the summed figure."""
+    entity = source["entity"]
+    api, lines = {}, {}
+    for row in rows:
+        try:
+            values = map_row(entity, mapping, row if isinstance(row, dict) else {}, org)
+            if values["external_id"] in api:
+                raise ValueError("duplicate_external_id")
+            api[values["external_id"]] = values
+            if entity == "orders":
+                for line in row.get("lines") or []:
+                    try:
+                        lv = map_row("order_lines", data_sources.KIOTVIET_LINE_MAPPING, line if isinstance(line, dict) else {})
+                        lines[lv["external_id"]] = lv
+                    except ValueError as exc:
+                        code = "line_" + (str(exc) if re.fullmatch(r"[a-z_]{1,30}", str(exc)) else "bad_value")
+                        counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
+        except ValueError as exc:
+            code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
+            counts["skipped"] += 1
+            counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
+    if entity == "orders":
+        for v in api.values():
+            v["cancelled"] = (v.get("status") or "") == "cancelled"
+    _compare_one(conn, org, source, run_id, entity, api)
+    if entity == "orders":
+        _compare_one(conn, org, source, run_id, "order_lines", lines)
 
 
 # ---------------------------------------------------------------- runs
@@ -568,6 +721,16 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             return "cancelled"
         seen, cache = set(), {"kind": source["kind"]}
         mapping = effective_mapping(source)
+        if compare_mode(source):
+            # ONE-123: read and compare with the primary source of the entity; nothing is written to biz_*.
+            compare(c, org, source, run_id, data.rows, mapping, counts)
+            _finish(c, org, run_id, worker_id, "succeeded", counts=counts)
+            c.execute(text("""UPDATE data_sources SET status='active',
+              last_synced_at=now(), updated_at=now() WHERE id=:id"""), {"id": source["id"]})
+            audit.record(c, org, "sync.compared", actor_type="system", target_type="data_source", target_id=source["id"],
+                         metadata={"sync_run_id": str(run_id), "rows_received": counts["received"],
+                                   "rows_skipped": counts["skipped"]})
+            return "succeeded"
         for row in data.rows:
             code = None
             try:
@@ -577,7 +740,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                 else:
                     seen.add(values["external_id"])
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
-                    if code is None and source["kind"] in SHOP_KINDS and source["entity"] == "orders":
+                    if code is None and source["kind"] in LINE_KINDS and source["entity"] == "orders":
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
@@ -627,10 +790,12 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
                  "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
                  "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics",
-                 "reviews": "biz_reviews", "conversations": "biz_conversations", "quotes": "biz_quotes"}
+                 "reviews": "biz_reviews", "conversations": "biz_conversations", "quotes": "biz_quotes",
+                 "receipts": "biz_receipts", "service_tickets": "biz_service_tickets"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
-              "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"))}
+              "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"),
+                                ("biz_receipts", "customer_id"), ("biz_service_tickets", "customer_id"))}
 
 
 def remove_missing(conn, entity, source_id, seen):
@@ -654,12 +819,15 @@ def purge(engine, org):
         p = {"ids": list(ids)}
         for table, column, parent in (("biz_order_lines", "product_id", "biz_products"), ("biz_inventory", "product_id", "biz_products"),
                                       ("biz_orders", "customer_id", "biz_customers"), ("biz_receivables", "customer_id", "biz_customers"),
-                                      ("biz_quotes", "customer_id", "biz_customers")):
+                                      ("biz_quotes", "customer_id", "biz_customers"),
+                                      ("biz_receipts", "customer_id", "biz_customers"),
+                                      ("biz_service_tickets", "customer_id", "biz_customers")):
             c.execute(text(f"""UPDATE {table} SET {column}=NULL WHERE source_id <> ALL(:ids)
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
-        for table in ("biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        c.execute(text("DELETE FROM source_comparisons WHERE source_id = ANY(:ids)"), p)
+        for table in ("biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:

@@ -5,7 +5,7 @@ import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", postgres_ro: "PostgreSQL chỉ đọc", fake: "Nguồn giả (thử nghiệm)" };
+const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", postgres_ro: "PostgreSQL chỉ đọc", thanhduc_api: "API dữ liệu của app bán hàng (chỉ đọc)", fake: "Nguồn giả (thử nghiệm)" };
 const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google", conversations: "Hội thoại Messenger" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
@@ -73,6 +73,7 @@ export default async function Sources({ searchParams }) {
             <p>Property: <code>{text(s.source_ref)}</code>. Mã xác minh (giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code>. Đặt mã bằng một trong hai cách: file <code>one-verify.txt</code> ở gốc website chứa đúng mã, hoặc thẻ <code>{`<meta name="one-verify" content="${text(s.verify_code)}">`}</code> trong phần head trang chủ.</p>
           ) : null}
           {s.kind === "kiotviet" ? <p>Gian hàng KiotViet: <code>{text(s.config?.retailer)}</code>. {s.has_secret ? "Đã lưu khóa kết nối (không hiển thị lại)." : "Chưa có khóa kết nối."}</p> : null}
+          {s.kind === "thanhduc_api" ? <p>Cổng: <code>http://{text(s.config?.host)}:{text(s.config?.port)}/one/v1</code>. {s.config?.mode === "primary" ? "Nguồn chính: ghi vào dữ liệu kinh doanh." : "Chế độ so sánh: chỉ đối chiếu với nguồn chính, chưa ghi dữ liệu."} {s.has_secret ? "Đã lưu khóa (không hiển thị lại)." : "Chưa có khóa."}</p> : null}
           {s.kind === "postgres_ro" ? <p>Database: <code>{text(s.config?.host)}:{text(s.config?.port)}/{text(s.config?.database)}</code>, view <code>one_export.{text(s.entity)}</code>. {s.has_secret ? "Đã lưu tài khoản đọc (không hiển thị lại)." : "Chưa có tài khoản đọc."}</p> : null}
           {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
@@ -80,7 +81,7 @@ export default async function Sources({ searchParams }) {
           {s.kind === "facebook_messenger" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc tin (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "postgres_ro" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "postgres_ro" || s.kind === "thanhduc_api" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
