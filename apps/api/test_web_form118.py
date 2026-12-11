@@ -104,7 +104,7 @@ def test_nc_118_03_new_request_becomes_inquiry_with_case(wf):
     site = Site([item(1, name="Chị Lan 0988 111 222")])
     assert run(wf, site) == 1
     request = site.requests[0]
-    assert request.headers["authorization"] == f"Bearer {FEED_KEY}"
+    assert request.headers["authorization"] == f"Bearer {FEED_KEY}" and request.headers["x-one-key"] == FEED_KEY
     assert request.url.params["since"] == (NOW - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
     [row] = rows(wf)
     assert row["source"] == "website" and row["ext_ref"] == "web:q-1" and row["phone"] == "0912345678"

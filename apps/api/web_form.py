@@ -6,6 +6,8 @@ opens it. Every PULL_EVERY seconds the worker reads the feed of each connected o
 
   GET <feed_url>?since=<ISO 8601 UTC>   Authorization: Bearer <key>   ->   {"items": [ ... ]}
 
+(the key also goes in X-ONE-Key, for web servers that drop the Authorization header before PHP sees it).
+
 Each item is a quote request or an order sent on the site in the last LOOKBACK (fields in ITEM_FIELDS; see the
 contract). A new item (by its id) becomes an inquiry with source "website" and the time the customer sent it, so
 the five-minute answering case starts at once and is given to the least loaded sales person. An item without a
@@ -173,7 +175,7 @@ def read_feed(client, feed_url, key, now):
     since = (now - LOOKBACK).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         with client.stream("GET", feed_url, params={"since": since},
-                           headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as r:
+                           headers={"Authorization": f"Bearer {key}", "X-ONE-Key": key, "Accept": "application/json"}) as r:
             if r.status_code in (401, 403):
                 raise PullFailed("unauthorized")
             if r.status_code == 404:
