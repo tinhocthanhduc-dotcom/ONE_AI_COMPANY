@@ -3,6 +3,7 @@ import { ESCALATION, OUTCOMES } from "../lib/cases.mjs";
 import { FLAGS, QUOTE_ROWS, money } from "../lib/quote.mjs";
 import { STAGES } from "../lib/inquiries.mjs";
 import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
+import { ResultForms } from "../lib/prospectviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -75,6 +76,10 @@ export default async function MyCases({ searchParams }) {
   const asked = open.some((c) => c.form === "inquiry") ? await load("/org/my/inquiries") : null;
   const inquiryOf = new Map((Array.isArray(asked?.body?.inquiries) ? asked.body.inquiries : [])
     .filter((i) => isUuid(i?.id) && isUuid(i?.case_id)).map((i) => [i.case_id, i]));
+  // ONE-100: businesses to call or visit (phone, address) whose case is mine.
+  const calls = open.some((c) => c.form === "prospect") ? await load("/org/my/prospects") : null;
+  const prospectOf = new Map((Array.isArray(calls?.body?.prospects) ? calls.body.prospects : [])
+    .filter((p) => isUuid(p?.id) && isUuid(p?.case_id)).map((p) => [p.case_id, p]));
   const products = Array.isArray(catalogue?.body?.products) ? catalogue.body.products.filter((p) => typeof p?.code === "string") : [];
   return (
     <main>
@@ -111,6 +116,9 @@ export default async function MyCases({ searchParams }) {
                     <span className="row-title">{text(c.title)}</span>
                     <span className="row-meta">Hạn {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
                     <QuoteView quote={c.quote} />
+                    {prospectOf.has(c.id) ? (
+                      <span className="row-meta">Gọi: <strong>{text(prospectOf.get(c.id).phone) || "—"}</strong> · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
+                    ) : null}
                     {inquiryOf.has(c.id) ? (
                       <span className="row-meta">Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong>{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}</span>
                     ) : null}
@@ -136,7 +144,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

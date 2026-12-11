@@ -14,6 +14,7 @@ a model, never in audit metadata. Nothing here sends anything outside the system
 """
 from datetime import datetime, time, timedelta
 from statistics import median
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import audit
@@ -29,7 +30,7 @@ from sqlalchemy import text
 PROCESS_KEY = "inquiry"
 SUBJECT = "inquiry"
 SOURCES = ("phone_call", "zalo", "facebook", "website", "google_maps", "google_ads", "walk_in", "referral",
-           "field_visit", "other")
+           "field_visit", "new_business", "other")
 STAGES = ("new", "replied", "quoted", "won", "lost")
 OPEN_STAGES = ("new", "replied", "quoted")
 OUTCOMES = ("won", "lost", "not_needed")
@@ -111,10 +112,23 @@ def _owner(conn, org):
       AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
 
 
-def open_case(conn, org, inquiry_id, name, received_at, created_by):
-    """The answering case of a new inquiry, given to the least loaded sales staff (else the owner), due
-    REPLY_MINUTES of working time after it arrived. Returns the case id."""
-    who = cases.suggest_assignee(conn, org, "sales") or _owner(conn, org)
+def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", need="", assignee=None):
+    """Insert an inquiry (values already cleaned and normalized) and open its answering case in the same
+    transaction. Returns (inquiry id, case id, received at)."""
+    inquiry_id = uuid4()
+    received = conn.scalar(text("SELECT clock_timestamp()"))
+    conn.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
+        received_at, created_by) VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :at, :user)"""),
+                 {"id": inquiry_id, "org": org, "name": name, "phone": phone, "code": tax_code, "source": source,
+                  "detail": source_detail, "need": need, "at": received, "user": user})
+    case_id = open_case(conn, org, inquiry_id, name, received, user, assignee=assignee)
+    return inquiry_id, case_id, received
+
+
+def open_case(conn, org, inquiry_id, name, received_at, created_by, assignee=None):
+    """The answering case of a new inquiry, given to `assignee` or the least loaded sales staff (else the owner),
+    due REPLY_MINUTES of working time after it arrived. Returns the case id."""
+    who = assignee or cases.suggest_assignee(conn, org, "sales") or _owner(conn, org)
     title = f"Khách hỏi: {one_leads.mask(name, 150)[0] or 'khách'}"[:200]
     case_id, created = cases.open_case(conn, org, INQUIRY, title=title, assignee_type="user" if who else None,
                                        assignee_id=who, subject_type=SUBJECT, subject_ref=str(inquiry_id),
