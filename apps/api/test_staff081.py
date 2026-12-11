@@ -102,12 +102,18 @@ def test_nc_081_03_profiles_and_auto_assign_by_load(sctx):
     assert owner.post(f"/org/staff/{sctx['viewer']}", json={"department": "sales", "skills": ["x" * 41]}).status_code == 422
     listing = owner.get("/org/staff").json()
     person = next(p for p in listing["staff"] if p["user_id"] == str(sctx["viewer"]))
-    assert person["department"] == "operations" and person["capacity"] == 1 and "email" not in str(person)
+    # ONE-106: the owner sees sign-in e-mails; an admin never does (checked below).
+    assert person["department"] == "operations" and person["capacity"] == 1 and person["email"] == sctx["email_viewer"]
     first = create(owner, auto_assign=True)
     assert first["assigned"] and case_row(sctx, first["id"])["assignee_id"] == sctx["viewer"]
     second = create(owner, auto_assign=True)  # capacity 1 reached
     assert not second["assigned"] and case_row(sctx, second["id"])["assignee_id"] is None
     assert not create(owner, auto_assign=True, department="sales")["assigned"]  # nobody in sales
+    with sctx["admin"].begin() as c:  # a second owner -> admin, to read the list as an admin
+        c.execute(text("UPDATE memberships SET role='admin' WHERE id=:id"), {"id": sctx["member_owner"]})
+    assert "email" not in str(owner.get("/org/staff").json())
+    with sctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='owner' WHERE id=:id"), {"id": sctx["member_owner"]})
     staff = as_role(sctx, "operator")
     assert staff.post(f"/org/staff/{sctx['viewer']}", json={"department": "sales"}).status_code == 403
     assert staff.get("/org/staff").status_code == 403

@@ -619,7 +619,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - "Việc của tôi" `GET /org/my/cases`, `GET /org/my/cases/{id}`, `POST /org/my/cases/{id}/accept|start|done|decline` (operator+): chỉ Việc giao cho chính người gọi (khác → 404). `done` đóng Việc ("completed") nếu bước cho phép, không thì chuyển sang bước kế đầu tiên; `decline` bắt buộc lý do, trả Việc về chưa phụ trách. Ghi chú che email/SĐT. Audit `case.accept|start|decline` và `case.step`. Không thấy dữ liệu tài chính tổng, sổ cái, chi phí AI.
 - Tạo Việc với `auto_assign`: chọn nhân viên của phòng (hồ sơ + membership đang hoạt động operator+) có ít Việc mở nhất, chưa vượt sức chứa; không có ai thì để chưa phụ trách.
 - KPI nhân viên `GET /org/staff/kpi/{YYYY-MM}` **chỉ owner**: số bước đã xong, đúng hạn (theo `due_at` của sự kiện), trả lại, tiền đã thu, Việc mở/quá hạn hiện tại. Tính bằng code; agent không đánh giá nhân viên. Dữ liệu người lao động: lưu theo dòng thời gian Việc (không xóa), chỉ owner xem số tổng hợp.
-- Tài khoản nhân viên: `python -m staff_cli add` (vai trò bootstrap, mật khẩu gõ ẩn hai lần, argon2id; operator hoặc admin; email trùng bị từ chối); audit `staff.account_add`. Web không tạo tài khoản.
+- Tài khoản nhân viên: `python -m staff_cli add` (vai trò bootstrap, mật khẩu gõ ẩn hai lần, argon2id; operator hoặc admin; email trùng bị từ chối); audit `staff.account_add`. Từ ONE-106 chủ tạo được trên web (mục 84).
 - Web: `/my` "Việc của tôi" (menu operator+, thẻ từng Việc, nút lớn trên điện thoại), `/staff` "Nhân viên" (admin+, KPI chỉ owner), ô giao "Tự chọn nhân viên của phòng" ở trang Việc. Thông báo chỉ trên web (số việc mới trên trang). Ảnh bằng chứng để PR2.
 
 ## 67. Bản tin sáng + chốt ngày của CEO (ONE-082 / C04 PR1, ADR-0007; OPERATING-MODEL 3.1 bước 6, 11) — ngoại lệ E2 (migration 048, hàm SECURITY DEFINER mới)
@@ -817,3 +817,15 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - ONE-105 (Founder chốt 11/12/2026, migration 061): quá `AUTO_APPROVE_DAYS` = 7 ngày kể từ khi mở Việc duyệt mà khách chưa duyệt → ONE tự duyệt cả danh sách (`auto_approved`, `approved_by` NULL, không bỏ ai; DB chặn trường hợp khác), đóng Việc với ghi chú "ONE tự duyệt…", audit `new_customer_review.auto_approve` (tháng, số đếm, số ngày), rồi lập hóa đơn như thường. Trang `/new-customers` ghi rõ "ONE tự duyệt".
 - Khách có gói khác đã có hóa đơn tay trong tháng: phí khách mới không dồn sang gói còn lại (chủ tự tính tay). Hủy hóa đơn trả sau không lập lại: tháng coi như đã xử lý, chủ lập tay nếu cần.
 - Chưa làm: trả theo năm chưa hỗ trợ trong cách tính này.
+
+## 84. Chủ thêm, khóa, đặt lại mật khẩu nhân viên trên web; giao hàng loạt Việc trống (ONE-106) — E2 (migration 062, hàm SECURITY DEFINER mới, xác thực/phân quyền)
+
+- one_app vẫn không ghi được `users`, `user_credentials`. Migration 062 thêm 3 hàm SECURITY DEFINER (chủ sở hữu one_owner, chỉ one_app EXECUTE), mỗi hàm tự kiểm `p_actor` là owner đang hoạt động của tổ chức đặt cho giao dịch (`app.organization_id`), tổ chức đang hoạt động:
+  - `staff_account_create(actor, email, name, hash, role)`: user MỚI (email chữ thường, chưa từng có, cùng khóa `one.onboard` với onboard/staff_cli), mật khẩu argon2id (chỉ nhận chuỗi `$argon2id$…`), membership `operator|admin` đang hoạt động. Không bao giờ `owner`.
+  - `staff_password_set(actor, user, hash)`: chỉ operator/admin của tổ chức này, không phải chính mình, và **không thuộc tổ chức nào khác** (chống chiếm tài khoản chéo tenant); thu hồi mọi phiên của người đó.
+  - `staff_account_emails(actor)`: email các thành viên tổ chức, cho trang của owner.
+- API (owner): `POST /org/staff/accounts` (201; 409 email đã có), `POST /org/staff/{user_id}/status` `active|suspended`, `POST /org/staff/{user_id}/password`. Thêm tài khoản + đặt mật khẩu: tối đa 30 lần/giờ/tổ chức (429). Khóa: chỉ operator/admin, không phải mình; thu hồi phiên của người đó trong tổ chức này; Việc mở của họ trở về chưa phụ trách (sự kiện `assign`, audit `case.assign`). Audit `staff.account_add` (via web, vai trò, phòng), `staff.account_status` (trạng thái trước/sau, số Việc trả về), `staff.password_reset`; không email, không mật khẩu trong audit.
+- `GET /org/staff` thêm `unassigned` (số Việc mở chưa phụ trách theo phòng) và, chỉ cho owner, `email` từng người.
+- `POST /org/staff/assign-open` (admin+): tối đa 200 Việc mở chưa phụ trách (hạn bước sớm trước), mỗi Việc giao người của đúng phòng ít Việc mở nhất, chưa vượt sức chứa (cùng luật tự giao ONE-081); không ai phù hợp thì để trống. Audit `case.bulk_assign` (đã giao, còn lại).
+- Web `/staff`: khung "Thêm nhân viên" và cột "Tài khoản" (Khóa/Mở khóa, Đặt mật khẩu mới) chỉ hiện cho owner, không hiện trên dòng của owner hay chính mình; mục "Việc chưa có người phụ trách" với nút "Giao tự động theo phòng". Mật khẩu ô `type=password`, không cắt khoảng trắng.
+

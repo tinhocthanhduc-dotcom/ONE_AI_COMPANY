@@ -354,4 +354,4 @@ def test_downgrade_refuses_to_drop_sales_reports(sctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) sales reports would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "061_review_auto_approve"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "062_staff_accounts"
