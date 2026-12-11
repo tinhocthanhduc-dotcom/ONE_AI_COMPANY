@@ -3,19 +3,35 @@
 - GET /org/apps: owner; the organization's apps (never the key or its hash) with their open Việc count.
 - POST /org/apps: owner; connect an app. The answer carries the key once; ONE keeps only its hash.
 - POST /org/apps/{id}/revoke: owner; final. The Việc of the app's open items are cancelled.
+- POST /org/apps/{id}/scopes: owner (ONE-121); change an active app's scopes, the key stays.
+- /org/app-briefs (ONE-121, admin+): work handed to an app (app_briefs): list with results, suggest, create, send, cancel.
+- GET /ext/v1/briefs, POST /ext/v1/briefs/{id}/accept: key with scope briefs.read; the app's sent briefs.
+- POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
 """
 import logging
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
+import app_briefs
+import biz_metrics
 import connected_apps
+import content_plan
+import kpis
 import processes
 from client_ip import client_ip
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    ValidationError,
+)
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -67,6 +83,45 @@ class TaskSync(BaseModel):
     complete: bool = True
 
 
+class ScopesSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scopes: list[Literal[connected_apps.SCOPES]] = Field(min_length=1, max_length=len(connected_apps.SCOPES))
+
+
+class BriefCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    app_id: UUID
+    title: str = Field(min_length=1, max_length=app_briefs.MAX_TITLE)
+    products: str = Field(default="", max_length=app_briefs.MAX_PRODUCTS)
+    note: str = Field(default="", max_length=app_briefs.MAX_NOTE)
+    goal_inquiries: int = Field(default=0, ge=0, le=app_briefs.MAX_GOAL)
+    goal_orders: int = Field(default=0, ge=0, le=app_briefs.MAX_GOAL)
+    budget_minor: int = Field(default=0, ge=0, le=app_briefs.MAX_BUDGET)
+    start_on: date
+    due_on: date
+
+
+class BriefAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    app_ref: str = Field(min_length=1, max_length=80)
+
+
+class ResultItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=80)
+    kind: str = Field(min_length=1, max_length=30)
+    title: str = Field(min_length=1, max_length=500)
+    month: str = Field(min_length=7, max_length=7)
+    brief_id: str | None = Field(default=None, max_length=36)
+    metrics: dict[str, StrictInt] = Field(max_length=app_briefs.MAX_METRICS)
+
+
+class ResultSync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    months: list[str] = Field(min_length=1, max_length=app_briefs.MAX_MONTHS)
+    items: list[ResultItem] = Field(max_length=app_briefs.MAX_RESULTS)
+
+
 def _app(r):
     out = dict(r)
     out["id"] = str(out["id"])
@@ -110,6 +165,85 @@ def revoke_app(app_id: UUID, request: Request):
     return {"id": str(app_id), "status": "revoked"}
 
 
+@router.post("/org/apps/{app_id}/scopes")
+@access("owner")
+def set_scopes(app_id: UUID, data: ScopesSet, request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        try:
+            if not connected_apps.set_scopes(c, s["organization_id"], app_id, data.scopes, user_id=s["user_id"]):
+                raise HTTPException(404, "Not found")
+        except connected_apps.Invalid as error:
+            raise HTTPException(422, str(error)) from None
+    return {"id": str(app_id), "scopes": sorted(set(data.scopes))}
+
+
+def _org_today(org):
+    with biz_metrics.snapshot_transaction(_main().engine(), TenantContext(org)) as c:
+        return kpis.today_in(biz_metrics._timezone(c))
+
+
+def _brief_month(raw, today):
+    try:
+        month = app_briefs.parse_month(raw) if raw else today.replace(day=1)
+    except app_briefs.Invalid:
+        raise HTTPException(422, "month") from None
+    current = today.replace(day=1)
+    if not app_briefs.add_months(current, -app_briefs.READ_BACK_MONTHS) <= month <= app_briefs.add_months(current, 2):
+        raise HTTPException(422, "month")
+    return month
+
+
+@router.get("/org/app-briefs")
+@access("admin")
+def list_briefs(request: Request, month: str | None = Query(default=None, max_length=7)):
+    org = request.state.session["organization_id"]
+    today = _org_today(org)
+    first = _brief_month(month, today)
+    with _tx(org) as c:
+        apps = [{"id": str(r["id"]), "name": r["name"], "department": r["department"]} for r in c.execute(text(
+            """SELECT id, name, department FROM connected_apps WHERE status='active' AND 'briefs.read' = ANY(scopes)
+               ORDER BY name, id""")).mappings()]
+        return {"month": first.isoformat()[:7], "today": today.isoformat(), "apps": apps,
+                "briefs": app_briefs.list_briefs(c, first), "results": app_briefs.results_of(c, first)}
+
+
+@router.get("/org/app-briefs/suggest")
+@access("admin")
+def suggest_briefs(request: Request, month: str | None = Query(default=None, max_length=7)):
+    org = request.state.session["organization_id"]
+    keywords, products, today = content_plan.topic_sources(_main().engine(), org)
+    first = _brief_month(month, today)
+    with _tx(org) as c:
+        target = kpis.targets_of(c, first).get("marketing.inquiries")
+    return {"month": first.isoformat()[:7], "inquiries_target": target["target"] if target else None,
+            "suggestions": app_briefs.suggestions(keywords, products, first, today, target["target"] if target else 0)}
+
+
+@router.post("/org/app-briefs", status_code=201)
+@access("admin")
+def create_brief(data: BriefCreate, request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        try:
+            return app_briefs.create(c, s["organization_id"], data.app_id, data.model_dump(), user_id=s["user_id"])
+        except app_briefs.Invalid as error:
+            raise HTTPException(422, str(error)) from None
+
+
+@router.post("/org/app-briefs/{brief_id}/{op}")
+@access("admin")
+def change_brief(brief_id: UUID, op: Literal["send", "cancel"], request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        brief = (app_briefs.send if op == "send" else app_briefs.cancel)(c, s["organization_id"], brief_id,
+                                                                          user_id=s["user_id"])
+        if brief is None:
+            raise HTTPException(409 if c.scalar(text("SELECT 1 FROM app_briefs WHERE id=:id"), {"id": brief_id})
+                                else 404, "state")
+    return brief
+
+
 def authenticate(request, scope, bucket):
     """The active app for the request's key with `scope`, else 401 (429 past the per-address limit)."""
     ip = client_ip(request) or "unknown"
@@ -147,3 +281,58 @@ def sync_tasks(app: Annotated[dict, Depends(_tasks_app)], data: Annotated[TaskSy
         except connected_apps.Invalid as error:
             raise HTTPException(422, str(error)) from None
     return counts
+
+
+def _briefs_app(request: Request):
+    return authenticate(request, "briefs.read", "app-briefs-ip")
+
+
+def _results_app(request: Request):
+    return authenticate(request, "results.write", "app-results-ip")
+
+
+async def _body(request, model):
+    try:
+        return model.model_validate_json(await request.body())
+    except ValidationError:
+        raise HTTPException(422, "Invalid request") from None
+
+
+async def _accept_body(request: Request, app: Annotated[dict, Depends(_briefs_app)]):
+    return await _body(request, BriefAccept)
+
+
+async def _result_body(request: Request, app: Annotated[dict, Depends(_results_app)]):
+    return await _body(request, ResultSync)
+
+
+@router.get("/ext/v1/briefs")
+@access("public")
+def app_read_briefs(app: Annotated[dict, Depends(_briefs_app)]):
+    with _tx(app["organization_id"]) as c:
+        return {"briefs": app_briefs.for_app(c, app)}
+
+
+@router.post("/ext/v1/briefs/{brief_id}/accept")
+@access("public")
+def app_accept_brief(brief_id: UUID, app: Annotated[dict, Depends(_briefs_app)],
+                     data: Annotated[BriefAccept, Depends(_accept_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            return {"id": str(brief_id), "status": app_briefs.accept(c, org, app, brief_id, data.app_ref)}
+        except app_briefs.Invalid as error:
+            code = {"not_found": 404, "conflict": 409}.get(str(error), 422)
+            raise HTTPException(code, str(error)) from None
+
+
+@router.post("/ext/v1/results")
+@access("public")
+def app_sync_results(app: Annotated[dict, Depends(_results_app)], data: Annotated[ResultSync, Depends(_result_body)]):
+    org = app["organization_id"]
+    today = _org_today(org)
+    with _tx(org) as c:
+        try:
+            return app_briefs.sync_results(c, org, app, data.months, [i.model_dump() for i in data.items], today)
+        except app_briefs.Invalid as error:
+            raise HTTPException(422, str(error)) from None

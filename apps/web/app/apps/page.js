@@ -40,7 +40,16 @@ export default async function Apps({ searchParams }) {
                     <td>{(Array.isArray(a.scopes) ? a.scopes : []).filter((s) => Object.hasOwn(SCOPES, s)).map((s) => <div key={s}><small>{SCOPES[s]}</small></div>)}</td>
                     <td>{Number(a.open_tasks) || 0}</td>
                     <td>{a.status === "revoked" ? `Đã ngắt ${vn(a.revoked_at)}` : vn(a.last_used_at) || "Chưa dùng"}</td>
-                    <td>{a.status === "active" ? (
+                    <td>{a.status === "active" ? (<>
+                      <details>
+                        <summary>Đổi quyền</summary>
+                        <form method="post" action="/actions/apps">
+                          <input type="hidden" name="op" value="scopes" />
+                          <input type="hidden" name="app_id" value={a.id} />
+                          {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked={Array.isArray(a.scopes) && a.scopes.includes(k)} /> {v}</label>)}
+                          <button type="submit">Lưu quyền</button> <small>Khóa giữ nguyên.</small>
+                        </form>
+                      </details>
                       <details>
                         <summary>Ngắt app</summary>
                         <form method="post" action="/actions/apps">
@@ -50,7 +59,7 @@ export default async function Apps({ searchParams }) {
                           <button type="submit">Ngắt app này</button>
                         </form>
                       </details>
-                    ) : null}</td>
+                    </>) : null}</td>
                   </tr>
                 ))}
               </tbody>

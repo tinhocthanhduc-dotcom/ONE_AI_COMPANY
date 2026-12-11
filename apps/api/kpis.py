@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import app_briefs
 import audit
 import biz_metrics
 import cost_report
@@ -61,6 +62,12 @@ CATALOG = (
     Kpi("sales.orders", "Số đơn", "count", "higher", "flow"),
     Kpi("sales.returning_revenue", "Doanh thu từ khách cũ", "vnd", "higher", "flow",
         "Khách đã có đơn trước tháng này."),
+    Kpi("marketing.inquiries", "Khách hỏi", "count", "higher", "flow", "Mọi nguồn, ghi trong ONE."),
+    Kpi("marketing.posts", "Bài đã đăng", "count", "higher", "flow", "Do app phòng ban gửi về (App kết nối)."),
+    Kpi("marketing.campaign_orders", "Đơn từ chiến dịch", "count", "higher", "flow",
+        "Đơn có mã chiến dịch hoặc khách hỏi gắn chiến dịch, do app gửi về."),
+    Kpi("marketing.campaign_revenue", "Doanh thu từ chiến dịch", "vnd", "higher", "flow",
+        "Doanh thu các đơn trên, do app gửi về."),
     Kpi("customer_care.tickets_overdue", "Tin khách quá hạn trả lời", "count", "lower", "level"),
     Kpi("customer_care.complaints_overdue", "Khiếu nại quá hạn", "count", "lower", "level"),
     Kpi("operations.out_of_stock", "Mặt hàng hết hoặc âm kho", "count", "lower", "level"),
@@ -78,7 +85,6 @@ NOT_MEASURED = {
     "strategy": "Độ sát dự báo: cần đủ 2 tháng có mục tiêu (C15).",
     "research": "Báo cáo đúng hạn: cần nhịp tháng (C15).",
     "product": "Lãi gộp theo nhóm sản phẩm: cần nhóm sản phẩm trong dữ liệu (C09).",
-    "marketing": "Bài đúng lịch, nhấp, lead: cần nối Search Console và mã chiến dịch (C17).",
     "service": "Thời gian sửa, kỳ mực đúng hạn: cần phiếu sửa và hợp đồng mực (C07, C08).",
 }
 
@@ -143,7 +149,17 @@ def _flows(conn, org, start, end, tz):
     params = {"start": start, "stop": end + timedelta(days=1), "tz": tz, "cancelled": list(biz_metrics.CANCELLED)}
     s = m["sales"]
     costs = cost_report.build_report(conn, org, start, end, "day")
-    return m, {
+    inquiries = int(conn.scalar(text("""SELECT count(*) FROM inquiries
+      WHERE received_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
+        AND received_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz)"""), params))
+    # ONE-121: figures a department app reported for this month; absent (no data) when no app reported it.
+    reported = app_briefs.month_totals(conn, start.replace(day=1))
+    marketing = {"marketing.inquiries": inquiries}
+    if reported is not None:
+        marketing |= {"marketing.posts": reported.get("posts", 0),
+                      "marketing.campaign_orders": reported.get("orders", 0),
+                      "marketing.campaign_revenue": reported.get("revenue_minor", 0)}
+    return m, marketing | {
         "sales.revenue": s["revenue_minor"],
         "sales.gross_profit": s["gross_profit_minor"],
         "sales.orders": s["orders"],
