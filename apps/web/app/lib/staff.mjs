@@ -27,6 +27,11 @@ export function myAction(f) {
     const body = quoteBody(f);
     return id && body ? [`/org/my/cases/${id}/quote`, body, "my_quote"] : null;
   }
+  // ONE-109: the customer is interested -> a quote case (the person enters the quote there).
+  if (action === "to_quote") {
+    const note = optional(f, "note", 500);
+    return id && note !== null ? [`/org/my/cases/${id}/to-quote`, { note }, "my_to_quote"] : null;
+  }
   // ONE-084: the customer promised to pay (debt collection, step "Gọi khách").
   if (action === "promise") {
     const body = promiseBody(f);

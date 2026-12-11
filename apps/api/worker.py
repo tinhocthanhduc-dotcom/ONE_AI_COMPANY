@@ -40,6 +40,7 @@ import repurchase_p1
 import research_agent
 import review_asks
 import sales_agent
+import sales_push
 import scheduler
 import strategy_agent
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
@@ -369,6 +370,9 @@ def main():
     # ONE-101: open "Xin đánh giá + giới thiệu" cases after orders; internal only, REVIEW_ASKS_ENABLED=0 turns it off.
     review_asks_enabled = cases_enabled and os.environ.get("REVIEW_ASKS_ENABLED", "1") == "1"
     next_review_asks = 0.0
+    # ONE-109: "Gọi lại khách cũ" + "Chào máy in/hợp đồng mực" cases; internal only, SALES_PUSH_ENABLED=0 turns it off.
+    sales_push_enabled = cases_enabled and os.environ.get("SALES_PUSH_ENABLED", "1") == "1"
+    next_sales_push = 0.0
     # ONE-089: ONE's own monthly drafts and collection cases, only in the ONE organization (ONE_HOUSE_ORG_ID).
     billing_enabled = cases_enabled and os.environ.get("ONE_BILLING_ENABLED", "1") == "1"
     next_billing = 0.0
@@ -462,6 +466,20 @@ def main():
                         review_asks.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("review ask pass failed for organization %s", org)
+        if sales_push_enabled and time.monotonic() >= next_sales_push:
+            # ONE-109: reads the order history like the repurchase pass, so at most every REPURCHASE_EVERY seconds.
+            next_sales_push = time.monotonic() + REPURCHASE_EVERY
+            try:
+                push_orgs = sales_push.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("sales push discovery failed")
+                push_orgs = []
+            for org in push_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        sales_push.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("sales push pass failed for organization %s", org)
         if billing_enabled and time.monotonic() >= next_billing:
             next_billing = time.monotonic() + BILLING_EVERY
             house = ledger.house_org_id()

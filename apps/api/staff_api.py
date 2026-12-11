@@ -230,6 +230,17 @@ def my_promise(case_id: UUID, data: cases_api.CasePromise, request: Request):
     return {"id": str(case_id), "promised_on": data.promised_on.isoformat(), "masked_values": hits}
 
 
+@router.post("/org/my/cases/{case_id}/to-quote")
+@access("operator")
+def my_to_quote(case_id: UUID, data: cases_api.CaseToQuote, request: Request):
+    """ONE-109: the assignee moves a win-back or upsell case to a quote, which they then enter themselves
+    (declared before the generic action route)."""
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        row = _mine(c, case_id, s["user_id"])
+        return cases_api.move_to_quote(c, s["organization_id"], row, data, s["user_id"])
+
+
 @router.post("/org/my/cases/{case_id}/{action}")
 @access("operator")
 def my_action(case_id: UUID, action: Literal[cases.STAFF_ACTIONS], data: StaffAction, request: Request):

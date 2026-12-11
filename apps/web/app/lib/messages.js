@@ -61,6 +61,8 @@ const OKS = {
   plan_saved: "Đã lưu gói định kỳ.",
   plans_inferred: "Đã đoán lại từ dữ liệu đơn.",
   case_quoted: "Đã ghi báo giá và chuyển bước.",
+  case_to_quote: "Đã mở Việc báo giá cho khách này. Việc gọi/chào hàng chờ khách đặt đơn.",
+  my_to_quote: "Đã mở Việc báo giá. Nhập dòng hàng ở thẻ Việc báo giá; giá dưới niêm yết hoặc lãi thấp sẽ chờ chủ quyết.",
   inquiry_added: "Đã ghi khách hỏi. Việc trả lời trong 5 phút đã giao cho nhân viên bán hàng.",
   inquiry_stage: "Đã cập nhật khách hỏi.",
   prospects_imported: "Đã thêm danh sách. Dòng trùng SĐT/MST hoặc thiếu thông tin liên hệ bị bỏ qua.",

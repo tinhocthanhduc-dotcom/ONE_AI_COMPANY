@@ -30,7 +30,8 @@ export default async function CaseDetail({ params, searchParams }) {
   const list = c?.status === "open" ? await load("/org/cases?view=open") : null;
   const people = Array.isArray(list?.body?.people) ? list.body.people.filter((p) => isUuid(p?.id)) : [];
   const agents = Array.isArray(list?.body?.agents) ? list.body.agents.filter((a) => isUuid(a?.id)) : [];
-  const next = Array.isArray(c?.next) ? c.next.filter((n) => typeof n?.key === "string") : [];
+  // ONE-109: a step only its own action enters (e.g. "quoting") is not a plain move.
+  const next = Array.isArray(c?.next) ? c.next.filter((n) => typeof n?.key === "string" && n.form_only !== true) : [];
   const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
@@ -93,6 +94,14 @@ export default async function CaseDetail({ params, searchParams }) {
                   <button type="submit">→ {text(n.title)}</button>
                 </form>
               ))}
+              {c.to_quote === true ? (
+                <form method="post" action="/actions/cases">
+                  <input type="hidden" name="op" value="to_quote" />
+                  <input type="hidden" name="case_id" value={c.id} />
+                  <label>Khách cần gì <input name="note" maxLength={500} size={50} placeholder="VD máy in A3, hợp đồng mực 6 tháng" /></label>{" "}
+                  <button type="submit">→ Chuyển sang báo giá</button>
+                </form>
+              ) : null}
               {c.promise ? (
                 <>
                   <h2>Khách hứa trả</h2>

@@ -20,6 +20,7 @@ import quote_p2
 import recurring_p5  # noqa: F401  (registers the ink process)
 import repurchase_p1  # noqa: F401  (registers the repurchase process)
 import review_asks  # noqa: F401  (registers the review ask process)
+import sales_push
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -171,10 +172,14 @@ def _step_info(process_key, step_key):
     step = process.step(step_key) if process else None
     if step is None:
         return {"process_title": process.title if process else process_key, "step_title": step_key, "level": None,
-                "next": [], "outcomes": [], "promise": False, "staff_outcomes": [], "form": None}
+                "next": [], "outcomes": [], "promise": False, "staff_outcomes": [], "form": None, "to_quote": False,
+                "moves_on": False}
     return {"process_title": process.title, "step_title": step.title, "level": step.level,
-            "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title}
-                     for n in step.next],
+            "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title,
+                      "form_only": n != processes.DONE and process.step(n).form_only} for n in step.next],
+            # ONE-109: "Chuyển sang báo giá" (win-back, upsell) and a plain "Xong" that moves on (e.g. to "wait").
+            "to_quote": process.key in sales_push.PROCESSES and "quoting" in step.next,
+            "moves_on": any(n != processes.DONE and not process.step(n).form_only for n in step.next),
             "outcomes": list(process.outcomes) if processes.DONE in step.next else [],
             "promise": step.promise_to is not None, "staff_outcomes": list(step.staff_outcomes), "form": step.form}
 
@@ -298,6 +303,9 @@ def advance_case(case_id: UUID, data: CaseAdvance, request: Request):
         if data.outcome is not None and (data.to_step != processes.DONE or process is None
                                          or data.outcome not in process.outcomes):
             raise HTTPException(422, "outcome")
+        target = process.step(data.to_step) if process is not None else None
+        if target is not None and target.form_only:  # ONE-109: e.g. "quoting" opens the quote case first
+            raise HTTPException(409, "form")
         try:
             cases.advance(c, s["organization_id"], row, data.to_step, actor_type="user", actor_id=s["user_id"], note=body,
                           outcome_code=data.outcome, outcome_amount_minor=data.amount_minor)
@@ -324,6 +332,33 @@ def quote_case(case_id: UUID, data: CaseQuote, request: Request):
         row = _locked(c, case_id)
         quote, hits = record_quote(c, s["organization_id"], row, data, s["user_id"], by_owner=True)
     return {"id": str(case_id), "quote": quote, "masked_values": hits}
+
+
+class CaseToQuote(BaseModel):
+    """ONE-109: a win-back or upsell case moves to a quote (the customer is interested)."""
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=500)
+
+
+def move_to_quote(c, org, row, data, user_id):
+    body, hits = _clean(data.note)
+    try:
+        quote_id, created = sales_push.to_quote(c, org, row, user_id=user_id, note=body)
+    except cases.CaseError as error:
+        _refuse(error)
+    return {"id": str(row["id"]), "quote_case_id": str(quote_id), "quote_created": created, "masked_values": hits}
+
+
+@router.post("/{case_id}/to-quote")
+@access("admin")
+def to_quote_case(case_id: UUID, data: CaseToQuote, request: Request):
+    """ONE-109: admin+; the quote goes to the case's assignee when that is an active person, else to the admin."""
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        row = _locked(c, case_id)
+        who = row["assignee_id"] if row["assignee_type"] == "user" and cases._active_member(
+            c, s["organization_id"], row["assignee_id"]) else s["user_id"]
+        return move_to_quote(c, s["organization_id"], row, data, who)
 
 
 @router.post("/{case_id}/note")

@@ -99,6 +99,30 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI:** % khách đến hạn mua lại trong 14 ngày; doanh thu từ Việc P1; lý do mất khách (top 3).
 
+## P1b. Gọi lại khách lâu không mua (ONE-109)
+**Mục tiêu:** kéo khách đã ngừng mua quay lại bằng ưu đãi cuối năm. **Kích hoạt:** worker mỗi giờ, tối đa 10 Việc mới/ngày, 30 đang mở. **Kết thúc:** có đơn (tiền về = tổng đơn) hoặc đóng "không mua" có lý do.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Lọc khách quá hạn > 1 chu kỳ (≥ 45 ngày) hoặc mua 1 lần đã 90 ngày, tổng mua ≥ 500k; khách lớn trước | Code | A | `biz_orders` → Việc `winback` + gợi ý ưu đãi | Mỗi giờ |
+| 2 | Gọi khách, hỏi lý do, chào ưu đãi | Người (Bán hàng) | Người | → hẹn / báo giá / không mua (lý do) | 48 giờ |
+| 3 | Chờ 5 ngày rồi gọi lần 2 | Code → Người | A / Người | → báo giá / không mua | 5 ngày + 48 giờ |
+| 4 | Khách quan tâm → "Chuyển sang báo giá" (P2, chủ duyệt giá) | Người | Người | → Việc P2 | Ngay |
+| 5 | Đóng khi có đơn hoặc báo giá đóng không đơn | Code | A | → `outcome`, tiền về | — |
+
+## P1c. Chào máy in / hợp đồng mực cho khách lớn (ONE-109)
+**Mục tiêu:** bán thêm máy in hoặc hợp đồng mực định kỳ 10–30 triệu cho khách mua mực đều. **Kích hoạt:** worker mỗi giờ, tối đa 5 Việc mới/ngày, 15 đang mở. **Kết thúc:** có đơn hoặc đóng có lý do.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Lọc khách 180 ngày: ≥ 3 lần mua, ≥ 2 lần có mực, ≥ 6 triệu, còn mua trong 90 ngày | Code | A | `biz_orders`, `biz_order_lines` → Việc `upsell`, giá trị dự kiến | Mỗi giờ |
+| 2 | Gọi/ghé chào máy in mới hoặc hợp đồng mực | Người (Bán hàng) | Người | → hẹn / báo giá / không cần (lý do) | 72 giờ |
+| 3 | Chờ 7 ngày rồi gọi chốt | Code → Người | A / Người | → báo giá / không cần | 7 ngày + 48 giờ |
+| 4 | "Chuyển sang báo giá" (P2: lãi < 10%, dưới niêm yết → chủ quyết) | Người | Người | → Việc P2 | Ngay |
+| 5 | Đóng khi có đơn hoặc báo giá đóng không đơn | Code | A | → `outcome`, tiền về | — |
+
+**KPI (P1b, P1c):** tiền về theo tháng (trang Doanh thu), tỉ lệ chuyển báo giá, lý do không mua.
+
 ## P2. Báo giá → chốt đơn
 **Kích hoạt:** khách hỏi giá (CSKH/Messenger/email/điện thoại), bàn giao từ P1. **Kết thúc:** đơn tạo trong phần mềm nguồn (→ P3/P4/P5) hoặc mất.
 

@@ -45,6 +45,7 @@ import outbound_api
 import prospects_api
 import revenue_trend
 import review_asks_api
+import sales_push
 import sapo
 import scheduler
 import schedules_api
@@ -1191,6 +1192,23 @@ def get_revenue(request: Request, month: Annotated[str | None, Query()] = None):
         except kpis.KpiError:
             raise HTTPException(422, "Invalid month") from None
         return revenue_trend.build(c, org, m, today)
+
+
+@app.get("/org/sales-push")
+@access("admin")
+def get_sales_push(request: Request, month: Annotated[str | None, Query()] = None):
+    """ONE-109: win-back and upsell cases of a month and the money of the orders that closed them; read-only."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        today = kpis.today_in(biz_metrics._timezone(c))
+        try:
+            m = kpis.parse_month(month) if month is not None else today.replace(day=1)
+            kpis.check_month(m, today, write=False)
+            if m > today.replace(day=1):
+                raise kpis.KpiError("month")
+        except kpis.KpiError:
+            raise HTTPException(422, "Invalid month") from None
+        return sales_push.summary(c, m)
 
 
 @app.get("/org/board/weekly")

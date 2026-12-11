@@ -44,3 +44,19 @@ export function suggestions(next) {
   const list = Array.isArray(next?.suggestions) ? next.suggestions : [];
   return list.filter((s) => SUGGESTION_KEYS.includes(s?.key) && Number.isSafeInteger(s?.target_minor) && s.target_minor > 0);
 }
+
+// ONE-109: win-back and upsell cases of the month (GET /org/sales-push), in a fixed order with safe numbers.
+export const PUSH = { winback: "Gọi lại khách lâu không mua", upsell: "Chào máy in / hợp đồng mực khách lớn" };
+export const LOST = { no_need: "Hết nhu cầu", bought_elsewhere: "Mua nơi khác", price: "Chê giá",
+  not_reached: "Không liên lạc được", not_needed: "Không cần nữa" };
+
+export function pushRows(body) {
+  const all = body && typeof body.processes === "object" && body.processes ? body.processes : {};
+  return Object.keys(PUSH).map((key) => {
+    const p = all[key] && typeof all[key] === "object" ? all[key] : {};
+    const lost = p.lost && typeof p.lost === "object" ? p.lost : {};
+    return { key, title: PUSH[key], opened: int(p.opened), open: int(p.open_now), quoted: int(p.quoted),
+      ordered: int(p.ordered), money: int(p.money_minor),
+      lost: Object.keys(LOST).filter((k) => int(lost[k]) > 0).map((k) => `${LOST[k]} ${int(lost[k])}`).join(", ") };
+  });
+}

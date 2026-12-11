@@ -103,6 +103,12 @@ export const OPS = {
     const body = promiseBody(f);
     return id && body ? [`/org/cases/${id}/promise`, body, "case_promised"] : null;
   },
+  // ONE-109: a win-back or upsell case moves to a quote case (opened for the same customer).
+  to_quote: (f) => {
+    const id = uuid(f, "case_id");
+    const note = optional(f, "note", 500);
+    return id && note !== null ? [`/org/cases/${id}/to-quote`, { note }, "case_to_quote"] : null;
+  },
   note: (f) => {
     const id = uuid(f, "case_id");
     const note = field(f, "note", MAX_NOTE);

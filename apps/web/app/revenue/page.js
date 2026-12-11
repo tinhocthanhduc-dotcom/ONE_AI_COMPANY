@@ -3,7 +3,7 @@ import { month as pickMonth, shiftMonth } from "../lib/goals.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
-import { barWidth, int, monthLabel, months, movers, pct, signed, suggestions, vnd } from "../lib/revenue.mjs";
+import { barWidth, int, monthLabel, months, movers, pct, pushRows, signed, suggestions, vnd } from "../lib/revenue.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +40,8 @@ export default async function Revenue({ searchParams }) {
   const current = vnToday().slice(0, 7);
   const m = pickMonth(raw) || current;
   const data = await load(`/org/revenue?month=${m}`);
+  const push = await load(`/org/sales-push?month=${m}`);
+  const pushBody = push.status === 200 && push.body && typeof push.body === "object" ? push.body : null;
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const rows = months(body);
   const max = Math.max(0, ...rows.map((r) => int(r.revenue_minor)));
@@ -90,6 +92,25 @@ export default async function Revenue({ searchParams }) {
             </table>
             <p><small>Từ đơn đã đồng bộ, không tính đơn hủy. Tháng đang chạy chỉ tính tới hôm nay.</small></p>
           </section>
+
+          {pushBody ? (
+            <section className="panel rev-block" aria-label="Gọi lại khách cũ và chào khách lớn">
+              <div className="panel-head"><h2>Gọi lại khách cũ & chào khách lớn</h2></div>
+              <p>Tiền về trong tháng từ các Việc này: <strong>{vnd(pushBody.money_minor)}</strong></p>
+              <table>
+                <thead><tr><th scope="col">Việc</th><th scope="col">Mở trong tháng</th><th scope="col">Đang mở</th><th scope="col">Chuyển báo giá</th><th scope="col">Có đơn</th><th scope="col">Tiền về</th><th scope="col">Không mua</th></tr></thead>
+                <tbody>
+                  {pushRows(pushBody).map((r) => (
+                    <tr key={r.key}>
+                      <th scope="row"><Link href="/cases">{r.title}</Link></th>
+                      <td>{r.opened}</td><td>{r.open}</td><td>{r.quoted}</td><td>{r.ordered}</td><td>{vnd(r.money)}</td><td>{r.lost || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p><small>Tiền về = tổng đơn mới của khách kể từ lúc mở Việc, tính khi Việc đóng. Mỗi ngày hệ thống tự mở tối đa 10 Việc gọi lại và 5 Việc chào khách lớn; nhân viên tự gọi, ONE không gửi gì.</small></p>
+            </section>
+          ) : null}
 
           <div className="home-cols rev-cols">
             <Movers title="Theo khách hàng" group={body.customers} empty="Không có khách nào thay đổi so với tháng trước." />

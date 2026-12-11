@@ -145,6 +145,22 @@ export default async function MyCases({ searchParams }) {
                         </Act>
                       </details>
                     ) : null}
+                    {c.to_quote === true ? (
+                      <details>
+                        <summary className="btn">Chuyển sang báo giá</summary>
+                        <Act id={c.id} action="to_quote" label="Mở Việc báo giá">
+                          <label>Khách cần gì <input name="note" maxLength={500} placeholder="VD máy in A3, hợp đồng mực 6 tháng" /></label>
+                        </Act>
+                      </details>
+                    ) : null}
+                    {c.moves_on === true && Array.isArray(c.staff_outcomes) && c.staff_outcomes.length ? (
+                      <details>
+                        <summary className="btn btn-quiet">Đã gọi, khách hẹn</summary>
+                        <Act id={c.id} action="done" label="Ghi đã gọi">
+                          <label>Ghi chú <input name="note" maxLength={1000} placeholder="VD khách hẹn tuần sau" /></label>
+                        </Act>
+                      </details>
+                    ) : null}
                     {Array.isArray(c.staff_outcomes) && c.staff_outcomes.length ? (
                       <details>
                         <summary className="btn btn-quiet">Đóng Việc (ghi lý do)</summary>

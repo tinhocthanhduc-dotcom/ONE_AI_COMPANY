@@ -270,7 +270,8 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None,
             advance(conn, org, row, processes.DONE, actor_type="user", actor_id=user_id, note=note,
                     outcome_code="completed", outcome_amount_minor=amount_minor)
         else:
-            following = next((n for n in step.next if n != processes.DONE), None)
+            # ONE-109: never into a step that only its own action enters (e.g. "quoting").
+            following = next((n for n in step.next if n != processes.DONE and not process.step(n).form_only), None)
             if following is None:
                 raise CaseError("outcome")  # the step only closes, with one of its staff outcomes
             advance(conn, org, row, following, actor_type="user", actor_id=user_id, note=note,
