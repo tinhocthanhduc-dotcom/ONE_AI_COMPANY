@@ -63,6 +63,9 @@ class Step:
     actor_of: str | None = None
     # ONE-086: the step moves only through its own form (e.g. "quote"), never by a plain "Xong".
     form: str | None = None
+    # ONE-098: time between escalation levels once the step is overdue (default cases.ESCALATION_GRACE, 24 hours),
+    # e.g. 10 minutes for "answer an inquiry within 5 minutes".
+    grace: timedelta | None = None
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
@@ -73,7 +76,7 @@ class Step:
             raise ValueError(f"unknown department {self.department}")
         if not self.next:
             raise ValueError("a step needs at least one next step")
-        if self.form not in (None, "quote"):
+        if self.form not in (None, "quote", "inquiry"):
             raise ValueError(f"unknown form {self.form}")
         if self.actor_of is not None and self.assign_to != "last_actor":
             raise ValueError("actor_of needs assign_to='last_actor'")

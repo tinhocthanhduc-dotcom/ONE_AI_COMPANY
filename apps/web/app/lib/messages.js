@@ -57,6 +57,8 @@ const OKS = {
   plan_saved: "Đã lưu gói định kỳ.",
   plans_inferred: "Đã đoán lại từ dữ liệu đơn.",
   case_quoted: "Đã ghi báo giá và chuyển bước.",
+  inquiry_added: "Đã ghi khách hỏi. Việc trả lời trong 5 phút đã giao cho nhân viên bán hàng.",
+  inquiry_stage: "Đã cập nhật khách hỏi.",
   my_promise: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   case_noted: "Đã ghi chú.",
   case_assigned: "Đã giao lại.",

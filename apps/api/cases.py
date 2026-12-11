@@ -345,7 +345,8 @@ def tick(conn, org, row, now):
     kind = ESCALATION_KINDS[level]
     # Level 3 waits for the owner: the deadline stays in the past and the case is no longer picked up.
     conn.execute(text("""UPDATE cases SET escalation=:level, step_due_at=:due, version=version+1 WHERE id=:id"""),
-                 {"level": level, "due": now + ESCALATION_GRACE if level < 3 else row["step_due_at"], "id": row["id"]})
+                 {"level": level, "due": now + ((step.grace if step is not None else None) or ESCALATION_GRACE)
+                  if level < 3 else row["step_due_at"], "id": row["id"]})
     event(conn, org, row["id"], kind, from_step=row["step_key"],
           note="" if step is not None else "unknown step")
     audit.record(conn, org, f"case.{kind}", actor_type="system", target_type="case", target_id=row["id"],

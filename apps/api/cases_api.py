@@ -10,6 +10,7 @@ from uuid import UUID
 
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
+import inquiries  # noqa: F401  (registers the inquiry process)
 import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import one_lead_cases  # noqa: F401  (registers the lead process of ONE)
 import processes

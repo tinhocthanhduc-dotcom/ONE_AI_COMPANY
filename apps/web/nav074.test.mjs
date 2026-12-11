@@ -11,7 +11,7 @@ const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g
 // ONE-081: "/my" (Việc của tôi) for operator and up; "/staff" (Nhân viên) for admin/owner. ONE-082: "/brief".
 const OLD_ALL = ["/tasks", "/approvals", "/agents", "/profile"];
 const OLD_OPERATOR = [...OLD_ALL, "/tasks/new", "/my"];
-const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/brief", "/board", "/cases", "/goals", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
+const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/brief", "/board", "/cases", "/goals", "/inquiries", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support"];
 const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
 
 test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {
@@ -58,7 +58,7 @@ test("NC-094-01 sales menu is generic: no recurring ink page, consents under Mar
   const groups = navGroups("owner", false);
   const of = (title) => (groups.find((g) => g.title === title)?.items || []).map((i) => i.href);
   assert.ok(!groups.flatMap((g) => g.items).some((i) => i.href === "/plans"));
-  assert.deepEqual(of("Kinh doanh"), ["/revenue", "/contracts", "/metrics"]);
+  assert.deepEqual(of("Kinh doanh"), ["/inquiries", "/revenue", "/contracts", "/metrics"]);
   assert.deepEqual(of("Khách hàng"), ["/support"]);
   assert.ok(of("Marketing").includes("/consents"));
 });
