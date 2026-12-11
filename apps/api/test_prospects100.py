@@ -1,6 +1,6 @@
 """ONE-100: businesses around the shop to call or visit (synthetic data)."""
 # ruff: noqa: F811
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import match_keys
@@ -149,3 +149,67 @@ def test_nc_100_06_other_organization_and_database_guards(pctx):
     assert other.post(f"/org/prospects/{p['id']}/result", json={"result": "unreachable", "note": "x"}).status_code == 404
     with pytest.raises(Exception), tenant_transaction(engine(), TenantContext(pctx["a"])) as c:  # noqa: B017
         c.execute(text("DELETE FROM prospects WHERE id=:id"), {"id": p["id"]})
+
+
+def test_nc_100_07_worker_discovery_finds_waiting_organizations(pctx):
+    """Review #224 H1: the worker finds organizations through prospect_due_organizations() (no tenant set)."""
+    assert pctx["a"] not in prospects.due_organizations(engine())
+    load(pctx["client"])
+    assert pctx["a"] in prospects.due_organizations(engine())
+    open_due(pctx)
+    assert pctx["a"] not in prospects.due_organizations(engine())  # nothing waiting any more
+
+
+def test_nc_100_08_max_open_cap(pctx, monkeypatch):
+    load(pctx["client"])
+    monkeypatch.setattr(prospects, "MAX_OPEN", 1)
+    assert open_due(pctx) == 1
+    assert open_due(pctx, now=datetime.now(UTC) + timedelta(days=1)) == 0  # a new day, but one case is still open
+
+
+def test_nc_100_09_staff_cannot_act_or_see_others_cases(pctx):
+    owner = pctx["client"]
+    load(owner)
+    open_due(pctx)  # all assigned to the owner (no sales staff yet)
+    p = by_name(pctx, "Kế toán Minh Anh")
+    staff = as_role(pctx, "operator")
+    assert staff.get("/org/my/prospects").json()["prospects"] == []
+    assert staff.post(f"/org/prospects/{p['id']}/result", json={"result": "unreachable", "note": "x"}).status_code == 404
+    assert by_name(pctx, "Kế toán Minh Anh")["status"] == "contacting"
+
+
+def test_nc_100_10_interested_inquiry_stays_with_the_caller_and_is_outbound(pctx):
+    owner = pctx["client"]
+    load(owner)
+    with pctx["admin"].begin() as c:  # a sales person exists: new inquiries would normally go to them
+        c.execute(text("""INSERT INTO staff_profiles(id, organization_id, user_id, department, capacity, updated_by)
+          VALUES (:id, :a, :u, 'sales', 10, :o)"""), {"id": uuid4(), "a": pctx["a"], "u": pctx["viewer"], "o": pctx["owner"]})
+        c.execute(text("UPDATE memberships SET role='operator' WHERE id=:id"), {"id": pctx["member_viewer"]})
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        p = c.execute(text("SELECT id FROM prospects WHERE name='Kế toán Minh Anh'")).scalar_one()
+        inq = prospects.record(c, pctx["a"], p, "interested", pctx["owner"], "Cần mực")  # the owner made the call
+    with pctx["admin"].connect() as c:
+        k = c.execute(text("SELECT assignee_id FROM cases WHERE process_key='inquiry' AND subject_ref=:r"),
+                      {"r": str(inq)}).mappings().one()
+        audited = c.scalar(text("SELECT count(*) FROM audit_events WHERE action='inquiry.create' AND target_id=:id"),
+                           {"id": str(inq)})
+    assert k["assignee_id"] == pctx["owner"] and audited == 1
+    total = sign_in(pctx).get("/org/inquiries").json()["summary"]["total"]
+    assert total["received"] == 1 and total["outbound"] == 1 and total["on_time"] == 0 and total["on_time_percent"] is None
+
+
+def test_nc_100_11_cancelled_case_puts_the_business_back(pctx):
+    owner = pctx["client"]
+    load(owner, ROWS[:1])
+    open_due(pctx)
+    p = by_name(pctx, "Công ty TNHH Văn phòng Sao Mai")
+    k = case_of(pctx, p["id"])
+    r = owner.post(f"/org/cases/{k['id']}/cancel", json={"note": "Giao lại sau"})
+    assert r.status_code == 200, r.text
+    assert by_name(pctx, "Công ty TNHH Văn phòng Sao Mai")["status"] == "contacting"
+    open_due(pctx, now=datetime.now(UTC) + timedelta(days=1))
+    again = by_name(pctx, "Công ty TNHH Văn phòng Sao Mai")
+    assert again["status"] == "contacting"  # back in the queue and picked again the next day
+    with pctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM cases WHERE process_key='prospect' AND subject_ref=:r"),
+                        {"r": str(p["id"])}) == 2

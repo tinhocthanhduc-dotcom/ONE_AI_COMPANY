@@ -11,7 +11,7 @@ export function ResultForms({ id, back }) {
           <input type="hidden" name="prospect_id" value={id} />
           <input type="hidden" name="back" value={back} />
           <input type="hidden" name="result" value="interested" />
-          <label>Khách cần gì <input name="note" maxLength={300} /></label>
+          <label>Khách cần gì (nếu DN chưa có SĐT/MST trong danh sách, hỏi và ghi vào đây để ghép được đơn đầu) <input name="note" maxLength={300} /></label>
           <button type="submit" className="btn">Chuyển thành khách hỏi</button>
         </form>
       </details>

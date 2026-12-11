@@ -55,6 +55,8 @@ def upgrade():
     ALTER TABLE prospects ENABLE ROW LEVEL SECURITY;
     ALTER TABLE prospects FORCE ROW LEVEL SECURITY;
     CREATE POLICY tenant_isolation ON prospects USING ({TENANT}) WITH CHECK ({TENANT});
+    -- Review #224 H1: the discovery function (SECURITY DEFINER, owner one_owner) runs without a tenant.
+    CREATE POLICY prospect_discovery ON prospects FOR SELECT TO one_owner USING (true);
     CREATE TRIGGER prospects_no_delete BEFORE DELETE ON prospects FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
     CREATE TRIGGER prospects_no_truncate BEFORE TRUNCATE ON prospects FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation();
     CREATE TRIGGER prospects_version BEFORE UPDATE ON prospects FOR EACH ROW EXECUTE FUNCTION versioned_row();
