@@ -160,8 +160,9 @@ def _owner(conn, org):
       AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
 
 
-def sync(conn, org, app, raw_items, now=None):
-    """Apply an app's full list of waiting items. Returns counts {opened, kept, closed, open}."""
+def sync(conn, org, app, raw_items, now=None, complete=True):
+    """Apply an app's full list of waiting items. Returns counts {opened, kept, closed, open}. With complete=False
+    (the app had more items than one request holds) nothing is closed: a missing item may only have been cut off."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     if not isinstance(raw_items, list) or len(raw_items) > MAX_ITEMS:
         raise Invalid("items")
@@ -196,7 +197,7 @@ def sync(conn, org, app, raw_items, now=None):
                      {"id": uuid4(), "org": org, "app": app["app_id"], "ext": item["id"], "kind": item["kind"],
                       "path": item["path"], "case": case_id, "owner": item["owner"]})
         opened += 1
-    for row in rows.values():  # no longer listed: handled in the app
+    for row in (rows.values() if complete else ()):  # no longer listed: handled in the app
         if row["case_status"] == "open":
             case = cases.lock(conn, row["case_id"])
             cases.advance(conn, org, case, DONE, actor_type="system", note="App phòng ban đã ghi nhận xử lý xong",
@@ -205,7 +206,7 @@ def sync(conn, org, app, raw_items, now=None):
                      {"now": now, "id": row["id"]})
         closed += 1
     touch(conn, app["app_id"])
-    counts = {"opened": opened, "kept": kept, "closed": closed, "open": opened + kept}
+    counts = {"opened": opened, "kept": kept, "closed": closed, "open": opened + kept + (0 if complete else len(rows))}
     audit.record(conn, org, "app_tasks.sync", actor_type="system", target_type="connected_app",
                  target_id=app["app_id"], metadata=counts)
     return counts

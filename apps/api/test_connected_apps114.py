@@ -240,3 +240,37 @@ def test_nc_114_17_audit_has_counts_only(apps):
         meta = c.execute(text("SELECT metadata FROM audit_events WHERE organization_id=:a AND action='app_tasks.sync'"),
                          apps).scalars().all()
     assert meta == [{"opened": 1, "kept": 0, "closed": 0, "open": 1}]
+
+
+def test_nc_115_01_one_app_never_closes_another_apps_work(apps):
+    first = connect(apps)["key"]
+    second = connect(apps, name="App kho", department="operations")["key"]
+    push(apps, first, [item(1)])
+    push(apps, second, [item(1)])  # same item id in another app: its own Việc
+    assert push(apps, second, []).json() == {"opened": 0, "kept": 0, "closed": 1, "open": 0}
+    with apps["admin"].connect() as c:
+        rows = c.execute(text("""SELECT a.name, c.status FROM app_tasks t JOIN connected_apps a ON a.id = t.app_id
+          JOIN cases c ON c.id = t.case_id WHERE t.organization_id = :a ORDER BY a.name"""), apps).all()
+    assert [tuple(r) for r in rows] == [("App kho", "done"), ("App marketing", "open")]
+
+
+def test_nc_115_02_bad_key_with_broken_body_is_401(apps):
+    key = connect(apps)["key"]
+    client = apps["client"]
+    client.cookies.clear()
+    bad = {"Authorization": "Bearer " + "one_app_" + "x" * 43, "content-type": "application/json"}
+    assert client.post("/ext/v1/tasks/sync", content=b"{not json", headers=bad).status_code == 401
+    assert client.post("/ext/v1/tasks/sync", content=b"{not json",
+                       headers=bad | {"Authorization": f"Bearer {key}"}).status_code == 422
+
+
+def test_nc_115_03_incomplete_list_closes_nothing(apps):
+    key = connect(apps)["key"]
+    push(apps, key, [item(1), item(2)])
+    client = apps["client"]
+    client.cookies.clear()
+    r = client.post("/ext/v1/tasks/sync", json={"items": [item(2)], "complete": False},
+                    headers={"Authorization": f"Bearer {key}"})
+    assert r.json() == {"opened": 0, "kept": 1, "closed": 0, "open": 2}
+    assert [x["status"] for x in task_cases(apps)] == ["open", "open"]
+    assert push(apps, key, [item(2)]).json()["closed"] == 1  # a complete list closes it
