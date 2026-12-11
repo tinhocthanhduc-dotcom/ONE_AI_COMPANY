@@ -83,7 +83,7 @@ class NewPassword(BaseModel):
 
 
 ACCOUNT_STATUS = {"forbidden": 403, "member": 404, "self": 403, "shared": 409, "email_taken": 409}
-ACCOUNT_CHANGES_PER_HOUR = 30
+ACCOUNT_CHANGES_PER_HOUR = 30  # add, lock/unlock, password together, per organization
 
 
 def _account_refuse(error):
@@ -287,6 +287,7 @@ def assign_open(request: Request):
 @access("owner")
 def account_status(user_id: UUID, data: AccountStatus, request: Request):
     s = request.state.session
+    _account_rate(s["organization_id"])  # review #235 I1: lock/unlock counts like add and password
     with cases_api._tx(s["organization_id"]) as c:
         try:
             released = staff.set_status(c, s["organization_id"], user_id, data.status, actor_id=s["user_id"],
