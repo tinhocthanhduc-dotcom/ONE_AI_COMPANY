@@ -185,8 +185,10 @@ def inventory_rows(items, now):
 
 
 def customer_rows(items):
-    # Only the code and the name: no phone, email, address or birthday (ADR-0003 point 1).
-    return [{"external_id": _id(i.get("id")), "code": i.get("code"), "display_name": i.get("name")}
+    # Only the code and the name: no email, address or birthday (ADR-0003 point 1). ONE-099: the phone and tax code
+    # go to sync only to be hashed for matching inquiries (match_keys); the numbers are not stored.
+    return [{"external_id": _id(i.get("id")), "code": i.get("code"), "display_name": i.get("name"),
+             "phone": i.get("contactNumber"), "tax_code": i.get("taxCode")}
             for i in items if isinstance(i, dict)]
 
 

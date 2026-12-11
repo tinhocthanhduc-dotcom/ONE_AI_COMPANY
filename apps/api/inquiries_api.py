@@ -8,6 +8,8 @@
   (replied, quoted, won, lost with a reason); the case follows at once.
 Audit holds ids, source and stage only: never the name, phone, tax code or need. Nothing here sends anything.
 """
+import re
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -22,7 +24,8 @@ from tenant import TenantContext, tenant_transaction
 
 router = APIRouter()
 COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.need, i.stage, i.stage_at,
-  i.first_reply_at, i.lost_reason, i.received_at"""
+  i.first_reply_at, i.lost_reason, i.received_at, i.matched_at, i.matched_by, i.customer_name, i.first_order_at,
+  i.first_order_minor, i.customer_was_new, i.no_reply"""
 CASE_OF = """(SELECT c.id FROM cases c WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry'
     AND c.subject_ref = i.id::text ORDER BY c.created_at DESC LIMIT 1)"""
 
@@ -117,6 +120,27 @@ def list_inquiries(request: Request, stage: str | None = None, source: str | Non
         return {"summary": inquiries.summary(c), "inquiries": [_row(r) for r in rows]}
 
 
+@router.get("/org/inquiries/new-customers")
+@access("admin")
+def new_customers(request: Request, month: str | None = None):
+    """ONE-099: new customers of a month (first order in the sales software): through inquiries by source, and
+    every new customer of the software. Default: the current month (Vietnam time); up to 24 months back."""
+    today = datetime.now(inquiries.VN).date()
+    if month is None:
+        start = today.replace(day=1)
+    elif re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        start = date(int(month[:4]), int(month[5:]), 1)
+    else:
+        raise HTTPException(422, "month")
+    months_back = (today.year - start.year) * 12 + today.month - start.month
+    if not 0 <= months_back <= 24:
+        raise HTTPException(422, "month")
+    end = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+    with _tx(request.state.session["organization_id"]) as c:
+        data = inquiries.new_customers(c, start, end)
+    return {"month": start.strftime("%Y-%m"), "matching": inquiries.match_keys.enabled()} | data
+
+
 @router.get("/org/my/inquiries")
 @access("operator")
 def my_inquiries(request: Request):
@@ -152,7 +176,9 @@ def change_stage(inquiry_id: UUID, data: StageChange, request: Request):
             raise HTTPException(409, "stage")
         try:
             with c.begin_nested():
-                c.execute(text("""UPDATE inquiries SET stage=:stage, lost_reason=:reason,
+                # Straight from "new" to "lost": nobody answered (review #220 I1), not counted as a reply.
+                c.execute(text("""UPDATE inquiries SET stage=CAST(:stage AS text), lost_reason=:reason,
+                    no_reply = no_reply OR (stage = 'new' AND CAST(:stage AS text) = 'lost'),
                     first_reply_at=COALESCE(first_reply_at, clock_timestamp()), updated_by=:user, updated_at=now(),
                     version=version+1 WHERE id=:id"""),
                           {"stage": data.stage, "reason": reason or None, "user": user, "id": inquiry_id})

@@ -725,3 +725,13 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Web: trang `/inquiries` (menu Kinh doanh, admin+): form ghi, bảng theo nguồn, danh sách và nút giai đoạn. `/my`: nút "Ghi khách hỏi", thẻ Việc khách hỏi hiện SĐT, MST, nhu cầu và nút giai đoạn.
 - Chưa có: form công khai/nhận tự động từ Messenger, Zalo, website (PR sau); thông báo đẩy ra điện thoại nhân viên (nhân viên mở trang Việc của tôi). Không gửi gì ra ngoài.
 
+## 79. Ghép khách hỏi với đơn đầu tiên trong phần mềm bán hàng, khách mới theo nguồn (ONE-099) — E2 (migration 056, dữ liệu cá nhân dạng băm)
+
+- Việc 2 của lộ trình 11/12/2026. Đây là căn cứ để đếm "khách mới có đơn đầu", cơ sở tính phí theo khách mới.
+- Thay đổi ADR-0003 điểm 1 (Founder chọn ghép theo SĐT/MST ngày 11/12/2026): khách hàng đồng bộ vẫn không có SĐT, email, địa chỉ. Riêng SĐT và MST được đọc từ nguồn chỉ để tính mã băm có khóa (`match_keys.digest`: HMAC-SHA256 với `ONE_CONTACT_HASH_KEY`, miền `match:phone:` / `match:tax:`, sau khi chuẩn hóa như §78). Số gốc không lưu. Cột mới `biz_customers.phone_hash`, `tax_hash` (32 byte). Số sai định dạng thì không có mã, không phải lỗi dòng. Không có khóa thì không băm, không ghép.
+- Nguồn: KiotViet (`contactNumber`, `taxCode`), Sapo (`phone`, thêm vào `fields`), Excel/Google Sheets/PostgreSQL chỉ đọc (trường tùy chọn `phone`, `tax_code` của khách hàng). Dịch vụ sync nhận thêm `ONE_CONTACT_HASH_KEY`.
+- Worker mỗi 10 phút (`INQUIRY_MATCH_ENABLED`, mặc định bật, chỉ tổ chức có nguồn đơn hàng): khách hỏi chưa ghép, nhận trong 60 ngày → khách hàng (nguồn còn sống) cùng mã băm SĐT hoặc MST → đơn sớm nhất không hủy của các khách đó từ 1 ngày trước lúc ghi khách hỏi. Ghi một lần (trigger chặn sửa): thời điểm, ghép bằng gì, khách, tên khách đã che SĐT/email, đơn, ngày đơn, tổng đơn, `customer_was_new` (không có đơn không hủy nào trước mốc đó). Khách hỏi đang mở chuyển `won` (`first_reply_at` nếu trống = ngày đơn, không sớm hơn lúc nhận). Việc đóng `won` với số tiền đơn đầu. Khách hỏi `lost` giữ nguyên giai đoạn nhưng vẫn được ghép.
+- `GET /org/inquiries/new-customers?month=YYYY-MM` (admin+, mặc định tháng này, lùi tối đa 24 tháng): khách mới có đơn đầu trong tháng qua khách hỏi theo nguồn (số khách, tổng đơn đầu), khách cũ quay lại qua khách hỏi, và tổng khách trong phần mềm bán hàng có đơn đầu tiên trong tháng (gồm khách không qua khách hỏi). Ngày theo giờ VN. `matching` = có khóa băm hay không.
+- Web `/inquiries`: bảng "Khách mới tháng này", mỗi khách hỏi đã ghép hiện ngày và tiền đơn đầu, khách mới hay cũ. Form nguồn Excel/Sheets thêm cột SĐT, MST (ghi rõ chỉ để ghép, không lưu số).
+- Audit `inquiry.match`: chỉ id, ghép bằng gì, khách mới hay không, giai đoạn trước. Không gửi gì ra ngoài, không ghi ngược về nguồn.
+

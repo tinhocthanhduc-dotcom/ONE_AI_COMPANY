@@ -297,7 +297,9 @@ export const SOURCE_ENTITIES = {
   products: { label: "Sản phẩm", fields: [["external_id", "Mã sản phẩm", true], ["name", "Tên", true], ["code", "Mã hàng (SKU)", false],
     ["category", "Nhóm hàng", false], ["unit", "Đơn vị tính", false], ["price", "Giá bán", false], ["cost", "Giá vốn", false], ["status", "Trạng thái", false]] },
   customers: { label: "Khách hàng", fields: [["external_id", "Mã khách", true], ["display_name", "Tên hiển thị", true], ["code", "Mã phụ", false],
-    ["segment", "Nhóm khách", false], ["province", "Tỉnh/thành", false]] },
+    ["segment", "Nhóm khách", false], ["province", "Tỉnh/thành", false],
+    // ONE-099: only a keyed hash is kept, to find the first order of a person who asked (the number is dropped).
+    ["phone", "SĐT (chỉ để ghép khách hỏi, không lưu số)", false], ["tax_code", "MST (chỉ để ghép khách hỏi, không lưu số)", false]] },
   orders: { label: "Đơn hàng", fields: [["external_id", "Số đơn", true], ["ordered_at", "Ngày đặt", true], ["total", "Tổng tiền", true],
     ["customer_external_id", "Mã khách", false], ["status", "Trạng thái", false], ["discount", "Giảm giá", false], ["channel", "Kênh bán", false],
     ["campaign", "Ghi chú (chỉ lấy mã chiến dịch ONE-…)", false]] },

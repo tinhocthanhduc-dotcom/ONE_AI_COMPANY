@@ -7,6 +7,7 @@ from uuid import uuid4
 import egress
 import httpx
 import kiotviet
+import match_keys
 import pytest
 import secret_box
 import sync
@@ -132,19 +133,23 @@ def test_nc_048_03_wrong_key_reads_nothing_and_never_verifies(yctx, keys):  # no
         assert runs(yctx, src["id"])[-1]["error_code"] == code
 
 
-def test_nc_048_04_customers_keep_no_contact_details(yctx, keys):  # noqa: F811
+def test_nc_048_04_customers_keep_no_contact_details(yctx, keys, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)  # ONE-099: phone kept only as a keyed hash
     customers, debts = add(yctx, body("customers")), add(yctx, body("receivables"))
     shop = FakeShop()
     assert run(yctx, customers, shop, keys) == {"succeeded": 1}
     assert run(yctx, debts, shop, keys) == {"succeeded": 1}
     with yctx["admin"].connect() as c:
-        rows = c.execute(text("SELECT to_jsonb(t) - 'id' - 'organization_id' - 'source_id' - 'synced_at' FROM biz_customers t "
+        rows = c.execute(text("SELECT to_jsonb(t) - 'id' - 'organization_id' - 'source_id' - 'synced_at' - 'phone_hash' - 'tax_hash' FROM biz_customers t "
                               "WHERE source_id=:s ORDER BY external_id"), {"s": customers["id"]}).scalars().all()
         debt = c.execute(text("""SELECT r.external_id, r.amount_minor, cu.code FROM biz_receivables r
           LEFT JOIN biz_customers cu ON cu.id = r.customer_id WHERE r.source_id=:s"""), {"s": debts["id"]}).all()
     assert [r["display_name"] for r in rows] == ["Công ty A", "Anh B", "Chị C"]
     dump = repr(rows)
     assert "0909" not in dump and "Lê Lợi" not in dump and "@" not in dump
+    with yctx["admin"].connect() as c:
+        hashed = c.scalar(text("SELECT phone_hash FROM biz_customers WHERE source_id=:s AND external_id='7'"), {"s": customers["id"]})
+    assert bytes(hashed) == match_keys.digest("phone", "0909000000")
     # Only positive debt is a receivable.
     assert debt == [("7", 300000, "KH07")]
 

@@ -64,8 +64,9 @@ class Step:
     # ONE-086: the step moves only through its own form (e.g. "quote"), never by a plain "Xong".
     form: str | None = None
     # ONE-098: time between escalation levels once the step is overdue (default cases.ESCALATION_GRACE, 24 hours),
-    # e.g. 10 minutes for "answer an inquiry within 5 minutes".
-    grace: timedelta | None = None
+    # e.g. 10 minutes for "answer an inquiry within 5 minutes", or a function (now -> next deadline) that keeps
+    # escalation inside working hours (review #220 I2).
+    grace: timedelta | Callable | None = None
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
