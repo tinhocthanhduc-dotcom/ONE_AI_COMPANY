@@ -14,7 +14,7 @@ export function navGroups(role, ledger = false) {
     { title: "Khách hàng", items: [admin && ["/support", "Chăm sóc khách"]] },
     { title: "Marketing", items: [admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
-    { title: "Thiết lập", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/staff", "Nhân viên"], admin && ["/costs", "Chi phí AI"], role === "owner" && ["/setup", "Thiết lập"]] },
+    { title: "Thiết lập", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/staff", "Nhân viên"], admin && ["/costs", "Chi phí AI"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Thiết lập"]] },
   ];
   return groups
     .map((g) => ({ title: g.title, items: g.items.filter(Boolean).map(([href, label]) => ({ href, label })) }))

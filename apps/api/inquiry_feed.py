@@ -7,6 +7,8 @@ customer reads out) reads this feed every hour to credit campaigns and to attrib
 - read-only and narrow: id, when, source, campaign code, stage and the first order's id in the synced sales data.
   Never the name, phone, tax code, need, customer name or amount;
 - limited per address, refusals audited (bounded), every successful read audited with the row count only.
+ONE-114: a connected app (Cài đặt › App kết nối) with scope inquiries.read may use its own key instead; its
+organization comes from the key. The environment key stays for servers set up before.
 Nothing here sends anything: the other software pulls.
 """
 import hmac
@@ -17,6 +19,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import audit
+import connected_apps
 from client_ip import client_ip
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import text
@@ -115,20 +118,37 @@ def _refused(org, ip, reason):
 @router.get("/feeds/inquiries")
 @access("public")
 def inquiry_feed(request: Request, since: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT):
-    cfg = config()
-    if cfg is None:
-        raise HTTPException(404, "Not found")
-    org, key = cfg
-    ip = client_ip(request) or "unknown"
-    if not _main().allowed(("inquiry-feed-ip", ip), PER_IP_MINUTE):
-        raise HTTPException(429, "Too many requests")
-    if not check_key(request.headers.get("authorization", ""), key):
-        _refused(org, ip, "key")
+    header = request.headers.get("authorization", "")
+    app = None
+    if connected_apps.KEY_RE.fullmatch(header.partition(" ")[2].strip()):
+        # ONE-114: a connected app's own key (scope inquiries.read) names its organization.
+        ip = client_ip(request) or "unknown"
+        if not _main().allowed(("inquiry-feed-ip", ip), PER_IP_MINUTE):
+            raise HTTPException(429, "Too many requests")
+        with _main().engine().connect() as c:
+            app = connected_apps.lookup(c, header)
+        if app is None or "inquiries.read" not in app["scopes"]:
+            LOGGER.info("inquiry feed refused")
+            raise HTTPException(401, "Unauthorized")
+        org = app["organization_id"]
+    else:
+        cfg = config()
+        if cfg is None:
+            raise HTTPException(404, "Not found")
+        org, key = cfg
+        ip = client_ip(request) or "unknown"
+        if not _main().allowed(("inquiry-feed-ip", ip), PER_IP_MINUTE):
+            raise HTTPException(429, "Too many requests")
+        if not check_key(header, key):
+            _refused(org, ip, "key")
     if not 1 <= limit <= MAX_LIMIT:
         raise HTTPException(422, "limit")
     start, last = parse_cursor(since, after)
     with tenant_transaction(_main().engine(), TenantContext(org)) as c:
         rows = read(c, start, last, limit)
-        audit.record(c, org, "inquiry_feed.read", actor_type="system", metadata={"rows": len(rows)})
+        audit.record(c, org, "inquiry_feed.read", actor_type="system", metadata={"rows": len(rows)},
+                     **({"target_type": "connected_app", "target_id": app["app_id"]} if app else {}))
+        if app is not None:
+            connected_apps.touch(c, app["app_id"])
     nxt = {"since": rows[-1]["changed_at"], "after": rows[-1]["id"]} if rows else None
     return {"inquiries": rows, "next": nxt, "more": len(rows) == limit}
