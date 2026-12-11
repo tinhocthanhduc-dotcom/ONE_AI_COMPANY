@@ -814,4 +814,6 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - Vòng phí (`one_billing.fee_round`, worker mỗi giờ): đọc số đã duyệt trong giao dịch của tổ chức khách (RLS) và ghi audit `ledger.new_customers_read` ở đó (chỉ con số); khách đếm 0 thì không cần duyệt. Có số duyệt > 0 → một hóa đơn nháp "Gói X tháng MM/YYYY + N khách mới × 300.000 đ" (giá gói + N × phí, kỳ = tháng đó) và Việc `one_fee_bill` cho chủ ONE phát hành. Tháng đã có hóa đơn tay thì bỏ qua.
   - Hủy hóa đơn này không lập lại: chủ lập hóa đơn tay nếu cần.
   - `GET /org/ledger/new-customer-months?month=` admin+ tổ chức ONE (khác 404): số theo khách + danh sách chờ khách duyệt. Web: mục "Phí theo khách mới" trên Sổ cái ONE; khách duyệt ở `/new-customers` "Duyệt khách mới" (menu Kinh doanh).
-- Chưa làm: khách không duyệt thì ONE không lập hóa đơn (chủ ONE nhắc); trả theo năm chưa hỗ trợ trong cách tính này.
+- ONE-105 (Founder chốt 11/12/2026, migration 061): quá `AUTO_APPROVE_DAYS` = 7 ngày kể từ khi mở Việc duyệt mà khách chưa duyệt → ONE tự duyệt cả danh sách (`auto_approved`, `approved_by` NULL, không bỏ ai; DB chặn trường hợp khác), đóng Việc với ghi chú "ONE tự duyệt…", audit `new_customer_review.auto_approve` (tháng, số đếm, số ngày), rồi lập hóa đơn như thường. Trang `/new-customers` ghi rõ "ONE tự duyệt".
+- Khách có gói khác đã có hóa đơn tay trong tháng: phí khách mới không dồn sang gói còn lại (chủ tự tính tay). Hủy hóa đơn trả sau không lập lại: tháng coi như đã xử lý, chủ lập tay nếu cần.
+- Chưa làm: trả theo năm chưa hỗ trợ trong cách tính này.

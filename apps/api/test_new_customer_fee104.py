@@ -276,3 +276,79 @@ def test_nc_104_09_late_approval_is_still_billed(fctx):
     with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
         assert [w["month"] for w in one_billing.fee_due(c, date(2027, 2, 11))] == [jan]
         assert one_billing.fee_due(c, date(2026, 12, 20)) == []
+
+
+def test_nc_105_01_not_approved_in_7_days_one_approves_the_whole_list(fctx, monkeypatch):
+    """Founder 11/12/2026: no approval within 7 days of the case -> ONE approves all, closes the case, bills."""
+    month = date(2026, 12, 1)
+    counted(fctx, month, 2)
+    assert fee_round(fctx, date(2027, 1, 3)) == {"recorded": 0, "waiting": 1}
+    ask = rows(fctx, "SELECT * FROM cases WHERE organization_id=:a AND process_key='new_customer_review'")[0]
+    assert "7 ngày" in ask["title"]
+    with fctx["admin"].begin() as c:  # 6 days: still waiting
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE cases SET created_at = now() - interval '6 days' WHERE id=:id"), {"id": ask["id"]})
+    assert fee_round(fctx, date(2027, 1, 9)) == {"recorded": 0, "waiting": 1}
+    with fctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE cases SET created_at = now() - interval '7 days 1 minute' WHERE id=:id"), {"id": ask["id"]})
+    assert fee_round(fctx, date(2027, 1, 10)) == {"recorded": 1, "waiting": 0}
+    review = rows(fctx, "SELECT * FROM new_customer_reviews WHERE organization_id=:a")
+    assert len(review) == 1 and review[0]["auto_approved"] and review[0]["approved_by"] is None
+    assert (review[0]["counted"], review[0]["approved"]) == (2, 2)
+    inv = rows(fctx, "SELECT amount_minor FROM ledger_invoices WHERE organization_id=:b")
+    assert [r["amount_minor"] for r in inv] == [PRICE + 2 * 300_000]
+    closed = rows(fctx, "SELECT status, outcome_code FROM cases WHERE id=:id", id=ask["id"])[0]
+    assert (closed["status"], closed["outcome_code"]) == ("done", "approved")
+    note = rows(fctx, "SELECT note FROM case_events WHERE case_id=:id ORDER BY created_at DESC LIMIT 1", id=ask["id"])
+    assert "tự duyệt" in note[0]["note"]
+    audit = rows(fctx, """SELECT metadata FROM audit_events WHERE organization_id=:a
+      AND action='new_customer_review.auto_approve'""")
+    assert audit[0]["metadata"] == {"month": "2026-12", "counted": 2, "days": 7}
+    monkeypatch.setattr(ledger, "today", lambda: date(2027, 1, 10))
+    owner = sign_in(fctx)
+    got = owner.get("/org/new-customer-reviews?month=2026-12")
+    assert got.status_code == 200 and got.json()["review"]["auto_approved"] is True
+    # The database keeps an automatic approval free of exclusions and of a person.
+    with pytest.raises(DBAPIError), fctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO new_customer_reviews(id, organization_id, month, counted, approved, auto_approved,
+            approved_by) VALUES (:id, :a, '2026-11-01', 0, 0, true, :u)"""), {"id": uuid4(), "a": fctx["client_org"],
+                                                                            "u": fctx["owner"]})
+
+
+def test_nc_105_02_month_invoiced_by_hand_keeps_its_fee_off_other_plans(fctx):
+    """Review #231 L1 + I1: a plan invoiced by hand is skipped and the fee does not move onto the other plan."""
+    second = uuid4()
+    with fctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO ledger_subscriptions(id,organization_id,customer_id,plan_id,monthly_price_minor,
+            start_month,created_by) VALUES (:s,:b,:cust,:plan,500000,'2026-12-01',:u)"""),
+                  {"s": second, "b": fctx["house"], "cust": fctx["cust"], "plan": fctx["plan"], "u": fctx["house_owner"]})
+    month = date(2026, 12, 1)
+    counted(fctx, month, 1)
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        ledger.insert_invoice(c, fctx["house"], fctx["house_owner"], fctx["cust"], "tay", PRICE, date(2027, 1, 2),
+                              date(2027, 1, 9), fctx["sub"], month)
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [], "", date(2027, 1, 3))
+    assert fee_round(fctx, date(2027, 1, 3)) == {"recorded": 1, "waiting": 0}
+    rec = rows(fctx, "SELECT subscription_id, fee_count FROM ledger_new_customer_months WHERE organization_id=:b")
+    assert [(r["subscription_id"], r["fee_count"]) for r in rec] == [(second, 0)]
+    inv = rows(fctx, "SELECT description, amount_minor FROM ledger_invoices WHERE organization_id=:b ORDER BY amount_minor")
+    assert [r["amount_minor"] for r in inv] == [500_000, PRICE] and "khách mới" not in inv[0]["description"]
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        assert one_billing.fee_due(c, date(2027, 1, 4)) == []  # the plan invoiced by hand is not waiting
+
+
+def test_nc_105_03_voided_invoice_keeps_the_month_settled(fctx):
+    """Review #231 I2 (decided): voiding the drafted invoice does not redraft it; the owner invoices by hand."""
+    month = date(2026, 12, 1)
+    counted(fctx, month, 1)
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [], "", date(2027, 1, 3))
+    fee_round(fctx, date(2027, 1, 3))
+    inv = rows(fctx, "SELECT id FROM ledger_invoices WHERE organization_id=:b")[0]
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        c.execute(text("""UPDATE ledger_invoices SET status='void', voided_at=now(), voided_by=:u, void_reason='giảm'
+          WHERE id=:id"""), {"u": fctx["house_owner"], "id": inv["id"]})
+    assert fee_round(fctx, date(2027, 1, 4)) == {"recorded": 0, "waiting": 0}
+    assert len(rows(fctx, "SELECT id FROM ledger_invoices WHERE organization_id=:b")) == 1

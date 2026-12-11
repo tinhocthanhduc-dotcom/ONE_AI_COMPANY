@@ -3,7 +3,8 @@
 - GET /org/new-customer-reviews?month=YYYY-MM: admin+ sees the new customers ONE counted in a closed month (default:
   last month) and the approval if there is one.
 - POST /org/new-customer-reviews: the owner approves the month once, optionally leaving some out with a note. ONE's
-  fee is computed from the approved number. Audit holds counts only.
+  fee is computed from the approved number. Audit holds counts only. Not approved within 7 days of the approval case:
+  ONE approves the whole list (new_customer_fee.AUTO_APPROVE_DAYS).
 """
 import re
 from datetime import date
@@ -60,7 +61,7 @@ def _out(month, today, rows, review):
                        "excluded": str(r["id"]) in excluded} for r in rows],
         "review": None if review is None else {
             "counted": review["counted"], "excluded": len(review["excluded_ids"]), "approved": review["approved"],
-            "note": review["note"], "approved_at": review["approved_at"]},
+            "note": review["note"], "approved_at": review["approved_at"], "auto_approved": review["auto_approved"]},
     }
 
 

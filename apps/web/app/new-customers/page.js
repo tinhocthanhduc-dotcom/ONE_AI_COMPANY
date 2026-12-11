@@ -37,9 +37,9 @@ export default async function NewCustomers({ searchParams }) {
       {r.status !== 200 && r.status !== 403 ? <p role="alert">Không tải được (mã {r.status}).</p> : null}
       {body ? (
         <>
-          <p>Khách mới là người hỏi (qua khách hỏi, giới thiệu, quảng cáo, gọi/ghé...) rồi có <strong>đơn đầu tiên</strong> trong tháng, ghép theo SĐT/MST. Phí ONE: <strong>{money(body.fee_each_minor)}</strong> mỗi khách mới được duyệt. Tháng không có khách mới nào được duyệt thì không tính phí tháng.</p>
+          <p>Khách mới là người hỏi (qua khách hỏi, giới thiệu, quảng cáo, gọi/ghé...) rồi có <strong>đơn đầu tiên</strong> trong tháng, ghép theo SĐT/MST. Phí ONE: <strong>{money(body.fee_each_minor)}</strong> mỗi khách mới được duyệt. Tháng không có khách mới nào được duyệt thì không tính phí tháng. Quá 7 ngày kể từ khi có Việc duyệt mà chưa duyệt thì ONE tự duyệt cả danh sách.</p>
           {review ? (
-            <p>Đã duyệt lúc {vn(review.approved_at)}: <strong>{n(review.approved)}</strong> khách mới (ONE đếm {n(review.counted)}, bỏ {n(review.excluded)}){review.note ? ` · ${text(review.note)}` : ""}. Không sửa được nữa.</p>
+            <p>{review.auto_approved ? "ONE tự duyệt (quá 7 ngày chưa duyệt) lúc" : "Đã duyệt lúc"} {vn(review.approved_at)}: <strong>{n(review.approved)}</strong> khách mới (ONE đếm {n(review.counted)}, bỏ {n(review.excluded)}){review.note ? ` · ${text(review.note)}` : ""}. Không sửa được nữa.</p>
           ) : body.ready ? null : <p role="alert">Tháng này chưa chốt: duyệt được từ ngày thứ 3 của tháng sau (chờ đồng bộ đơn cuối tháng).</p>}
           {rows.length === 0 ? <p className="empty">ONE không đếm được khách mới nào trong tháng này.</p> : (
             <form method="post" action="/actions/new-customers">

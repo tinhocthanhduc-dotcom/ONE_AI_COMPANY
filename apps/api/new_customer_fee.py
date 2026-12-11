@@ -5,6 +5,8 @@ Client side (every organization):
   that month (Vietnam date, ONE-099). The client's owner approves that list once, optionally leaving some out with a
   note (`new_customer_reviews`, written once). ONE's fee is computed from the approved number only.
 * A month can be approved from SETTLE_DAYS days after it closed, so late order syncs still count.
+* Not approved within AUTO_APPROVE_DAYS of the approval case: ONE approves the whole list (Founder, 11/12/2026),
+  closes the case with a note and records `new_customer_review.auto_approve`.
 
 ONE side (house organization), see one_billing.fee_round:
 * For a paid subscription of a customer linked to a platform organization, every month from FEE_FROM is billed in
@@ -28,6 +30,7 @@ FEE_MINOR = 300_000  # Founder chose one rate for every plan, 11/12/2026
 FEE_FROM = date(2026, 12, 1)  # first month billed this way (decided 11/12/2026; earlier months were billed in advance)
 MAX_BACK = 24  # months the billing round looks back for a month not settled yet
 SETTLE_DAYS = 2
+AUTO_APPROVE_DAYS = 7  # Founder, 11/12/2026: not approved within 7 days of the case -> ONE approves the whole list
 MAX_LIST = 1000
 REVIEW_KEY = "new_customer_review"
 REVIEW_SUBJECT = "month"
@@ -62,8 +65,8 @@ def counted(conn, month):
 
 
 def review(conn, month):
-    row = conn.execute(text("""SELECT id, month, counted, excluded_ids, approved, note, approved_by, approved_at
-      FROM new_customer_reviews WHERE month = :m"""), {"m": month}).mappings().first()
+    row = conn.execute(text("""SELECT id, month, counted, excluded_ids, approved, note, approved_by, approved_at,
+        auto_approved FROM new_customer_reviews WHERE month = :m"""), {"m": month}).mappings().first()
     return dict(row) if row else None
 
 
@@ -114,6 +117,32 @@ def _owner(conn, org):
       AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
 
 
+def _auto_approve(conn, org, month, ref):
+    """Approve the whole list once its first case is AUTO_APPROVE_DAYS old and still nobody approved it. The case is
+    closed with a note saying so (that is how the client learns it); audit `new_customer_review.auto_approve`."""
+    case = conn.execute(text("""SELECT id, created_at FROM cases WHERE process_key = :p AND subject_type = :s
+      AND subject_ref = :r ORDER BY created_at LIMIT 1"""), {"p": REVIEW_KEY, "s": REVIEW_SUBJECT, "r": ref}).mappings().first()
+    if case is None or conn.scalar(text("SELECT clock_timestamp()")) < case["created_at"] + timedelta(days=AUTO_APPROVE_DAYS):
+        return None
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"ncreview:{org}:{month}"})
+    if review(conn, month) is not None:
+        return review(conn, month)
+    rows = counted(conn, month)
+    review_id = uuid4()
+    conn.execute(text("""INSERT INTO new_customer_reviews(id, organization_id, month, counted, approved, note,
+        auto_approved) VALUES (:id, :org, :m, :n, :n, :note, true)"""),
+        {"id": review_id, "org": org, "m": month, "n": len(rows),
+         "note": f"ONE tự duyệt: quá {AUTO_APPROVE_DAYS} ngày chưa duyệt"})
+    audit.record(conn, org, "new_customer_review.auto_approve", actor_type="system",
+                 target_type="new_customer_review", target_id=review_id,
+                 metadata={"month": ref, "counted": len(rows), "days": AUTO_APPROVE_DAYS})
+    row = conn.execute(text("SELECT * FROM cases WHERE id = :id FOR UPDATE"), {"id": case["id"]}).mappings().first()
+    if row["status"] == "open":
+        cases.advance(conn, org, row, DONE, actor_type="system", outcome_code="approved",
+                      note=f"ONE tự duyệt {len(rows)} khách mới vì quá {AUTO_APPROVE_DAYS} ngày chưa duyệt.")
+    return review(conn, month)
+
+
 def read_for_house(engine, client_org, house, month, today):
     """Numbers of the client's approved month for ONE's invoice, read in the client's transaction.
 
@@ -133,12 +162,18 @@ def read_for_house(engine, client_org, house, month, today):
                 result = {"counted": 0, "excluded": 0, "approved": 0,
                           "approved_at": conn.scalar(text("SELECT clock_timestamp()"))}
             else:
-                owner = _owner(conn, client_org)
-                if owner is not None:
-                    title = f"Duyệt {count} khách mới tháng {month.strftime('%m/%Y')} (cơ sở tính phí ONE)"
-                    cases.open_case(conn, client_org, REVIEW, title=title[:200], assignee_type="user",
-                                    assignee_id=owner, subject_type=REVIEW_SUBJECT, subject_ref=ref)
-                result = None
+                row = _auto_approve(conn, client_org, month, ref)
+                if row is not None:
+                    result = {"counted": row["counted"], "excluded": 0, "approved": row["approved"],
+                              "approved_at": row["approved_at"]}
+                else:
+                    owner = _owner(conn, client_org)
+                    if owner is not None:
+                        title = (f"Duyệt {count} khách mới tháng {month.strftime('%m/%Y')} (cơ sở tính phí ONE; "
+                                 f"quá {AUTO_APPROVE_DAYS} ngày ONE tự duyệt)")
+                        cases.open_case(conn, client_org, REVIEW, title=title[:200], assignee_type="user",
+                                        assignee_id=owner, subject_type=REVIEW_SUBJECT, subject_ref=ref)
+                    result = None
         audit.record(conn, client_org, "ledger.new_customers_read", actor_type="system", target_type="organization",
                      target_id=client_org, metadata={"house_org": str(house), "month": ref,
                                                      "approved": None if result is None else result["approved"]})

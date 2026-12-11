@@ -156,6 +156,7 @@ def fee_due(conn, on):
 def record_fee_month(conn, org, sub, month, numbers, on):
     """Write the month's numbers once and draft its arrears invoice (none when nobody was approved). The fee goes on
     the first subscription of the customer recorded for the month; its other subscriptions carry the plan price only.
+    A voided invoice keeps its month settled: the owner decided, and invoices by hand if needed (review #231 I2).
     Returns the invoice id or None. Call in the ONE organization's transaction."""
     ledger.lock(conn, org, "invoices")
     if conn.scalar(text("""SELECT 1 FROM ledger_new_customer_months WHERE subscription_id = :s AND period_month = :m"""),
@@ -167,6 +168,13 @@ def record_fee_month(conn, org, sub, month, numbers, on):
     fee = new_customer_fee.FEE_MINOR
     charged = conn.scalar(text("""SELECT 1 FROM ledger_new_customer_months WHERE customer_id = :c AND period_month = :m
       AND fee_count > 0"""), {"c": sub["customer_id"], "m": month}) is not None
+    # Another plan of the customer invoiced by hand for the month: the owner settles that month's fee by hand too
+    # (review #231 I1), so it does not move onto this plan.
+    by_hand = conn.scalar(text("""SELECT 1 FROM ledger_invoices i WHERE i.customer_id = :c AND i.period_month = :m
+      AND i.status <> 'void' AND NOT EXISTS (SELECT 1 FROM ledger_new_customer_months n
+        WHERE n.organization_id = i.organization_id AND n.invoice_id = i.id)"""),
+      {"c": sub["customer_id"], "m": month}) is not None
+    charged = charged or by_hand
     fee_count = 0 if charged else numbers["approved"]
     invoice_id = None
     ref = month.strftime("%m/%Y")
