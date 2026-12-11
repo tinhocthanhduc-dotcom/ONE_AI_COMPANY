@@ -24,8 +24,8 @@ test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag",
   }
   same("admin", false, OLD_ADMIN);
   same("admin", true, [...OLD_ADMIN, ...OLD_LEDGER]);
-  same("owner", false, [...OLD_ADMIN, "/setup"]);
-  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/setup"]);
+  same("owner", false, [...OLD_ADMIN, "/apps", "/setup"]); // ONE-114: App kết nối, owner only
+  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/apps", "/setup"]);
   // No empty group headings for a viewer.
   for (const g of navGroups("viewer")) assert.ok(g.items.length > 0, g.title);
 });

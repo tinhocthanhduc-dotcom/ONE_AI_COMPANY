@@ -51,7 +51,7 @@ test("NC-058-W3 apiDownload: fixed path, only an xlsx within bounds", async () =
 });
 
 test("NC-058-W4 download route: fileAction (Origin + session), the only download route", async () => {
-  assert.deepEqual(readdirSync("app/downloads"), ["einvoice"]);
+  assert.deepEqual(readdirSync("app/downloads").sort(), ["app-key", "einvoice"]); // ONE-114: a new app key, shown once
   const source = readFileSync("app/downloads/einvoice/route.js", "utf8");
   assert.match(source, /export const POST = fileAction\(/);
   assert.equal(/export (async )?function (GET|PUT|PATCH|DELETE)|request\.url|NextResponse\.redirect|fetch\(/.test(source), false);

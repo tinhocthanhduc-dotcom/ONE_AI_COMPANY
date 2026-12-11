@@ -56,6 +56,7 @@ const OKS = {
   case_created: "Đã tạo Việc.",
   case_moved: "Đã chuyển bước.",
   case_promised: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
+  app_revoked: "Đã ngắt app. Khóa hết hiệu lực, Việc đang mở của app đã hủy.",
   my_quote_opened: "Đã mở Việc báo giá. Nhập dòng hàng ở thẻ Việc bên dưới.",
   my_quote: "Đã gửi báo giá cho chủ duyệt. Khi chủ duyệt, Việc quay lại bạn để gửi khách.",
   plan_saved: "Đã lưu gói định kỳ.",
