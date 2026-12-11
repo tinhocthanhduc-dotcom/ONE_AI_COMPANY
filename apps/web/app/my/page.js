@@ -153,7 +153,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.form === "ad_plan" ? <a className="btn" href="/ads">Mở trang Quảng cáo Google</a> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

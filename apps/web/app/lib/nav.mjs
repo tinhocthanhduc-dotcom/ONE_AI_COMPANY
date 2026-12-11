@@ -10,7 +10,7 @@ export function navGroups(role, ledger = false) {
     { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     { title: "Agent", items: [canGive && ["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
     // ONE-098: Khách hỏi (every organization's inquiry funnel) first. ONE-094: sales pages shared by every client of ONE (no business-specific modules such as recurring ink).
-    { title: "Kinh doanh", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/reviews", "Đánh giá & giới thiệu"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/contracts", "Hợp đồng"], admin && ["/metrics", "Số liệu bán hàng"]] },
+    { title: "Kinh doanh", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/reviews", "Đánh giá & giới thiệu"], admin && ["/ads", "Quảng cáo Google"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/contracts", "Hợp đồng"], admin && ["/metrics", "Số liệu bán hàng"]] },
     { title: "Khách hàng", items: [admin && ["/support", "Chăm sóc khách"]] },
     { title: "Marketing", items: [admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },

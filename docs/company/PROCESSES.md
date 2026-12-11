@@ -61,6 +61,18 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI (trang Đánh giá & giới thiệu, 90 ngày):** đã hỏi, số đánh giá, số người được giới thiệu, số người được giới thiệu thành khách mới có đơn.
 
+## P0d. Quảng cáo Google, chủ duyệt chi (ONE-102, bản 1)
+**Mục tiêu:** có thêm khách hỏi từ tìm kiếm Google với chi phí biết trước, đo được chi phí trên mỗi khách mới có đơn.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Soạn kế hoạch: từ khóa từ hàng bán chạy + khu vực, tiêu đề, mô tả, ngân sách | Hệ thống + admin | B | → kế hoạch nháp, Việc "Duyệt chi" cho chủ | Khi cần |
+| 2 | Duyệt hoặc không duyệt mức chi tối đa (ngân sách/ngày × số ngày) | Chủ | C | → `approved` (mức chi cố định) / `rejected` (lý do) | 2 ngày |
+| 3 | Tạo chiến dịch trên Google Ads đúng kế hoạch, bấm Đang chạy | Chủ (hoặc người chủ giao) | Người | → `running` | 2 ngày |
+| 4 | Nhập chi phí, lượt nhấp mỗi tuần; dừng khi hết ngân sách | Admin | Người | → `ad_spend`, cờ vượt ngân sách | Hằng tuần |
+
+**KPI (trang Quảng cáo Google, theo tháng):** chi phí, lượt nhấp, khách mới có đơn từ nguồn Quảng cáo Google, chi phí/khách mới.
+
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.
 
