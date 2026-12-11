@@ -29,6 +29,17 @@ Quy tắc chung cho mọi quy trình:
 
 ---
 
+## P0. Khách hỏi → trả lời trong 5 phút (ONE-098)
+**Mục tiêu:** mỗi người hỏi (gọi, Zalo, Facebook, website, đến cửa hàng, giới thiệu, Google Maps, quảng cáo) được ghi kèm nguồn và được trả lời trong 5 phút giờ làm việc. Đây là đầu phễu "đơn mới từ khách mới" (định vị Founder chốt 11/12/2026). **Kích hoạt:** ghi khách hỏi (nhân viên ở Việc của tôi hoặc admin ở trang Khách hỏi). **Kết thúc:** chốt đơn hoặc không mua có lý do.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Ghi khách hỏi: tên, SĐT hoặc MST, nguồn, cần gì | Người | Người | → `inquiries`, Việc "Trả lời khách hỏi" giao nhân viên Bán hàng ít việc nhất (không có thì chủ) | Ngay |
+| 2 | Gọi/nhắn lại khách, đánh dấu "Đã trả lời" | Sales (người) | Người | → `first_reply_at` | 5 phút (giờ làm việc T2–T7 7:30–18:00; ngoài giờ tính từ giờ mở cửa kế tiếp). Quá hạn: nhắc, 10 phút sau báo CEO, 10 phút sau chờ chủ |
+| 3 | Báo giá, hẹn, chốt đơn | Sales (người) | Người | → "Đã báo giá" / "Đã chốt đơn" / "Không mua" (lý do) | 2 ngày |
+
+**KPI (trang Khách hỏi, 30 ngày, theo nguồn):** số khách hỏi, % trả lời đúng 5 phút, thời gian trả lời trung vị, chốt đơn, không mua. Bước sau (ONE-099): đối chiếu đơn đầu tiên trong phần mềm bán hàng theo SĐT/MST để đếm khách mới thật.
+
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.
 

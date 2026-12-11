@@ -17,6 +17,7 @@ import collections_p6
 import customer_care_agent
 import engineering_agent
 import finance_agent
+import inquiries  # noqa: F401  (registers the inquiry process for the case tick)
 import ledger
 import marketing_agent
 import model_catalog

@@ -1,6 +1,8 @@
 import { isUuid } from "../lib/api.mjs";
 import { ESCALATION, OUTCOMES } from "../lib/cases.mjs";
 import { FLAGS, QUOTE_ROWS, money } from "../lib/quote.mjs";
+import { STAGES } from "../lib/inquiries.mjs";
+import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -69,6 +71,10 @@ export default async function MyCases({ searchParams }) {
   // ONE-086: the price list (code, name, list price) only when a case waits for a quote.
   const quoting = open.some((c) => c.form === "quote");
   const catalogue = quoting ? await load("/org/my/products") : null;
+  // ONE-098: the inquiries whose answering case is mine, with the phone to call back.
+  const asked = open.some((c) => c.form === "inquiry") ? await load("/org/my/inquiries") : null;
+  const inquiryOf = new Map((Array.isArray(asked?.body?.inquiries) ? asked.body.inquiries : [])
+    .filter((i) => isUuid(i?.id) && isUuid(i?.case_id)).map((i) => [i.case_id, i]));
   const products = Array.isArray(catalogue?.body?.products) ? catalogue.body.products.filter((p) => typeof p?.code === "string") : [];
   return (
     <main>
@@ -79,6 +85,7 @@ export default async function MyCases({ searchParams }) {
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {data.status === 200 ? (
         <>
+          <InquiryForm back="/my" />
           <details>
             <summary className="btn btn-quiet">Mở Việc báo giá</summary>
             <form method="post" action="/actions/my" className="my-act">
@@ -104,6 +111,9 @@ export default async function MyCases({ searchParams }) {
                     <span className="row-title">{text(c.title)}</span>
                     <span className="row-meta">Hạn {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
                     <QuoteView quote={c.quote} />
+                    {inquiryOf.has(c.id) ? (
+                      <span className="row-meta">Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong>{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}</span>
+                    ) : null}
                   </div>
                   <div className="my-actions">
                     {!c.accepted ? <Act id={c.id} action="accept" label="Nhận việc" /> : null}
@@ -126,7 +136,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

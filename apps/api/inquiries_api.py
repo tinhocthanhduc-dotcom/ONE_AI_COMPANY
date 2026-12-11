@@ -1,0 +1,164 @@
+"""HTTP routes of the inquiry funnel of every organization (ONE-098, DATA-CONTRACT §78).
+
+- POST /org/inquiries: operator+ records a person who asked (name, phone or tax code, source, need); the answering
+  case opens in the same transaction.
+- GET /org/inquiries: admin+ list with phone/tax code and the per-source summary.
+- GET /org/my/inquiries: operator+ sees the inquiries whose case is assigned to them (with the phone to call back).
+- POST /org/inquiries/{id}/stage: admin+, or the person the case is assigned to, moves the stage forward
+  (replied, quoted, won, lost with a reason); the case follows at once.
+Audit holds ids, source and stage only: never the name, phone, tax code or need. Nothing here sends anything.
+"""
+from typing import Literal
+from uuid import UUID, uuid4
+
+import audit
+import inquiries
+import one_leads
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from tenant import TenantContext, tenant_transaction
+
+router = APIRouter()
+COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.need, i.stage, i.stage_at,
+  i.first_reply_at, i.lost_reason, i.received_at"""
+CASE_OF = """(SELECT c.id FROM cases c WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry'
+    AND c.subject_ref = i.id::text ORDER BY c.created_at DESC LIMIT 1)"""
+
+
+def access(role):
+    def mark(fn):
+        fn.required_role = role
+        return fn
+    return mark
+
+
+def _main():
+    import main  # imported late: main includes this router
+    return main
+
+
+def _tx(org):
+    return tenant_transaction(_main().engine(), TenantContext(org))
+
+
+class InquiryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    phone: str | None = Field(default=None, max_length=20)
+    tax_code: str | None = Field(default=None, max_length=20)
+    source: Literal[inquiries.SOURCES]
+    source_detail: str = Field(default="", max_length=100)
+    need: str = Field(default="", max_length=1000)
+
+
+class StageChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal[inquiries.STAGES[1:]]
+    lost_reason: str | None = Field(default=None, max_length=300)
+
+
+def _row(r):
+    out = dict(r)
+    out["id"] = str(out["id"])
+    if out.get("case_id") is not None:
+        out["case_id"] = str(out["case_id"])
+    out["reply_due_at"] = inquiries.reply_due(r["received_at"])
+    return out
+
+
+@router.post("/org/inquiries", status_code=201)
+@access("operator")
+def create_inquiry(data: InquiryCreate, request: Request):
+    s = request.state.session
+    org, user = s["organization_id"], s["user_id"]
+    name, name_hits = one_leads.mask(data.name, 200)
+    need, need_hits = one_leads.mask(data.need, 1000)
+    detail = one_leads.clean(data.source_detail, 100)
+    try:
+        number = inquiries.phone(data.phone)
+        code = inquiries.tax_code(data.tax_code)
+    except inquiries.Invalid as error:
+        raise HTTPException(422, str(error)) from None
+    if not name:
+        raise HTTPException(422, "name")
+    if number is None and code is None:
+        raise HTTPException(422, "contact")  # nobody to call back and nothing to match the first order with
+    inquiry_id = uuid4()
+    with _tx(org) as c:
+        received = c.scalar(text("SELECT clock_timestamp()"))
+        c.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
+            received_at, created_by) VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :at, :user)"""),
+                  {"id": inquiry_id, "org": org, "name": name, "phone": number, "code": code, "source": data.source,
+                   "detail": detail, "need": need, "at": received, "user": user})
+        case_id = inquiries.open_case(c, org, inquiry_id, name, received, user)
+        audit.record(c, org, "inquiry.create", actor_id=user, target_type="inquiry", target_id=inquiry_id,
+                     metadata={"source": data.source, "has_phone": number is not None, "has_tax_code": code is not None,
+                               "masked_values": name_hits + need_hits})
+    return {"id": str(inquiry_id), "case_id": str(case_id), "reply_due_at": inquiries.reply_due(received),
+            "masked_values": name_hits + need_hits}
+
+
+@router.get("/org/inquiries")
+@access("admin")
+def list_inquiries(request: Request, stage: str | None = None, source: str | None = None):
+    if (stage is not None and stage not in inquiries.STAGES) or (source is not None and source not in inquiries.SOURCES):
+        raise HTTPException(422, "Invalid filter")
+    with _tx(request.state.session["organization_id"]) as c:
+        rows = c.execute(text(f"""SELECT {COLUMNS}, {CASE_OF} AS case_id,
+            (SELECT d.display_name FROM cases c JOIN org_member_directory() d ON d.user_id = c.assignee_id
+              WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry' AND c.subject_ref = i.id::text
+                AND c.assignee_type = 'user' ORDER BY c.created_at DESC LIMIT 1) AS assignee_label
+          FROM inquiries i WHERE (CAST(:stage AS text) IS NULL OR i.stage = :stage)
+            AND (CAST(:source AS text) IS NULL OR i.source = :source)
+          ORDER BY (i.stage IN ('won', 'lost')), i.received_at DESC, i.id LIMIT :limit"""),
+          {"stage": stage, "source": source, "limit": inquiries.MAX_LIST}).mappings().all()
+        return {"summary": inquiries.summary(c), "inquiries": [_row(r) for r in rows]}
+
+
+@router.get("/org/my/inquiries")
+@access("operator")
+def my_inquiries(request: Request):
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        rows = c.execute(text(f"""SELECT {COLUMNS}, k.id AS case_id FROM cases k
+          JOIN inquiries i ON i.id::text = k.subject_ref
+          WHERE k.process_key = 'inquiry' AND k.subject_type = 'inquiry' AND k.assignee_type = 'user'
+            AND k.assignee_id = :me AND (k.status = 'open' OR k.closed_at >= now() - interval '7 days')
+          ORDER BY (k.status = 'open') DESC, k.step_due_at NULLS LAST, i.received_at DESC LIMIT :limit"""),
+          {"me": s["user_id"], "limit": inquiries.MAX_LIST}).mappings().all()
+    return {"inquiries": [_row(r) for r in rows]}
+
+
+@router.post("/org/inquiries/{inquiry_id}/stage")
+@access("operator")
+def change_stage(inquiry_id: UUID, data: StageChange, request: Request):
+    s = request.state.session
+    org, user = s["organization_id"], s["user_id"]
+    reason = one_leads.mask(data.lost_reason, 300)[0] if data.lost_reason else ""
+    if (data.stage == "lost") != bool(reason):
+        raise HTTPException(422, "lost_reason")
+    with _tx(org) as c:
+        row = c.execute(text("SELECT id, stage, first_reply_at FROM inquiries WHERE id=:id FOR UPDATE"),
+                        {"id": inquiry_id}).mappings().first()
+        admin = _main().ROLES[s["role"]] >= _main().ROLES["admin"]
+        # Another person's inquiry is 404 for staff, whether it exists or not.
+        if row is None or (not admin and not inquiries.assigned_to(c, inquiry_id, user)):
+            raise HTTPException(404, "Not found")
+        if row["stage"] in ("won", "lost"):
+            raise HTTPException(409, "final")
+        if inquiries.STAGES.index(data.stage) <= inquiries.STAGES.index(row["stage"]) and data.stage != "lost":
+            raise HTTPException(409, "stage")
+        try:
+            with c.begin_nested():
+                c.execute(text("""UPDATE inquiries SET stage=:stage, lost_reason=:reason,
+                    first_reply_at=COALESCE(first_reply_at, clock_timestamp()), updated_by=:user, updated_at=now(),
+                    version=version+1 WHERE id=:id"""),
+                          {"stage": data.stage, "reason": reason or None, "user": user, "id": inquiry_id})
+        except DBAPIError:
+            raise HTTPException(409, "stage") from None
+        inquiries.sync_case(c, org, inquiry_id)
+        audit.record(c, org, "inquiry.stage", actor_id=user, target_type="inquiry", target_id=inquiry_id,
+                     metadata={"from": row["stage"], "to": data.stage, "first_reply": row["first_reply_at"] is None})
+    return {"id": str(inquiry_id), "stage": data.stage}
