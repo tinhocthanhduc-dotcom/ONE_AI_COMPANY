@@ -37,7 +37,8 @@ LOOKBACK = timedelta(hours=48)
 FUTURE_SLACK = timedelta(minutes=5)
 TIMEOUT_SECONDS = 15.0
 MAX_BYTES = 1_000_000
-MAX_ITEMS = 200
+MAX_ITEMS = 200  # items read per pass; a longer feed is cut, the rest waits for the next pass
+MAX_PER_HOUR = 30  # inquiries (and 5-minute cases) opened per organization per hour
 MAX_URL = 300
 KEY = re.compile(r"[A-Za-z0-9_.~+/=-]{24,200}")
 ITEM_ID = re.compile(r"[a-z0-9][a-z0-9:_-]{0,59}")
@@ -187,25 +188,41 @@ def read_feed(client, feed_url, key, now):
                 body += chunk
                 if len(body) > MAX_BYTES:
                     raise PullFailed("too_large")
-    except httpx.HTTPError:
-        raise PullFailed("connect_failed") from None
+    except egress.EgressError:
+        raise PullFailed("blocked_address") from None
+    except httpx.HTTPError as exc:
+        raise PullFailed("blocked_address" if "egress refused" in str(exc) else "connect_failed") from None
     try:
         data = json.loads(body)
     except ValueError:
         raise PullFailed("bad_response") from None
-    if not isinstance(data, dict) or not isinstance(data.get("items"), list) or len(data["items"]) > MAX_ITEMS:
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
         raise PullFailed("bad_response")
-    return data["items"]
+    if len(data["items"]) > MAX_ITEMS:
+        LOGGER.info("web form feed returned %d items, reading the first %d", len(data["items"]), MAX_ITEMS)
+    return data["items"][:MAX_ITEMS]
 
 
 def _status(conn, org, now, *, error=None, created=0):
     conn.execute(text("""INSERT INTO web_form_status(organization_id, checked_at, ok_at, error_code, last_created,
-        total_created) VALUES (:org, :now, CASE WHEN CAST(:err AS text) IS NULL THEN CAST(:now AS timestamptz) END, :err,
-        :n, :n)
+        total_created, hour_start, hour_created)
+      VALUES (:org, :now, CASE WHEN CAST(:err AS text) IS NULL THEN CAST(:now AS timestamptz) END, :err, :n, :n,
+        CASE WHEN :n > 0 THEN CAST(:now AS timestamptz) END, :n)
       ON CONFLICT (organization_id) DO UPDATE SET checked_at = EXCLUDED.checked_at,
         ok_at = coalesce(EXCLUDED.ok_at, web_form_status.ok_at), error_code = EXCLUDED.error_code,
-        last_created = EXCLUDED.last_created, total_created = web_form_status.total_created + EXCLUDED.last_created"""),
+        last_created = EXCLUDED.last_created, total_created = web_form_status.total_created + EXCLUDED.last_created,
+        hour_start = CASE WHEN web_form_status.hour_start > CAST(:now AS timestamptz) - interval '1 hour'
+          THEN web_form_status.hour_start ELSE EXCLUDED.hour_start END,
+        hour_created = CASE WHEN web_form_status.hour_start > CAST(:now AS timestamptz) - interval '1 hour'
+          THEN web_form_status.hour_created + EXCLUDED.hour_created ELSE EXCLUDED.hour_created END"""),
                  {"org": org, "now": now, "err": error, "n": created})
+
+
+def _room(conn, now):
+    """Inquiries this organization may still open from the web in the current hour."""
+    used = conn.scalar(text("""SELECT CASE WHEN hour_start > CAST(:now AS timestamptz) - interval '1 hour'
+        THEN hour_created ELSE 0 END FROM web_form_status"""), {"now": now}) or 0
+    return max(MAX_PER_HOUR - used, 0)
 
 
 def connection(conn, org, private_key):
@@ -223,15 +240,25 @@ def connection(conn, org, private_key):
 
 
 def record(conn, org, items, created_by, now):
-    """Record the new items as inquiries. Returns (created, skipped by reason)."""
+    """Record the new items as inquiries, oldest first, at most the hour's room.
+
+    Returns (created, skipped by reason); items over the hourly cap count as skipped "hourly_cap" and are read
+    again on a later pass while they stay in the feed."""
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('web_form:' || :org, 0))"), {"org": str(org)})
     created, skipped = 0, {}
+    ready = []
     for item in items:
         values, reason = item_values(item, now)
         if values is None:
             skipped[reason] = skipped.get(reason, 0) + 1
-            continue
+        else:
+            ready.append(values)
+    room = _room(conn, now)
+    for values in sorted(ready, key=lambda v: v["received_at"]):
         if conn.scalar(text("SELECT EXISTS(SELECT 1 FROM inquiries WHERE ext_ref = :ref)"), {"ref": values["ext_ref"]}):
+            continue
+        if created >= room:
+            skipped["hourly_cap"] = skipped.get("hourly_cap", 0) + 1
             continue
         inquiry_id, _case, _at = inquiries.create(
             conn, org, created_by, name=values["name"], phone=values["phone"], tax_code=values["tax_code"],
@@ -269,7 +296,7 @@ def pull(engine, org, private_key, *, client_factory=None, now=None):
         return 0
     with tenant_transaction(engine, TenantContext(org)) as conn:
         created, skipped = record(conn, org, items, created_by, now)
-        _status(conn, org, now, created=created)
+        _status(conn, org, now, created=created, error="hourly_cap" if skipped.get("hourly_cap") else None)
     if skipped:
         LOGGER.info("web form items skipped for organization %s: %s", org, skipped)
     return created

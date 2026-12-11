@@ -9,7 +9,7 @@ const form = (entries) => { const f = new FormData(); for (const [k, v] of Objec
 test("NC-033-07 profile form is validated with the API limits before any call", () => {
   const doc = profileDocument(form({ name: "  Công ty Thử ", industry: "Bán lẻ", notes: "" }));
   assert.deepEqual(doc, { currency: "VND", timezone: "Asia/Ho_Chi_Minh", name: "Công ty Thử", industry: "Bán lẻ",
-    offerings: "", target_customers: "", region: "", tone: "", notes: "" });
+    offerings: "", target_customers: "", region: "", tone: "", notes: "", quote_url: "" });
   for (const [name, , max] of PROFILE_FIELDS) {
     assert.notEqual(profileDocument(form({ [name]: "x".repeat(max) })), null, name);
     assert.equal(profileDocument(form({ [name]: "x".repeat(max + 1) })), null, name);

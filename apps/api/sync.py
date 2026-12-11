@@ -190,7 +190,10 @@ TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300
                "status": 50, "segment": 200, "province": 100, "channel": 100, "warehouse": 200,
                "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200,
                # ONE-047 search terms (text of strangers' searches and page addresses: data only)
-               "query": 500, "page": 1000}
+               "query": 500, "page": 1000, "number": 40}
+# ONE-119: the code of a ONE inquiry carried by a quote or an order; anything else is dropped, not an error.
+ONE_REF = re.compile(r"ONE-[0-9A-F]{8}")
+QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
 MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid"}
 COUNTS = {"clicks", "impressions", "reactions", "comments", "shares", "views"}
 
@@ -278,7 +281,10 @@ def map_row(entity, mapping, row, org=None):
             out[canonical] = REVIEW_PARSERS[canonical](value)
         elif entity == "conversations":
             out[canonical] = CONVERSATION_PARSERS[canonical](value)
-        elif canonical in ("ordered_at", "snapshot_at", "posted_at"):
+        elif canonical == "one_ref":
+            code = value.strip().upper() if isinstance(value, str) else ""
+            out[canonical] = code if ONE_REF.fullmatch(code) else None
+        elif canonical in ("ordered_at", "snapshot_at", "posted_at", "quoted_at"):
             out[canonical] = parse_timestamp(value)
         elif canonical in ("due_date", "date"):
             out[canonical] = parse_date(value)
@@ -355,7 +361,14 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
                 "ordered_at": v["ordered_at"], "status": v.get("status"), "total_minor": v["total"],
                 "discount_minor": v.get("discount") or 0, "channel": v.get("channel"),
-                "extra": json.dumps({"campaign": v["campaign"]} if v.get("campaign") else {})})
+                "extra": json.dumps({k: v[k] for k in ("campaign", "one_ref") if v.get(k)})})
+    elif entity == "quotes":
+        status = (v.get("status") or "").lower()
+        _upsert(conn, "biz_quotes", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "number": v.get("number"), "quoted_at": v["quoted_at"],
+                "status": status if status in QUOTE_STATUSES else None, "total_minor": v["total"],
+                "one_ref": v.get("one_ref")})
     elif entity == "order_lines":
         order = _lookup(conn, "biz_orders", v["order_external_id"], cache)
         if order is None:
@@ -606,10 +619,10 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
 ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orders": "biz_orders",
                  "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
                  "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics",
-                 "reviews": "biz_reviews", "conversations": "biz_conversations"}
+                 "reviews": "biz_reviews", "conversations": "biz_conversations", "quotes": "biz_quotes"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
-              "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"))}
+              "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"))}
 
 
 def remove_missing(conn, entity, source_id, seen):
@@ -632,12 +645,13 @@ def purge(engine, org):
             return 0
         p = {"ids": list(ids)}
         for table, column, parent in (("biz_order_lines", "product_id", "biz_products"), ("biz_inventory", "product_id", "biz_products"),
-                                      ("biz_orders", "customer_id", "biz_customers"), ("biz_receivables", "customer_id", "biz_customers")):
+                                      ("biz_orders", "customer_id", "biz_customers"), ("biz_receivables", "customer_id", "biz_customers"),
+                                      ("biz_quotes", "customer_id", "biz_customers")):
             c.execute(text(f"""UPDATE {table} SET {column}=NULL WHERE source_id <> ALL(:ids)
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
-        for table in ("biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        for table in ("biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:
