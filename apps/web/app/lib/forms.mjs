@@ -316,6 +316,15 @@ export const SOURCE_ENTITIES = {
   quotes: { label: "Báo giá", fields: [["external_id", "Mã báo giá", true], ["quoted_at", "Ngày báo giá", true], ["total", "Tổng tiền", true],
     ["customer_external_id", "Mã khách", false], ["number", "Số báo giá", false], ["status", "Trạng thái (draft/sent/accepted/rejected/cancelled)", false],
     ["one_ref", "Mã khách hỏi ONE (ONE-XXXXXXXX)", false]] },
+  receipts: { label: "Báo thu (tiền khách trả)", fields: [["external_id", "Mã phiếu", true], ["date", "Ngày thu", true], ["amount", "Số tiền", true],
+    ["number", "Số phiếu", false], ["customer_external_id", "Mã khách", false], ["status", "Trạng thái (pending/confirmed/rejected/cancelled)", false],
+    ["method", "Hình thức (cash/bank_transfer)", false], ["source_type", "Thu cho (order/service_ticket/opening_debt)", false],
+    ["source_external_id", "Mã chứng từ được thu", false], ["decided_at", "Lúc xác nhận", false]] },
+  service_tickets: { label: "Phiếu dịch vụ", fields: [["external_id", "Mã phiếu", true], ["opened_at", "Ngày nhận", true],
+    ["number", "Số phiếu", false], ["customer_external_id", "Mã khách", false], ["kind", "Loại", false],
+    ["status", "Trạng thái (open/completed/failed/cancelled)", false], ["priced_at", "Ngày báo giá", false],
+    ["completed_at", "Ngày xong", false], ["total", "Tiền chưa VAT", false], ["vat_total", "Tiền VAT", false],
+    ["receivable", "Phải thu", false]] },
 };
 const HEADER_TEXT = /^[^\u0000-\u001f\u007f\u0085\u00a0\u2028\u2029]{1,100}$/;
 

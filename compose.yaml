@@ -95,6 +95,8 @@ services:
       # ONE-067: host:port of customer databases the operator allows (read-only PostgreSQL sources).
       ONE_PG_SOURCE_HOSTS: ${ONE_PG_SOURCE_HOSTS:-}
       ONE_PG_SOURCE_SSLMODE: ${ONE_PG_SOURCE_SSLMODE:-}
+      # ONE-123: host:port of business app data APIs the operator allows (thanhduc_api sources), e.g. thanhduc-api:8000.
+      ONE_APP_API_HOSTS: ${ONE_APP_API_HOSTS:-}
       # ONE-099: cùng khóa băm để chỉ giữ mã băm SĐT/MST khách (ghép khách hỏi với đơn đầu), không giữ số.
       ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
     depends_on:
