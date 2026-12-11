@@ -48,6 +48,12 @@ def parse_month(value):
     return month
 
 
+def months_before(month, n):
+    """The first day of the month n months before `month` (a first day)."""
+    index = month.year * 12 + month.month - 1 - n
+    return date(index // 12, index % 12 + 1, 1)
+
+
 def month_end(month):
     return (month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
 

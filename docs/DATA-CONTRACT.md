@@ -807,7 +807,9 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - `POST /org/new-customer-reviews` chỉ owner; tháng chưa chốt / bỏ id lạ / thiếu lý do → 422; đã duyệt → 409.
   - Audit `new_customer_review.approve`: tháng, số đếm, số bỏ.
   - Việc `new_customer_review` (mức C, owner, 3 ngày) do vòng phí của ONE mở khi có khách mới chưa duyệt; tự đóng khi đã duyệt.
-- `ledger_new_customer_months` (tổ chức ONE): một dòng mỗi gói × tháng, ghi một lần: số đếm/bỏ/duyệt, phí mỗi khách, giá gói, hóa đơn (NULL khi duyệt 0 = miễn phí tháng).
+- `ledger_new_customer_months` (tổ chức ONE): một dòng mỗi gói × tháng, ghi một lần: số đếm/bỏ/duyệt, `fee_count` (số khách tính phí trên dòng này), phí mỗi khách, giá gói, hóa đơn (NULL khi duyệt 0 = miễn phí tháng).
+  - Khách có 2 gói trong tháng (đổi gói, mua thêm): mỗi gói một hóa đơn giá gói, phí khách mới chỉ tính một lần trên gói ghi đầu tiên; DB chặn bằng unique (khách, tháng) WHERE fee_count > 0.
+  - Vòng phí quét mọi tháng đã chốt từ `FEE_FROM` = 12/2026 (tối đa 24 tháng) chưa ghi và chưa có hóa đơn tay: khách duyệt trễ vẫn được lập hóa đơn; tháng chưa duyệt hiện trong "Chờ khách duyệt" kèm tháng.
   - Áp dụng cho gói có giá > 0 của khách có `client_org_id` (khách dùng ONE trên hệ thống). Gói đó tính **trả sau**: không còn trong "Tạo hóa đơn nháp từ gói"/hóa đơn đầu tháng (ONE-089). Gói 0 đ (khách thử) và khách chưa nối tổ chức giữ cách cũ.
   - Vòng phí (`one_billing.fee_round`, worker mỗi giờ): đọc số đã duyệt trong giao dịch của tổ chức khách (RLS) và ghi audit `ledger.new_customers_read` ở đó (chỉ con số); khách đếm 0 thì không cần duyệt. Có số duyệt > 0 → một hóa đơn nháp "Gói X tháng MM/YYYY + N khách mới × 300.000 đ" (giá gói + N × phí, kỳ = tháng đó) và Việc `one_fee_bill` cho chủ ONE phát hành. Tháng đã có hóa đơn tay thì bỏ qua.
   - Hủy hóa đơn này không lập lại: chủ lập hóa đơn tay nếu cần.

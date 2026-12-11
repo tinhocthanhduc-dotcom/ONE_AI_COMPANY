@@ -33,6 +33,7 @@ ONE làm "phòng kinh doanh thuê ngoài": khách trả thêm khi ONE mang về 
 - **300.000 đ mỗi khách mới có đơn đầu**, một mức cho mọi gói. Khách mới = người hỏi qua kênh ONE theo dõi (khách hỏi, giới thiệu, quảng cáo, gọi/ghé doanh nghiệp quanh khu vực) rồi có đơn đầu tiên trong phần mềm bán hàng, ghép theo SĐT/MST. Hỏi nhiều lần vẫn tính một.
 - **Tháng không có khách mới thì không thu phí tháng.** Vì vậy gói tháng của khách dùng ONE trên hệ thống tính trả sau: đầu tháng sau mới lập hóa đơn tháng trước.
 - **Khách duyệt trước.** Từ ngày 3 tháng sau, owner của khách xem danh sách khách mới tháng trước trên trang "Duyệt khách mới", bỏ người không đúng (ghi lý do) rồi duyệt một lần. ONE lập hóa đơn nháp = giá gói + số khách đã duyệt × 300.000 đ; duyệt 0 khách thì không có hóa đơn tháng đó.
+- Khách có hai gói trong cùng tháng (đổi gói, mua thêm) chỉ trả phí khách mới một lần. Áp dụng từ tháng 12/2026.
 - Phí cài đặt vẫn thu trước như trên. Khách thử 0 đ không tính phí khách mới. Trả theo năm chưa áp dụng cách tính này.
 
 ## Ưu đãi khách sáng lập (10 khách đầu)

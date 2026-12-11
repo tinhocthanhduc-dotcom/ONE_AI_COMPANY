@@ -129,17 +129,17 @@ def fee_round(ctx, on):
 
 
 def test_nc_104_03_month_billed_in_arrears_after_approval(fctx):
-    month = date(2026, 11, 1)
+    month = date(2026, 12, 1)
     ids = counted(fctx, month, 3)
-    assert fee_round(fctx, date(2026, 12, 2)) == {"recorded": 0, "waiting": 0}  # not settled yet
-    assert fee_round(fctx, date(2026, 12, 3)) == {"recorded": 0, "waiting": 1}
-    assert fee_round(fctx, date(2026, 12, 4)) == {"recorded": 0, "waiting": 1}
+    assert fee_round(fctx, date(2027, 1, 2)) == {"recorded": 0, "waiting": 0}  # not settled yet
+    assert fee_round(fctx, date(2027, 1, 3)) == {"recorded": 0, "waiting": 1}
+    assert fee_round(fctx, date(2027, 1, 4)) == {"recorded": 0, "waiting": 1}
     ask = rows(fctx, "SELECT * FROM cases WHERE organization_id=:a AND process_key='new_customer_review'")
-    assert len(ask) == 1 and ask[0]["subject_ref"] == "2026-11" and ask[0]["assignee_id"] == fctx["owner"]
+    assert len(ask) == 1 and ask[0]["subject_ref"] == "2026-12" and ask[0]["assignee_id"] == fctx["owner"]
     assert "3 khách mới" in ask[0]["title"]
     with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
-        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [ids[0]], "trùng", date(2026, 12, 4))
-    assert fee_round(fctx, date(2026, 12, 5)) == {"recorded": 1, "waiting": 0}
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [ids[0]], "trùng", date(2027, 1, 4))
+    assert fee_round(fctx, date(2027, 1, 5)) == {"recorded": 1, "waiting": 0}
     inv = rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b")
     assert len(inv) == 1 and inv[0]["amount_minor"] == PRICE + 2 * 300_000 and inv[0]["status"] == "draft"
     assert inv[0]["period_month"] == month and inv[0]["subscription_id"] == fctx["sub"]
@@ -149,7 +149,7 @@ def test_nc_104_03_month_billed_in_arrears_after_approval(fctx):
     assert rec[0]["invoice_id"] == inv[0]["id"] and rec[0]["fee_each_minor"] == 300_000
     bill = rows(fctx, "SELECT * FROM cases WHERE organization_id=:b AND process_key='one_fee_bill'")
     assert len(bill) == 1 and bill[0]["subject_ref"] == str(inv[0]["id"])
-    assert fee_round(fctx, date(2026, 12, 6)) == {"recorded": 0, "waiting": 0}  # once
+    assert fee_round(fctx, date(2027, 1, 6)) == {"recorded": 0, "waiting": 0}  # once
     # The client's case closes by itself; ONE's read is in the client's audit, with numbers only.
     with fctx["admin"].begin() as c:
         c.execute(text("UPDATE cases SET next_check_at = now() - interval '1 minute', version=version+1 WHERE id=:id"),
@@ -171,9 +171,9 @@ def test_nc_104_03_month_billed_in_arrears_after_approval(fctx):
 
 
 def test_nc_104_04_no_new_customer_no_monthly_fee(fctx):
-    month = date(2026, 11, 1)
-    counted(fctx, date(2026, 10, 1), 2)  # last-but-one month does not count for November
-    assert fee_round(fctx, date(2026, 12, 3)) == {"recorded": 1, "waiting": 0}
+    month = date(2026, 12, 1)
+    counted(fctx, date(2026, 11, 1), 2)  # an earlier month does not count for December
+    assert fee_round(fctx, date(2027, 1, 3)) == {"recorded": 1, "waiting": 0}
     assert rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b") == []
     rec = rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b")
     assert len(rec) == 1 and rec[0]["approved"] == 0 and rec[0]["invoice_id"] is None and rec[0]["period_month"] == month
@@ -186,8 +186,8 @@ def test_nc_104_04_no_new_customer_no_monthly_fee(fctx):
 def test_nc_104_05_monthly_drafts_skip_subscriptions_billed_by_new_customers(fctx):
     with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
         ledger.lock(c, fctx["house"], "invoices")
-        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2026, 12, 1),
-                                               date(2026, 12, 1), date(2026, 12, 8))
+        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2027, 1, 1),
+                                               date(2027, 1, 1), date(2027, 1, 8))
     assert made == []
     # An unlinked customer of the same plan is still billed in advance.
     with fctx["admin"].begin() as c:
@@ -198,37 +198,81 @@ def test_nc_104_05_monthly_drafts_skip_subscriptions_billed_by_new_customers(fct
             start_month,created_by) VALUES (:s,:b,:c,:p,1000000,'2026-01-01',:u)"""),
                   {"s": sub, "c": cust, "b": fctx["house"], "p": fctx["plan"], "u": fctx["house_owner"]})
     with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
-        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2026, 12, 1),
-                                               date(2026, 12, 1), date(2026, 12, 8))
+        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2027, 1, 1),
+                                               date(2027, 1, 1), date(2027, 1, 8))
     assert len(made) == 1
 
 
 def test_nc_104_06_invoiced_by_hand_or_unpaid_plans_are_left_alone(fctx):
-    counted(fctx, date(2026, 11, 1), 1)
+    counted(fctx, date(2026, 12, 1), 1)
     with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
-        ledger.insert_invoice(c, fctx["house"], fctx["house_owner"], fctx["cust"], "tay", PRICE, date(2026, 12, 1),
-                              date(2026, 12, 8), fctx["sub"], date(2026, 11, 1))
+        ledger.insert_invoice(c, fctx["house"], fctx["house_owner"], fctx["cust"], "tay", PRICE, date(2027, 1, 1),
+                              date(2027, 1, 8), fctx["sub"], date(2026, 12, 1))
     with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
-        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], date(2026, 11, 1), [], "", date(2026, 12, 3))
-    fee_round(fctx, date(2026, 12, 3))
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], date(2026, 12, 1), [], "", date(2027, 1, 3))
+    fee_round(fctx, date(2027, 1, 3))
     assert len(rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b")) == 1
     assert rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b") == []
     # A free subscription (trial) is never billed by new customers.
     with fctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("UPDATE ledger_subscriptions SET monthly_price_minor = 0 WHERE id=:sub"), fctx)
-    assert fee_round(fctx, date(2026, 12, 4)) == {"recorded": 0, "waiting": 0}
+    assert fee_round(fctx, date(2027, 1, 4)) == {"recorded": 0, "waiting": 0}
 
 
 def test_nc_104_07_house_report_and_other_organizations(fctx, monkeypatch):
-    counted(fctx, date(2026, 11, 1), 1)
-    monkeypatch.setattr(ledger, "today", lambda: date(2026, 12, 3))
+    counted(fctx, date(2026, 12, 1), 1)
+    monkeypatch.setattr(ledger, "today", lambda: date(2027, 1, 3))
     client = sign_in(fctx)
     assert client.get("/org/ledger/new-customer-months").status_code == 404  # org A is not ONE
-    fee_round(fctx, date(2026, 12, 3))
+    fee_round(fctx, date(2027, 1, 3))
     with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
-        waiting = one_billing.fee_due(c, date(2026, 11, 1))
+        waiting = one_billing.fee_due(c, date(2027, 1, 3))
     assert [w["subscription_id"] for w in waiting] == [fctx["sub"]]
     monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(fctx["client_org"]))
-    report = client.get("/org/ledger/new-customer-months?month=2026-11")
+    report = client.get("/org/ledger/new-customer-months?month=2026-12")
     assert report.status_code == 200 and report.json()["waiting"] == [] and report.json()["months"] == []
+
+
+def test_nc_104_08_two_subscriptions_pay_the_fee_once(fctx):
+    """Review #231 M1: a customer with two subscriptions in a month (upgrade, add-on) pays each plan, the fee once."""
+    with fctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO ledger_subscriptions(id,organization_id,customer_id,plan_id,monthly_price_minor,
+            start_month,created_by) VALUES (:s,:b,:cust,:plan,500000,'2026-12-01',:u)"""),
+                  {"s": uuid4(), "b": fctx["house"], "cust": fctx["cust"], "plan": fctx["plan"], "u": fctx["house_owner"]})
+    month = date(2026, 12, 1)
+    counted(fctx, month, 2)
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [], "", date(2027, 1, 3))
+    assert fee_round(fctx, date(2027, 1, 3)) == {"recorded": 2, "waiting": 0}
+    inv = rows(fctx, "SELECT amount_minor FROM ledger_invoices WHERE organization_id=:b ORDER BY amount_minor")
+    assert [r["amount_minor"] for r in inv] == [500_000, PRICE + 2 * 300_000]
+    rec = rows(fctx, "SELECT fee_count FROM ledger_new_customer_months WHERE organization_id=:b ORDER BY fee_count")
+    assert [r["fee_count"] for r in rec] == [0, 2]
+    # The database refuses a second fee for the same customer and month.
+    other = rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b AND fee_count = 0")[0]
+    with pytest.raises(DBAPIError), fctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO ledger_new_customer_months(id, organization_id, customer_id, subscription_id,
+            period_month, counted, excluded, approved, fee_count, fee_each_minor, plan_minor, invoice_id, approved_at)
+          VALUES (:id, :b, :c, :s, '2026-12-01', 2, 0, 2, 2, 300000, 0, :inv, now())"""),
+                  {"id": uuid4(), "b": fctx["house"], "c": fctx["cust"], "s": other["subscription_id"],
+                   "inv": other["invoice_id"]})
+
+
+def test_nc_104_09_late_approval_is_still_billed(fctx):
+    """Review #231 M2: a month approved after the next month closed is still billed and shown as waiting until then."""
+    dec, jan = date(2026, 12, 1), date(2027, 1, 1)
+    counted(fctx, dec, 1)
+    counted(fctx, jan, 1)
+    assert fee_round(fctx, date(2027, 2, 10)) == {"recorded": 0, "waiting": 2}
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        assert [w["month"] for w in one_billing.fee_due(c, date(2027, 2, 10))] == [dec, jan]
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], dec, [], "", date(2027, 2, 11))
+    assert fee_round(fctx, date(2027, 2, 11)) == {"recorded": 1, "waiting": 1}
+    inv = rows(fctx, "SELECT period_month, amount_minor FROM ledger_invoices WHERE organization_id=:b")
+    assert [(r["period_month"], r["amount_minor"]) for r in inv] == [(dec, PRICE + 300_000)]
+    # Months before the new way of billing (FEE_FROM) are never billed by this round.
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        assert [w["month"] for w in one_billing.fee_due(c, date(2027, 2, 11))] == [jan]
+        assert one_billing.fee_due(c, date(2026, 12, 20)) == []

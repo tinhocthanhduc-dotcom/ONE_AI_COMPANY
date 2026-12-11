@@ -7,9 +7,10 @@ Client side (every organization):
 * A month can be approved from SETTLE_DAYS days after it closed, so late order syncs still count.
 
 ONE side (house organization), see one_billing.fee_round:
-* For a paid subscription of a customer linked to a platform organization, the month is billed in arrears: once the
-  client approved the month (or ONE counted nobody), ONE drafts one invoice "plan price + approved × FEE_MINOR", or
-  none when nobody was approved (the month's plan price is not charged).
+* For a paid subscription of a customer linked to a platform organization, every month from FEE_FROM is billed in
+  arrears: once the client approved the month (or ONE counted nobody), ONE drafts one invoice "plan price + approved ×
+  FEE_MINOR", or none when nobody was approved (the month's plan price is not charged). A customer with two
+  subscriptions in a month pays the fee once. Months approved late are still billed.
 * ONE reads the client's numbers in the client's own transaction (RLS) and records the read there; never names,
   phones or tax codes.
 """
@@ -24,6 +25,8 @@ from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
 FEE_MINOR = 300_000  # Founder chose one rate for every plan, 11/12/2026
+FEE_FROM = date(2026, 12, 1)  # first month billed this way (decided 11/12/2026; earlier months were billed in advance)
+MAX_BACK = 24  # months the billing round looks back for a month not settled yet
 SETTLE_DAYS = 2
 MAX_LIST = 1000
 REVIEW_KEY = "new_customer_review"
