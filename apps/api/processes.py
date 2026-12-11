@@ -67,6 +67,9 @@ class Step:
     # e.g. 10 minutes for "answer an inquiry within 5 minutes", or a function (now -> next deadline) that keeps
     # escalation inside working hours (review #220 I2).
     grace: timedelta | Callable | None = None
+    # ONE-109: the step is entered only by its own action (e.g. "Chuyển sang báo giá" opens the quote case first),
+    # never by a plain "Xong" or an admin's move.
+    form_only: bool = False
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):

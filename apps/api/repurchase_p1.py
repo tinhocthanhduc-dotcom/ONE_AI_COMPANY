@@ -34,6 +34,7 @@ MAX_OPEN = 30  # open repurchase cases per organization (staff capacity, not a d
 OPEN_PER_PASS = 10
 LOST = ("no_need", "bought_elsewhere", "price", "not_reached")
 OUTCOMES = ("ordered", *LOST, "not_needed")
+OTHER_SALES = ("winback", "upsell")  # ONE-109 (sales_push.py imports this module, so the keys are spelled here)
 
 
 def ordered(conn, row):
@@ -105,8 +106,12 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
       WHERE NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :p AND k.subject_type = :s
           AND k.subject_ref = o.customer_id::text
           AND (k.status = 'open' OR k.created_at >= now() - make_interval(days => :cool)))
+        -- ONE-109: a customer someone already calls (win-back, upsell) is not called again for P1.
+        AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = ANY(:busy) AND k.subject_type = :s
+          AND k.subject_ref = o.customer_id::text AND k.status = 'open')
       GROUP BY o.customer_id, c.display_name"""),
       {"tz": tz, "start": today - timedelta(days=LOOKBACK_DAYS), "p": PROCESS_KEY, "s": SUBJECT, "cool": COOL_DOWN,
+       "busy": list(OTHER_SALES),
        "cancelled": list(biz_metrics.CANCELLED)}).mappings().all()
     due = []
     for r in rows:
