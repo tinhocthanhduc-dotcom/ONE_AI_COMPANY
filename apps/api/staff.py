@@ -94,9 +94,11 @@ def kpi(conn, month):
 
     Money collected (ONE-111, review #240): never a figure someone typed and nobody checked.
     - Debt collection: the amount the synced data shows paid when the case closed "paid" (or the owner's
-      "partly_paid"), credited to the person the case was assigned to, in the month it closed.
-    - Manual work: the amount the doer entered, only once the person who gave the work accepted it (case closed
-      "completed"), credited to the doer, in the month it closed."""
+      "partly_paid"), credited to the person the case was assigned to, in the month it closed; when it closed on
+      the owner's step or unassigned, to the last person who finished a reminder step. paid_minor may include what
+      the customer paid before the case opened.
+    - Manual work: the amount of the doer's last "Xong", only once the person who gave the work accepted it (case
+      closed "completed"), credited to the doer, in the month it closed."""
     if not isinstance(month, date) or month.day != 1:
         raise StaffError("month")
     stop = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -110,12 +112,22 @@ def kpi(conn, month):
           AND closed_at >= (CAST(:start AS date)::timestamp AT TIME ZONE '{TZ}')
           AND closed_at < (CAST(:stop AS date)::timestamp AT TIME ZONE '{TZ}')),
       money AS (
-        SELECT e.actor_id AS user_id, e.amount_minor AS amount FROM closed c JOIN case_events e ON e.case_id = c.id
-          WHERE c.process_key = 'manual' AND c.outcome_code = 'completed' AND e.actor_type = 'user'
-            AND e.kind IN ('step', 'closed') AND e.amount_minor IS NOT NULL
+        -- Manual work: the amount of the doer's LAST "Xong" on the "do" step (review #241 L1: work sent back and
+        -- done again is counted once).
+        SELECT last.actor_id AS user_id, last.amount_minor AS amount FROM closed c
+          CROSS JOIN LATERAL (SELECT e.actor_id, e.amount_minor FROM case_events e WHERE e.case_id = c.id
+            AND e.actor_type = 'user' AND e.kind IN ('step', 'closed') AND e.from_step = 'do'
+            ORDER BY e.created_at DESC, e.id DESC LIMIT 1) last
+          WHERE c.process_key = 'manual' AND c.outcome_code = 'completed' AND last.amount_minor IS NOT NULL
         UNION ALL
-        SELECT c.assignee_id, c.outcome_amount_minor FROM closed c
-          WHERE c.process_key = 'collect' AND c.outcome_code IN ('paid', 'partly_paid') AND c.assignee_type = 'user'
+        -- Debt collection: the person in charge when the debt was settled; when it closed on the owner's step or
+        -- with nobody in charge, the last person who finished a reminder step before (review #241 I1, I2).
+        SELECT coalesce(
+            CASE WHEN c.step_key <> 'owner' AND c.assignee_type = 'user' THEN c.assignee_id END,
+            (SELECT e.actor_id FROM case_events e WHERE e.case_id = c.id AND e.actor_type = 'user'
+               AND e.kind = 'step' AND e.from_step <> 'owner' ORDER BY e.created_at DESC, e.id DESC LIMIT 1),
+            CASE WHEN c.assignee_type = 'user' THEN c.assignee_id END), c.outcome_amount_minor FROM closed c
+          WHERE c.process_key = 'collect' AND c.outcome_code IN ('paid', 'partly_paid')
             AND c.outcome_amount_minor IS NOT NULL)
       SELECT d.user_id, d.display_name,
         count(*) FILTER (WHERE ev.kind IN ('step', 'closed')) AS finished,
