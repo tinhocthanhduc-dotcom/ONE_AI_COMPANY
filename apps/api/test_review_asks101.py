@@ -187,7 +187,9 @@ def test_nc_101_05_staff_see_only_their_own_with_the_inquiry_phone(rctx):
 def test_nc_101_06_review_link_only_google(rctx):
     owner = rctx["client"]
     for bad in ("http://g.page/r/x", "https://evil.example/review", "https://g.page:8443/x", "https://u@g.page/x",
-                "https://www.google.com/search?q=x", "javascript:alert(1)", "https://g.page/x y"):
+                "https://www.google.com/search?q=x", "javascript:alert(1)", "https://g.page/x y",
+                "https://www.google.com/maps/../url?q=https://evil.example", "https://g.page/%2e%2e/x",
+                "https://search.google.com/search?q=x"):
         assert owner.post("/org/review-asks/settings", json={"review_url": bad}).status_code == 422, bad
     for good in ("https://maps.app.goo.gl/AbCd", "https://search.google.com/local/writereview?placeid=X",
                  "https://www.google.com/maps/place/X", ""):
@@ -210,3 +212,18 @@ def test_nc_101_07_other_organization_and_database_guards(rctx):
         c.execute(text("UPDATE review_asks SET reviewed=true, version=version+1 WHERE id=:id"), {"id": a["id"]})
     with pytest.raises(Exception), tenant_transaction(engine(), TenantContext(rctx["a"])) as c:  # noqa: B017
         c.execute(text("DELETE FROM review_asks WHERE id=:id"), {"id": a["id"]})
+
+
+def test_nc_101_08_staff_cannot_act_or_see_others_and_open_cap(rctx, monkeypatch):
+    """Review #226 L1: the assignee check, the "mine" filter and MAX_OPEN are held by tests."""
+    shop(rctx)
+    monkeypatch.setattr(review_asks, "MAX_OPEN", 1)
+    assert open_due(rctx) == 1  # cap of open cases
+    assert open_due(rctx, now() + timedelta(days=1)) == 0
+    monkeypatch.setattr(review_asks, "MAX_OPEN", 20)
+    assert open_due(rctx) == 1
+    staff = as_role(rctx, "operator")  # every case went to the owner (no sales staff)
+    assert staff.get("/org/my/review-asks").json()["asks"] == []
+    a = asks(rctx)["KH01"]
+    assert staff.post(f"/org/review-asks/{a['id']}/result", json={"result": "asked"}).status_code == 404
+    assert asks(rctx)["KH01"]["result"] == "pending"

@@ -750,7 +750,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 
 - Việc 4 của lộ trình 11/12/2026. ONE không gửi gì: nhân viên tự hỏi khách (gọi, Zalo, gặp), gửi link đánh giá do chủ đặt.
 - Bảng `review_asks` (RLS theo tổ chức, không xóa, cập nhật có `version`): một dòng cho mỗi đơn được chọn (duy nhất theo tổ chức + đơn). Lưu bản sao mã khách, tên khách (đã che SĐT/email), ngày và tổng đơn, `first_order`, `inquiry_id` (khách đến qua khách hỏi §79). Kết quả ghi một lần (trigger chặn sửa): `result` (`pending` → `asked` | `declined` | `unreachable`; `not_needed` dành cho hệ thống), `reviewed`, `result_note` (che SĐT/email), `result_at`, `referral_inquiry_id`. CHECK: chỉ `asked` mới có `reviewed` hoặc người được giới thiệu.
-- Bảng `review_settings` (một dòng mỗi tổ chức): `review_url`, chỉ nhận https và link Google Maps/Business (`g.page`, `maps.app.goo.gl`, `search.google.com`, `g.co`, `google.com/maps`). Không có user/port/fragment.
+- Bảng `review_settings` (một dòng mỗi tổ chức): `review_url`, chỉ nhận https và link Google Maps/Business (`g.page`, `maps.app.goo.gl`, `search.google.com/local/writereview`, `g.co`, `google.com/maps`). Không có user/port/fragment, không `..`, `%2e`, `%2f`, `\` (ONE-103).
 - Worker mỗi 15 phút (`REVIEW_ASKS_ENABLED`, tổ chức có nguồn đơn hàng):
   - Xét các đơn từ 2 đến 14 ngày trước: nguồn còn sống, không hủy, có khách. Mỗi khách lấy đơn mới nhất trong khoảng đó.
   - Bỏ khách đã được hỏi trong 180 ngày, và bỏ đơn đã hỏi rồi.
@@ -778,6 +778,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - Từ khóa: hàng bán chạy 90 ngày, thêm biến thể "tên hàng + khu vực" lấy theo hồ sơ doanh nghiệp, và ngành.
   - 3–15 tiêu đề (≤ 30 ký tự) và 2–4 mô tả (≤ 90 ký tự), theo giới hạn quảng cáo tìm kiếm của Google.
   - Ngân sách mặc định 100.000 đ/ngày × 30 ngày.
+  - Bản nháp không bao giờ lỗi vì chữ dài (ONE-103): từ khóa dùng phần quận/huyện của khu vực ("Quận 1" thay cả địa chỉ), dòng nào vượt giới hạn thì bỏ.
 - Bảng `ad_plans` (RLS, không xóa, `version`):
   - Nội dung: tên, từ khóa (1–30), khu vực, ngân sách/ngày (10.000 đ–100 triệu), số ngày (1–90), tiêu đề, mô tả, trang đích https.
   - Trạng thái: `draft` → `approved` | `rejected`; `approved` → `running` → `stopped` (hoặc `approved` → `stopped`). Trigger chặn đi lùi.

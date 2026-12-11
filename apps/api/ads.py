@@ -122,6 +122,26 @@ def clean_plan(data):
             "landing_url": clean_url(data.get("landing_url")), "daily_budget_minor": daily, "days": days}
 
 
+def short_area(area):
+    """The district part of an address-like region ("Phường Bến Nghé, Quận 1, TP. HCM" -> "Quận 1"), for keywords."""
+    parts = [p.strip() for p in (area or "").split(",") if p.strip()]
+    for p in parts:
+        if re.match(r"(?i)^(quận|huyện|thị xã|thành phố|tp\.?)\s", p):
+            return p[:40]
+    return (parts[0] if parts else "")[:40]
+
+
+def _fit(values, limit, high):
+    """Suggestion texts that fit Google's limits: too long ones are dropped, duplicates removed (never an error)."""
+    out, seen = [], set()
+    for v in values:
+        t = _text(v, 1000)
+        if t and len(t) <= limit and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out[:high]
+
+
 def suggest(conn, today=None):
     """A draft from the shop's data: top products of the last 90 days (by revenue), region and industry of the
     business profile. Nothing is saved; nothing is sent to a model."""
@@ -138,23 +158,23 @@ def suggest(conn, today=None):
     industry = _text(doc.get("industry"), 80)
     shop = _text(doc.get("name"), 60)
     products = [_text(p["label"], 60) for p in top if p.get("label")][:8]
+    near = short_area(area)
     keywords = []
     for p in products:
         keywords.append(p)
-        if area:
-            keywords.append(f"{p} {area}")
+        if near:
+            keywords.append(f"{p} {near}")
     if industry:
-        keywords += [industry, f"{industry} {area}".strip()] if area else [industry]
-    keywords = clean_list(keywords or ["cửa hàng gần đây"], KEYWORD_MAX, 1, MAX_KEYWORDS, "keywords")[:MAX_KEYWORDS]
-    headlines = [(shop or "Cửa hàng uy tín")[:HEADLINE_MAX], (f"{industry} {area}" if industry else "Giao hàng nhanh")[:HEADLINE_MAX],
-                 "Gọi ngay, báo giá trong 5 phút", "Giao nhanh trong ngày"]
-    headlines += [p[:HEADLINE_MAX] for p in products[:4]]
-    descriptions = [f"{shop or 'Chúng tôi'} {('chuyên ' + industry) if industry else ''} tại {area or 'khu vực của bạn'}. "
-                    "Báo giá nhanh, giao tận nơi."[:DESCRIPTION_MAX],
+        keywords += [industry, f"{industry} {near}".strip()] if near else [industry]
+    keywords = _fit(keywords, KEYWORD_MAX, MAX_KEYWORDS) or ["cửa hàng gần đây"]
+    headlines = [shop or "Cửa hàng uy tín", f"{industry} {near}".strip() if industry else "Giao hàng nhanh",
+                 industry, "Gọi ngay, báo giá trong 5 phút", "Giao nhanh trong ngày", "Hàng chính hãng, giá tốt"]
+    headlines += products[:4]
+    first = f"{shop or 'Chúng tôi'} {('chuyên ' + industry) if industry else ''} tại {near or 'khu vực của bạn'}."
+    descriptions = [first + " Báo giá nhanh, giao tận nơi.", "Báo giá nhanh, giao tận nơi. Hàng chính hãng, bảo hành rõ ràng.",
                     "Gọi hoặc nhắn Zalo để được tư vấn và báo giá trong 5 phút giờ làm việc."]
     return {"name": f"Tìm kiếm {area or 'khu vực'} {today:%m/%Y}"[:100], "area": area, "keywords": keywords,
-            "headlines": clean_list(headlines, HEADLINE_MAX, 3, 15, "headlines"),
-            "descriptions": clean_list(descriptions, DESCRIPTION_MAX, 2, 4, "descriptions"),
+            "headlines": _fit(headlines, HEADLINE_MAX, 15), "descriptions": _fit(descriptions, DESCRIPTION_MAX, 4),
             "daily_budget_minor": DEFAULT_DAILY_MINOR, "days": DEFAULT_DAYS, "landing_url": "",
             "based_on": {"products": len(products), "profile": bool(doc)}}
 

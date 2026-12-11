@@ -33,7 +33,8 @@ test("NC-101-W2 review link: Google Maps/Business https only", () => {
     assert.equal(reviewUrl(good), good, good);
   }
   for (const bad of ["http://g.page/r/x", "https://evil.example/x", "https://g.page:8443/x", "https://u@g.page/x",
-    "https://www.google.com/search?q=x", "javascript:alert(1)", "https://g.page/x#y"]) {
+    "https://www.google.com/search?q=x", "javascript:alert(1)", "https://g.page/x#y",
+    "https://www.google.com/maps/../url?q=x", "https://g.page/%2e%2e/x", "https://search.google.com/search?q=x"]) {
     assert.equal(reviewUrl(bad), null, bad);
   }
   assert.deepEqual(OPS.settings(form({ review_url: "https://g.page/r/abc/review" })), ["/org/review-asks/settings", { review_url: "https://g.page/r/abc/review" }, "review_settings"]);

@@ -85,7 +85,10 @@ def _row(r):
 @access("admin")
 def suggest_plan(request: Request):
     with _tx(request.state.session["organization_id"]) as c:
-        return ads.suggest(c)
+        try:
+            return ads.suggest(c)
+        except ads.Invalid as error:  # a draft is a help: never a 500
+            _fail(error)
 
 
 @router.post("/org/ad-plans", status_code=201)

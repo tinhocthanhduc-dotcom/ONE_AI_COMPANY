@@ -89,6 +89,11 @@ def clean_url(value):
         raise Invalid("review_url")
     if host in ("www.google.com", "google.com") and not parts.path.startswith("/maps"):
         raise Invalid("review_url")
+    # Review #226 L2: no path tricks, and search.google.com only for its review form.
+    if ".." in parts.path or "%2e" in value.lower() or "%2f" in value.lower() or "\\" in value:
+        raise Invalid("review_url")
+    if host == "search.google.com" and not parts.path.startswith("/local/writereview"):
+        raise Invalid("review_url")
     return value
 
 

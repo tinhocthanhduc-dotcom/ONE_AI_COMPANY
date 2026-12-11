@@ -115,6 +115,11 @@ def test_nc_102_03_run_spend_and_cost_per_new_customer(actx):
             matched_at, matched_by, customer_id, first_order_id, first_order_at, customer_was_new, counted_new)
           VALUES (gen_random_uuid(), :a, 'Hỏi lại', '0912000003', 'google_ads', now(), :o, now(), 'phone',
             gen_random_uuid(), gen_random_uuid(), now(), true, false)"""), {"a": actx["a"], "o": actx["owner"]})
+        # Review #228 L2: a new customer from another source is not a Google Ads customer.
+        c.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, source, received_at, created_by,
+            matched_at, matched_by, customer_id, first_order_id, first_order_at, customer_was_new, counted_new)
+          VALUES (gen_random_uuid(), :a, 'Từ Zalo', '0912000004', 'zalo', now(), :o, now(), 'phone',
+            gen_random_uuid(), gen_random_uuid(), now(), true, true)"""), {"a": actx["a"], "o": actx["owner"]})
     body = owner.get("/org/ad-plans").json()
     month = body["report"][0]
     if week.month == datetime.now(ads.VN).month:
@@ -154,3 +159,29 @@ def test_nc_102_05_roles_and_other_organization(actx):
     assert other.post(f"/org/ad-plans/{made['id']}/decide", json={"decision": "approve"}).status_code == 404
     with pytest.raises(Exception), tenant_transaction(engine(), TenantContext(actx["a"])) as c:  # noqa: B017
         c.execute(text("DELETE FROM ad_plans WHERE id=:id"), {"id": made["id"]})
+
+
+def test_nc_102_06_suggest_with_long_address_and_product_names(actx):
+    """Review #228 L1: a long Vietnamese address or product name must not break the draft (was a 500)."""
+    owner = actx["client"]
+    with actx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO business_profiles(id, organization_id, version, document, created_by)
+          VALUES (gen_random_uuid(), :a, 1, CAST(:d AS jsonb), :o)"""),
+                  {"a": actx["a"], "o": actx["owner"], "d": '{"name": "Công ty TNHH Thương mại Dịch vụ Tin Học Mẫu Rất Dài", '
+                   '"industry": "máy in, mực in, linh kiện văn phòng", '
+                   '"region": "Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh, Việt Nam"}'})
+        s = Seed(c, actx["a"], actx["owner"], synced=datetime.now(UTC))
+        prod = s.row("biz_products", name="Hộp mực in laser chính hãng HP 12A dùng cho máy LaserJet 1020 1018 3050")
+        order = s.row("biz_orders", ordered_at=datetime.now(UTC) - timedelta(days=3), total_minor=500_000)
+        s.row("biz_order_lines", order_id=order, product_id=prod, quantity=1, unit_price_minor=500_000,
+              line_total_minor=500_000)
+    r = owner.get("/org/ad-plans/suggest")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert all(len(k) <= ads.KEYWORD_MAX for k in d["keywords"]) and d["keywords"]
+    assert all(len(h) <= ads.HEADLINE_MAX for h in d["headlines"]) and len(d["headlines"]) >= 3
+    assert all(len(x) <= ads.DESCRIPTION_MAX for x in d["descriptions"]) and len(d["descriptions"]) >= 2
+    assert any("Quận 1" in k for k in d["keywords"])  # the district, not the whole address
+    plan = {k: v for k, v in d.items() if k != "based_on"} | {"landing_url": "https://shop.example/x"}
+    made = owner.post("/org/ad-plans", json=plan)
+    assert made.status_code == 201, made.text  # the draft is accepted as it is
