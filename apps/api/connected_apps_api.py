@@ -15,7 +15,7 @@ import connected_apps
 import processes
 from client_ip import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -62,6 +62,9 @@ class AppTask(BaseModel):
 class TaskSync(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[AppTask] = Field(max_length=connected_apps.MAX_ITEMS)
+    # ONE-115 (review DICH-VU-SEO #184 L2): false when the app had more waiting items than it could send; ONE then
+    # opens and keeps but closes nothing, so a cut-off item is never closed by mistake.
+    complete: bool = True
 
 
 def _app(r):
@@ -125,14 +128,22 @@ def _tasks_app(request: Request):
     return authenticate(request, "tasks.write", "app-tasks-ip")
 
 
+async def _task_sync(request: Request, app: Annotated[dict, Depends(_tasks_app)]):
+    """Read and validate the body only after the key passed (review #247 L2: a bad key with broken JSON is 401)."""
+    try:
+        return TaskSync.model_validate_json(await request.body())
+    except ValidationError:
+        raise HTTPException(422, "Invalid request") from None
+
+
 @router.post("/ext/v1/tasks/sync")
 @access("public")
-def sync_tasks(data: TaskSync, app: Annotated[dict, Depends(_tasks_app)]):
+def sync_tasks(app: Annotated[dict, Depends(_tasks_app)], data: Annotated[TaskSync, Depends(_task_sync)]):
     org = app["organization_id"]
     items = [i.model_dump() for i in data.items]
     with _tx(org) as c:
         try:
-            counts = connected_apps.sync(c, org, app, items)
+            counts = connected_apps.sync(c, org, app, items, complete=data.complete)
         except connected_apps.Invalid as error:
             raise HTTPException(422, str(error)) from None
     return counts
