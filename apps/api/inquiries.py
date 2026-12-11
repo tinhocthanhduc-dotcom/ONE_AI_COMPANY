@@ -12,6 +12,7 @@ The case follows the inquiry's stage, which the assignee (or an admin) sets: rep
 start at the next opening. The phone number and tax code are level R (admin+ and the assignee only), never sent to
 a model, never in audit metadata. Nothing here sends anything outside the system.
 """
+import re
 from datetime import datetime, time, timedelta
 from statistics import median
 from uuid import uuid4
@@ -54,6 +55,19 @@ ORDER_BEFORE = timedelta(days=1)  # an order typed in shortly before the inquiry
 Invalid = match_keys.Invalid
 phone = match_keys.phone
 tax_code = match_keys.tax_code
+CAMPAIGN_CODE = re.compile(r"[A-Z0-9][A-Z0-9-]{1,23}")
+
+
+def campaign_code(value):
+    """ONE-113: the campaign code the person read out ("td 136x" -> "TD136X"); None when empty."""
+    if value is None:
+        return None
+    code = "".join(ch for ch in str(value).upper() if not ch.isspace())
+    if not code:
+        return None
+    if not CAMPAIGN_CODE.fullmatch(code) or not any("A" <= ch <= "Z" for ch in code):
+        raise Invalid("campaign_code")  # a code has a letter: digits only is a phone number in the wrong box
+    return code
 
 
 def _opening(moment):
@@ -112,15 +126,17 @@ def _owner(conn, org):
       AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
 
 
-def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", need="", assignee=None):
+def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", need="", assignee=None,
+           campaign_code=None):
     """Insert an inquiry (values already cleaned and normalized) and open its answering case in the same
     transaction. Returns (inquiry id, case id, received at)."""
     inquiry_id = uuid4()
     received = conn.scalar(text("SELECT clock_timestamp()"))
     conn.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
-        received_at, created_by) VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :at, :user)"""),
+        campaign_code, received_at, created_by)
+        VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :campaign, :at, :user)"""),
                  {"id": inquiry_id, "org": org, "name": name, "phone": phone, "code": tax_code, "source": source,
-                  "detail": source_detail, "need": need, "at": received, "user": user})
+                  "detail": source_detail, "need": need, "campaign": campaign_code, "at": received, "user": user})
     case_id = open_case(conn, org, inquiry_id, name, received, user, assignee=assignee)
     return inquiry_id, case_id, received
 

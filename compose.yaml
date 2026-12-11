@@ -55,6 +55,8 @@ services:
       BANKFEED_ACCOUNT_NUMBER: ${BANKFEED_ACCOUNT_NUMBER:-}
       # ONE-052: khóa băm địa chỉ trong sổ đồng ý (chống trùng, danh sách chặn, ký liên kết hủy nhận).
       ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
+      INQUIRY_FEED_ORG_ID: ${INQUIRY_FEED_ORG_ID:-}
+      INQUIRY_FEED_KEY: ${INQUIRY_FEED_KEY:-}
       # ONE-064: form liên hệ ONE chỉ mở khi có email nhận yêu cầu về dữ liệu + số tháng lưu (thông báo Luật 91).
       ONE_PRIVACY_CONTACT: ${ONE_PRIVACY_CONTACT:-}
       ONE_LEAD_RETENTION_MONTHS: ${ONE_LEAD_RETENTION_MONTHS:-}
@@ -65,6 +67,12 @@ services:
       # cloudflared container/IP here when /public/one/ goes through Cloudflare Tunnel (CF-Connecting-IP).
       ONE_TRUSTED_PROXIES: ${ONE_TRUSTED_PROXIES:-web}
     ports: ["127.0.0.1:8000:8000"]
+    networks:
+      default:
+      # ONE-113 (review #244 M1): a network with the api alone, for other software on the same server to read
+      # the inquiry feed as http://one-api:8000 without reaching ONE's database, sync or worker.
+      inquiry_feed:
+        aliases: [one-api]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -168,3 +176,9 @@ services:
       retries: 10
 volumes:
   one_pgdata:
+networks:
+  # ONE-113: only the api is on this network (fixed name so other software can join it as an external network).
+  # internal: nothing on it reaches the internet through it; the api keeps its own egress on the default network.
+  inquiry_feed:
+    name: one_inquiry_feed
+    internal: true

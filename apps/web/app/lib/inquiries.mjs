@@ -28,13 +28,20 @@ export const OPS = {
     const taxCode = optional(f, "tax_code", 20);
     const detail = optional(f, "source_detail", 100);
     const need = optional(f, "need", 1000);
-    if (!name || !source || phone === null || taxCode === null || detail === null || need === null) return null;
+    const campaign = optional(f, "campaign_code", 40);
+    if (!name || !source || phone === null || taxCode === null || detail === null || need === null || campaign === null) return null;
     if (!phone && !taxCode) return null; // someone to call back, or a tax code to match the first order
     if (phone && !/^[+0-9 .()-]{9,20}$/.test(phone)) return null;
     if (taxCode && !/^\d{10}(-\d{3})?$/.test(taxCode.replace(/\s/g, ""))) return null;
     const body = { name, source, source_detail: detail, need };
     if (phone) body.phone = phone;
     if (taxCode) body.tax_code = taxCode.replace(/\s/g, "");
+    if (campaign) {
+      // ONE-113: the code the customer read out (marketing campaign), e.g. "td 136x" -> "TD136X".
+      const code = campaign.replace(/\s/g, "").toUpperCase();
+      if (!/^[A-Z0-9][A-Z0-9-]{1,23}$/.test(code) || !/[A-Z]/.test(code)) return null; // digits only: a phone number
+      body.campaign_code = code;
+    }
     return ["/org/inquiries", body, "inquiry_added"];
   },
   stage: (f) => {

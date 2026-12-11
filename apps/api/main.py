@@ -33,6 +33,7 @@ import facebook_messenger
 import file_reader
 import google_reviews
 import inquiries_api
+import inquiry_feed
 import kiotviet
 import kpis
 import kpis_api
@@ -1295,6 +1296,8 @@ app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)
 # ONE-098: inquiries of every organization and the case that answers them within five minutes.
 app.router.routes.extend(inquiries_api.router.routes)
+# ONE-113: read-only inquiry feed for the business's own marketing software (off unless configured).
+app.router.routes.extend(inquiry_feed.router.routes)
 # ONE-100: businesses around the shop to call or visit.
 app.router.routes.extend(prospects_api.router.routes)
 app.router.routes.extend(review_asks_api.router.routes)
