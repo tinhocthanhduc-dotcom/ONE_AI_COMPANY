@@ -96,7 +96,7 @@ export default async function Revenue({ searchParams }) {
           {pushBody ? (
             <section className="panel rev-block" aria-label="Gọi lại khách cũ và chào khách lớn">
               <div className="panel-head"><h2>Gọi lại khách cũ & chào khách lớn</h2></div>
-              <p>Tiền về trong tháng từ các Việc này: <strong>{vnd(pushBody.money_minor)}</strong></p>
+              <p>Tiền về trong tháng từ các Việc này: <strong>{vnd(pushBody.money_minor)}</strong>{int(pushBody.manual_money_minor) > 0 ? <> · admin tự ghi tay thêm {vnd(pushBody.manual_money_minor)} (không có trong số trên)</> : null}</p>
               <table>
                 <thead><tr><th scope="col">Việc</th><th scope="col">Mở trong tháng</th><th scope="col">Đang mở</th><th scope="col">Chuyển báo giá</th><th scope="col">Có đơn</th><th scope="col">Tiền về</th><th scope="col">Không mua</th></tr></thead>
                 <tbody>

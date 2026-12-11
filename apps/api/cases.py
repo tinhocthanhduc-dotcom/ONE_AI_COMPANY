@@ -248,6 +248,8 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None,
         conn.execute(text("UPDATE cases SET updated_at=now(), version=version+1 WHERE id=:id"), {"id": row["id"]})
     elif action == "done":
         process, step = _process_step(row)
+        if amount_minor is not None and not process.staff_amount:  # review #239 L1: no self-reported sales money
+            raise CaseError("amount")
         # A waiting step moves on data or time (its check), not on a click (review #194 L1); an admin can still
         # move it by hand on the case page.
         if step.level == "A" and step.check is not None:

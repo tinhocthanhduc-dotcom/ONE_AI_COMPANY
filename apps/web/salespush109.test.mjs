@@ -43,3 +43,9 @@ test("NC-109-W3 monthly report rows: fixed order, safe numbers, known reasons on
   assert.deepEqual(pushRows(null).map((r) => r.opened), [0, 0]);
   assert.match(readFileSync("app/revenue/page.js", "utf8"), /\/org\/sales-push\?month=/);
 });
+
+test("NC-110-W1 money field only where the process takes it; hand-closed money shown apart", () => {
+  const my = readFileSync("app/my/page.js", "utf8");
+  assert.match(my, /c\.staff_amount === true \? <label>Số tiền đã thu/);
+  assert.match(readFileSync("app/revenue/page.js", "utf8"), /manual_money_minor/);
+});
