@@ -174,7 +174,7 @@ export default async function MyCases({ searchParams }) {
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">
                           <label>Ghi chú <input name="note" maxLength={1000} /></label>
-                          <label>Số tiền đã thu (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 450.000" /></label>
+                          {c.staff_amount === true ? <label>Số tiền đã thu (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 450.000" /></label> : null}
                         </Act>
                       </details>
                     )}

@@ -202,3 +202,55 @@ def test_nc_109_05_cool_down(pctx):
     assert open_due(pctx, now=tomorrow)["winback"] == 0  # closed today: not called again for 60 days
     shift(pctx, row["id"], final=True, created_at=datetime.now(UTC) - timedelta(days=61))
     assert open_due(pctx, now=tomorrow)["winback"] == 1
+
+
+def test_nc_110_01_no_self_reported_sales_money(pctx):
+    """Review #239 L1: "Xong" with an amount only on manual work and debt collection (staff KPI "đã thu")."""
+    ids, _s = seed(pctx)
+    member = sales_staff(pctx)
+    open_due(pctx)
+    row = case_for(pctx, ids["lapsed"])
+    done = f"/org/my/cases/{row['id']}/done"
+    assert member.post(done, json={"note": "đã gọi", "amount_minor": 50_000_000}).status_code == 422
+    assert case_for(pctx, ids["lapsed"])["step_key"] == "call"
+    assert member.post(done, json={"note": "đã gọi"}).status_code == 200
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        repurchase_p1.open_due(c, pctx["a"])
+    rep = case_for(pctx, ids["due"], "repurchase")
+    shift(pctx, rep["id"], assignee_type="user", assignee_id=pctx["viewer"])
+    assert member.post(f"/org/my/cases/{rep['id']}/done", json={"amount_minor": 7_000_000}).status_code == 422
+    detail = member.get(f"/org/my/cases/{rep['id']}").json()["case"]
+    assert detail["staff_amount"] is False
+    with pctx["admin"].connect() as c:
+        assert c.scalar(text("""SELECT count(*) FROM case_events WHERE organization_id=:a AND amount_minor IS NOT NULL"""),
+                        pctx) == 0
+
+
+def test_nc_110_02_repurchase_skips_customers_called_for_winback(pctx):
+    """Review #239 L2: P1 leaves alone a customer due to buy again who has an open win-back/upsell case."""
+    ids, _s = seed(pctx)
+    busy(pctx, ids["due"], "winback")
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        repurchase_p1.open_due(c, pctx["a"])
+    assert case_for(pctx, ids["due"], "repurchase") is None
+    with pctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("""UPDATE cases SET status='cancelled', closed_at=now(), step_due_at=NULL, next_check_at=NULL
+          WHERE subject_ref=:r AND process_key='winback'"""), {"r": str(ids["due"])})
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        repurchase_p1.open_due(c, pctx["a"])
+    assert case_for(pctx, ids["due"], "repurchase")["status"] == "open"
+
+
+def test_nc_110_03_hand_closed_money_apart(pctx):
+    """Review #239 I1: an admin's own "ordered" amount is not mixed with money from the order data."""
+    ids, _s = seed(pctx)
+    open_due(pctx)
+    row = case_for(pctx, ids["once"])
+    owner = sign_in(pctx)
+    r = owner.post(f"/org/cases/{row['id']}/advance",
+                   json={"to_step": "done", "outcome": "ordered", "amount_minor": 99_000_000})
+    assert r.status_code == 200, r.text
+    body = owner.get("/org/sales-push", params={"month": datetime.now(VN).strftime("%Y-%m")}).json()
+    assert (body["money_minor"], body["manual_money_minor"]) == (0, 99_000_000)
+    assert body["processes"]["winback"]["ordered"] == 1

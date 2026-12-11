@@ -95,6 +95,9 @@ class Process:
     manual_create: bool = False  # admins may open one by hand from the Việc page
     staff_create: bool = False  # ONE-086: a staff member may open one for themselves ("Việc của tôi")
     outcomes: tuple[str, ...] = ()  # outcome codes a person may record when closing
+    # ONE-110 (review #239 L1): a person may record money collected with "Xong" (staff KPI "đã thu") only here:
+    # manual work and debt collection. Sales processes get their money from synced orders, never from a click.
+    staff_amount: bool = False
     by_key: dict = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
@@ -122,7 +125,7 @@ class Process:
 
 
 MANUAL = Process(
-    key="manual", version=1, title="Việc giao tay", manual_create=True,
+    key="manual", version=1, title="Việc giao tay", manual_create=True, staff_amount=True,
     outcomes=("completed", "not_needed", "failed"),
     steps=(
         Step("do", "Người phụ trách làm", None, "person", timedelta(hours=24), ("check",), assign_to="last_actor"),

@@ -74,7 +74,7 @@ def after_promise(conn, row):
 
 H = timedelta(hours=1)
 COLLECT = processes.register(Process(
-    key=PROCESS_KEY, version=1, title="Thu nợ", outcomes=OUTCOMES,
+    key=PROCESS_KEY, version=1, title="Thu nợ", outcomes=OUTCOMES, staff_amount=True,
     steps=(
         Step("remind1", "Nhắc nợ lần 1 (lịch sự, kèm số tiền và nội dung chuyển khoản)", "finance", "person",
              timedelta(hours=24), ("wait1",), check=settled, check_every=H),

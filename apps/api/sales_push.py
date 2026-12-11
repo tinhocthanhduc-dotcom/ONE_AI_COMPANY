@@ -166,7 +166,8 @@ def _million(minor):
 
 
 def _room(conn, process_key, per_day, max_open, now):
-    day_start = datetime.combine(now.astimezone(VN).date(), datetime.min.time(), tzinfo=VN)
+    tz = ZoneInfo(biz_metrics._timezone(conn))  # review #239 I2: same day as the candidates
+    day_start = datetime.combine(now.astimezone(tz).date(), datetime.min.time(), tzinfo=tz)
     opened_today = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND created_at >= :since"),
                                {"p": process_key, "since": day_start})
     open_now = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND status='open'"), {"p": process_key})
@@ -310,7 +311,8 @@ def month_range(month):
 
 def summary(conn, month):
     """Per process, for a Vietnam month: cases opened, still open, moved to a quote, closed with an order and the
-    money of those orders (closed in the month), and closes without an order by reason."""
+    money of those orders (closed in the month), and closes without an order by reason. `money_minor` counts only
+    cases closed by the order data; an admin's hand-closed "ordered" amount is `manual_money_minor` (review #239 I1)."""
     start, stop = month_range(month)
     out = {}
     for key, process in PROCESSES.items():
@@ -320,7 +322,9 @@ def summary(conn, month):
             count(*) FILTER (WHERE status = 'done' AND outcome_code = 'ordered' AND closed_at >= :start
               AND closed_at < :stop) AS ordered,
             coalesce(sum(outcome_amount_minor) FILTER (WHERE status = 'done' AND outcome_code = 'ordered'
-              AND closed_at >= :start AND closed_at < :stop), 0) AS money_minor
+              AND closed_by IS NULL AND closed_at >= :start AND closed_at < :stop), 0) AS money_minor,
+            coalesce(sum(outcome_amount_minor) FILTER (WHERE status = 'done' AND outcome_code = 'ordered'
+              AND closed_by IS NOT NULL AND closed_at >= :start AND closed_at < :stop), 0) AS manual_money_minor
           FROM cases WHERE process_key = :p"""), {"p": key, "start": start, "stop": stop}).mappings().one()
         quoted = conn.scalar(text("""SELECT count(DISTINCT e.case_id) FROM case_events e JOIN cases c ON c.id = e.case_id
           WHERE c.process_key = :p AND e.to_step = 'quoting' AND e.created_at >= :start AND e.created_at < :stop"""),
@@ -330,12 +334,15 @@ def summary(conn, month):
           GROUP BY outcome_code ORDER BY outcome_code"""), {"p": key, "start": start, "stop": stop}).all()
         out[key] = {"title": process.title, "opened": int(r["opened"]), "open_now": int(r["open_now"]),
                     "quoted": int(quoted or 0), "ordered": int(r["ordered"]), "money_minor": int(r["money_minor"]),
+                    "manual_money_minor": int(r["manual_money_minor"]),
                     "lost": {row.outcome_code: int(row.n) for row in lost}}
     total = sum(v["money_minor"] for v in out.values())
+    manual = sum(v["manual_money_minor"] for v in out.values())
     limits = {WINBACK: {"per_day": WINBACK_PER_DAY, "max_open": WINBACK_MAX_OPEN},
               UPSELL: {"per_day": UPSELL_PER_DAY, "max_open": UPSELL_MAX_OPEN,
                        "expected_min_minor": EXPECTED_MIN, "expected_max_minor": EXPECTED_MAX}}
-    return {"month": month.strftime("%Y-%m"), "processes": out, "money_minor": total, "limits": limits}
+    return {"month": month.strftime("%Y-%m"), "processes": out, "money_minor": total, "manual_money_minor": manual,
+            "limits": limits}
 
 
 def due_organizations(engine):

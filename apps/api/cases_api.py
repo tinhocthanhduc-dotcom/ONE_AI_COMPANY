@@ -172,13 +172,14 @@ def _step_info(process_key, step_key):
     step = process.step(step_key) if process else None
     if step is None:
         return {"process_title": process.title if process else process_key, "step_title": step_key, "level": None,
-                "next": [], "outcomes": [], "promise": False, "staff_outcomes": [], "form": None, "to_quote": False,
+                "next": [], "outcomes": [], "promise": False, "staff_outcomes": [], "form": None, "to_quote": False, "staff_amount": False,
                 "moves_on": False}
     return {"process_title": process.title, "step_title": step.title, "level": step.level,
             "next": [{"key": n, "title": "Hoàn thành" if n == processes.DONE else process.step(n).title,
                       "form_only": n != processes.DONE and process.step(n).form_only} for n in step.next],
             # ONE-109: "Chuyển sang báo giá" (win-back, upsell) and a plain "Xong" that moves on (e.g. to "wait").
             "to_quote": process.key in sales_push.PROCESSES and "quoting" in step.next,
+            "staff_amount": process.staff_amount,
             "moves_on": any(n != processes.DONE and not process.step(n).form_only for n in step.next),
             "outcomes": list(process.outcomes) if processes.DONE in step.next else [],
             "promise": step.promise_to is not None, "staff_outcomes": list(step.staff_outcomes), "form": step.form}
