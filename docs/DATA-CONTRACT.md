@@ -746,3 +746,27 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Web: trang `/prospects` "Tìm khách quanh đây" (menu Kinh doanh, admin+): dán danh sách (tab hoặc dấu phẩy), bảng trạng thái và số chờ theo quận. `/my`: thẻ Việc gọi/ghé hiện SĐT, địa chỉ, nút kết quả.
 - Chưa có: nguồn tự động (dữ liệu DN mới thành lập, Google Places API: tốn phí, điều khoản hạn chế lưu dữ liệu) — cần chủ quyết trước.
 
+## 81. Xin đánh giá và giới thiệu sau đơn (ONE-101) — E2 (migration 058, bảng mới)
+
+- Việc 4 của lộ trình 11/12/2026. ONE không gửi gì: nhân viên tự hỏi khách (gọi, Zalo, gặp), gửi link đánh giá do chủ đặt.
+- Bảng `review_asks` (RLS theo tổ chức, không xóa, cập nhật có `version`): một dòng cho mỗi đơn được chọn (duy nhất theo tổ chức + đơn). Lưu bản sao mã khách, tên khách (đã che SĐT/email), ngày và tổng đơn, `first_order`, `inquiry_id` (khách đến qua khách hỏi §79). Kết quả ghi một lần (trigger chặn sửa): `result` (`pending` → `asked` | `declined` | `unreachable`; `not_needed` dành cho hệ thống), `reviewed`, `result_note` (che SĐT/email), `result_at`, `referral_inquiry_id`. CHECK: chỉ `asked` mới có `reviewed` hoặc người được giới thiệu.
+- Bảng `review_settings` (một dòng mỗi tổ chức): `review_url`, chỉ nhận https và link Google Maps/Business (`g.page`, `maps.app.goo.gl`, `search.google.com`, `g.co`, `google.com/maps`). Không có user/port/fragment.
+- Worker mỗi 15 phút (`REVIEW_ASKS_ENABLED`, tổ chức có nguồn đơn hàng):
+  - Xét các đơn từ 2 đến 14 ngày trước: nguồn còn sống, không hủy, có khách. Mỗi khách lấy đơn mới nhất trong khoảng đó.
+  - Bỏ khách đã được hỏi trong 180 ngày, và bỏ đơn đã hỏi rồi.
+  - Thứ tự ưu tiên: khách mua lần đầu, rồi đơn lớn hơn.
+  - Mở tối đa 10 Việc/ngày (ngày VN) và tối đa 20 Việc đang mở. Process `review_ask`, bước `ask` hạn 3 ngày, giao nhân viên Bán hàng ít việc nhất (không có thì chủ). Tiêu đề "Xin đánh giá: <tên đã che>".
+- Kết quả:
+  - `asked`: kèm có đánh giá hay không. Có thể kèm người được giới thiệu (tên + SĐT hoặc MST); người này thành khách hỏi §78, nguồn `referral`, chi tiết "Giới thiệu bởi khách <mã>". Khách hỏi này mở Việc trả lời 5 phút và được ghép đơn đầu như §79, nên khi mua sẽ là khách mới tính phí.
+  - `declined`, `unreachable`: cần ghi chú.
+  - Việc đóng với kết quả `referred` / `reviewed` / `asked` / `declined` / `unreachable`.
+- API:
+  - `GET /org/review-asks?result=` (admin+): danh sách, tổng hợp 90 ngày (đã giao, đã hỏi, đánh giá, giới thiệu, giới thiệu thành khách mới, không hỏi được, đang chờ) và link đánh giá.
+  - `POST /org/review-asks/settings` (admin+).
+  - `GET /org/my/review-asks` (operator+): chỉ lượt hỏi có Việc đang mở giao cho mình, kèm SĐT của khách hỏi gốc nếu có, và link đánh giá.
+  - `POST /org/review-asks/{id}/result` (admin+ hoặc người được giao). Người khác nhận 404, đã ghi rồi 409, sai 422.
+- Mức R:
+  - SĐT khách hỏi gốc chỉ admin+ và người được giao Việc thấy. SĐT người được giới thiệu theo §78.
+  - Không gửi model.
+  - Audit `review_ask.result` chỉ ghi kết quả, có đánh giá, có giới thiệu. `review.settings` chỉ ghi có link hay không.
+- Không đổi quà lấy đánh giá; trang ghi rõ chỉ xin đánh giá thật.

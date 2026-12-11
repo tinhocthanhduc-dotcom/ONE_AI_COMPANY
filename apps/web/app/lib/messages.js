@@ -61,6 +61,8 @@ const OKS = {
   inquiry_stage: "Đã cập nhật khách hỏi.",
   prospects_imported: "Đã thêm danh sách. Dòng trùng SĐT/MST hoặc thiếu thông tin liên hệ bị bỏ qua.",
   prospect_result: "Đã ghi kết quả.",
+  review_settings: "Đã lưu link đánh giá.",
+  review_result: "Đã ghi kết quả. Người được giới thiệu đã thành khách hỏi (nếu có).",
   my_promise: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   case_noted: "Đã ghi chú.",
   case_assigned: "Đã giao lại.",
