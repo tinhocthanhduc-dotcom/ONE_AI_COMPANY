@@ -14,6 +14,7 @@ a model, never in audit metadata. Nothing here sends anything outside the system
 """
 from datetime import datetime, time, timedelta
 from statistics import median
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import audit
@@ -29,7 +30,7 @@ from sqlalchemy import text
 PROCESS_KEY = "inquiry"
 SUBJECT = "inquiry"
 SOURCES = ("phone_call", "zalo", "facebook", "website", "google_maps", "google_ads", "walk_in", "referral",
-           "field_visit", "other")
+           "field_visit", "new_business", "other")
 STAGES = ("new", "replied", "quoted", "won", "lost")
 OPEN_STAGES = ("new", "replied", "quoted")
 OUTCOMES = ("won", "lost", "not_needed")
@@ -111,10 +112,23 @@ def _owner(conn, org):
       AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
 
 
-def open_case(conn, org, inquiry_id, name, received_at, created_by):
-    """The answering case of a new inquiry, given to the least loaded sales staff (else the owner), due
-    REPLY_MINUTES of working time after it arrived. Returns the case id."""
-    who = cases.suggest_assignee(conn, org, "sales") or _owner(conn, org)
+def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", need="", assignee=None):
+    """Insert an inquiry (values already cleaned and normalized) and open its answering case in the same
+    transaction. Returns (inquiry id, case id, received at)."""
+    inquiry_id = uuid4()
+    received = conn.scalar(text("SELECT clock_timestamp()"))
+    conn.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
+        received_at, created_by) VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :at, :user)"""),
+                 {"id": inquiry_id, "org": org, "name": name, "phone": phone, "code": tax_code, "source": source,
+                  "detail": source_detail, "need": need, "at": received, "user": user})
+    case_id = open_case(conn, org, inquiry_id, name, received, user, assignee=assignee)
+    return inquiry_id, case_id, received
+
+
+def open_case(conn, org, inquiry_id, name, received_at, created_by, assignee=None):
+    """The answering case of a new inquiry, given to `assignee` or the least loaded sales staff (else the owner),
+    due REPLY_MINUTES of working time after it arrived. Returns the case id."""
+    who = assignee or cases.suggest_assignee(conn, org, "sales") or _owner(conn, org)
     title = f"Khách hỏi: {one_leads.mask(name, 150)[0] or 'khách'}"[:200]
     case_id, created = cases.open_case(conn, org, INQUIRY, title=title, assignee_type="user" if who else None,
                                        assignee_id=who, subject_type=SUBJECT, subject_ref=str(inquiry_id),
@@ -148,17 +162,22 @@ def assigned_to(conn, inquiry_id, user_id):
 def summary(conn, days=SUMMARY_DAYS):
     """Per source over the last `days`: received, answered, answered on time, median minutes to the first answer,
     won, lost (code-computed; working hours as in reply_due)."""
-    rows = conn.execute(text("""SELECT source, stage, received_at, first_reply_at, no_reply FROM inquiries
+    # Review #224 I1: an inquiry made from a business the staff called (ONE-100) was not a person asking; it is
+    # counted as received/won/lost but not in the five-minute answer figures.
+    rows = conn.execute(text("""SELECT source, stage, received_at, first_reply_at, no_reply,
+        EXISTS (SELECT 1 FROM prospects p WHERE p.inquiry_id = i.id) AS outbound FROM inquiries i
       WHERE received_at >= now() - make_interval(days => :days) ORDER BY received_at DESC LIMIT :limit"""),
       {"days": days, "limit": SUMMARY_ROWS}).mappings().all()
     by = {}
     for r in rows:
         s = by.setdefault(r["source"], {"source": r["source"], "received": 0, "replied": 0, "on_time": 0, "won": 0,
-                                        "lost": 0, "_minutes": []})
+                                        "lost": 0, "outbound": 0, "_minutes": []})
         s["received"] += 1
         s["won"] += r["stage"] == "won"
         s["lost"] += r["stage"] == "lost"
-        if r["first_reply_at"] is not None and not r["no_reply"]:
+        if r["outbound"]:
+            s["outbound"] += 1
+        elif r["first_reply_at"] is not None and not r["no_reply"]:
             s["replied"] += 1
             s["on_time"] += r["first_reply_at"] <= reply_due(r["received_at"])
             start = _opening(r["received_at"])
@@ -167,10 +186,12 @@ def summary(conn, days=SUMMARY_DAYS):
     for s in sorted(by.values(), key=lambda x: (-x["received"], x["source"])):
         minutes = s.pop("_minutes")
         s["median_reply_minutes"] = round(median(minutes), 1) if minutes else None
-        s["on_time_percent"] = round(s["on_time"] * 100 / s["received"]) if s["received"] else None
+        inbound = s["received"] - s["outbound"]
+        s["on_time_percent"] = round(s["on_time"] * 100 / inbound) if inbound else None
         out.append(s)
-    total = {k: sum(s[k] for s in out) for k in ("received", "replied", "on_time", "won", "lost")}
-    total["on_time_percent"] = round(total["on_time"] * 100 / total["received"]) if total["received"] else None
+    total = {k: sum(s[k] for s in out) for k in ("received", "replied", "on_time", "won", "lost", "outbound")}
+    inbound = total["received"] - total["outbound"]
+    total["on_time_percent"] = round(total["on_time"] * 100 / inbound) if inbound else None
     return {"days": days, "sources": out, "total": total, "truncated": len(rows) >= SUMMARY_ROWS}
 
 

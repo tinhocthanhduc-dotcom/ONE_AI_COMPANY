@@ -40,6 +40,7 @@ import ledger_api
 import model_catalog
 import one_leads_api
 import outbound_api
+import prospects_api
 import revenue_trend
 import sapo
 import scheduler
@@ -1273,6 +1274,8 @@ app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)
 # ONE-098: inquiries of every organization and the case that answers them within five minutes.
 app.router.routes.extend(inquiries_api.router.routes)
+# ONE-100: businesses around the shop to call or visit.
+app.router.routes.extend(prospects_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

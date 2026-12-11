@@ -32,6 +32,7 @@ import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
 import product_agent
+import prospects
 import quote_p2  # noqa: F401  (registers the quote process for the case tick)
 import recurring_p5  # noqa: F401  (ONE-094: P5 removed; registers the ink process so old cases still close)
 import repurchase_p1
@@ -245,6 +246,7 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
 REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
 BILLING_EVERY = 3600  # seconds between two passes of ONE's own billing round (ONE-089)
 INQUIRY_MATCH_EVERY = 600  # seconds between two first-order matching passes (ONE-099)
+PROSPECTS_EVERY = 900  # seconds between two passes opening call/visit cases (ONE-100)
 
 
 AGENT_RUNNERS = {
@@ -358,6 +360,9 @@ def main():
     # ONE-099: match inquiries with their first order; internal only, INQUIRY_MATCH_ENABLED=0 turns it off.
     inquiry_match_enabled = cases_enabled and os.environ.get("INQUIRY_MATCH_ENABLED", "1") == "1"
     next_inquiry_match = 0.0
+    # ONE-100: open "Gọi/ghé doanh nghiệp" cases from the pasted list; internal only, PROSPECTS_ENABLED=0 turns it off.
+    prospects_enabled = cases_enabled and os.environ.get("PROSPECTS_ENABLED", "1") == "1"
+    next_prospects = 0.0
     # ONE-089: ONE's own monthly drafts and collection cases, only in the ONE organization (ONE_HOUSE_ORG_ID).
     billing_enabled = cases_enabled and os.environ.get("ONE_BILLING_ENABLED", "1") == "1"
     next_billing = 0.0
@@ -424,6 +429,20 @@ def main():
                         inquiries.match_orders(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("inquiry match pass failed for organization %s", org)
+        if prospects_enabled and time.monotonic() >= next_prospects:
+            # ONE-100: today's "Gọi/ghé doanh nghiệp" cases from the owner's list.
+            next_prospects = time.monotonic() + PROSPECTS_EVERY
+            try:
+                prospect_orgs = prospects.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("prospect discovery failed")
+                prospect_orgs = []
+            for org in prospect_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        prospects.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("prospect pass failed for organization %s", org)
         if billing_enabled and time.monotonic() >= next_billing:
             next_billing = time.monotonic() + BILLING_EVERY
             house = ledger.house_org_id()

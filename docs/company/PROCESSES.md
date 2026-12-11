@@ -40,6 +40,17 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI (trang Khách hỏi, 30 ngày, theo nguồn):** số khách hỏi, % trả lời đúng 5 phút, thời gian trả lời trung vị, chốt đơn, không mua. ONE-099: mỗi 10 phút hệ thống đối chiếu đơn đầu tiên trong phần mềm bán hàng theo SĐT/MST (mã băm), tự chốt khách hỏi và đóng Việc; trang Khách hỏi có số khách mới có đơn đầu trong tháng theo nguồn.
 
+## P0b. Doanh nghiệp quanh khu vực → gọi/ghé (ONE-100)
+**Mục tiêu:** chủ động tìm khách mới quanh cửa hàng. Chủ dán danh sách DN (mới thành lập, Google Maps); mỗi ngày nhân viên bán hàng nhận vài DN cùng quận để gọi hoặc ghé một vòng. DN quan tâm vào phễu P0.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Dán danh sách DN (tên, SĐT/MST, địa chỉ, quận, ngành, ngày đăng ký) | Chủ/quản lý | Người | → `prospects`, bỏ trùng | Khi có danh sách |
+| 2 | Mở Việc "Gọi/ghé": tối đa 10/ngày, 20 đang mở, theo quận nhiều DN nhất; bỏ DN đã là khách | Hệ thống | A | → Việc giao nhân viên Bán hàng | Mỗi 15 phút |
+| 3 | Gọi hoặc ghé, ghi kết quả: quan tâm / không quan tâm / không liên lạc được (ghi chú) | Sales (người) | Người | Quan tâm → khách hỏi P0 "Đã trả lời", giao chính người đó | 2 ngày |
+
+**KPI (trang Tìm khách quanh đây):** số DN chờ theo quận, đang liên hệ, quan tâm, không quan tâm, đã là khách. Khách mới có đơn đầu từ nguồn "DN mới thành lập"/"Google Maps" xem ở bảng khách mới tháng (P0, ONE-099).
+
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.
 

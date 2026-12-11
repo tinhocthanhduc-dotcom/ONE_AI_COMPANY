@@ -14,6 +14,7 @@ import inquiries  # noqa: F401  (registers the inquiry process)
 import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import one_lead_cases  # noqa: F401  (registers the lead process of ONE)
 import processes
+import prospects  # noqa: F401  (registers the prospect process)
 import quote_p2
 import recurring_p5  # noqa: F401  (registers the ink process)
 import repurchase_p1  # noqa: F401  (registers the repurchase process)

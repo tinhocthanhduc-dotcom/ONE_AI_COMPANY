@@ -11,7 +11,7 @@ Audit holds ids, source and stage only: never the name, phone, tax code or need.
 import re
 from datetime import date, datetime
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import audit
 import inquiries
@@ -88,14 +88,9 @@ def create_inquiry(data: InquiryCreate, request: Request):
         raise HTTPException(422, "name")
     if number is None and code is None:
         raise HTTPException(422, "contact")  # nobody to call back and nothing to match the first order with
-    inquiry_id = uuid4()
     with _tx(org) as c:
-        received = c.scalar(text("SELECT clock_timestamp()"))
-        c.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, tax_code, source, source_detail, need,
-            received_at, created_by) VALUES (:id, :org, :name, :phone, :code, :source, :detail, :need, :at, :user)"""),
-                  {"id": inquiry_id, "org": org, "name": name, "phone": number, "code": code, "source": data.source,
-                   "detail": detail, "need": need, "at": received, "user": user})
-        case_id = inquiries.open_case(c, org, inquiry_id, name, received, user)
+        inquiry_id, case_id, received = inquiries.create(c, org, user, name=name, phone=number, tax_code=code,
+                                                         source=data.source, source_detail=detail, need=need)
         audit.record(c, org, "inquiry.create", actor_id=user, target_type="inquiry", target_id=inquiry_id,
                      metadata={"source": data.source, "has_phone": number is not None, "has_tax_code": code is not None,
                                "masked_values": name_hits + need_hits})
