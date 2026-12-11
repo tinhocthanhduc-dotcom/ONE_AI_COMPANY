@@ -16,6 +16,7 @@ const ERRORS = {
   staff_password: "Mật khẩu cần từ 12 ký tự và hai lần nhập phải giống nhau.",
   staff_email: "Email này đã có tài khoản trong ONE. Dùng email khác.",
   staff_shared: "Người này còn thuộc tổ chức khác nên không đặt lại mật khẩu từ đây được.",
+  staff_seller_taken: "Mã người bán này đã gắn cho người khác.",
   staff_toomany: "Đã quá 30 lần thêm, khóa hoặc đặt mật khẩu tài khoản trong 1 giờ, thử lại sau.",
 };
 
@@ -90,6 +91,8 @@ const OKS = {
   my_done: "Đã báo xong. Việc chuyển sang bước tiếp theo (thường là người giao nghiệm thu).",
   my_decline: "Đã trả lại việc. Quản lý sẽ giao cho người khác.",
   staff_saved: "Đã lưu hồ sơ nhân viên.",
+  staff_target_set: "Đã đặt chỉ tiêu cho người này. CEO chia lại sẽ giữ nguyên số anh/chị đặt.",
+  staff_target_reset: "Đã trả chỉ tiêu về CEO chia.",
   staff_added: "Đã tạo tài khoản. Gửi email và mật khẩu ban đầu cho nhân viên qua kênh riêng (gặp trực tiếp hoặc Zalo cá nhân).",
   staff_locked: "Đã khóa tài khoản: người này bị đăng xuất, Việc đang mở của họ trở về «chưa có người». Bấm «Giao tự động» để giao lại.",
   staff_unlocked: "Đã mở khóa tài khoản.",
@@ -101,7 +104,7 @@ const OKS = {
   contract_item_done: "Đã đánh dấu xong.",
   contract_item_undone: "Đã bỏ đánh dấu xong.",
   kpi_target_set: "Đã đặt chỉ tiêu (chủ đặt, lần chia sau không ghi đè).",
-  kpi_split: "CEO đã chia mục tiêu thành chỉ tiêu từng phòng. Chỉ tiêu anh/chị tự đặt được giữ nguyên.",
+  kpi_split: "CEO đã chia mục tiêu thành chỉ tiêu từng phòng và từng nhân viên phòng Bán hàng. Chỉ tiêu anh/chị tự đặt được giữ nguyên.",
   withdraw_requested: "Đã tạo yêu cầu gỡ bài (chuyển về nháp). Chủ (owner) duyệt ở trang Chờ duyệt.",
 };
 

@@ -1,10 +1,10 @@
 import { isUuid } from "../lib/api.mjs";
-import { vnd } from "../lib/goals.mjs";
+import { STATUS, figure, vnd } from "../lib/goals.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
-import { ACCOUNT_ROLES, MIN_PASSWORD } from "../lib/staff.mjs";
+import { ACCOUNT_ROLES, MIN_PASSWORD, NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,55 @@ function PasswordFields() {
   );
 }
 
+// ONE-120: each person's monthly targets (CEO split of the sales targets, or set by the owner) and actuals.
+function PersonTargets({ plan, people, month }) {
+  const code = plan?.status;
+  return (
+    <>
+      <h2>Chỉ tiêu tháng {month.slice(5)}/{month.slice(0, 4)} của từng người <small>(chỉ chủ xem)</small></h2>
+      {code !== 200 ? <p role="alert">Không tải được chỉ tiêu (mã {code}).</p> : (
+        <>
+          <p><small>Nút «CEO chia» ở trang <a href={`/goals?month=${month}`}>Mục tiêu & KPI</a> chia chỉ tiêu phòng Bán hàng cho từng người của phòng: theo sức chứa, và khi đơn có mã người bán thì 50% theo doanh số 3 tháng trước + 50% theo sức chứa. Số anh/chị tự đặt cho ai được giữ, phần còn lại chia cho người khác. Doanh số từng người tính theo mã người bán trên đơn{plan.body?.seller_data ? "" : " (nguồn đơn hiện chưa có cột người bán nên chưa đo được)"}. Tiền thu qua Việc chỉ do chủ đặt chỉ tiêu.</small></p>
+          {people.length === 0 ? <p className="empty">Chưa có ai để đặt chỉ tiêu.</p> : people.map((p) => (
+            <section key={p.user_id}>
+              <h3>{text(p.name)} <small>{p.department_name ? text(p.department_name) : "chưa gắn phòng"}{typeof p.seller_code === "string" ? ` · mã ${text(p.seller_code)}` : ""}{p.active ? "" : " · đã khóa"}</small></h3>
+              <table>
+                <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th>Trạng thái</th><th>Chủ đặt</th></tr></thead>
+                <tbody>
+                  {(Array.isArray(p.items) ? p.items : []).filter((i) => typeof i?.key === "string").map((i) => (
+                    <tr key={i.key}>
+                      <td>{text(i.title)}</td>
+                      <td className="num">{figure(i.unit, i.target)}{i.source ? <><br /><small>{TARGET_SOURCE[i.source] || ""}</small></> : null}</td>
+                      <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
+                      <td className="num">{figure(i.unit, i.projected)}</td>
+                      <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
+                      <td>
+                        <form method="post" action="/actions/staff">
+                          <input type="hidden" name="action" value="target" /><input type="hidden" name="month" value={month} />
+                          <input type="hidden" name="user_id" value={p.user_id} /><input type="hidden" name="key" value={i.key} />
+                          <input name="target" inputMode="numeric" required size={12} aria-label={`Chỉ tiêu ${text(i.title)} của ${text(p.name)}`} />{" "}
+                          <button type="submit" className="btn-quiet">Đặt</button>
+                        </form>
+                        {i.source === "owner" ? (
+                          <form method="post" action="/actions/staff">
+                            <input type="hidden" name="action" value="target_reset" /><input type="hidden" name="month" value={month} />
+                            <input type="hidden" name="user_id" value={p.user_id} /><input type="hidden" name="key" value={i.key} />
+                            <button type="submit" className="btn-quiet">{i.split ? "Trả về CEO chia" : "Bỏ chỉ tiêu"}</button>
+                          </form>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 export default async function Staff({ searchParams }) {
   const { ok, error } = await searchParams;
   const me = await load("/me");
@@ -30,6 +79,8 @@ export default async function Staff({ searchParams }) {
   const data = await load("/org/staff");
   const month = vnToday().slice(0, 7);
   const kpi = owner ? await load(`/org/staff/kpi/${month}`) : null;
+  const plan = owner ? await load(`/org/staff/targets/${month}`) : null;
+  const planned = plan?.status === 200 && Array.isArray(plan.body?.people) ? plan.body.people.filter((p) => isUuid(p?.user_id)) : [];
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
   const people = Array.isArray(body.staff) ? body.staff.filter((p) => isUuid(p?.user_id)) : [];
   const departments = Array.isArray(body.departments) ? body.departments.filter((d) => typeof d?.key === "string") : [];
@@ -63,6 +114,7 @@ export default async function Staff({ searchParams }) {
                         </select>{" "}
                         <input name="skills" defaultValue={(p.skills || []).map(text).join(", ")} size={24} placeholder="Kỹ năng, cách nhau dấu phẩy" aria-label="Kỹ năng" />{" "}
                         <input name="capacity" type="number" min={1} max={100} defaultValue={Number(p.capacity) || 10} style={{ width: "5em" }} aria-label="Số việc mở tối đa" />{" "}
+                        <input name="seller_code" defaultValue={typeof p.seller_code === "string" ? p.seller_code : ""} maxLength={100} size={10} placeholder="Mã người bán" aria-label="Mã người bán trong phần mềm bán hàng" />{" "}
                         <button type="submit" className="btn-quiet">Lưu</button>
                       </form>
                     </td>
@@ -126,6 +178,7 @@ export default async function Staff({ searchParams }) {
               </fieldset>
             </form>
           ) : null}
+          {owner ? <PersonTargets plan={plan} people={planned} month={month} /> : null}
           {owner ? (
             <>
               <h2>KPI nhân viên tháng {month.slice(5)}/{month.slice(0, 4)} <small>(chỉ chủ xem)</small></h2>

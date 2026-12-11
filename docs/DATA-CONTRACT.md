@@ -894,7 +894,16 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Web khách hỏi hiện mã, báo giá mới nhất (số, trạng thái, tổng). Rollback: bỏ `quote_url` (nút biến mất), xóa nguồn quotes. `alembic downgrade 065_web_form_intake` từ chối khi đã có nguồn báo giá hoặc khách hỏi ghép theo mã ("quote sources or inquiries matched by code would be lost").
 - Vá review §89 (ONE-118): mỗi lượt đọc tối đa 200 mục đầu (cổng nên trả mới nhất trước), không bỏ cả lượt; mỗi tổ chức mở tối đa 30 Khách hỏi/giờ từ web (`web_form_status.hour_start`, `hour_created`), mục cũ trước, phần vượt chờ lượt sau (mã `hourly_cap`); địa chỉ bị egress guard chặn (IP nội bộ) ghi mã `blocked_address`.
 
-## 91. Giao việc cho app phòng ban và nhận kết quả về (ONE-121) — E2 (migration 067, quyền app mới, luồng dữ liệu vào và ra qua khóa)
+## 91. CEO chia chỉ tiêu đến từng nhân viên, chỉ tiêu khách cũ khi dữ liệu ngắn (ONE-120) — E2 (migration 067, dữ liệu nhân sự)
+- Anh Tuấn đồng ý thứ tự 11/12/2026 (bước 2). Bảng `staff_targets` (tháng × người × KPI, `source` `formula|owner`, `basis` jsonb ≤4 KB, version, không xóa, RLS theo tổ chức; one_app chỉ SELECT/INSERT/UPDATE cột được cấp). `staff_profiles.seller_code` (≤100 ký tự, duy nhất mỗi tổ chức không phân biệt hoa thường).
+- Nguồn đơn thêm cột tùy chọn `seller` (mã người bán, ≤100 ký tự; dài hơn → bỏ trống, đơn vẫn ghi), lưu `biz_orders.extra.seller`, có chỉ mục. postgres_ro đọc cột `seller` của view nếu có; API `/one/v1` của THANHDUC-APP (`staff_external_id`) dùng được khi có.
+- Nút "CEO chia" (`POST /org/goals/{tháng}/split`, chỉ owner) chia tiếp 3 chỉ tiêu phòng Bán hàng (`sales.revenue`, `sales.orders`, `sales.returning_revenue`) cho người đang hoạt động có hồ sơ phòng `sales`: trọng số = sức chứa; có doanh số theo mã người bán 3 tháng trước thì 50% tỉ lệ doanh số + 50% tỉ lệ sức chứa; số chủ đặt tay được giữ, phần còn lại chia cho người khác; làm tròn phần dư lớn nhất nên tổng đúng bằng chỉ tiêu phòng. Người rời phòng → dòng formula về 0, `basis.rule = left` (đọc là không có chỉ tiêu). Audit `kpi.split_people`.
+- `GET/POST /org/staff/targets/{tháng}` chỉ owner: xem mọi người; đặt tay (`target` số) hoặc trả về CEO chia (`target: null`, chạy lại chia). Audit `kpi.staff_target_set|reset` (chỉ khóa KPI, số, id người). `staff.collected` (tiền thu qua Việc, ONE-111/112) chỉ chủ đặt. `GET /org/my/targets` (operator+): chỉ của chính mình, tháng hiện tại.
+- Thực tế từng người: doanh thu/số đơn/doanh thu khách cũ theo đơn có `seller` = mã người bán (cùng luật nguồn sống, bỏ đơn hủy như số công ty). Không có mã → "Chưa có mã người bán"; chưa nguồn nào có cột người bán → "Đơn chưa có cột người bán".
+- Chỉ tiêu khách cũ: đơn đầu tiên trong dữ liệu muộn hơn 30 ngày trước cửa sổ 3 tháng → "khách cũ" = đã có đơn trước đó trong dữ liệu (`returning_rule = earlier_in_data`, ghi `data_from`). Tỉ lệ 0 trên dữ liệu ngắn → không đặt chỉ tiêu (báo `skipped` lý do `short_data`), dòng formula cũ chuyển `basis.rule = unset` (đọc là chưa có chỉ tiêu) để chủ tự đặt.
+- Rollback: `alembic downgrade 066_quote_link` từ chối khi đã có chỉ tiêu từng người hoặc mã người bán ("staff targets or seller codes would be lost").
+
+## 92. Giao việc cho app phòng ban và nhận kết quả về (ONE-121) — E2 (migration 068, quyền app mới, luồng dữ liệu vào và ra qua khóa)
 
 Founder 12/12/2026: ONE đặt mục tiêu, giao việc cho app phòng ban, đo kết quả; app chỉ thực thi rồi báo số về.
 

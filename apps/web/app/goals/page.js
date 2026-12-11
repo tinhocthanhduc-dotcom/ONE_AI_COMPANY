@@ -69,7 +69,7 @@ export default async function Goals({ searchParams }) {
             <form method="post" action="/actions/goals">
               <Hidden m={m} op="split" />
               <button type="submit">CEO chia mục tiêu thành chỉ tiêu phòng</button>{" "}
-              <small>Chạy lại được bất cứ lúc nào sau khi đổi mục tiêu.</small>
+              <small>Chạy lại được bất cứ lúc nào sau khi đổi mục tiêu. Chỉ tiêu phòng Bán hàng được chia tiếp cho từng người của phòng (xem và sửa ở trang <Link href="/staff">Nhân viên</Link>).</small>
             </form>
           ) : null}
           {!owner ? <p><small>Chỉ chủ (owner) đặt mục tiêu và chỉ tiêu.</small></p> : null}

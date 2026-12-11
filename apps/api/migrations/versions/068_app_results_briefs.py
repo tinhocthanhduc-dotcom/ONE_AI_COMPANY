@@ -1,4 +1,4 @@
-"""ONE-121: results a department app reports back, and the work ONE hands to it (DATA-CONTRACT §91, Founder 12/12/2026).
+"""ONE-121: results a department app reports back, and the work ONE hands to it (DATA-CONTRACT §92, Founder 12/12/2026).
 
 ONE is the brain: it sets the goal, hands the work to the department app, and measures the result. The app does the work.
 
@@ -12,8 +12,8 @@ ONE is the brain: it sets the goal, hands the work to the department app, and me
 """
 from alembic import op
 
-revision = "067_app_results_briefs"
-down_revision = "066_quote_link"
+revision = "068_app_results_briefs"
+down_revision = "067_staff_targets"
 branch_labels = None
 depends_on = None
 

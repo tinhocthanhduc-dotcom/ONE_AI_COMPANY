@@ -69,7 +69,36 @@ export function profile(f) {
   const capacity = Number(f.get("capacity"));
   if (!id || typeof department !== "string" || !/^[a-z][a-z_]{0,29}$/.test(department) || list === null
     || !Number.isInteger(capacity) || capacity < 1 || capacity > 100) return null;
-  return [`/org/staff/${id}`, { department, skills: list, capacity }, "staff_saved"];
+  const body = { department, skills: list, capacity };
+  // ONE-120: the person's code in the sales software (absent from the form: left unchanged; empty: cleared).
+  const seller = f.get("seller_code");
+  if (typeof seller === "string") {
+    const code = seller.trim().split(/\s+/).filter(Boolean).join(" ");
+    if (code.length > 100) return null;
+    body.seller_code = code || null;
+  }
+  return [`/org/staff/${id}`, body, "staff_saved"];
+}
+
+// ---- ONE-120: targets of each person (owner only; the API is the authority) --------------------------------------
+export const PERSON_KPIS = ["sales.revenue", "sales.orders", "sales.returning_revenue", "staff.collected"];
+export const TARGET_SOURCE = { formula: "CEO chia", owner: "Chủ đặt" };
+export const NOT_MEASURED = {
+  future: "Tháng chưa tới",
+  no_seller_code: "Chưa có mã người bán",
+  no_seller_data: "Đơn chưa có cột người bán",
+};
+
+// action "target" (a figure) or "target_reset" (back to the CEO split) -> [path, body, okCode] or null.
+export function personTarget(f) {
+  const id = uuid(f, "user_id");
+  const key = f.get("key");
+  const m = typeof f.get("month") === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(f.get("month")) ? f.get("month") : null;
+  if (!id || !m || !PERSON_KPIS.includes(key)) return null;
+  const path = `/org/staff/targets/${m}`;
+  if (f.get("action") === "target_reset") return [path, { user_id: id, key, target: null }, "staff_target_reset"];
+  const target = amount(f.get("target"));
+  return target === null ? null : [path, { user_id: id, key, target }, "staff_target_set"];
 }
 
 // ---- ONE-106: accounts (owner only; the API is the authority and refuses everyone else) ----------------------------

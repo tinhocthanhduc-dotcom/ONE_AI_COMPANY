@@ -245,7 +245,7 @@ def test_nc_121_11_audit_has_counts_only(ctx):
 def test_nc_121_12_downgrade_refuses_to_drop_briefs(ctx):
     made = connect(ctx)
     make_brief(ctx, made["id"])
-    result = subprocess.run(["alembic", "downgrade", "066_quote_link"], cwd=os.path.dirname(__file__),
+    result = subprocess.run(["alembic", "downgrade", "067_staff_targets"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
     assert result.returncode != 0

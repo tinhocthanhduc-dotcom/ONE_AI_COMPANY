@@ -34,6 +34,7 @@ GOALS = {
 }
 MAX_MINOR = 10**15
 BASE_MONTHS = 3
+SHORT_DATA_DAYS = 30  # ONE-120: data must start this long before the 3-month window for the usual returning rule
 READ_BACK_MONTHS = 24
 WRITE_BACK_MONTHS = 1
 AHEAD_MONTHS = 12
@@ -207,8 +208,9 @@ def goals_of(conn, month):
 
 
 def targets_of(conn, month):
+    """Targets in force; a formula row withdrawn by a later split (basis rule "unset", ONE-120) is no target."""
     rows = conn.execute(text("""SELECT kpi_key, target, source, basis, updated_at, version FROM kpi_targets
-      WHERE month = :m"""), {"m": month}).mappings().all()
+      WHERE month = :m AND NOT (source = 'formula' AND basis->>'rule' = 'unset')"""), {"m": month}).mappings().all()
     return {r["kpi_key"]: dict(r) for r in rows}
 
 
@@ -260,15 +262,45 @@ def build(conn, org, month, today=None):
 
 # ---- CEO split ------------------------------------------------------------------------------------------------
 
+def _data_from(conn, tz):
+    """Day (business timezone) of the first live, not cancelled order in the data; None when there is none."""
+    live = biz_metrics._LIVE.format(t="o")
+    cancelled = biz_metrics._CANCELLED_SQL.format(col="o.status")
+    first = conn.scalar(text(f"""SELECT min(o.ordered_at) FROM biz_orders o WHERE {live} AND NOT {cancelled}"""),
+                        {"cancelled": list(biz_metrics.CANCELLED)})
+    return first.astimezone(ZoneInfo(tz)).date() if first is not None else None
+
+
+def _returning_in_data(conn, params):
+    """Short data (ONE-120): revenue of the window's orders whose customer already had an earlier order anywhere in
+    the data (not only before the order's month). An estimate: the first weeks of data have no history at all."""
+    live_o, live_p = biz_metrics._LIVE.format(t="o"), biz_metrics._LIVE.format(t="p")
+    cancelled_o = biz_metrics._CANCELLED_SQL.format(col="o.status")
+    cancelled_p = biz_metrics._CANCELLED_SQL.format(col="p.status")
+    return int(conn.scalar(text(f"""SELECT coalesce(sum(o.total_minor), 0) FROM biz_orders o
+      WHERE {biz_metrics._WINDOW} AND {live_o} AND NOT {cancelled_o} AND o.customer_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM biz_orders p WHERE p.organization_id = o.organization_id AND p.customer_id = o.customer_id
+          AND p.ordered_at < o.ordered_at AND {live_p} AND NOT {cancelled_p})"""), params))
+
+
 def baseline(conn, org, month):
-    """Sales of the BASE_MONTHS full months before `month`: inputs of the split formula. Read-only snapshot."""
+    """Sales of the BASE_MONTHS full months before `month`: inputs of the split formula. Read-only snapshot.
+
+    Returning revenue (ONE-120): a customer counts as returning when they bought before the order's month. When the
+    data starts less than SHORT_DATA_DAYS before the window, most customers have no visible history and that rule
+    gives a share near 0; the window then uses "an earlier order anywhere in the data" and says so (returning_rule)."""
     tz = biz_metrics._timezone(conn)
     start, end = add_months(month, -BASE_MONTHS), month - timedelta(days=1)
     m = biz_metrics.build_metrics(conn, org, start, end)
     params = {"start": start, "stop": end + timedelta(days=1), "tz": tz, "cancelled": list(biz_metrics.CANCELLED)}
     budget = next((b for b in cost_report.current_budgets(conn) if b["scope"] == "org" and b["period"] == "month"), None)
+    data_from = _data_from(conn, tz)
+    short = data_from is not None and data_from > start - timedelta(days=SHORT_DATA_DAYS)
+    returning = _returning_in_data(conn, params) if short else _returning_revenue(conn, params)
     return {"from": start.isoformat(), "to": end.isoformat(), "revenue_minor": m["sales"]["revenue_minor"],
-            "orders": m["sales"]["orders"], "returning_revenue_minor": _returning_revenue(conn, params),
+            "orders": m["sales"]["orders"], "returning_revenue_minor": returning,
+            "returning_rule": "earlier_in_data" if short else "before_month",
+            "data_from": data_from.isoformat() if data_from else None,
             "ai_budget_month_minor": budget["limit_minor"] if budget else None}
 
 
@@ -285,8 +317,14 @@ def formula(goals, base):
                                                             "average_order_minor": aov, **_window(base)})
         if base["revenue_minor"]:
             share = base["returning_revenue_minor"] * 100 // base["revenue_minor"]
-            out["sales.returning_revenue"] = (revenue * share // 100, {"rule": "revenue_goal x returning_share",
-                                                                       "returning_share_percent": share, **_window(base)})
+            rule = base.get("returning_rule", "before_month")
+            # ONE-120: on short data a share of 0 says "no history yet", not "no returning customers": no target is
+            # written and the owner sets it by hand (the split reports it as skipped).
+            if share or rule == "before_month":
+                out["sales.returning_revenue"] = (revenue * share // 100, {
+                    "rule": "revenue_goal x returning_share", "returning_share_percent": share,
+                    "returning_rule": rule, **({"data_from": base["data_from"]} if rule != "before_month" else {}),
+                    **_window(base)})
     if goals.get("gross_profit") is not None:
         out["sales.gross_profit"] = (goals["gross_profit"], {"rule": "goal", "goal": "gross_profit"})
     if goals.get("overdue_debt_max") is not None:
@@ -315,10 +353,32 @@ def split(conn, org, month, base, *, actor_id, request=None):
           RETURNING id"""), {"id": uuid4(), "org": org, "m": month, "dept": BY_KEY[key].department, "key": key,
                              "target": target, "basis": _json(basis), "by": actor_id}).first()
         (written if row else kept).append(key)
+    missing = skipped(goals, base, written, kept)
+    for item in missing:
+        # A formula target of an earlier split that the formula can no longer set is withdrawn, not left stale
+        # (rows are never deleted: rule "unset" reads as no target).
+        conn.execute(text("""UPDATE kpi_targets SET target = 0, basis = CAST(:basis AS jsonb), set_by = :by,
+            updated_at = now(), version = version + 1
+          WHERE month = :m AND kpi_key = :key AND source = 'formula' AND basis->>'rule' IS DISTINCT FROM 'unset'"""),
+          {"m": month, "key": item["kpi"], "basis": _json({"rule": "unset", "reason": item["reason"]}), "by": actor_id})
     audit.record(conn, org, "kpi.split", actor_id=actor_id, target_type="month", request=request,
                  metadata={"month": month.isoformat()[:7], "written": written, "kept_owner": kept,
-                           "goals": sorted(goals)})
-    return written, kept
+                           "skipped": [i["kpi"] for i in missing], "goals": sorted(goals)})
+    return written, kept, missing
+
+
+def skipped(goals, base, written, kept):
+    """Targets the split could not set from the goals, with the reason the owner should set them by hand."""
+    out = []
+    if goals.get("revenue") is not None:
+        done = set(written) | set(kept)
+        if "sales.orders" not in done:
+            out.append({"kpi": "sales.orders", "reason": "no_history"})
+        if "sales.returning_revenue" not in done:
+            out.append({"kpi": "sales.returning_revenue",
+                        "reason": "short_data" if base.get("returning_rule") == "earlier_in_data" and base["revenue_minor"]
+                        else "no_history"})
+    return out
 
 
 def _json(value):

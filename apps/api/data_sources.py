@@ -31,8 +31,9 @@ FIELDS = {
     "customers": ({"external_id", "display_name"}, {"code", "segment", "province", "phone", "tax_code"}),
     # ONE-050: "campaign" takes a note or code column; only a campaign code found in it is kept.
     # ONE-119: "one_ref" is the code of the ONE inquiry the order came from ("ONE-" + 8 hex), kept in extra.
+    # ONE-120: "seller" is the code of the person who sold, as the sales software knows them (staff_profiles.seller_code).
     "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel", "campaign",
-                                                       "one_ref"}),
+                                                       "one_ref", "seller"}),
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
     "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
     "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),

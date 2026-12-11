@@ -201,4 +201,4 @@ def test_nc_113_14_downgrade_refuses_to_drop_codes(feed):
     expected = "sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) inquiry campaign codes would be lost"
     assert raised == [expected]
     with feed["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "067_app_results_briefs"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "068_app_results_briefs"
