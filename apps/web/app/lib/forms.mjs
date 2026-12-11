@@ -275,6 +275,8 @@ function salesInput(form) {
 export const PROFILE_FIELDS = [
   ["name", "Tên doanh nghiệp", 200], ["industry", "Ngành nghề", 200], ["offerings", "Sản phẩm, dịch vụ chính", 1000],
   ["target_customers", "Khách hàng mục tiêu", 1000], ["region", "Khu vực", 200], ["tone", "Giọng văn", 300], ["notes", "Ghi chú", 2000],
+  // ONE-119: not sent to models; the API accepts only an http(s) page without query.
+  ["quote_url", "Trang tạo báo giá của phần mềm bán hàng (nút \"Tạo báo giá\" ở Khách hỏi mở trang này)", 300],
 ];
 
 // Form → profile document, or null when a field is too long or not text. Empty fields become "".
@@ -302,13 +304,17 @@ export const SOURCE_ENTITIES = {
     ["phone", "SĐT (chỉ để ghép khách hỏi, không lưu số)", false], ["tax_code", "MST (chỉ để ghép khách hỏi, không lưu số)", false]] },
   orders: { label: "Đơn hàng", fields: [["external_id", "Số đơn", true], ["ordered_at", "Ngày đặt", true], ["total", "Tổng tiền", true],
     ["customer_external_id", "Mã khách", false], ["status", "Trạng thái", false], ["discount", "Giảm giá", false], ["channel", "Kênh bán", false],
-    ["campaign", "Ghi chú (chỉ lấy mã chiến dịch ONE-…)", false]] },
+    ["campaign", "Ghi chú (chỉ lấy mã chiến dịch ONE-…)", false], ["one_ref", "Mã khách hỏi ONE (ONE-XXXXXXXX)", false]] },
   order_lines: { label: "Dòng đơn hàng", fields: [["external_id", "Mã dòng", true], ["order_external_id", "Số đơn", true], ["quantity", "Số lượng", true],
     ["unit_price", "Đơn giá", true], ["line_total", "Thành tiền", true], ["product_external_id", "Mã sản phẩm", false]] },
   inventory: { label: "Tồn kho", fields: [["external_id", "Mã dòng tồn", true], ["quantity", "Số lượng", true], ["product_external_id", "Mã sản phẩm", false],
     ["warehouse", "Kho", false], ["snapshot_at", "Ngày chốt", false]] },
   receivables: { label: "Công nợ", fields: [["external_id", "Mã khoản nợ", true], ["amount", "Số tiền", true], ["customer_external_id", "Mã khách", false],
     ["paid", "Đã trả", false], ["due_date", "Hạn trả", false], ["status", "Trạng thái", false]] },
+  // ONE-119: quotes of the sales software, with the code of the ONE inquiry they answer.
+  quotes: { label: "Báo giá", fields: [["external_id", "Mã báo giá", true], ["quoted_at", "Ngày báo giá", true], ["total", "Tổng tiền", true],
+    ["customer_external_id", "Mã khách", false], ["number", "Số báo giá", false], ["status", "Trạng thái (draft/sent/accepted/rejected/cancelled)", false],
+    ["one_ref", "Mã khách hỏi ONE (ONE-XXXXXXXX)", false]] },
 };
 const HEADER_TEXT = /^[^\u0000-\u001f\u007f\u0085\u00a0\u2028\u2029]{1,100}$/;
 
@@ -448,6 +454,7 @@ export const POSTGRES_ENTITIES = {
   order_lines: "Dòng đơn bán (one_export.order_lines)",
   inventory: "Tồn kho (one_export.inventory)",
   receivables: "Công nợ (one_export.receivables)",
+  quotes: "Báo giá (one_export.quotes)",
 };
 const PG_HOST = /^[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?$/;
 const PG_DATABASE = /^[A-Za-z0-9_-]{1,63}$/;

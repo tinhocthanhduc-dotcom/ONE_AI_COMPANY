@@ -453,6 +453,7 @@ def main():
             for org in match_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
+                        inquiries.link_quotes(conn, org)  # ONE-119: quote sent with the inquiry's code
                         inquiries.match_orders(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("inquiry match pass failed for organization %s", org)

@@ -220,4 +220,4 @@ def test_downgrade_refuses_to_drop_cases(cctx):
                           check=False)
     assert down.returncode != 0 and "cases would be lost" in down.stderr
     with cctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "065_web_form_intake"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "066_quote_link"

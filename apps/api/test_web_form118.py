@@ -152,7 +152,6 @@ def test_nc_118_06_received_time_never_in_future(wf):
 @pytest.mark.parametrize(("site", "code"), [
     (Site(status=401), "unauthorized"), (Site(status=404), "not_found"), (Site(status=500), "http_error"),
     (Site(body=b"<html>"), "bad_response"), (Site(body=json.dumps({"items": {}}).encode()), "bad_response"),
-    (Site(body=json.dumps({"items": [item(n) for n in range(201)]}).encode()), "bad_response"),
     (Site(body=b"[" + b" " * (web_form.MAX_BYTES + 10) + b"]"), "too_large"),
 ])
 def test_nc_118_07_feed_errors_recorded_as_codes(wf, site, code):
@@ -217,4 +216,41 @@ def test_nc_118_12_downgrade_refuses_to_drop_web_inquiries(wf):
     assert raised == [("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) web form inquiries or "
                        "connections would be lost")]
     with wf["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "065_web_form_intake"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "066_quote_link"
+
+
+def test_nc_119_20_long_feed_read_in_part_and_hourly_cap(wf, monkeypatch):
+    """Review #254 L1/L2: a feed over MAX_ITEMS is cut, not dropped; at most MAX_PER_HOUR inquiries per hour."""
+    monkeypatch.setattr(web_form, "MAX_ITEMS", 5)
+    monkeypatch.setattr(web_form, "MAX_PER_HOUR", 3)
+    connect(wf)
+    items = [item(n, received_at=(NOW - timedelta(minutes=20 - n)).isoformat()) for n in range(7)]
+    assert run(wf, Site(items)) == 3
+    assert [r["ext_ref"] for r in rows(wf)] == ["web:q-0", "web:q-1", "web:q-2"]  # oldest first
+    assert status(wf)["error_code"] == "hourly_cap" and status(wf)["hour_created"] == 3
+    assert run(wf, Site(items), NOW + timedelta(minutes=30)) == 0
+    assert run(wf, Site(items), NOW + timedelta(minutes=61)) == 2  # q-3, q-4; q-5/q-6 are past MAX_ITEMS
+    assert len(rows(wf)) == 5 and status(wf)["error_code"] is None and status(wf)["hour_created"] == 2
+
+
+def test_nc_119_21_blocked_address_recorded(wf):
+    """Review #254 L3: an address the egress guard refuses is recorded as blocked_address."""
+    connect(wf)
+
+    class Blocked(Site):
+        def factory(self, host):
+            def handler(request):
+                raise web_form.egress.EgressError("host resolves to a non-public address")
+            return httpx.Client(transport=httpx.MockTransport(handler))
+
+    assert run(wf, Blocked()) == 0
+    assert status(wf)["error_code"] == "blocked_address"
+
+    class Refused(Site):
+        def factory(self, host):
+            def handler(request):
+                raise httpx.ConnectError("egress refused")
+            return httpx.Client(transport=httpx.MockTransport(handler))
+
+    assert run(wf, Refused()) == 0
+    assert status(wf)["error_code"] == "blocked_address"

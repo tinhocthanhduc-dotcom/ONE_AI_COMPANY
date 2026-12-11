@@ -11,9 +11,11 @@ Audit holds ids, source and stage only: never the name, phone, tax code or need.
 import re
 from datetime import date, datetime
 from typing import Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 import audit
+import business_profile
 import inquiries
 import one_leads
 from fastapi import APIRouter, HTTPException, Request
@@ -23,9 +25,14 @@ from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 
 router = APIRouter()
-COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.campaign_code, i.need, i.stage, i.stage_at,
+COLUMNS = """i.id, i.ref, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.campaign_code, i.need, i.stage, i.stage_at,
   i.first_reply_at, i.lost_reason, i.received_at, i.matched_at, i.matched_by, i.customer_name, i.first_order_at,
   i.first_order_minor, i.customer_was_new, i.counted_new, i.no_reply"""
+# ONE-119: the latest quote of the sales software that carries the inquiry's code.
+QUOTE_OF = """(SELECT jsonb_build_object('number', q.number, 'status', q.status, 'total_minor', q.total_minor,
+    'quoted_at', q.quoted_at) FROM biz_quotes q
+    WHERE q.one_ref = i.ref AND q.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)
+    ORDER BY q.quoted_at DESC, q.id DESC LIMIT 1) AS quote"""
 CASE_OF = """(SELECT c.id FROM cases c WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry'
     AND c.subject_ref = i.id::text ORDER BY c.created_at DESC LIMIT 1)"""
 
@@ -63,8 +70,18 @@ class StageChange(BaseModel):
     lost_reason: str | None = Field(default=None, max_length=300)
 
 
-def _row(r):
+def quote_link(base, r):
+    """ONE-119: the sales software's new-quote page with the inquiry's code, source and campaign (never the phone,
+    tax code or name); None when the profile has no quote page or the inquiry is closed."""
+    if not base or r["stage"] in ("won", "lost"):
+        return None
+    params = {"one_ref": r["ref"], "source": r["source"]} | ({"campaign": r["campaign_code"]} if r["campaign_code"] else {})
+    return f"{base}?{urlencode(params)}"
+
+
+def _row(r, base=None):
     out = dict(r)
+    out["quote_link"] = quote_link(base, r)
     out["id"] = str(out["id"])
     if out.get("case_id") is not None:
         out["case_id"] = str(out["case_id"])
@@ -108,7 +125,8 @@ def list_inquiries(request: Request, stage: str | None = None, source: str | Non
     if (stage is not None and stage not in inquiries.STAGES) or (source is not None and source not in inquiries.SOURCES):
         raise HTTPException(422, "Invalid filter")
     with _tx(request.state.session["organization_id"]) as c:
-        rows = c.execute(text(f"""SELECT {COLUMNS}, {CASE_OF} AS case_id,
+        base = business_profile.quote_url(c)
+        rows = c.execute(text(f"""SELECT {COLUMNS}, {QUOTE_OF}, {CASE_OF} AS case_id,
             (SELECT d.display_name FROM cases c JOIN org_member_directory() d ON d.user_id = c.assignee_id
               WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry' AND c.subject_ref = i.id::text
                 AND c.assignee_type = 'user' ORDER BY c.created_at DESC LIMIT 1) AS assignee_label
@@ -116,7 +134,7 @@ def list_inquiries(request: Request, stage: str | None = None, source: str | Non
             AND (CAST(:source AS text) IS NULL OR i.source = :source)
           ORDER BY (i.stage IN ('won', 'lost')), i.received_at DESC, i.id LIMIT :limit"""),
           {"stage": stage, "source": source, "limit": inquiries.MAX_LIST}).mappings().all()
-        return {"summary": inquiries.summary(c), "inquiries": [_row(r) for r in rows]}
+        return {"summary": inquiries.summary(c), "inquiries": [_row(r, base) for r in rows], "quote_url": base}
 
 
 @router.get("/org/inquiries/new-customers")
@@ -145,13 +163,14 @@ def new_customers(request: Request, month: str | None = None):
 def my_inquiries(request: Request):
     s = request.state.session
     with _tx(s["organization_id"]) as c:
-        rows = c.execute(text(f"""SELECT {COLUMNS}, k.id AS case_id FROM cases k
+        base = business_profile.quote_url(c)
+        rows = c.execute(text(f"""SELECT {COLUMNS}, {QUOTE_OF}, k.id AS case_id FROM cases k
           JOIN inquiries i ON i.id::text = k.subject_ref
           WHERE k.process_key = 'inquiry' AND k.subject_type = 'inquiry' AND k.assignee_type = 'user'
             AND k.assignee_id = :me AND (k.status = 'open' OR k.closed_at >= now() - interval '7 days')
           ORDER BY (k.status = 'open') DESC, k.step_due_at NULLS LAST, i.received_at DESC LIMIT :limit"""),
           {"me": s["user_id"], "limit": inquiries.MAX_LIST}).mappings().all()
-    return {"inquiries": [_row(r) for r in rows]}
+    return {"inquiries": [_row(r, base) for r in rows], "quote_url": base}
 
 
 @router.post("/org/inquiries/{inquiry_id}/stage")

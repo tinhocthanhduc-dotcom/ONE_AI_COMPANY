@@ -23,7 +23,7 @@ import socket
 from datetime import date, datetime
 from decimal import Decimal
 
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "quotes")
 SCHEMA = "one_export"
 MAX_ROWS = 50_000
 HOST = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?$")

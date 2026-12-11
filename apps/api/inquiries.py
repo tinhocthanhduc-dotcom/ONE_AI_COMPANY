@@ -224,37 +224,56 @@ def _not_cancelled(col):
     return f"NOT {biz_metrics._CANCELLED_SQL.format(col=col)}"
 
 
+def _order_by_ref(conn, ref, params):
+    """ONE-119: the earliest live, not cancelled order that carries the inquiry's code, with its customer."""
+    return conn.execute(text(f"""SELECT o.id, o.customer_id, o.ordered_at, o.total_minor, c.display_name
+      FROM biz_orders o LEFT JOIN biz_customers c ON c.id = o.customer_id
+      WHERE o.extra->>'one_ref' = :ref AND {_live("o")} AND {_not_cancelled("o.status")}
+      ORDER BY o.ordered_at, o.id LIMIT 1"""), params | {"ref": ref}).mappings().first()
+
+
 def match_orders(conn, org, limit=MATCH_PER_PASS):
-    """Find the first order of inquiries not matched yet (last MATCH_DAYS days): customers of the sales software
-    whose phone or tax code hash equals the inquiry's, then their earliest live, not cancelled order placed since
-    ORDER_BEFORE before the inquiry. Records it once, moves an open inquiry to "won" and closes its case. Returns
-    the number matched. Without ONE_CONTACT_HASH_KEY nothing is matched."""
-    if not match_keys.enabled():
-        return 0
-    rows = conn.execute(text("""SELECT id, phone, tax_code, received_at, stage FROM inquiries
+    """Find the first order of inquiries not matched yet (last MATCH_DAYS days). ONE-119: first an order of the
+    sales software that carries the inquiry's code (ref); else customers whose phone or tax code hash equals the
+    inquiry's, then their earliest live, not cancelled order placed since ORDER_BEFORE before the inquiry. Records
+    it once, moves an open inquiry to "won" and closes its case. Returns the number matched. Without
+    ONE_CONTACT_HASH_KEY only the code is used."""
+    hashing = match_keys.enabled()
+    rows = conn.execute(text("""SELECT id, ref, phone, tax_code, received_at, stage FROM inquiries
       WHERE matched_at IS NULL AND received_at >= now() - make_interval(days => :days)
       ORDER BY received_at, id LIMIT :limit"""), {"days": MATCH_DAYS, "limit": limit}).mappings().all()
     matched = 0
     params = {"cancelled": list(biz_metrics.CANCELLED)}
     for r in rows:
-        ph, th = match_keys.digest("phone", r["phone"], org), match_keys.digest("tax", r["tax_code"], org)
-        if ph is None and th is None:
-            continue
-        customers = conn.execute(text(f"""SELECT c.id, c.display_name, (c.phone_hash = :ph) AS by_phone
-          FROM biz_customers c WHERE (c.phone_hash = :ph OR c.tax_hash = :th) AND {_live("c")}"""),
-          {"ph": ph, "th": th}).mappings().all()
-        if not customers:
-            continue
-        ids = [c["id"] for c in customers]
         since = r["received_at"] - ORDER_BEFORE
-        order = conn.execute(text(f"""SELECT o.id, o.customer_id, o.ordered_at, o.total_minor FROM biz_orders o
-          WHERE o.customer_id = ANY(:ids) AND o.ordered_at >= :since AND {_live("o")} AND {_not_cancelled("o.status")}
-          ORDER BY o.ordered_at, o.id LIMIT 1"""), params | {"ids": ids, "since": since}).mappings().first()
-        if order is None:
-            continue
-        bought_before = conn.scalar(text(f"""SELECT EXISTS(SELECT 1 FROM biz_orders o WHERE o.customer_id = ANY(:ids)
-          AND o.ordered_at < :since AND {_live("o")} AND {_not_cancelled("o.status")})"""), params | {"ids": ids, "since": since})
-        customer = next(c for c in customers if c["id"] == order["customer_id"])
+        by_ref = _order_by_ref(conn, r["ref"], params)
+        if by_ref is not None:
+            order, by = by_ref, "ref"
+            ids = [order["customer_id"]] if order["customer_id"] is not None else []
+            name = order["display_name"]
+        else:
+            if not hashing:
+                continue
+            ph, th = match_keys.digest("phone", r["phone"], org), match_keys.digest("tax", r["tax_code"], org)
+            if ph is None and th is None:
+                continue
+            customers = conn.execute(text(f"""SELECT c.id, c.display_name, (c.phone_hash = :ph) AS by_phone
+              FROM biz_customers c WHERE (c.phone_hash = :ph OR c.tax_hash = :th) AND {_live("c")}"""),
+              {"ph": ph, "th": th}).mappings().all()
+            if not customers:
+                continue
+            ids = [c["id"] for c in customers]
+            order = conn.execute(text(f"""SELECT o.id, o.customer_id, o.ordered_at, o.total_minor FROM biz_orders o
+              WHERE o.customer_id = ANY(:ids) AND o.ordered_at >= :since AND {_live("o")} AND {_not_cancelled("o.status")}
+              ORDER BY o.ordered_at, o.id LIMIT 1"""), params | {"ids": ids, "since": since}).mappings().first()
+            if order is None:
+                continue
+            customer = next(c for c in customers if c["id"] == order["customer_id"])
+            by, name = "phone" if customer["by_phone"] else "tax_code", customer["display_name"]
+        # A customer the code names but the software did not link is not known to be new: never counted.
+        bought_before = True if not ids else conn.scalar(text(f"""SELECT EXISTS(SELECT 1 FROM biz_orders o
+          WHERE o.customer_id = ANY(:ids) AND o.ordered_at < LEAST(:since, :oat) AND {_live("o")}
+            AND {_not_cancelled("o.status")})"""), params | {"ids": ids, "since": since, "oat": order["ordered_at"]})
         # Review #222 M1: a person who asked twice (a call, then Zalo) is one new customer. Only the earliest
         # inquiry of this customer/first order counts; the others close as won but are not counted again.
         counted = not bought_before and not conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM inquiries
@@ -265,21 +284,41 @@ def match_orders(conn, org, limit=MATCH_PER_PASS):
             stage=CASE WHEN stage IN ('new', 'replied', 'quoted') THEN 'won' ELSE stage END,
             first_reply_at=COALESCE(first_reply_at, GREATEST(received_at, LEAST(CAST(:oat AS timestamptz), clock_timestamp()))),
             updated_at=now(), version=version+1 WHERE id=:id"""),
-                     {"by": "phone" if customer["by_phone"] else "tax_code", "cid": customer["id"],
-                      "cname": one_leads.mask(sales_agent._display(customer["display_name"], 300), 300)[0], "oid": order["id"],
-                      "oat": order["ordered_at"], "total": order["total_minor"], "new": not bought_before, "counted": counted, "id": r["id"]})
+                     {"by": by, "cid": order["customer_id"],
+                      "cname": one_leads.mask(sales_agent._display(name, 300), 300)[0] if name else None,
+                      "oid": order["id"], "oat": order["ordered_at"], "total": order["total_minor"], "new": not bought_before,
+                      "counted": counted, "id": r["id"]})
         sync_case(conn, org, r["id"])
         audit.record(conn, org, "inquiry.match", actor_type="system", target_type="inquiry", target_id=r["id"],
-                     metadata={"matched_by": "phone" if customer["by_phone"] else "tax_code",
-                               "customer_was_new": not bought_before, "counted_new": counted, "stage_before": r["stage"]})
+                     metadata={"matched_by": by, "customer_was_new": not bought_before, "counted_new": counted,
+                               "stage_before": r["stage"]})
         matched += 1
     return matched
 
 
+def link_quotes(conn, org, limit=MATCH_PER_PASS):
+    """ONE-119: an open inquiry (new or replied) whose code is on a quote the sales software sent (or the customer
+    accepted) moves to "quoted"; its answering case follows. Returns the number moved."""
+    rows = conn.execute(text(f"""SELECT i.id, i.stage, min(q.quoted_at) AS quoted_at FROM inquiries i
+      JOIN biz_quotes q ON q.one_ref = i.ref AND q.status IN ('sent', 'accepted') AND {_live("q")}
+      WHERE i.stage IN ('new', 'replied') AND i.received_at >= now() - make_interval(days => :days)
+      GROUP BY i.id, i.stage ORDER BY min(q.quoted_at), i.id LIMIT :limit"""),
+                        {"days": MATCH_DAYS, "limit": limit}).mappings().all()
+    for r in rows:
+        conn.execute(text("""UPDATE inquiries SET stage='quoted',
+            first_reply_at=COALESCE(first_reply_at, GREATEST(received_at, LEAST(CAST(:at AS timestamptz), clock_timestamp()))),
+            updated_at=now(), version=version+1 WHERE id=:id"""), {"at": r["quoted_at"], "id": r["id"]})
+        sync_case(conn, org, r["id"])
+        audit.record(conn, org, "inquiry.quoted", actor_type="system", target_type="inquiry", target_id=r["id"],
+                     metadata={"stage_before": r["stage"], "via": "ref"})
+    return len(rows)
+
+
 def due_organizations(engine):
-    """Organizations with an orders source (only they can have a first order to find)."""
+    """Organizations with an orders or (ONE-119) quotes source: only they can have a first order or quote to find."""
     with engine.connect() as conn:
-        return conn.execute(text("SELECT organization_id FROM source_organizations('orders')")).scalars().all()
+        return conn.execute(text("""SELECT organization_id FROM source_organizations('orders')
+          UNION SELECT organization_id FROM source_organizations('quotes')""")).scalars().all()
 
 
 def new_customers(conn, month_start, month_end):

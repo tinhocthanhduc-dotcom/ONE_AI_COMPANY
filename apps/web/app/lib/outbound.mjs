@@ -227,6 +227,8 @@ const WEB_FORM_ERRORS = {
   unauthorized: "web từ chối khóa (khóa sai hoặc đã đổi)", not_found: "không thấy địa chỉ cổng trên web",
   http_error: "web báo lỗi", connect_failed: "không kết nối được web", bad_response: "web trả dữ liệu sai mẫu",
   too_large: "dữ liệu quá lớn", secret_unavailable: "không mở được khóa đã lưu (lưu lại kết nối)",
+  blocked_address: "địa chỉ cổng trỏ vào mạng nội bộ, ONE không gọi",
+  hourly_cap: "đã mở đủ 30 khách hỏi trong giờ, phần còn lại vào lượt sau",
 };
 export function webFormStatus(row) {
   if (!row || !row.checked_at) return "chưa đọc lần nào";

@@ -20,7 +20,7 @@ import secret_box
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "fake")
-ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations")
+ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations", "quotes")
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
@@ -30,7 +30,9 @@ FIELDS = {
     "products": ({"external_id", "name"}, {"code", "category", "unit", "price", "cost", "status"}),
     "customers": ({"external_id", "display_name"}, {"code", "segment", "province", "phone", "tax_code"}),
     # ONE-050: "campaign" takes a note or code column; only a campaign code found in it is kept.
-    "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel", "campaign"}),
+    # ONE-119: "one_ref" is the code of the ONE inquiry the order came from ("ONE-" + 8 hex), kept in extra.
+    "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel", "campaign",
+                                                       "one_ref"}),
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
     "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
     "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),
@@ -42,6 +44,8 @@ FIELDS = {
     "reviews": ({"external_id", "reviewed_at", "rating", "replied"}, {"comment", "replied_at", "reply_state"}),
     # ONE-066: filled by the Messenger connector itself (identity mapping), never by a spreadsheet.
     "conversations": ({"external_id", "customer_ref", "last_customer_at"}, {"last_page_at", "message"}),
+    # ONE-119: quotes made in the business's own sales software, with the code of the ONE inquiry they answer.
+    "quotes": ({"external_id", "quoted_at", "total"}, {"customer_external_id", "number", "status", "one_ref"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
@@ -204,7 +208,7 @@ class SourceCreate(BaseModel):
             return self
         if self.kind == "postgres_ro":
             if self.entity not in POSTGRES_MAPPING:
-                raise ValueError("postgres_ro fills products, customers, orders, order_lines, inventory or receivables")
+                raise ValueError("postgres_ro fills products, customers, orders, order_lines, inventory, receivables or quotes")
             host, port = pg_source.check_host(self.config.get("host")), pg_source.check_port(self.config.get("port"))
             database = pg_source.check_database(self.config.get("database"))
             if None in (host, port, database) or set(self.config) != {"host", "port", "database"} or host in pg_source.RESERVED:
