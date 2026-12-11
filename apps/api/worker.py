@@ -44,6 +44,7 @@ import sales_agent
 import sales_push
 import scheduler
 import strategy_agent
+import web_form
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from model_gateway import (
     ClaimedRun,
@@ -365,6 +366,9 @@ def main():
     # ONE-099: match inquiries with their first order; internal only, INQUIRY_MATCH_ENABLED=0 turns it off.
     inquiry_match_enabled = cases_enabled and os.environ.get("INQUIRY_MATCH_ENABLED", "1") == "1"
     next_inquiry_match = 0.0
+    # ONE-118: read each connected website's inquiry feed (needs the channel private key); WEB_FORM_ENABLED=0 stops it.
+    web_form_key = outbound_wordpress.private_key() if cases_enabled and web_form.enabled() else None
+    next_web_form = 0.0
     # ONE-100: open "Gọi/ghé doanh nghiệp" cases from the pasted list; internal only, PROSPECTS_ENABLED=0 turns it off.
     prospects_enabled = cases_enabled and os.environ.get("PROSPECTS_ENABLED", "1") == "1"
     next_prospects = 0.0
@@ -426,6 +430,18 @@ def main():
                         repurchase_p1.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repurchase pass failed for organization %s", org)
+        if web_form_key is not None and time.monotonic() >= next_web_form:
+            next_web_form = time.monotonic() + web_form.PULL_EVERY
+            try:
+                form_orgs = web_form.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("web form discovery failed")
+                form_orgs = []
+            for org in form_orgs:
+                try:
+                    web_form.pull(engine, org, web_form_key)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("web form pass failed for organization %s", org)
         if inquiry_match_enabled and time.monotonic() >= next_inquiry_match:
             # ONE-099: first order of each inquiry, from the synced orders (hash of phone/tax code).
             next_inquiry_match = time.monotonic() + INQUIRY_MATCH_EVERY

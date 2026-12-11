@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { webFormStatus } from "../lib/outbound.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -13,6 +14,8 @@ export default async function Channels({ searchParams }) {
   const wp = rows.find((r) => r?.channel === "wordpress");
   const fb = rows.find((r) => r?.channel === "facebook_page");
   const brevo = rows.find((r) => r?.channel === "brevo");
+  const form = rows.find((r) => r?.channel === "web_form");
+  const formStatus = form ? await load("/org/channels/web-form/status") : null;
   const owner = me.body?.role === "owner";
   return (
     <main>
@@ -21,6 +24,25 @@ export default async function Channels({ searchParams }) {
       <Notice ok={ok} error={error} />
       {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {list.status !== 200 && list.status !== 403 ? <p role="alert">Không tải được (mã {list.status}).</p> : null}
+      <h2>Form web → Khách hỏi</h2>
+      {form ? (
+        <p>Đang đọc: <strong>{text(form.feed_url)}</strong> · khóa đã lưu (mã hóa, không hiển thị lại) · {webFormStatus(formStatus?.status === 200 ? formStatus.body : null)}</p>
+      ) : <p>Chưa kết nối. Yêu cầu báo giá và đơn đặt trên web/landing chưa tự vào Khách hỏi.</p>}
+      <p><small>Mỗi phút ONE đọc cổng của web (chỉ đọc, không ghi gì lên web). Mỗi yêu cầu mới có SĐT hoặc MST thành một Khách hỏi nguồn Website, mở Việc trả lời 5 phút giao nhân viên bán hàng.</small></p>
+      {owner ? (
+        <>
+          <form method="post" action="/actions/channel-web-form" autoComplete="off">
+            <p><label>Địa chỉ cổng (web tạo sẵn) <input name="feed_url" type="url" required maxLength={300} size={60} placeholder="https://tenmien.vn/wp-json/.../yeu-cau" defaultValue={form?.feed_url || ""} /></label></p>
+            <p><label>Khóa của cổng <input name="key" type="password" required minLength={24} maxLength={200} /></label></p>
+            <button type="submit">{form ? "Thay kết nối" : "Kết nối form web"}</button>
+          </form>
+          {form ? (
+            <form method="post" action="/actions/channel-web-form-delete">
+              <p><label>Gõ XOA để ngắt <input name="confirm" maxLength={10} /></label> <button type="submit">Ngắt cổng</button></p>
+            </form>
+          ) : null}
+        </>
+      ) : null}
       <h2>WordPress</h2>
       {wp ? (
         <p>Đang kết nối: <strong>{text(wp.site_url)}</strong> · user <strong>{text(wp.username)}</strong> · mật khẩu ứng dụng đã lưu (mã hóa, không hiển thị lại) · cập nhật {text(wp.updated_at)}</p>
