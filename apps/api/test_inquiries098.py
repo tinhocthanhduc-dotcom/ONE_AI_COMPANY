@@ -224,6 +224,6 @@ def test_nc_098_14_database_guards(ictx):
     for sql in ("UPDATE inquiries SET stage='quoted', version=version+1 WHERE id=:id",
                 "UPDATE inquiries SET first_reply_at=now() - interval '1 day', version=version+1 WHERE id=:id",
                 "DELETE FROM inquiries WHERE id=:id"):
-        with pytest.raises(DBAPIError):  # as the application role (forbid_mutation lets a superuser through)
-            with tenant_transaction(engine(), TenantContext(ictx["a"])) as c:
-                c.execute(text(sql), {"id": iid})
+        # As the application role (forbid_mutation lets a superuser through).
+        with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(ictx["a"])) as c:
+            c.execute(text(sql), {"id": iid})
