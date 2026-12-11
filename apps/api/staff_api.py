@@ -12,16 +12,19 @@ Notes are masked like support messages; audit metadata holds ids, steps and coun
 from typing import Literal
 from uuid import UUID
 
+import biz_metrics
 import cases
 import cases_api
 import kpis
 import processes
 import quote_p2
 import staff
+import staff_targets
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
+from tenant import TenantContext
 
 router = APIRouter()
 MY_LIMIT = 200
@@ -101,6 +104,16 @@ class Profile(BaseModel):
     department: Literal[processes.DEPARTMENTS]
     skills: list[str] = Field(default_factory=list, max_length=staff.MAX_SKILLS)
     capacity: int = Field(default=10, ge=1, le=100)
+    # ONE-120: the person's code in the sales software; absent = unchanged, "" or null = cleared.
+    seller_code: str | None = Field(default=None, max_length=100)
+
+
+class PersonTarget(BaseModel):
+    """ONE-120: the owner sets a person's target (target null = give it back to the CEO split)."""
+    model_config = ConfigDict(extra="forbid")
+    user_id: UUID
+    key: Literal[tuple(k.key for k in staff_targets.PEOPLE)]
+    target: int | None = Field(ge=0, le=kpis.MAX_MINOR)
 
 
 def _refuse(error):
@@ -327,10 +340,11 @@ def set_profile(user_id: UUID, data: Profile, request: Request):
     s = request.state.session
     with cases_api._tx(s["organization_id"]) as c:
         try:
+            seller = data.seller_code if "seller_code" in data.model_fields_set else staff.KEEP
             skills = staff.set_profile(c, s["organization_id"], user_id, data.department, data.skills, data.capacity,
-                                       actor_id=s["user_id"], request=request)
+                                       actor_id=s["user_id"], request=request, seller_code=seller)
         except staff.StaffError as error:
-            raise HTTPException(404 if error.code == "member" else 422, error.code) from None
+            raise HTTPException({"member": 404, "seller_taken": 409}.get(error.code, 422), error.code) from None
     return {"user_id": str(user_id), "department": data.department, "skills": skills, "capacity": data.capacity}
 
 
@@ -343,3 +357,66 @@ def staff_kpi(month: str, request: Request):
         raise HTTPException(422, "month") from None
     with cases_api._tx(request.state.session["organization_id"]) as c:
         return {"month": month, "staff": staff.kpi(c, first)}
+
+
+# ---- ONE-120: targets of each person ------------------------------------------------------------------------------
+
+def _engine():
+    from main import engine  # imported late: main includes this router
+    return engine()
+
+
+def _target_month(c, raw, *, write):
+    today = kpis.today_in(biz_metrics._timezone(c))
+    try:
+        month = kpis.parse_month(raw)
+        kpis.check_month(month, today, write=write)
+    except kpis.KpiError:
+        raise HTTPException(422, "month") from None
+    return month, today
+
+
+@router.get("/org/staff/targets/{month}")
+@access("owner")
+def staff_targets_month(month: str, request: Request):
+    """Every person's targets and actuals (personal data of employees: owner only)."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(_engine(), TenantContext(org)) as c:
+        first, today = _target_month(c, month, write=False)
+        return staff_targets.build(c, org, first, today)
+
+
+@router.post("/org/staff/targets/{month}")
+@access("owner")
+def set_staff_target(month: str, data: PersonTarget, request: Request):
+    """The owner sets a person's target by hand, or (target null) gives it back to the CEO split."""
+    s = request.state.session
+    org = s["organization_id"]
+    with biz_metrics.snapshot_transaction(_engine(), TenantContext(org)) as c:
+        first, _today = _target_month(c, month, write=True)
+        sellers = staff_targets.history(c, first, biz_metrics._timezone(c))
+    with cases_api._tx(org) as c:
+        try:
+            if data.target is None:
+                staff_targets.reset_target(c, org, first, data.user_id, data.key, actor_id=s["user_id"], request=request)
+                if staff_targets.BY_KEY[data.key].split:
+                    staff_targets.split(c, org, first, sellers, actor_id=s["user_id"], request=request)
+            else:
+                staff_targets.set_target(c, org, first, data.user_id, data.key, data.target, actor_id=s["user_id"],
+                                         request=request)
+        except staff_targets.TargetError as error:
+            raise HTTPException({"member": 404, "not_owner_set": 409}.get(error.code, 422), error.code) from None
+    return {"month": month, "user_id": str(data.user_id), "key": data.key, "target": data.target}
+
+
+@router.get("/org/my/targets")
+@access("operator")
+def my_targets(request: Request):
+    """"Việc của tôi": this month's targets and actuals of the signed-in person only."""
+    s = request.state.session
+    org = s["organization_id"]
+    with biz_metrics.snapshot_transaction(_engine(), TenantContext(org)) as c:
+        today = kpis.today_in(biz_metrics._timezone(c))
+        body = staff_targets.build(c, org, today.replace(day=1), today, only=s["user_id"])
+    people = body.pop("people")
+    return body | {"me": people[0] if people else None}

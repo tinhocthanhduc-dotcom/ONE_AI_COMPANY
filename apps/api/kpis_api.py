@@ -8,6 +8,7 @@ from typing import Literal
 
 import biz_metrics
 import kpis
+import staff_targets
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -96,15 +97,20 @@ def set_target(month: str, data: TargetSet, request: Request):
 @router.post("/{month}/split")
 @access("owner")
 def split(month: str, request: Request):
-    """CEO split: formula targets from the owner's goals and the three previous months."""
+    """CEO split: formula targets from the owner's goals and the three previous months, then each person's share of
+    the sales targets (ONE-120)."""
     s = request.state.session
     org = s["organization_id"]
     with biz_metrics.snapshot_transaction(_engine(), TenantContext(org)) as c:
         m = _month(month, kpis.today_in(biz_metrics._timezone(c)), write=True)
         base = kpis.baseline(c, org, m)
+        sellers = staff_targets.history(c, m, biz_metrics._timezone(c))
     with tenant_transaction(_engine(), TenantContext(org)) as c:
         try:
-            written, kept = kpis.split(c, org, m, base, actor_id=s["user_id"], request=request)
+            written, kept, skipped = kpis.split(c, org, m, base, actor_id=s["user_id"], request=request)
         except kpis.KpiError as e:
             _refuse(e)
-    return {"month": month, "written": written, "kept_owner": kept, "baseline": base}
+        # ONE-120: the sales targets go on to each person of the sales department.
+        people = staff_targets.split(c, org, m, sellers, actor_id=s["user_id"], request=request)
+    return {"month": month, "written": written, "kept_owner": kept, "skipped": skipped, "baseline": base,
+            "people": people}

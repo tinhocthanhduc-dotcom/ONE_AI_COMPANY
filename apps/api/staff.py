@@ -14,7 +14,7 @@ import processes
 from argon2 import PasswordHasher
 from onboard import EMAIL_RE, MAX_PASSWORD, MIN_PASSWORD
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 ACCOUNT_ROLES = ("operator", "admin")  # never owner from the web (ONE-106)
 BULK_LIMIT = 200
@@ -47,7 +47,7 @@ def clean_skills(raw):
 def members(conn):
     """Members who can take cases, with profile and current load. Names come from org_member_directory (no e-mail)."""
     rows = conn.execute(text("""SELECT d.user_id, d.display_name, d.role, d.active,
-        s.department, s.skills, s.capacity, s.updated_at,
+        s.department, s.skills, s.capacity, s.updated_at, s.seller_code,
         (SELECT count(*) FROM cases c WHERE c.status = 'open' AND c.assignee_type = 'user'
           AND c.assignee_id = d.user_id) AS open_cases,
         (SELECT count(*) FROM cases c WHERE c.status = 'open' AND c.assignee_type = 'user'
@@ -59,11 +59,16 @@ def members(conn):
     return [{"user_id": str(r["user_id"]), "name": r["display_name"], "role": r["role"], "active": r["active"],
              "department": r["department"],
              "department_name": processes.DEPARTMENT_NAMES.get(r["department"]) if r["department"] else None,
-             "skills": list(r["skills"] or []), "capacity": r["capacity"], "open_cases": int(r["open_cases"]),
+             "skills": list(r["skills"] or []), "capacity": r["capacity"], "seller_code": r["seller_code"],
+             "open_cases": int(r["open_cases"]),
              "overdue_cases": int(r["overdue_cases"])} for r in rows]
 
 
-def set_profile(conn, org, user_id, department, skills, capacity, *, actor_id, request=None):
+KEEP = object()  # set_profile: leave the seller code as it is
+
+
+def set_profile(conn, org, user_id, department, skills, capacity, *, actor_id, request=None, seller_code=KEEP):
+    """seller_code (ONE-120): the person's code in the sales software (str), None to clear it, KEEP to leave it."""
     if department not in processes.DEPARTMENTS or department == "owner":
         raise StaffError("department")
     if not 1 <= capacity <= 100:
@@ -73,18 +78,33 @@ def set_profile(conn, org, user_id, department, skills, capacity, *, actor_id, r
       AND status='active' AND deleted_at IS NULL"""), {"org": org, "id": user_id}).first()
     if member is None or member.role not in cases.ASSIGNABLE_ROLES:
         raise StaffError("member")
-    before = conn.execute(text("SELECT department, capacity FROM staff_profiles WHERE user_id=:id"),
+    before = conn.execute(text("SELECT department, capacity, seller_code FROM staff_profiles WHERE user_id=:id"),
                           {"id": user_id}).first()
-    conn.execute(text("""INSERT INTO staff_profiles(id, organization_id, user_id, department, skills, capacity, updated_by)
-      VALUES (:id, :org, :user, :department, CAST(:skills AS varchar(40)[]), :capacity, :by)
-      ON CONFLICT (organization_id, user_id) DO UPDATE SET department = EXCLUDED.department, skills = EXCLUDED.skills,
-        capacity = EXCLUDED.capacity, updated_by = EXCLUDED.updated_by, updated_at = now(),
-        version = staff_profiles.version + 1"""),
-      {"id": uuid4(), "org": org, "user": user_id, "department": department, "skills": skills, "capacity": capacity,
-       "by": actor_id})
+    keep = seller_code is KEEP
+    if keep:
+        seller_code = before.seller_code if before else None
+    elif seller_code is not None:
+        seller_code = " ".join(str(seller_code).split()) or None
+        if seller_code is not None and len(seller_code) > 100:
+            raise StaffError("seller_code")
+    try:
+        with conn.begin_nested():
+            conn.execute(text("""INSERT INTO staff_profiles(id, organization_id, user_id, department, skills, capacity,
+                updated_by, seller_code)
+              VALUES (:id, :org, :user, :department, CAST(:skills AS varchar(40)[]), :capacity, :by, :seller)
+              ON CONFLICT (organization_id, user_id) DO UPDATE SET department = EXCLUDED.department,
+                skills = EXCLUDED.skills, capacity = EXCLUDED.capacity, updated_by = EXCLUDED.updated_by,
+                seller_code = EXCLUDED.seller_code, updated_at = now(), version = staff_profiles.version + 1"""),
+              {"id": uuid4(), "org": org, "user": user_id, "department": department, "skills": skills,
+               "capacity": capacity, "by": actor_id, "seller": seller_code})
+    except IntegrityError as exc:
+        if "staff_profiles_seller" in str(exc.orig):
+            raise StaffError("seller_taken") from None
+        raise
     audit.record(conn, org, "staff.profile", actor_id=actor_id, target_type="user", target_id=user_id, request=request,
                  metadata={"department": [before.department if before else None, department],
-                           "capacity": [before.capacity if before else None, capacity], "skills": len(skills)})
+                           "capacity": [before.capacity if before else None, capacity], "skills": len(skills),
+                           "seller_code_changed": (before.seller_code if before else None) != seller_code})
     return skills
 
 

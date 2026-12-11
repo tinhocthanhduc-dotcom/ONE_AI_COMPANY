@@ -9,6 +9,8 @@ import { AskForms } from "../lib/reviewaskviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { STATUS, figure } from "../lib/goals.mjs";
+import { NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -62,10 +64,38 @@ function QuoteForm({ id }) {
 
 // ONE-081 (ADR-0007 D7): a staff member's own cases, by deadline. Works on a phone: one card per case, big
 // buttons. Only the person's own cases are shown; notifications stay inside ONE (no e-mail, no Zalo).
+// ONE-120: this month's targets of the signed-in person only (set by the CEO split or by the owner).
+function MyTargets({ plan }) {
+  const items = plan?.status === 200 && Array.isArray(plan.body?.me?.items)
+    ? plan.body.me.items.filter((i) => typeof i?.key === "string" && Number.isInteger(i.target)) : [];
+  if (items.length === 0) return null;
+  const m = typeof plan.body.month === "string" ? plan.body.month : "";
+  return (
+    <section>
+      <h2>Chỉ tiêu tháng {m.slice(5)}/{m.slice(0, 4)} của tôi</h2>
+      <table>
+        <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Đã làm</th><th className="num">Dự phóng cả tháng</th><th>Trạng thái</th></tr></thead>
+        <tbody>
+          {items.map((i) => (
+            <tr key={i.key}>
+              <td>{text(i.title)}<br /><small>{TARGET_SOURCE[i.source] || ""}</small></td>
+              <td className="num">{figure(i.unit, i.target)}</td>
+              <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
+              <td className="num">{figure(i.unit, i.projected)}</td>
+              <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 export default async function MyCases({ searchParams }) {
   const { ok, error } = await searchParams;
   const me = await load("/me");
   const data = await load("/org/my/cases");
+  const plan = await load("/org/my/targets");
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
   const all = Array.isArray(body.cases) ? body.cases.filter((c) => isUuid(c?.id)) : [];
   const open = all.filter((c) => c.status === "open");
@@ -95,6 +125,7 @@ export default async function MyCases({ searchParams }) {
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Trang này dành cho nhân viên (operator) trở lên.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      {data.status === 200 ? <MyTargets plan={plan} /> : null}
       {data.status === 200 ? (
         <>
           <InquiryForm back="/my" />
