@@ -126,6 +126,13 @@ def open_due(conn, org, now=None):
     opened_today = conn.scalar(text("""SELECT count(*) FROM cases WHERE process_key=:p AND created_at >= :since"""),
                                {"p": PROCESS_KEY, "since": day_start})
     open_now = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND status='open'"), {"p": PROCESS_KEY})
+    # Review #224 L2: a business whose case was cancelled (or lost) goes back to the queue instead of staying
+    # "contacting" with nobody on it.
+    conn.execute(text("""UPDATE prospects p SET status='new', status_note='Việc trước đã hủy, xếp lại hàng chờ',
+        updated_at=now(), version=version+1
+      WHERE p.status = 'contacting' AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key=:p
+        AND k.subject_type=:s AND k.subject_ref = p.id::text AND k.status = 'open')"""),
+                 {"p": PROCESS_KEY, "s": SUBJECT})
     room = min(PER_DAY - opened_today, MAX_OPEN - open_now)
     if room <= 0:
         return 0
@@ -186,6 +193,9 @@ def record(conn, org, prospect_id, result, user, note=""):
         conn.execute(text("""UPDATE inquiries SET stage='replied', first_reply_at=clock_timestamp(), updated_by=:u,
             updated_at=now(), version=version+1 WHERE id=:id"""), {"u": user, "id": inquiry_id})
         inquiries.sync_case(conn, org, inquiry_id)
+        audit.record(conn, org, "inquiry.create", actor_id=user, target_type="inquiry", target_id=inquiry_id,
+                     metadata={"source": INQUIRY_SOURCE[p["list_kind"]], "has_phone": p["phone"] is not None,
+                               "has_tax_code": p["tax_code"] is not None, "from": "prospect"})
     conn.execute(text("""UPDATE prospects SET status=:s, status_note=:note, inquiry_id=:inq, updated_by=:u,
         updated_at=now(), version=version+1 WHERE id=:id"""),
                  {"s": result, "note": note, "inq": inquiry_id, "u": user, "id": prospect_id})
