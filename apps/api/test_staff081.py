@@ -134,7 +134,13 @@ def test_nc_081_04_staff_kpi_owner_only(sctx):
     assert owner.get("/org/staff/kpi/2026-13").status_code == 422
     rows = owner.get(f"/org/staff/kpi/{MONTH}").json()["staff"]
     me = next(r for r in rows if r["user_id"] == str(sctx["viewer"]))
-    assert (me["finished"], me["on_time"], me["on_time_percent"], me["collected_minor"]) == (1, 1, 100, 300_000)
+    # ONE-111 (review #240 I1): the money counts only once the person who gave the work accepts it.
+    assert (me["finished"], me["on_time"], me["on_time_percent"], me["collected_minor"]) == (1, 1, 100, 0)
+    r = owner.post(f"/org/cases/{case_id}/advance", json={"to_step": "done", "outcome": "completed"})
+    assert r.status_code == 200, r.text
+    rows = owner.get(f"/org/staff/kpi/{MONTH}").json()["staff"]
+    assert next(r for r in rows if r["user_id"] == str(sctx["viewer"]))["collected_minor"] == 300_000
+    assert next(r for r in rows if r["user_id"] == str(sctx["owner"]))["collected_minor"] == 0
 
 
 def test_nc_081_05_staff_cli_adds_account_once(sctx, monkeypatch):
