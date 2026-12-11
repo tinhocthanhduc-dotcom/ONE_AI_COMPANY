@@ -247,5 +247,5 @@ def test_downgrade_refuses_to_drop_reports(rctx, monkeypatch):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "agent reports would be lost" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "060_new_customer_fee"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "061_review_auto_approve"
         assert c.scalar(text("SELECT count(*) FROM agent_reports WHERE organization_id=:a"), ctx) == 1
