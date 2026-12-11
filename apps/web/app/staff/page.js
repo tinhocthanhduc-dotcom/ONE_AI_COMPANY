@@ -145,7 +145,7 @@ export default async function Staff({ searchParams }) {
                   </tbody>
                 </table>
               )}
-              <p><small>Số liệu tính từ dòng thời gian của Việc. Agent không đánh giá, khen hay phạt nhân viên; đó là việc của chủ.</small></p>
+              <p><small>Số liệu tính từ dòng thời gian của Việc. Tiền đã thu: Việc thu nợ tính theo số đã trả trong dữ liệu khi khoản nợ thu xong; Việc giao tay tính số người làm ghi, sau khi người giao nghiệm thu. Agent không đánh giá, khen hay phạt nhân viên; đó là việc của chủ.</small></p>
             </>
           ) : null}
         </>

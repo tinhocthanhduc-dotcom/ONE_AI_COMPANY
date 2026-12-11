@@ -89,8 +89,14 @@ def set_profile(conn, org, user_id, department, skills, capacity, *, actor_id, r
 
 
 def kpi(conn, month):
-    """Per person, for one month (Vietnam time): steps finished, on time, declined, money recorded as collected,
-    plus open and overdue cases now. Owner only (ADR-0007 D7, Luật 91/2025 personal data of employees)."""
+    """Per person, for one month (Vietnam time): steps finished, on time, declined, money collected, plus open and
+    overdue cases now. Owner only (ADR-0007 D7, Luật 91/2025 personal data of employees).
+
+    Money collected (ONE-111, review #240): never a figure someone typed and nobody checked.
+    - Debt collection: the amount the synced data shows paid when the case closed "paid" (or the owner's
+      "partly_paid"), credited to the person the case was assigned to, in the month it closed.
+    - Manual work: the amount the doer entered, only once the person who gave the work accepted it (case closed
+      "completed"), credited to the doer, in the month it closed."""
     if not isinstance(month, date) or month.day != 1:
         raise StaffError("month")
     stop = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -98,13 +104,25 @@ def kpi(conn, month):
         SELECT actor_id, kind, due_at, created_at, amount_minor FROM case_events
         WHERE actor_type = 'user' AND kind IN ('step', 'closed', 'decline')
           AND created_at >= (CAST(:start AS date)::timestamp AT TIME ZONE '{TZ}')
-          AND created_at < (CAST(:stop AS date)::timestamp AT TIME ZONE '{TZ}'))
+          AND created_at < (CAST(:stop AS date)::timestamp AT TIME ZONE '{TZ}')),
+      closed AS (
+        SELECT * FROM cases WHERE status = 'done'
+          AND closed_at >= (CAST(:start AS date)::timestamp AT TIME ZONE '{TZ}')
+          AND closed_at < (CAST(:stop AS date)::timestamp AT TIME ZONE '{TZ}')),
+      money AS (
+        SELECT e.actor_id AS user_id, e.amount_minor AS amount FROM closed c JOIN case_events e ON e.case_id = c.id
+          WHERE c.process_key = 'manual' AND c.outcome_code = 'completed' AND e.actor_type = 'user'
+            AND e.kind IN ('step', 'closed') AND e.amount_minor IS NOT NULL
+        UNION ALL
+        SELECT c.assignee_id, c.outcome_amount_minor FROM closed c
+          WHERE c.process_key = 'collect' AND c.outcome_code IN ('paid', 'partly_paid') AND c.assignee_type = 'user'
+            AND c.outcome_amount_minor IS NOT NULL)
       SELECT d.user_id, d.display_name,
         count(*) FILTER (WHERE ev.kind IN ('step', 'closed')) AS finished,
         count(*) FILTER (WHERE ev.kind IN ('step', 'closed') AND (ev.due_at IS NULL OR ev.created_at <= ev.due_at))
           AS on_time,
         count(*) FILTER (WHERE ev.kind = 'decline') AS declined,
-        coalesce(sum(ev.amount_minor), 0) AS collected_minor
+        coalesce((SELECT sum(m.amount) FROM money m WHERE m.user_id = d.user_id), 0) AS collected_minor
       FROM org_member_directory() d LEFT JOIN ev ON ev.actor_id = d.user_id
       WHERE d.role = ANY(:roles)
       GROUP BY d.user_id, d.display_name ORDER BY d.display_name, d.user_id LIMIT 500"""),

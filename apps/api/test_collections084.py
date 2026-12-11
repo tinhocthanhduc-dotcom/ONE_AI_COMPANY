@@ -190,3 +190,29 @@ def test_nc_084_05_source_gone_closes_not_needed(cctx):
     closed = case_for(cctx, ids["today"])
     assert (closed["status"], closed["outcome_code"]) == ("done", "not_needed")
     assert cctx["a"] not in collections_p6.due_organizations(engine())
+
+
+def test_nc_111_01_collected_money_comes_from_the_data(cctx):
+    """ONE-111 (review #240 L1): no typed amount on a collection case; the KPI "đã thu" takes the paid amount the
+    synced data shows when the case closes, for the person the case was assigned to."""
+    ids, _source = seed(cctx)
+    open_due(cctx)
+    row = case_for(cctx, ids["overdue"])
+    shift(cctx, row["id"], assignee_type="user", assignee_id=cctx["viewer"])
+    staff = as_role(cctx, "operator")
+    path = f"/org/my/cases/{row['id']}/done"
+    assert staff.post(path, json={"note": "đã nhắc", "amount_minor": 50_000_000}).status_code == 422
+    assert staff.post(path, json={"note": "đã nhắc"}).status_code == 200
+    month = datetime.now(VN).strftime("%Y-%m")
+
+    def collected(user):
+        rows = sign_in(cctx).get(f"/org/staff/kpi/{month}").json()["staff"]
+        return next(r for r in rows if r["user_id"] == str(user))["collected_minor"]
+
+    assert collected(cctx["viewer"]) == 0
+    with cctx["admin"].begin() as c:
+        c.execute(text("UPDATE biz_receivables SET paid_minor = amount_minor WHERE id=:id"), {"id": ids["overdue"]})
+    shift(cctx, row["id"], next_check_at=datetime.now(UTC) - timedelta(minutes=1))
+    tick(cctx)
+    assert case_for(cctx, ids["overdue"])["outcome_code"] == "paid"
+    assert collected(cctx["viewer"]) == 1_000_000
