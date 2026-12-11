@@ -65,8 +65,8 @@ def campaign_code(value):
     code = "".join(ch for ch in str(value).upper() if not ch.isspace())
     if not code:
         return None
-    if not CAMPAIGN_CODE.fullmatch(code):
-        raise Invalid("campaign_code")
+    if not CAMPAIGN_CODE.fullmatch(code) or not any("A" <= ch <= "Z" for ch in code):
+        raise Invalid("campaign_code")  # a code has a letter: digits only is a phone number in the wrong box
     return code
 
 

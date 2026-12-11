@@ -1,9 +1,12 @@
 """ONE-113: campaign code on inquiries and the read-only inquiry feed for the marketing software (synthetic data)."""
 # ruff: noqa: F811
+import os
+import subprocess
 from datetime import UTC, datetime, timedelta
 
 import inquiries
 import inquiry_feed
+import main
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +22,8 @@ def feed(mctx, monkeypatch):
     monkeypatch.setenv("ONE_CONTACT_HASH_KEY", KEY)
     monkeypatch.setenv("INQUIRY_FEED_ORG_ID", str(mctx["a"]))
     monkeypatch.setenv("INQUIRY_FEED_KEY", FEED_KEY)
+    for key in [k for k in main._buckets if k and str(k[0]).startswith("inquiry-feed")]:
+        main._buckets.pop(key, None)  # each test starts with a fresh per-address allowance
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
@@ -52,7 +57,7 @@ def test_nc_113_01_campaign_code_normalized_and_checked():
     assert inquiries.campaign_code(" td 136x ") == "TD136X"
     assert inquiries.campaign_code("C-2611-TD0132") == "C-2611-TD0132"
     assert inquiries.campaign_code("") is None and inquiries.campaign_code(None) is None
-    for bad in ("X", "-TD1", "TD_136", "TD136X!", "A" * 25):
+    for bad in ("X", "-TD1", "TD_136", "TD136X!", "A" * 25, "0912345678", "0912-345-678"):
         with pytest.raises(inquiries.Invalid):
             inquiries.campaign_code(bad)
 
@@ -127,7 +132,8 @@ def test_nc_113_07_first_order_and_cursor(feed):
     assert set(rows) == {first, second} and rest["more"] is False
     won = rows[first]
     assert won["stage"] == "won" and won["first_order"]["external_id"] == external
-    assert won["first_order"]["customer_was_new"] is True and "total" not in str(won["first_order"])
+    assert set(won["first_order"]) == {"external_id", "ordered_at", "source_kind", "customer_was_new"}
+    assert won["first_order"]["customer_was_new"] is True and won["first_order"]["source_kind"] == "fake"
     assert rows[second]["first_order"] is None
     # Nothing new after the last cursor.
     assert pull(feed, **rest["next"]).json() == {"inquiries": [], "next": None, "more": False}
@@ -168,3 +174,31 @@ def test_nc_113_11_config_and_key_check():
     assert inquiry_feed.check_key(f"bearer {FEED_KEY}", FEED_KEY)
     assert not inquiry_feed.check_key(f"Basic {FEED_KEY}", FEED_KEY)
     assert not inquiry_feed.check_key("", FEED_KEY)
+
+
+def test_nc_113_12_per_address_limit(feed, monkeypatch):
+    monkeypatch.setattr(inquiry_feed, "PER_IP_MINUTE", 3)
+    assert [pull(feed).status_code for _ in range(3)] == [200, 200, 200]
+    assert pull(feed).status_code == 429
+    assert pull(feed, key="g" * 40).status_code == 429  # wrong keys are counted before the key check
+
+
+def test_nc_113_13_digits_only_code_refused_by_db(feed):
+    iid = ask(feed)
+    with pytest.raises(IntegrityError), feed["admin"].begin() as c:
+        c.execute(text("UPDATE inquiries SET campaign_code='0912345678', version=version+1 WHERE id=:id"),
+                  {"id": iid})
+    assert sign_in(feed).post("/org/inquiries", json={"name": "B", "phone": "0912000000", "source": "zalo",
+                                                     "campaign_code": "0912345678"}).status_code == 422
+
+
+def test_nc_113_14_downgrade_refuses_to_drop_codes(feed):
+    ask(feed, campaign_code="TD136X")
+    result = subprocess.run(["alembic", "downgrade", "062_staff_accounts"], cwd=os.path.dirname(__file__),
+                            capture_output=True, text=True, check=False)
+    raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
+    assert result.returncode != 0
+    expected = "sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) inquiry campaign codes would be lost"
+    assert raised == [expected]
+    with feed["admin"].connect() as c:
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "063_inquiry_campaign_code"

@@ -29,7 +29,7 @@ test("NC-113-W1 campaign code read out by the customer", () => {
   assert.equal(OPS.add(form(good))[1].campaign_code, undefined);
   assert.equal(OPS.add(form({ ...good, campaign_code: " td 136x " }))[1].campaign_code, "TD136X");
   assert.equal(OPS.add(form({ ...good, campaign_code: "C-2611-TD0132" }))[1].campaign_code, "C-2611-TD0132");
-  for (const bad of ["X", "-TD", "TD_1", "TD#1", "A".repeat(25)]) assert.equal(OPS.add(form({ ...good, campaign_code: bad })), null, bad);
+  for (const bad of ["X", "-TD", "TD_1", "TD#1", "A".repeat(25), "0912345678", "0912-345-678"]) assert.equal(OPS.add(form({ ...good, campaign_code: bad })), null, bad);
 });
 
 test("NC-098-W2 stage forward only, lost with a reason", () => {

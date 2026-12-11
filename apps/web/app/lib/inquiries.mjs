@@ -39,7 +39,7 @@ export const OPS = {
     if (campaign) {
       // ONE-113: the code the customer read out (marketing campaign), e.g. "td 136x" -> "TD136X".
       const code = campaign.replace(/\s/g, "").toUpperCase();
-      if (!/^[A-Z0-9][A-Z0-9-]{1,23}$/.test(code)) return null;
+      if (!/^[A-Z0-9][A-Z0-9-]{1,23}$/.test(code) || !/[A-Z]/.test(code)) return null; // digits only: a phone number
       body.campaign_code = code;
     }
     return ["/org/inquiries", body, "inquiry_added"];

@@ -69,8 +69,9 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     networks:
       default:
-        # ONE-113: other software on the same server that joins this network reaches the inquiry feed as
-        # http://one-api:8000 (their own network may already have a service called "api").
+      # ONE-113 (review #244 M1): a network with the api alone, for other software on the same server to read
+      # the inquiry feed as http://one-api:8000 without reaching ONE's database, sync or worker.
+      inquiry_feed:
         aliases: [one-api]
     depends_on:
       migrate:
@@ -175,3 +176,9 @@ services:
       retries: 10
 volumes:
   one_pgdata:
+networks:
+  # ONE-113: only the api is on this network (fixed name so other software can join it as an external network).
+  # internal: nothing on it reaches the internet through it; the api keeps its own egress on the default network.
+  inquiry_feed:
+    name: one_inquiry_feed
+    internal: true
