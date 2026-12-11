@@ -734,6 +734,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `GET /org/inquiries/new-customers?month=YYYY-MM` (admin+, mặc định tháng này, lùi tối đa 24 tháng): khách mới có đơn đầu trong tháng qua khách hỏi theo nguồn (chỉ khách hỏi `counted_new`: số khách, tổng đơn đầu), số khách hỏi lặp không tính thêm (`repeat_inquiries`), khách cũ quay lại qua khách hỏi, và tổng khách trong phần mềm bán hàng có đơn đầu tiên trong tháng (gồm khách không qua khách hỏi). Ngày theo giờ VN. `matching` = có khóa băm hay không.
 - Web `/inquiries`: bảng "Khách mới tháng này", mỗi khách hỏi đã ghép hiện ngày và tiền đơn đầu, khách mới hay cũ. Form nguồn Excel/Sheets thêm cột SĐT, MST (ghi rõ chỉ để ghép, không lưu số).
 - Audit `inquiry.match`: chỉ id, ghép bằng gì, khách mới hay không, có được tính không, giai đoạn trước. Không gửi gì ra ngoài, không ghi ngược về nguồn.
+- Nguồn PostgreSQL chỉ đọc, KiotViet, Sapo tạo trước ONE-099 vẫn đọc `phone`/`tax_code`: sync dùng mapping đã lưu cộng các trường hiện hành của bộ kết nối đó (`sync.effective_mapping`), không cần tạo lại nguồn. Nguồn Excel/Google Sheets giữ đúng mapping chủ đã chọn.
 
 ## 80. Doanh nghiệp quanh khu vực → Việc gọi/ghé (ONE-100) — E2 (migration 057, bảng mới)
 

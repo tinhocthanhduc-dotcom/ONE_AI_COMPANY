@@ -306,6 +306,16 @@ def map_row(entity, mapping, row, org=None):
 SAME_KIND_LOOKUP = frozenset({"kiotviet", "sapo", "postgres_ro"})
 # Shop sources whose orders carry their lines and cover a recent window only.
 SHOP_KINDS = frozenset({"kiotviet", "sapo"})
+# Connectors that fill canonical names. A source keeps the mapping of the day it was made, so fields added later
+# (ONE-050 campaign, ONE-099 phone/tax_code) come from the current definition instead of staying unread.
+CANONICAL_MAPPINGS = {"kiotviet": data_sources.KIOTVIET_MAPPING, "sapo": data_sources.SAPO_MAPPING,
+                      "postgres_ro": data_sources.POSTGRES_MAPPING}
+
+
+def effective_mapping(source):
+    """The stored mapping, completed with the fields a canonical connector fills today."""
+    current = CANONICAL_MAPPINGS.get(source["kind"], {}).get(source["entity"])
+    return source["mapping"] if current is None else source["mapping"] | current
 
 
 def _lookup(conn, table, external_id, cache):
@@ -536,10 +546,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             _finish(c, org, run_id, worker_id, "cancelled", "source_deleted")
             return "cancelled"
         seen, cache = set(), {"kind": source["kind"]}
-        mapping = source["mapping"]
-        if source["kind"] in SHOP_KINDS and source["entity"] == "orders":
-            # Shop connectors fill canonical names; sources made before ONE-050 lack the campaign field.
-            mapping = mapping | {"campaign": "campaign"}
+        mapping = effective_mapping(source)
         for row in data.rows:
             code = None
             try:
