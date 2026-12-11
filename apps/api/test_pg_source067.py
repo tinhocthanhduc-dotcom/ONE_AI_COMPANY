@@ -169,7 +169,8 @@ def test_nc_067_02_full_sync_canonical_columns_only(yctx, keys, source_db, conne
           (SELECT jsonb_agg(to_jsonb(k)) FROM biz_customers k WHERE organization_id=:a)"""), {"a": yctx["a"]}).one())
     assert "0909" not in dump and "@example" not in dump and "Lê Lợi" not in dump
     rows = direct(connector, "customers").rows
-    assert all(set(r) == {"external_id", "code", "display_name"} for r in rows)
+    # ONE-099: the phone is read only to be hashed by sync (never stored); email and address are never read.
+    assert all(set(r) == {"external_id", "code", "display_name", "phone"} for r in rows)
 
 
 def test_nc_067_03_role_checks_and_read_only(source_db, connector):

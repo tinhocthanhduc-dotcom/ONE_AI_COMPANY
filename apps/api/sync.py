@@ -29,6 +29,7 @@ import file_reader
 import google_reviews
 import gsc
 import kiotviet
+import match_keys
 import model_input
 import pg_source
 import sapo
@@ -263,7 +264,7 @@ REVIEW_PARSERS = {"reviewed_at": _review_time, "replied_at": _review_time, "rati
 SEARCH_TERMS_DAYS = 486
 
 
-def map_row(entity, mapping, row):
+def map_row(entity, mapping, row, org=None):
     """Canonical values for one source row; ValueError(code) when a value cannot be used."""
     required, _optional = data_sources.FIELDS[entity]
     out = {}
@@ -285,6 +286,9 @@ def map_row(entity, mapping, row):
             out[canonical] = parse_minor(value)
         elif canonical == "position":
             out[canonical] = parse_quantity(value)
+        elif canonical in ("phone", "tax_code"):
+            # ONE-099: only a keyed hash is kept (match_keys); an invalid number gives no hash, not an error.
+            out[canonical] = match_keys.digest("phone" if canonical == "phone" else "tax", value, org)
         elif canonical == "campaign":
             # ONE-050: a note may hold names or phone numbers; only the campaign code is kept.
             out[canonical] = campaign.find_code(value)
@@ -334,7 +338,8 @@ def write_row(conn, org, source_id, entity, v, cache):
         _upsert(conn, "biz_products", org, source_id, {k: v.get(k) for k in ("external_id", "code", "name", "category", "unit", "status")}
                 | {"price_minor": v.get("price"), "cost_minor": v.get("cost")})
     elif entity == "customers":
-        _upsert(conn, "biz_customers", org, source_id, {k: v.get(k) for k in ("external_id", "code", "display_name", "segment", "province")})
+        _upsert(conn, "biz_customers", org, source_id, {k: v.get(k) for k in ("external_id", "code", "display_name", "segment", "province")}
+                | {"phone_hash": v.get("phone"), "tax_hash": v.get("tax_code")})
     elif entity == "orders":
         _upsert(conn, "biz_orders", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -538,7 +543,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         for row in data.rows:
             code = None
             try:
-                values = map_row(source["entity"], mapping, row if isinstance(row, dict) else {})
+                values = map_row(source["entity"], mapping, row if isinstance(row, dict) else {}, org)
                 if values["external_id"] in seen:
                     code = "duplicate_external_id"
                 else:

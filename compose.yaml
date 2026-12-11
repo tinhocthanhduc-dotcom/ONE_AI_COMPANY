@@ -87,6 +87,8 @@ services:
       # ONE-067: host:port of customer databases the operator allows (read-only PostgreSQL sources).
       ONE_PG_SOURCE_HOSTS: ${ONE_PG_SOURCE_HOSTS:-}
       ONE_PG_SOURCE_SSLMODE: ${ONE_PG_SOURCE_SSLMODE:-}
+      # ONE-099: cùng khóa băm để chỉ giữ mã băm SĐT/MST khách (ghép khách hỏi với đơn đầu), không giữ số.
+      ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -132,6 +134,7 @@ services:
       COLLECTIONS_ENABLED: ${COLLECTIONS_ENABLED:-1}
       REPURCHASE_ENABLED: ${REPURCHASE_ENABLED:-1}
       ONE_BILLING_ENABLED: ${ONE_BILLING_ENABLED:-1}
+      INQUIRY_MATCH_ENABLED: ${INQUIRY_MATCH_ENABLED:-1}
       # ONE-038/051: tổ chức ONE — Finance/Auditor/Strategy đọc số sổ cái ONE, worker đối soát tiền về.
       ONE_HOUSE_ORG_ID: ${ONE_HOUSE_ORG_ID:-}
       # ONE-051: xác nhận lại giao dịch qua API SePay/Casso (khóa API chỉ ở worker). Mặc định TẮT.

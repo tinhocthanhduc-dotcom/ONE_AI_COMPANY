@@ -3,6 +3,7 @@ import { SOURCES, STAGES } from "../lib/inquiries.mjs";
 import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
+import { money } from "../lib/quote.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,9 @@ export default async function Inquiries({ searchParams }) {
   const { ok, error } = await searchParams;
   const me = await load("/me");
   const data = await load("/org/inquiries");
+  // ONE-099: new customers of this month from the sales software (first order matched by phone/tax code).
+  const fresh = data.status === 200 ? await load("/org/inquiries/new-customers") : null;
+  const nc = fresh?.status === 200 && fresh.body && typeof fresh.body === "object" ? fresh.body : null;
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const summary = body?.summary || {};
   const sources = Array.isArray(summary.sources) ? summary.sources.filter((s) => Object.hasOwn(SOURCES, s?.source)) : [];
@@ -56,7 +60,21 @@ export default async function Inquiries({ searchParams }) {
               </tbody>
             </table>
           )}
-          <p><small>Cột Chốt đơn ở đây do nhân viên đánh dấu. Đối chiếu với đơn đầu tiên trong phần mềm bán hàng (theo SĐT/MST) sẽ có ở bước sau.</small></p>
+          <p><small>Chốt đơn: nhân viên đánh dấu, hoặc hệ thống tự ghi khi thấy đơn đầu tiên của khách trong phần mềm bán hàng.</small></p>
+          {nc ? (
+            <>
+              <h2>Khách mới tháng {text(nc.month)}</h2>
+              {nc.matching ? null : <p role="alert">Chưa ghép được đơn: máy chủ chưa đặt khóa băm ONE_CONTACT_HASH_KEY (xem hướng dẫn cài đặt).</p>}
+              <p>Khách mới có đơn đầu tháng này: <strong>{n(nc.all_new_customers)}</strong> (mọi khách trong phần mềm bán hàng) · qua khách hỏi: <strong>{n(nc.via_inquiries)}</strong>, đơn đầu {money(nc.via_inquiries_minor)} · khách cũ quay lại qua khách hỏi: {n(nc.returning_via_inquiries)}{nc.repeat_inquiries ? ` · hỏi lại (không tính thêm): ${n(nc.repeat_inquiries)}` : ""}</p>
+              {Array.isArray(nc.by_source) && nc.by_source.length ? (
+                <table>
+                  <thead><tr><th>Nguồn</th><th>Khách mới có đơn</th><th>Tổng đơn đầu</th></tr></thead>
+                  <tbody>{nc.by_source.filter((r) => Object.hasOwn(SOURCES, r?.source)).map((r) => <tr key={r.source}><td>{SOURCES[r.source]}</td><td>{n(r.customers)}</td><td>{money(r.first_orders_minor)}</td></tr>)}</tbody>
+                </table>
+              ) : null}
+              <p><small>Ghép theo SĐT hoặc MST: ONE chỉ giữ mã băm của số khách trong phần mềm bán hàng, không giữ số. Đơn đầu là đơn không hủy sớm nhất kể từ 1 ngày trước lúc ghi khách hỏi; khách đã mua trước đó tính là khách cũ quay lại.</small></p>
+            </>
+          ) : null}
           <h2>Danh sách</h2>
           {rows.length === 0 ? null : (
             <table>
@@ -67,7 +85,7 @@ export default async function Inquiries({ searchParams }) {
                     <td>{vn(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vn(i.reply_due_at)}</small></> : null}</td>
                     <td>{text(i.name)}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}</small></td>
                     <td>{SOURCES[i.source] || text(i.source)}{i.source_detail ? ` (${text(i.source_detail)})` : ""}<br /><small>{text(i.need)}</small></td>
-                    <td>{STAGES[i.stage] || text(i.stage)}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
+                    <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vn(i.first_order_at)}: {money(i.first_order_minor)}{i.counted_new ? " (khách mới)" : i.customer_was_new ? " (khách mới, đã tính ở lần hỏi trước)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
                     <td>{text(i.assignee_label) || "—"}</td>
                     <td><StageForms id={i.id} stage={i.stage} back="/inquiries" /></td>
                   </tr>

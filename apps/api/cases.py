@@ -42,6 +42,13 @@ def _deadline(step, now, due_at=None):
     return min(limit, due_at) if due_at is not None and due_at > now else limit
 
 
+def _next_escalation(step, now):
+    grace = step.grace if step is not None else None
+    if callable(grace):
+        return grace(now)
+    return now + (grace or ESCALATION_GRACE)
+
+
 def _next_check(step, now):
     return now + step.check_every if step.check is not None else None
 
@@ -345,8 +352,7 @@ def tick(conn, org, row, now):
     kind = ESCALATION_KINDS[level]
     # Level 3 waits for the owner: the deadline stays in the past and the case is no longer picked up.
     conn.execute(text("""UPDATE cases SET escalation=:level, step_due_at=:due, version=version+1 WHERE id=:id"""),
-                 {"level": level, "due": now + ((step.grace if step is not None else None) or ESCALATION_GRACE)
-                  if level < 3 else row["step_due_at"], "id": row["id"]})
+                 {"level": level, "due": _next_escalation(step, now) if level < 3 else row["step_due_at"], "id": row["id"]})
     event(conn, org, row["id"], kind, from_step=row["step_key"],
           note="" if step is not None else "unknown step")
     audit.record(conn, org, f"case.{kind}", actor_type="system", target_type="case", target_id=row["id"],

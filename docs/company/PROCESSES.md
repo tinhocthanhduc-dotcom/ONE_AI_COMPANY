@@ -38,7 +38,7 @@ Quy tắc chung cho mọi quy trình:
 | 2 | Gọi/nhắn lại khách, đánh dấu "Đã trả lời" | Sales (người) | Người | → `first_reply_at` | 5 phút (giờ làm việc T2–T7 7:30–18:00; ngoài giờ tính từ giờ mở cửa kế tiếp). Quá hạn: nhắc, 10 phút sau báo CEO, 10 phút sau chờ chủ |
 | 3 | Báo giá, hẹn, chốt đơn | Sales (người) | Người | → "Đã báo giá" / "Đã chốt đơn" / "Không mua" (lý do) | 2 ngày |
 
-**KPI (trang Khách hỏi, 30 ngày, theo nguồn):** số khách hỏi, % trả lời đúng 5 phút, thời gian trả lời trung vị, chốt đơn, không mua. Bước sau (ONE-099): đối chiếu đơn đầu tiên trong phần mềm bán hàng theo SĐT/MST để đếm khách mới thật.
+**KPI (trang Khách hỏi, 30 ngày, theo nguồn):** số khách hỏi, % trả lời đúng 5 phút, thời gian trả lời trung vị, chốt đơn, không mua. ONE-099: mỗi 10 phút hệ thống đối chiếu đơn đầu tiên trong phần mềm bán hàng theo SĐT/MST (mã băm), tự chốt khách hỏi và đóng Việc; trang Khách hỏi có số khách mới có đơn đầu trong tháng theo nguồn.
 
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.

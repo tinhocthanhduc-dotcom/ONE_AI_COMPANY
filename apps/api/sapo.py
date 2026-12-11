@@ -158,13 +158,14 @@ def inventory_rows(items, now):
 
 
 def customer_rows(items):
-    # Only the name: no phone, email or address (ADR-0003 point 1).
+    # Only the name: no email or address (ADR-0003 point 1). ONE-099: the phone only to be hashed (match_keys).
     rows = []
     for item in items:
         if not isinstance(item, dict):
             continue
         parts = [p.strip() for p in (item.get("last_name"), item.get("first_name")) if isinstance(p, str) and p.strip()]
-        rows.append({"external_id": _id(item.get("id")), "display_name": " ".join(parts) or None})
+        rows.append({"external_id": _id(item.get("id")), "display_name": " ".join(parts) or None,
+                     "phone": item.get("phone")})
     return rows
 
 
@@ -207,7 +208,7 @@ def read_store(source, secret, client, now=None):
     if entity == "inventory":
         return inventory_rows(reader.all("products"), local.strftime("%Y-%m-%d %H:%M:%S"))
     if entity == "customers":
-        return customer_rows(reader.all("customers", {"fields": "id,first_name,last_name"}))
+        return customer_rows(reader.all("customers", {"fields": "id,first_name,last_name,phone"}))
     start = (now - timedelta(days=ORDER_DAYS)).strftime("%Y-%m-%d %H:%M")
     return order_rows(reader.all("orders", {"status": "any", "created_on_min": start}))
 

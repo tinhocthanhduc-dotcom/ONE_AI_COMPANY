@@ -227,3 +227,32 @@ def test_nc_098_14_database_guards(ictx):
         # As the application role (forbid_mutation lets a superuser through).
         with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(ictx["a"])) as c:
             c.execute(text(sql), {"id": iid})
+
+
+def test_nc_098_15_stored_name_is_masked(ictx):
+    """Review #220 L1: the name keeps no phone number or e-mail address (it reaches staff and case titles)."""
+    owner = sign_in(ictx)
+    iid = add(owner, name="Anh Minh 0912345678 minh@example.invalid").json()["id"]
+    with ictx["admin"].connect() as c:
+        name = c.scalar(text("SELECT name FROM inquiries WHERE id=:id"), {"id": iid})
+    assert name.startswith("Anh Minh") and "0912345678" not in name and "minh@example.invalid" not in name
+
+
+def test_nc_098_16_straight_to_lost_is_not_an_answer(ictx):
+    """Review #220 I1: "new" -> "lost" without anyone answering is not counted as answered (on time or not)."""
+    owner = sign_in(ictx)
+    lost = add(owner).json()["id"]
+    answered = add(owner).json()["id"]
+    assert owner.post(f"/org/inquiries/{lost}/stage", json={"stage": "lost", "lost_reason": "Gọi nhầm số"}).status_code == 200
+    assert owner.post(f"/org/inquiries/{answered}/stage", json={"stage": "replied"}).status_code == 200
+    assert owner.post(f"/org/inquiries/{answered}/stage", json={"stage": "lost", "lost_reason": "Chê giá"}).status_code == 200
+    zalo = owner.get("/org/inquiries").json()["summary"]["sources"][0]
+    assert zalo["received"] == 2 and zalo["replied"] == 1 and zalo["on_time"] == 1 and zalo["lost"] == 2
+
+
+def test_nc_098_17_escalation_stays_in_working_hours():
+    """Review #220 I2: an inquiry overdue near closing time escalates at the next opening, not at night."""
+    at = lambda *a: datetime(*a, tzinfo=VN)
+    assert inquiries.escalation_due(at(2026, 12, 11, 10, 0)) == at(2026, 12, 11, 10, 10)
+    assert inquiries.escalation_due(at(2026, 12, 11, 17, 55)) == at(2026, 12, 12, 7, 30)
+    assert inquiries.escalation_due(at(2026, 12, 12, 17, 58)) == at(2026, 12, 14, 7, 30)  # Saturday -> Monday

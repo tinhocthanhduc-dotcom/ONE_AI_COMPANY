@@ -19,8 +19,10 @@ test("NC-035-10 source form maps headers, requires the required fields and refus
     { entity: "products", name: "x", col_external_id: "Mã", col_name: "Tên", sheet: "ONE_VERIFY" },
     { entity: "products", name: "x".repeat(101), col_external_id: "Mã", col_name: "Tên" },
   ]) assert.equal(uploadSource(form(bad)), null, JSON.stringify(bad));
-  // Fields that do not exist (phone, email) never reach the mapping.
-  assert.equal("phone" in uploadSource(form({ entity: "customers", name: "x", col_external_id: "Mã", col_display_name: "Tên", col_phone: "SĐT" })).mapping, false);
+  // Fields that do not exist (email, address) never reach the mapping. ONE-099: phone maps only to be hashed by sync.
+  const customers = uploadSource(form({ entity: "customers", name: "x", col_external_id: "Mã", col_display_name: "Tên", col_phone: "SĐT", col_email: "Email", col_address: "Địa chỉ" })).mapping;
+  assert.equal("email" in customers || "address" in customers, false);
+  assert.equal(customers.phone, "SĐT");
   for (const def of Object.values(SOURCE_ENTITIES)) assert.ok(def.fields.some(([k, , r]) => k === "external_id" && r));
 });
 

@@ -24,10 +24,11 @@ ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "rece
 MAX_SOURCES_PER_ORG = 20
 MANUAL_SYNCS_PER_HOUR = 6
 # Canonical fields a source column may fill, per entity; required ones must be mapped.
-# No phone, email or street address field exists (ADR-0003 point 1), so they cannot be mapped.
+# No email or street address field exists (ADR-0003 point 1), so they cannot be mapped. ONE-099: a customer's
+# phone and tax code may be mapped only to be hashed for matching inquiries (match_keys); the numbers are dropped.
 FIELDS = {
     "products": ({"external_id", "name"}, {"code", "category", "unit", "price", "cost", "status"}),
-    "customers": ({"external_id", "display_name"}, {"code", "segment", "province"}),
+    "customers": ({"external_id", "display_name"}, {"code", "segment", "province", "phone", "tax_code"}),
     # ONE-050: "campaign" takes a note or code column; only a campaign code found in it is kept.
     "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel", "campaign"}),
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
@@ -51,7 +52,7 @@ MESSENGER_MAPPING = {name: name for name in FIELDS["conversations"][0] | FIELDS[
 KIOTVIET_FIELDS = {
     "products": ("external_id", "name", "code", "category", "unit", "price", "status"),
     "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
-    "customers": ("external_id", "display_name", "code"),
+    "customers": ("external_id", "display_name", "code", "phone", "tax_code"),
     "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign"),
     "receivables": ("external_id", "amount", "customer_external_id", "status"),
 }
@@ -60,7 +61,7 @@ KIOTVIET_MAPPING = {entity: {name: name for name in names} for entity, names in 
 SAPO_FIELDS = {
     "products": ("external_id", "name", "code", "category", "price"),
     "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
-    "customers": ("external_id", "display_name"),
+    "customers": ("external_id", "display_name", "phone"),
     "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign"),
 }
 SAPO_MAPPING = {entity: {name: name for name in names} for entity, names in SAPO_FIELDS.items()}

@@ -12,15 +12,17 @@ The case follows the inquiry's stage, which the assignee (or an admin) sets: rep
 start at the next opening. The phone number and tax code are level R (admin+ and the assignee only), never sent to
 a model, never in audit metadata. Nothing here sends anything outside the system.
 """
-import re
-import unicodedata
 from datetime import datetime, time, timedelta
 from statistics import median
 from zoneinfo import ZoneInfo
 
+import audit
+import biz_metrics
 import cases
+import match_keys
 import one_leads
 import processes
+import sales_agent
 from processes import DONE, CheckResult, Process, Step
 from sqlalchemy import text
 
@@ -40,40 +42,17 @@ SUMMARY_DAYS = 30
 SUMMARY_ROWS = 20000
 MAX_LIST = 500
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
-PHONE = re.compile(r"^0[0-9]{9,10}$")
-TAX_CODE = re.compile(r"^[0-9]{10}(-[0-9]{3})?$")
 MINUTE = timedelta(minutes=1)
+# ONE-099: first order matching.
+MATCH_DAYS = 60  # inquiries older than this without an order are no longer looked at
+MATCH_PER_PASS = 200
+ORDER_BEFORE = timedelta(days=1)  # an order typed in shortly before the inquiry was recorded still counts
 
 
-class Invalid(ValueError):
-    pass
-
-
-def phone(value):
-    """0XXXXXXXXX(X) from what a person typed (+84/84 prefix, spaces, dots, dashes); None when empty."""
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return None
-    if not isinstance(value, str):
-        raise Invalid("phone")
-    digits = re.sub(r"[\s.\-()]", "", unicodedata.normalize("NFKC", value))
-    if digits.startswith("+84"):
-        digits = "0" + digits[3:]
-    elif digits.startswith("84") and len(digits) in (11, 12):
-        digits = "0" + digits[2:]
-    if not PHONE.fullmatch(digits):
-        raise Invalid("phone")
-    return digits
-
-
-def tax_code(value):
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return None
-    if not isinstance(value, str):
-        raise Invalid("tax_code")
-    code = re.sub(r"\s", "", unicodedata.normalize("NFKC", value))
-    if not TAX_CODE.fullmatch(code):
-        raise Invalid("tax_code")
-    return code
+# One normalization for inquiries and synced customers (ONE-099).
+Invalid = match_keys.Invalid
+phone = match_keys.phone
+tax_code = match_keys.tax_code
 
 
 def _opening(moment):
@@ -93,11 +72,19 @@ def reply_due(received_at):
     return _opening(received_at) + timedelta(minutes=REPLY_MINUTES)
 
 
+def escalation_due(now):
+    """Next escalation of an unanswered inquiry: REPLY_GRACE later, moved to working hours (review #220 I2)."""
+    return _opening(now + REPLY_GRACE)
+
+
 def follow_stage(conn, row):
-    inquiry = conn.execute(text("SELECT stage FROM inquiries WHERE id = CAST(:id AS uuid)"),
-                           {"id": row["subject_ref"]}).mappings().first()
+    inquiry = conn.execute(text("""SELECT stage, matched_at, first_order_minor FROM inquiries
+      WHERE id = CAST(:id AS uuid)"""), {"id": row["subject_ref"]}).mappings().first()
     if inquiry is None:
         return CheckResult(DONE, "Không còn khách hỏi này.", "not_needed")
+    if inquiry["stage"] == "won" and inquiry["matched_at"] is not None:
+        # ONE-099: the first order was found in the sales software; its total is the case's result.
+        return CheckResult(DONE, "Có đơn đầu tiên trong phần mềm bán hàng.", "won", inquiry["first_order_minor"])
     if inquiry["stage"] == "won":
         return CheckResult(DONE, "Khách đã chốt đơn.", "won")
     if inquiry["stage"] == "lost":
@@ -112,7 +99,7 @@ INQUIRY = processes.register(Process(
     steps=(
         Step("reply", f"Gọi hoặc nhắn lại khách trong {REPLY_MINUTES} phút", "sales", "person",
              timedelta(minutes=REPLY_MINUTES), ("follow",), check=follow_stage, check_every=MINUTE, form="inquiry",
-             grace=REPLY_GRACE),
+             grace=escalation_due),
         Step("follow", "Báo giá, hẹn và chốt đơn", "sales", "person", timedelta(days=2), (DONE,),
              check=follow_stage, check_every=timedelta(hours=1), form="inquiry"),
     ),
@@ -147,7 +134,7 @@ def sync_case(conn, org, inquiry_id):
     result = follow_stage(conn, row)
     if result is not None:
         cases.advance(conn, org, row, result.to_step, actor_type="system", note=result.note,
-                      outcome_code=result.outcome_code)
+                      outcome_code=result.outcome_code, outcome_amount_minor=result.outcome_amount_minor)
 
 
 def assigned_to(conn, inquiry_id, user_id):
@@ -161,7 +148,7 @@ def assigned_to(conn, inquiry_id, user_id):
 def summary(conn, days=SUMMARY_DAYS):
     """Per source over the last `days`: received, answered, answered on time, median minutes to the first answer,
     won, lost (code-computed; working hours as in reply_due)."""
-    rows = conn.execute(text("""SELECT source, stage, received_at, first_reply_at FROM inquiries
+    rows = conn.execute(text("""SELECT source, stage, received_at, first_reply_at, no_reply FROM inquiries
       WHERE received_at >= now() - make_interval(days => :days) ORDER BY received_at DESC LIMIT :limit"""),
       {"days": days, "limit": SUMMARY_ROWS}).mappings().all()
     by = {}
@@ -171,7 +158,7 @@ def summary(conn, days=SUMMARY_DAYS):
         s["received"] += 1
         s["won"] += r["stage"] == "won"
         s["lost"] += r["stage"] == "lost"
-        if r["first_reply_at"] is not None:
+        if r["first_reply_at"] is not None and not r["no_reply"]:
             s["replied"] += 1
             s["on_time"] += r["first_reply_at"] <= reply_due(r["received_at"])
             start = _opening(r["received_at"])
@@ -185,3 +172,99 @@ def summary(conn, days=SUMMARY_DAYS):
     total = {k: sum(s[k] for s in out) for k in ("received", "replied", "on_time", "won", "lost")}
     total["on_time_percent"] = round(total["on_time"] * 100 / total["received"]) if total["received"] else None
     return {"days": days, "sources": out, "total": total, "truncated": len(rows) >= SUMMARY_ROWS}
+
+
+# ---- ONE-099: the first order of each inquiry, and new customers by source --------------------------------------
+
+def _live(t):
+    return biz_metrics._LIVE.format(t=t)
+
+
+def _not_cancelled(col):
+    return f"NOT {biz_metrics._CANCELLED_SQL.format(col=col)}"
+
+
+def match_orders(conn, org, limit=MATCH_PER_PASS):
+    """Find the first order of inquiries not matched yet (last MATCH_DAYS days): customers of the sales software
+    whose phone or tax code hash equals the inquiry's, then their earliest live, not cancelled order placed since
+    ORDER_BEFORE before the inquiry. Records it once, moves an open inquiry to "won" and closes its case. Returns
+    the number matched. Without ONE_CONTACT_HASH_KEY nothing is matched."""
+    if not match_keys.enabled():
+        return 0
+    rows = conn.execute(text("""SELECT id, phone, tax_code, received_at, stage FROM inquiries
+      WHERE matched_at IS NULL AND received_at >= now() - make_interval(days => :days)
+      ORDER BY received_at, id LIMIT :limit"""), {"days": MATCH_DAYS, "limit": limit}).mappings().all()
+    matched = 0
+    params = {"cancelled": list(biz_metrics.CANCELLED)}
+    for r in rows:
+        ph, th = match_keys.digest("phone", r["phone"], org), match_keys.digest("tax", r["tax_code"], org)
+        if ph is None and th is None:
+            continue
+        customers = conn.execute(text(f"""SELECT c.id, c.display_name, (c.phone_hash = :ph) AS by_phone
+          FROM biz_customers c WHERE (c.phone_hash = :ph OR c.tax_hash = :th) AND {_live("c")}"""),
+          {"ph": ph, "th": th}).mappings().all()
+        if not customers:
+            continue
+        ids = [c["id"] for c in customers]
+        since = r["received_at"] - ORDER_BEFORE
+        order = conn.execute(text(f"""SELECT o.id, o.customer_id, o.ordered_at, o.total_minor FROM biz_orders o
+          WHERE o.customer_id = ANY(:ids) AND o.ordered_at >= :since AND {_live("o")} AND {_not_cancelled("o.status")}
+          ORDER BY o.ordered_at, o.id LIMIT 1"""), params | {"ids": ids, "since": since}).mappings().first()
+        if order is None:
+            continue
+        bought_before = conn.scalar(text(f"""SELECT EXISTS(SELECT 1 FROM biz_orders o WHERE o.customer_id = ANY(:ids)
+          AND o.ordered_at < :since AND {_live("o")} AND {_not_cancelled("o.status")})"""), params | {"ids": ids, "since": since})
+        customer = next(c for c in customers if c["id"] == order["customer_id"])
+        # Review #222 M1: a person who asked twice (a call, then Zalo) is one new customer. Only the earliest
+        # inquiry of this customer/first order counts; the others close as won but are not counted again.
+        counted = not bought_before and not conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM inquiries
+          WHERE counted_new AND (first_order_id = :oid OR customer_id = ANY(:ids)))"""), {"oid": order["id"], "ids": ids})
+        conn.execute(text("""UPDATE inquiries SET matched_at=clock_timestamp(), matched_by=:by, customer_id=:cid,
+            customer_name=:cname, first_order_id=:oid, first_order_at=:oat, first_order_minor=:total,
+            customer_was_new=:new, counted_new=:counted, no_reply = no_reply OR stage = 'new',
+            stage=CASE WHEN stage IN ('new', 'replied', 'quoted') THEN 'won' ELSE stage END,
+            first_reply_at=COALESCE(first_reply_at, GREATEST(received_at, LEAST(CAST(:oat AS timestamptz), clock_timestamp()))),
+            updated_at=now(), version=version+1 WHERE id=:id"""),
+                     {"by": "phone" if customer["by_phone"] else "tax_code", "cid": customer["id"],
+                      "cname": one_leads.mask(sales_agent._display(customer["display_name"], 300), 300)[0], "oid": order["id"],
+                      "oat": order["ordered_at"], "total": order["total_minor"], "new": not bought_before, "counted": counted, "id": r["id"]})
+        sync_case(conn, org, r["id"])
+        audit.record(conn, org, "inquiry.match", actor_type="system", target_type="inquiry", target_id=r["id"],
+                     metadata={"matched_by": "phone" if customer["by_phone"] else "tax_code",
+                               "customer_was_new": not bought_before, "counted_new": counted, "stage_before": r["stage"]})
+        matched += 1
+    return matched
+
+
+def due_organizations(engine):
+    """Organizations with an orders source (only they can have a first order to find)."""
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT organization_id FROM source_organizations('orders')")).scalars().all()
+
+
+def new_customers(conn, month_start, month_end):
+    """New customers whose first order falls in [month_start, month_end) (Vietnam dates): through inquiries by
+    source (first order total), and every customer of the sales software whose first ever order is in the month."""
+    rows = conn.execute(text("""SELECT source, count(*) AS customers, coalesce(sum(first_order_minor), 0) AS first_orders_minor
+      FROM inquiries WHERE counted_new
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end
+      GROUP BY source ORDER BY count(*) DESC, source"""), {"start": month_start, "end": month_end}).mappings().all()
+    all_new = conn.scalar(text(f"""SELECT count(*) FROM (SELECT o.customer_id FROM biz_orders o
+        WHERE o.customer_id IS NOT NULL AND {_live("o")} AND {_not_cancelled("o.status")}
+        GROUP BY o.customer_id
+        HAVING (min(o.ordered_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
+          AND (min(o.ordered_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end) first_orders"""),
+      {"start": month_start, "end": month_end, "cancelled": list(biz_metrics.CANCELLED)})
+    by_source = [{"source": r["source"], "customers": int(r["customers"]), "first_orders_minor": int(r["first_orders_minor"])}
+                 for r in rows]
+    returning = conn.scalar(text("""SELECT count(*) FROM inquiries WHERE matched_at IS NOT NULL AND NOT customer_was_new
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end"""), {"start": month_start, "end": month_end})
+    repeated = conn.scalar(text("""SELECT count(*) FROM inquiries WHERE customer_was_new AND NOT counted_new
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :start
+        AND (first_order_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < :end"""), {"start": month_start, "end": month_end})
+    return {"by_source": by_source, "repeat_inquiries": int(repeated), "via_inquiries": sum(s["customers"] for s in by_source),
+            "via_inquiries_minor": sum(s["first_orders_minor"] for s in by_source),
+            "returning_via_inquiries": int(returning), "all_new_customers": int(all_new or 0)}
+
