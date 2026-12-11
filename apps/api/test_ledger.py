@@ -314,7 +314,7 @@ def test_downgrade_refuses_to_drop_ledger(lctx, monkeypatch):
     down = subprocess.run(["alembic", "downgrade", "021_sales_reports"], cwd=here, env=env, capture_output=True, text=True, check=False)
     assert down.returncode != 0 and "ledger data would be lost" in down.stderr
     with lctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "061_review_auto_approve"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "062_staff_accounts"
 
 
 def test_summary_range_limits():

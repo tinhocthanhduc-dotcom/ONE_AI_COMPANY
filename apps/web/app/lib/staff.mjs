@@ -66,3 +66,46 @@ export function profile(f) {
     || !Number.isInteger(capacity) || capacity < 1 || capacity > 100) return null;
   return [`/org/staff/${id}`, { department, skills: list, capacity }, "staff_saved"];
 }
+
+// ---- ONE-106: accounts (owner only; the API is the authority and refuses everyone else) ----------------------------
+export const ACCOUNT_ROLES = { operator: "Nhân viên", admin: "Quản lý" };
+export const MIN_PASSWORD = 12; // must match onboard.MIN_PASSWORD in the API
+const MAX_PASSWORD = 1024;
+const EMAIL = /^[^@\s]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+
+// Two entries that match, 12 to 1024 characters; null otherwise. Never trimmed: spaces are part of a password.
+function newPassword(f) {
+  const a = f.get("password");
+  const b = f.get("password2");
+  if (typeof a !== "string" || a !== b || a.length < MIN_PASSWORD || a.length > MAX_PASSWORD) return null;
+  return a;
+}
+
+// -> [path, body, okCode], or [null, errorCode] when the input is refused here.
+export function accountAction(f) {
+  const action = f.get("action");
+  if (action === "add") {
+    const email = typeof f.get("email") === "string" ? f.get("email").trim().toLowerCase() : "";
+    const name = field(f, "name", 200);
+    const role = f.get("role");
+    const department = f.get("department");
+    if (email.length > 254 || !EMAIL.test(email) || !name || !Object.hasOwn(ACCOUNT_ROLES, role)
+      || (department !== "" && (typeof department !== "string" || !/^[a-z][a-z_]{0,29}$/.test(department) || department === "owner"))) {
+      return [null, "input"];
+    }
+    const password = newPassword(f);
+    if (password === null) return [null, "staff_password"];
+    return ["/org/staff/accounts", { email, name, role, department: department || null, password }, "staff_added"];
+  }
+  if (action === "assign_open") return ["/org/staff/assign-open", {}, "staff_assigned"];
+  const id = uuid(f, "user_id");
+  if (!id) return [null, "input"];
+  if (action === "lock" || action === "unlock") {
+    return [`/org/staff/${id}/status`, { status: action === "lock" ? "suspended" : "active" }, `staff_${action}ed`];
+  }
+  if (action === "password") {
+    const password = newPassword(f);
+    return password === null ? [null, "staff_password"] : [`/org/staff/${id}/password`, { password }, "staff_password_set"];
+  }
+  return [null, "input"];
+}

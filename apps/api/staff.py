@@ -11,8 +11,13 @@ from uuid import uuid4
 import audit
 import cases
 import processes
+from argon2 import PasswordHasher
+from onboard import EMAIL_RE, MAX_PASSWORD, MIN_PASSWORD
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
+ACCOUNT_ROLES = ("operator", "admin")  # never owner from the web (ONE-106)
+BULK_LIMIT = 200
 MAX_SKILLS = 10
 MAX_SKILL = 40
 TZ = "Asia/Ho_Chi_Minh"
@@ -115,3 +120,133 @@ def kpi(conn, month):
                     "open_cases": load.get(uid, {}).get("open_cases", 0),
                     "overdue_cases": load.get(uid, {}).get("overdue_cases", 0)})
     return out
+
+
+# ---- accounts (ONE-106): the owner adds, locks and resets staff on the web ------------------------------------------
+# users/user_credentials are written only through the SECURITY DEFINER functions of migration 062, which check
+# again that the actor is an active owner of the tenant set for the transaction.
+
+def _db_refusal(exc):
+    """'staff:<code>' raised by a migration-062 function -> StaffError(code); anything else is re-raised."""
+    diag = getattr(getattr(exc, "orig", None), "diag", None)
+    message = getattr(diag, "message_primary", None) or ""
+    if message.startswith("staff:"):
+        return StaffError(message[6:])
+    return None
+
+
+def _password(password):
+    if not isinstance(password, str) or not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        raise StaffError("password")
+    return PasswordHasher().hash(password)
+
+
+def add_account(conn, org, *, actor_id, email, name, role, department, password, request=None):
+    email = (email or "").strip().lower()
+    if len(email) > 254 or not EMAIL_RE.match(email):
+        raise StaffError("email_format")
+    name = " ".join((name or "").split())
+    if not 1 <= len(name) <= 200:
+        raise StaffError("name")
+    if role not in ACCOUNT_ROLES:
+        raise StaffError("role")
+    if department is not None and (department not in processes.DEPARTMENTS or department == "owner"):
+        raise StaffError("department")
+    hashed = _password(password)
+    try:
+        with conn.begin_nested():
+            user_id = conn.scalar(text("SELECT staff_account_create(:actor, :email, :name, :hash, :role)"),
+                                  {"actor": actor_id, "email": email, "name": name, "hash": hashed, "role": role})
+    except DBAPIError as exc:
+        refusal = _db_refusal(exc)
+        if refusal is None:
+            raise
+        raise refusal from None
+    if department is not None:
+        set_profile(conn, org, user_id, department, [], 10, actor_id=actor_id, request=request)
+    audit.record(conn, org, "staff.account_add", actor_id=actor_id, target_type="user", target_id=user_id,
+                 request=request, metadata={"via": "web", "role": role, "department": department})
+    return str(user_id)
+
+
+def _target(conn, org, user_id, actor_id):
+    """Lock the membership of an operator/admin of this organization other than the actor."""
+    if user_id == actor_id:
+        raise StaffError("self")
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:org, 0))"), {"org": str(org)})
+    row = conn.execute(text("""SELECT id, role, status FROM memberships WHERE organization_id=:org AND user_id=:id
+      AND deleted_at IS NULL FOR UPDATE"""), {"org": org, "id": user_id}).mappings().first()
+    if row is None or row["role"] not in ACCOUNT_ROLES:
+        raise StaffError("member")
+    return row
+
+
+def set_status(conn, org, user_id, status, *, actor_id, request=None):
+    """Lock (suspended) or unlock (active) a staff account in this organization. Locking revokes the person's
+    sessions in this organization and takes their open cases back (unassigned), so they can be given again."""
+    if status not in ("active", "suspended"):
+        raise StaffError("status")
+    row = _target(conn, org, user_id, actor_id)
+    if row["status"] == status:
+        return 0
+    conn.execute(text("UPDATE memberships SET status=:s, updated_at=now() WHERE id=:id"), {"s": status, "id": row["id"]})
+    released = 0
+    if status == "suspended":
+        conn.execute(text("""UPDATE sessions SET revoked_at=now() WHERE user_id=:u AND active_organization_id=:org
+          AND revoked_at IS NULL"""), {"u": user_id, "org": org})
+        for case in conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='user'
+            AND assignee_id=:u ORDER BY id FOR UPDATE"""), {"u": user_id}).mappings().all():
+            cases.assign(conn, org, case, None, None, actor_id=actor_id)
+            released += 1
+    audit.record(conn, org, "staff.account_status", actor_id=actor_id, target_type="user", target_id=user_id,
+                 request=request, metadata={"status": [row["status"], status], "cases_released": released})
+    return released
+
+
+def reset_password(conn, org, user_id, password, *, actor_id, request=None):
+    _target(conn, org, user_id, actor_id)
+    hashed = _password(password)
+    try:
+        with conn.begin_nested():
+            conn.execute(text("SELECT staff_password_set(:actor, :user, :hash)"),
+                         {"actor": actor_id, "user": user_id, "hash": hashed})
+    except DBAPIError as exc:
+        refusal = _db_refusal(exc)
+        if refusal is None:
+            raise
+        raise refusal from None
+    audit.record(conn, org, "staff.password_reset", actor_id=actor_id, target_type="user", target_id=user_id,
+                 request=request, metadata={"via": "web"})
+
+
+def emails(conn, actor_id):
+    """user_id -> e-mail for the owner's page (the function refuses anyone but an active owner)."""
+    return {str(r.user_id): r.email for r in conn.execute(text("SELECT user_id, email FROM staff_account_emails(:a)"),
+                                                           {"a": actor_id})}
+
+
+def unassigned(conn):
+    """Open cases with nobody on them, by department."""
+    rows = conn.execute(text("""SELECT department, count(*) AS n FROM cases WHERE status='open' AND assignee_type IS NULL
+      GROUP BY department ORDER BY department""")).all()
+    return [{"department": r.department, "department_name": processes.DEPARTMENT_NAMES.get(r.department, r.department),
+             "count": int(r.n)} for r in rows]
+
+
+def assign_unassigned(conn, org, *, actor_id, request=None):
+    """Give each open case that has nobody to the person of its department with the lightest load, under capacity
+    (same rule as auto-assign). Cases whose department has nobody free stay unassigned."""
+    rows = conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type IS NULL
+      ORDER BY step_due_at NULLS LAST, created_at, id LIMIT :limit FOR UPDATE SKIP LOCKED"""),
+      {"limit": BULK_LIMIT}).mappings().all()
+    assigned = 0
+    for row in rows:
+        who = cases.suggest_assignee(conn, org, row["department"])
+        if who is None:
+            continue
+        cases.assign(conn, org, row, "user", who, actor_id=actor_id)
+        assigned += 1
+    left = conn.scalar(text("SELECT count(*) FROM cases WHERE status='open' AND assignee_type IS NULL"))
+    audit.record(conn, org, "case.bulk_assign", actor_id=actor_id, request=request,
+                 metadata={"assigned": assigned, "left": int(left)})
+    return {"assigned": assigned, "left": int(left)}

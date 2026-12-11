@@ -4,6 +4,7 @@ import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { ACCOUNT_ROLES, MIN_PASSWORD } from "../lib/staff.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,17 @@ const ROLE = { owner: "Chủ", admin: "Quản lý", operator: "Nhân viên" };
 
 // ONE-081 (ADR-0007 D7): members who take cases, their department, skills and load. Admin edits profiles;
 // staff KPIs (personal data of employees) are shown to the owner only.
+// ONE-106: the owner adds staff accounts, locks/unlocks them and sets a new password; admin+ gives every open case
+// that has nobody to the lightest-loaded person of its department.
+function PasswordFields() {
+  return (
+    <>
+      <label>Mật khẩu ban đầu <input type="password" name="password" required minLength={MIN_PASSWORD} maxLength={1024} autoComplete="new-password" /></label>{" "}
+      <label>Nhập lại <input type="password" name="password2" required minLength={MIN_PASSWORD} maxLength={1024} autoComplete="new-password" /></label>
+    </>
+  );
+}
+
 export default async function Staff({ searchParams }) {
   const { ok, error } = await searchParams;
   const me = await load("/me");
@@ -21,6 +33,8 @@ export default async function Staff({ searchParams }) {
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
   const people = Array.isArray(body.staff) ? body.staff.filter((p) => isUuid(p?.user_id)) : [];
   const departments = Array.isArray(body.departments) ? body.departments.filter((d) => typeof d?.key === "string") : [];
+  const unassigned = Array.isArray(body.unassigned) ? body.unassigned.filter((u) => typeof u?.department === "string") : [];
+  const waiting = unassigned.reduce((n, u) => n + (Number(u.count) || 0), 0);
   const rows = kpi?.status === 200 && Array.isArray(kpi.body?.staff) ? kpi.body.staff.filter((r) => isUuid(r?.user_id)) : [];
   return (
     <main>
@@ -31,16 +45,17 @@ export default async function Staff({ searchParams }) {
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {data.status === 200 ? (
         <>
-          <p><small>Gắn phòng và kỹ năng cho từng người để giao Việc «tự chọn theo phòng»: hệ thống chọn người của phòng đang ít việc nhất, chưa vượt sức chứa. Tạo tài khoản nhân viên mới bằng lệnh trên máy chủ (xem docs/ONBOARDING.md), không tạo qua web.</small></p>
+          <p><small>Gắn phòng và kỹ năng cho từng người để giao Việc «tự chọn theo phòng»: hệ thống chọn người của phòng đang ít việc nhất, chưa vượt sức chứa.{owner ? " Thêm, khóa tài khoản và đặt lại mật khẩu ở đây; mọi thao tác được ghi nhật ký." : " Chỉ chủ (owner) thêm hoặc khóa tài khoản."}</small></p>
           {people.length === 0 ? <p className="empty">Chưa có thành viên nào nhận việc được.</p> : (
             <table>
-              <thead><tr><th>Người</th><th>Phòng · kỹ năng · sức chứa</th><th className="num">Việc mở</th><th className="num">Quá hạn</th></tr></thead>
+              <thead><tr><th>Người</th><th>Phòng · kỹ năng · sức chứa</th><th className="num">Việc mở</th><th className="num">Quá hạn</th>{owner ? <th>Tài khoản</th> : null}</tr></thead>
               <tbody>
                 {people.map((p) => (
                   <tr key={p.user_id}>
-                    <td>{text(p.name)}<br /><small>{ROLE[p.role] || text(p.role)}{p.active ? "" : " · đã ngưng"}</small></td>
+                    <td>{text(p.name)}<br /><small>{ROLE[p.role] || text(p.role)}{p.active ? "" : " · đã khóa"}{owner && typeof p.email === "string" ? <><br />{text(p.email)}</> : null}</small></td>
                     <td>
                       <form method="post" action="/actions/staff">
+                        <input type="hidden" name="action" value="profile" />
                         <input type="hidden" name="user_id" value={p.user_id} />
                         <select name="department" defaultValue={p.department || ""} required aria-label={`Phòng của ${text(p.name)}`}>
                           <option value="" disabled>Chọn phòng</option>
@@ -53,11 +68,64 @@ export default async function Staff({ searchParams }) {
                     </td>
                     <td className="num">{Number(p.open_cases) || 0}</td>
                     <td className="num">{Number(p.overdue_cases) || 0}</td>
+                    {owner ? (
+                      <td>
+                        {Object.hasOwn(ACCOUNT_ROLES, p.role) && p.user_id !== me.body?.user_id ? (
+                          <>
+                            <form method="post" action="/actions/staff">
+                              <input type="hidden" name="user_id" value={p.user_id} />
+                              <input type="hidden" name="action" value={p.active ? "lock" : "unlock"} />
+                              <button type="submit" className="btn-quiet">{p.active ? "Khóa" : "Mở khóa"}</button>
+                            </form>
+                            <details>
+                              <summary>Đặt mật khẩu mới</summary>
+                              <form method="post" action="/actions/staff">
+                                <input type="hidden" name="user_id" value={p.user_id} />
+                                <input type="hidden" name="action" value="password" />
+                                <p><PasswordFields /></p>
+                                <button type="submit" className="btn-quiet">Lưu mật khẩu</button>
+                              </form>
+                            </details>
+                          </>
+                        ) : <small>—</small>}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          <h2>Việc chưa có người phụ trách</h2>
+          {waiting === 0 ? <p className="empty">Không có Việc đang mở nào thiếu người.</p> : (
+            <>
+              <p>{waiting} Việc đang mở chưa giao cho ai: {unassigned.map((u) => `${text(u.department_name)} ${Number(u.count) || 0}`).join(" · ")}.</p>
+              <form method="post" action="/actions/staff">
+                <input type="hidden" name="action" value="assign_open" />
+                <button type="submit">Giao tự động theo phòng</button>
+              </form>
+              <p><small>Mỗi Việc vào người của đúng phòng đang ít việc nhất, chưa vượt sức chứa (tối đa 200 Việc mỗi lần). Phòng chưa có nhân viên thì Việc vẫn để trống. Nhân viên thấy việc ở trang «Việc của tôi».</small></p>
+            </>
+          )}
+          {owner ? (
+            <form method="post" action="/actions/staff">
+              <fieldset>
+                <legend>Thêm nhân viên</legend>
+                <input type="hidden" name="action" value="add" />
+                <p><label>Họ tên <input name="name" required maxLength={200} size={28} /></label>{" "}
+                  <label>Email đăng nhập <input type="email" name="email" required maxLength={254} size={28} autoComplete="off" /></label></p>
+                <p><label>Phòng <select name="department" defaultValue="">
+                  <option value="">Chưa gắn phòng</option>
+                  {departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}
+                </select></label>{" "}
+                  <label>Vai trò <select name="role" defaultValue="operator">
+                    {Object.entries(ACCOUNT_ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select></label></p>
+                <p><PasswordFields /></p>
+                <p><small>Nhân viên chỉ thấy «Việc của tôi». Quản lý xem thêm báo cáo, giao Việc, sửa hồ sơ nhân viên. Không tạo được tài khoản Chủ từ đây. Mật khẩu từ {MIN_PASSWORD} ký tự; gửi cho nhân viên qua kênh riêng, khi cần thì đặt mật khẩu mới ở bảng trên.</small></p>
+                <button type="submit">Tạo tài khoản</button>
+              </fieldset>
+            </form>
+          ) : null}
           {owner ? (
             <>
               <h2>KPI nhân viên tháng {month.slice(5)}/{month.slice(0, 4)} <small>(chỉ chủ xem)</small></h2>

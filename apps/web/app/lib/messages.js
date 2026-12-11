@@ -13,6 +13,10 @@ const ERRORS = {
   file: "File không nhận được: cần file Excel (.xlsx) hoặc CSV UTF-8, tối đa 5 MB, không có macro.",
   toomany: "Đã quá 6 lần đồng bộ/tải lên trong 1 giờ cho nguồn này, thử lại sau.",
   confirm: "Gõ XOA để xác nhận xóa nguồn.",
+  staff_password: "Mật khẩu cần từ 12 ký tự và hai lần nhập phải giống nhau.",
+  staff_email: "Email này đã có tài khoản trong ONE. Dùng email khác.",
+  staff_shared: "Người này còn thuộc tổ chức khác nên không đặt lại mật khẩu từ đây được.",
+  staff_toomany: "Đã quá 30 lần thêm tài khoản/đặt mật khẩu trong 1 giờ, thử lại sau.",
 };
 
 const OKS = {
@@ -77,6 +81,11 @@ const OKS = {
   my_done: "Đã báo xong. Việc chuyển sang bước tiếp theo (thường là người giao nghiệm thu).",
   my_decline: "Đã trả lại việc. Quản lý sẽ giao cho người khác.",
   staff_saved: "Đã lưu hồ sơ nhân viên.",
+  staff_added: "Đã tạo tài khoản. Gửi email và mật khẩu ban đầu cho nhân viên qua kênh riêng (gặp trực tiếp hoặc Zalo cá nhân).",
+  staff_locked: "Đã khóa tài khoản: người này bị đăng xuất, Việc đang mở của họ trở về «chưa có người». Bấm «Giao tự động» để giao lại.",
+  staff_unlocked: "Đã mở khóa tài khoản.",
+  staff_password_set: "Đã đặt mật khẩu mới. Mọi phiên đăng nhập cũ của người này đã bị đăng xuất.",
+  staff_assigned: "Đã giao các Việc chưa có người cho nhân viên còn sức chứa của đúng phòng. Việc còn lại là phòng chưa có ai hoặc đã đủ việc.",
   goal_set: "Đã lưu mục tiêu tháng.",
   contract_created: "Đã lưu hợp đồng.",
   contract_saved: "Đã cập nhật hợp đồng.",

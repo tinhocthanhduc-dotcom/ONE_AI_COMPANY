@@ -51,14 +51,18 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
 
 ## Thêm nhân viên (ONE-081, ADR-0007 D7)
 
-Nhân viên đăng nhập web ONE với vai trò `operator` và làm việc ở trang **Việc của tôi**. Tài khoản tạo bằng lệnh trên máy chủ (mật khẩu gõ ẩn hai lần, không nằm trên dòng lệnh), không tạo qua web:
+Nhân viên đăng nhập web ONE với vai trò `operator` và làm việc ở trang **Việc của tôi**.
+
+**Trên web (ONE-106, chỉ chủ/owner):** trang **Nhân viên** → khung "Thêm nhân viên": họ tên, email đăng nhập, phòng, vai trò (Nhân viên hoặc Quản lý; không tạo được Chủ), mật khẩu ban đầu nhập hai lần (≥ 12 ký tự). Gửi email + mật khẩu cho nhân viên qua kênh riêng. Ở bảng cùng trang: **Khóa / Mở khóa** (khóa = đăng xuất ngay, Việc đang mở của người đó trở về "chưa có người") và **Đặt mật khẩu mới** (đăng xuất mọi phiên cũ). Mục "Việc chưa có người phụ trách" có nút **Giao tự động theo phòng** (quản lý trở lên).
+
+**Trên máy chủ (cách cũ, vẫn dùng được):** mật khẩu gõ ẩn hai lần, không nằm trên dòng lệnh:
 
 ```
 docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m staff_cli add --org-slug thanh-duc --email nv@doanhnghiep.vn --name "Ten nhan vien" --department service
 ```
 
 - `--role` mặc định `operator` (có thể `admin`); `--department` là một khóa phòng (`sales`, `operations`, `service`, `finance`…), sửa sau ở trang **Nhân viên**.
-- Email đã có bị từ chối, không ghi gì. Ngưng một người: đổi trạng thái membership sang `suspended` (người đó không nhận Việc mới nữa).
+- Email đã có bị từ chối, không ghi gì (cả trên web).
 - Hiện web chỉ mở trong mạng cửa hàng hoặc qua đường hầm SSH; mở cho nhân viên đi ngoài là quyết định bảo mật riêng (ADR-0007 điểm 8).
 
 ## Sau khi mở

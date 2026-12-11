@@ -4,6 +4,9 @@
   totals, ledger or AI cost here (RBAC unchanged).
 - /org/staff: admin+ sets department, skills and capacity of a member.
 - /org/staff/kpi/{YYYY-MM}: owner only (staff KPIs are personal data of employees).
+- ONE-106: /org/staff/accounts, /org/staff/{id}/status, /org/staff/{id}/password: owner only (who can sign in is a
+  permission change; never an owner from here); /org/staff/assign-open: admin+ gives every open case that has
+  nobody to the lightest-loaded person of its department.
 Notes are masked like support messages; audit metadata holds ids, steps and counts only.
 """
 from typing import Literal
@@ -58,6 +61,39 @@ def staff_quote(quote):
     out = {k: v for k, v in quote.items() if k not in STAFF_QUOTE_HIDDEN}
     out["lines"] = [{k: v for k, v in line.items() if k != "cost_minor"} for line in quote["lines"]]
     return out
+
+
+class NewAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=254)
+    name: str = Field(min_length=1, max_length=200)
+    role: Literal[staff.ACCOUNT_ROLES] = "operator"
+    department: Literal[processes.DEPARTMENTS] | None = None
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class AccountStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["active", "suspended"]
+
+
+class NewPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=1024)
+
+
+ACCOUNT_STATUS = {"forbidden": 403, "member": 404, "self": 403, "shared": 409, "email_taken": 409}
+ACCOUNT_CHANGES_PER_HOUR = 30
+
+
+def _account_refuse(error):
+    raise HTTPException(ACCOUNT_STATUS.get(error.code, 422), error.code) from None
+
+
+def _account_rate(org):
+    from main import allowed  # imported late: main includes this router
+    if not allowed(("staff-account", str(org)), ACCOUNT_CHANGES_PER_HOUR, 3600):
+        raise HTTPException(429, "Too many requests")
 
 
 class Profile(BaseModel):
@@ -213,10 +249,64 @@ def my_action(case_id: UUID, action: Literal[cases.STAFF_ACTIONS], data: StaffAc
 @router.get("/org/staff")
 @access("admin")
 def list_staff(request: Request):
-    with cases_api._tx(request.state.session["organization_id"]) as c:
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
         people = staff.members(c)
+        open_without = staff.unassigned(c)
+        if s["role"] == "owner":  # ONE-106: e-mails (sign-in names) for the owner only
+            mail = staff.emails(c, s["user_id"])
+            people = [p | {"email": mail.get(p["user_id"])} for p in people]
     departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items() if k != "owner"]
-    return {"staff": people, "departments": departments}
+    return {"staff": people, "departments": departments, "unassigned": open_without}
+
+
+@router.post("/org/staff/accounts", status_code=201)
+@access("owner")
+def add_account(data: NewAccount, request: Request):
+    s = request.state.session
+    _account_rate(s["organization_id"])
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            user_id = staff.add_account(c, s["organization_id"], actor_id=s["user_id"], email=data.email, name=data.name,
+                                        role=data.role, department=data.department, password=data.password,
+                                        request=request)
+        except staff.StaffError as error:
+            _account_refuse(error)
+    return {"user_id": user_id, "role": data.role, "department": data.department}
+
+
+@router.post("/org/staff/assign-open")
+@access("admin")
+def assign_open(request: Request):
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        return staff.assign_unassigned(c, s["organization_id"], actor_id=s["user_id"], request=request)
+
+
+@router.post("/org/staff/{user_id}/status")
+@access("owner")
+def account_status(user_id: UUID, data: AccountStatus, request: Request):
+    s = request.state.session
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            released = staff.set_status(c, s["organization_id"], user_id, data.status, actor_id=s["user_id"],
+                                        request=request)
+        except staff.StaffError as error:
+            _account_refuse(error)
+    return {"user_id": str(user_id), "status": data.status, "cases_released": released}
+
+
+@router.post("/org/staff/{user_id}/password")
+@access("owner")
+def account_password(user_id: UUID, data: NewPassword, request: Request):
+    s = request.state.session
+    _account_rate(s["organization_id"])
+    with cases_api._tx(s["organization_id"]) as c:
+        try:
+            staff.reset_password(c, s["organization_id"], user_id, data.password, actor_id=s["user_id"], request=request)
+        except staff.StaffError as error:
+            _account_refuse(error)
+    return {"user_id": str(user_id)}
 
 
 @router.post("/org/staff/{user_id}")
