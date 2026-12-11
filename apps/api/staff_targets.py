@@ -7,7 +7,8 @@ agent never rates, rewards or punishes a person.
 
 Formula, per KPI and month:
 - people: active members who can take cases (cases.ASSIGNABLE_ROLES) whose profile department is the KPI's;
-- a target the owner set for a person is kept; what is left of the department target is shared among the others;
+- a target the owner set for a person is kept (also once they left the department); what is left of the department
+  target is shared among the others, and the split runs again each time the owner sets or resets one;
 - weight of a person = their capacity / total capacity; when orders of the 3 previous months carry a seller code and
   at least one of these people sold something, weight = 50 % their share of that revenue + 50 % capacity share
   (a newcomer still gets part of the target);
@@ -164,7 +165,9 @@ def split(conn, org, month, seller_history, *, actor_id, request=None):
                     _withdraw(conn, month, key, user_id, "unset", actor_id)
             summary[key] = {"people": 0, "reason": "no_target" if target is None else "no_staff"}
             continue
-        owner_set = {u: rows[u].target for u in people if u in rows and rows[u].source == "owner"}
+        # Every hand-set target of the KPI counts against the department target, also that of someone who has
+        # since left the department (review #258 L2): the people's targets never add up to more than it.
+        owner_set = {u: r.target for u, r in rows.items() if r.source == "owner"}
         share_people = {u: p for u, p in people.items() if u not in owner_set}
         left = max(0, target["target"] - sum(owner_set.values()))
         w, hist, used_history = weights(share_people, seller_history)
@@ -185,7 +188,9 @@ def split(conn, org, month, seller_history, *, actor_id, request=None):
         for user_id, row in rows.items():
             if row.source == "formula" and user_id not in share_people:
                 _withdraw(conn, month, key, user_id, "left", actor_id)
-        summary[key] = {"people": len(amounts), "kept_owner": len(owner_set), "history": used_history}
+        summary[key] = {"people": len(amounts), "kept_owner": len(owner_set), "history": used_history,
+                        # review #258 I1: what the owner set by hand is more than the department target
+                        "owner_over": sum(owner_set.values()) > target["target"]}
     audit.record(conn, org, "kpi.split_people", actor_id=actor_id, target_type="month", request=request,
                  metadata={"month": month.isoformat()[:7], "department": SPLIT_DEPARTMENT, "summary": summary})
     return summary

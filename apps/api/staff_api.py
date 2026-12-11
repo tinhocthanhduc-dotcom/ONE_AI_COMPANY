@@ -404,6 +404,9 @@ def set_staff_target(month: str, data: PersonTarget, request: Request):
             else:
                 staff_targets.set_target(c, org, first, data.user_id, data.key, data.target, actor_id=s["user_id"],
                                          request=request)
+                # review #258 L1: the others' shares follow at once, so the people's targets add up to the department's.
+                if staff_targets.BY_KEY[data.key].split:
+                    staff_targets.split(c, org, first, sellers, actor_id=s["user_id"], request=request)
         except staff_targets.TargetError as error:
             raise HTTPException({"member": 404, "not_owner_set": 409}.get(error.code, 422), error.code) from None
     return {"month": month, "user_id": str(data.user_id), "key": data.key, "target": data.target}
