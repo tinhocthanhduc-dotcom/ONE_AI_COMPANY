@@ -111,7 +111,9 @@ def test_nc_081_03_profiles_and_auto_assign_by_load(sctx):
     assert not create(owner, auto_assign=True, department="sales")["assigned"]  # nobody in sales
     with sctx["admin"].begin() as c:  # a second owner -> admin, to read the list as an admin
         c.execute(text("UPDATE memberships SET role='admin' WHERE id=:id"), {"id": sctx["member_owner"]})
-    assert "email" not in str(owner.get("/org/staff").json())
+    as_admin = owner.get("/org/staff")  # review #235 L2: an admin gets the list (200), without any e-mail
+    assert as_admin.status_code == 200 and as_admin.json()["staff"]
+    assert all("email" not in p for p in as_admin.json()["staff"]) and "@" not in as_admin.text
     with sctx["admin"].begin() as c:
         c.execute(text("UPDATE memberships SET role='owner' WHERE id=:id"), {"id": sctx["member_owner"]})
     staff = as_role(sctx, "operator")

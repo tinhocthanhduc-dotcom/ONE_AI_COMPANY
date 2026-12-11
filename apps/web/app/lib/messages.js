@@ -16,7 +16,7 @@ const ERRORS = {
   staff_password: "Mật khẩu cần từ 12 ký tự và hai lần nhập phải giống nhau.",
   staff_email: "Email này đã có tài khoản trong ONE. Dùng email khác.",
   staff_shared: "Người này còn thuộc tổ chức khác nên không đặt lại mật khẩu từ đây được.",
-  staff_toomany: "Đã quá 30 lần thêm tài khoản/đặt mật khẩu trong 1 giờ, thử lại sau.",
+  staff_toomany: "Đã quá 30 lần thêm, khóa hoặc đặt mật khẩu tài khoản trong 1 giờ, thử lại sau.",
 };
 
 const OKS = {
