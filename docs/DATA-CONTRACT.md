@@ -757,7 +757,7 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - Thứ tự ưu tiên: khách mua lần đầu, rồi đơn lớn hơn.
   - Mở tối đa 10 Việc/ngày (ngày VN) và tối đa 20 Việc đang mở. Process `review_ask`, bước `ask` hạn 3 ngày, giao nhân viên Bán hàng ít việc nhất (không có thì chủ). Tiêu đề "Xin đánh giá: <tên đã che>".
 - Kết quả:
-  - `asked`: kèm có đánh giá hay không. Có thể kèm người được giới thiệu (tên + SĐT hoặc MST); người này thành khách hỏi §78, nguồn `referral`, chi tiết "Giới thiệu bởi khách <mã>". Khách hỏi này mở Việc trả lời 5 phút và được ghép đơn đầu như §79, nên khi mua sẽ là khách mới tính phí.
+  - `asked`: kèm có đánh giá hay không. Có thể kèm người được giới thiệu (tên + SĐT hoặc MST); người này thành khách hỏi §78 (audit `inquiry.create`), nguồn `referral`, chi tiết "Giới thiệu bởi khách <mã>". Khách hỏi này mở Việc trả lời 5 phút và được ghép đơn đầu như §79, nên khi mua sẽ là khách mới tính phí.
   - `declined`, `unreachable`: cần ghi chú.
   - Việc đóng với kết quả `referred` / `reviewed` / `asked` / `declined` / `unreachable`.
 - API:

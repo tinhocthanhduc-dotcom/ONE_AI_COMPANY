@@ -200,6 +200,9 @@ def record(conn, org, ask_id, result, user, *, reviewed=False, note="", referral
         referral_id, _case, _at = inquiries.create(conn, org, user, name=name, phone=phone, tax_code=tax,
                                                    source="referral", source_detail=detail,
                                                    need=one_leads.mask(referral.get("need"), 1000)[0])
+        audit.record(conn, org, "inquiry.create", actor_id=user, target_type="inquiry", target_id=referral_id,
+                     metadata={"source": "referral", "has_phone": phone is not None, "has_tax_code": tax is not None,
+                               "from": "review_ask"})
     conn.execute(text("""UPDATE review_asks SET result=:r, reviewed=:rev, result_note=:note, result_at=clock_timestamp(),
         referral_inquiry_id=:ref, updated_by=:u, updated_at=now(), version=version+1 WHERE id=:id"""),
                  {"r": result, "rev": bool(reviewed), "note": note, "ref": referral_id, "u": user, "id": ask_id})

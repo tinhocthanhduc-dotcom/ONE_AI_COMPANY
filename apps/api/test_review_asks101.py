@@ -128,6 +128,9 @@ def test_nc_101_03_asked_with_review_and_referral_makes_an_inquiry(rctx):
     assert inq["source"] == "referral" and inq["phone"] == "0987000222" and inq["stage"] == "new"
     assert inq["source_detail"] == "Giới thiệu bởi khách KH01" and inq_case["status"] == "open"
     assert "0987" not in meta and "Hoa" not in meta
+    with rctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM audit_events WHERE action='inquiry.create' AND target_id=:id"),
+                        {"id": ref}) == 1
     k = case_of(rctx, a["id"])
     assert k["status"] == "done" and k["outcome_code"] == "referred"
     row = asks(rctx)["KH01"]
