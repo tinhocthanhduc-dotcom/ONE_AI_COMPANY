@@ -21,6 +21,9 @@ export function reviewUrl(raw) {
   try { u = new URL(value); } catch { return null; }
   if (u.protocol !== "https:" || u.username || u.password || u.port || u.hash || !REVIEW_HOSTS.includes(u.hostname)) return null;
   if ((u.hostname === "www.google.com" || u.hostname === "google.com") && !u.pathname.startsWith("/maps")) return null;
+  const lower = value.toLowerCase();
+  if (value.includes("..") || lower.includes("%2e") || lower.includes("%2f") || value.includes("\\")) return null;
+  if (u.hostname === "search.google.com" && !u.pathname.startsWith("/local/writereview")) return null;
   return value;
 }
 
