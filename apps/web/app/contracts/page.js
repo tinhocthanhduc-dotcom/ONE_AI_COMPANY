@@ -133,6 +133,7 @@ function NewContract({ kind, filter }) {
         ) : kind !== "framework" ? (
           <fieldset>
             <legend>Lịch giao và thu tiền (bỏ trống dòng không dùng)</legend>
+            <p><small>Mỗi khoản tiền chỉ ghi một lần: ở dòng Thu tiền, hoặc ở Mốc nghiệm thu nếu thu khi nghiệm thu. Ghi cả hai chỗ thì số đã thu bị cộng đôi.</small></p>
             {Array.from({ length: ITEM_ROWS }, (_, i) => (
               <div className="field-grid" key={i}>
                 <label className="field">Loại<select name={`item_kind_${i}`} defaultValue={i % 2 ? "payment" : kind === "project" ? "milestone" : "delivery"}>

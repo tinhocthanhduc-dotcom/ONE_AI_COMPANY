@@ -866,3 +866,11 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - `app_tasks` (RLS, không xóa, đóng là cuối): app, `ext_id`, `kind`, `path`, Việc, cần chủ, lần thấy đầu/cuối. **Không** lưu tiêu đề hay nội dung khách (tiêu đề đã che chỉ nằm trên Việc). Trang Việc hiện nút "Mở việc này trong app" = địa chỉ app + `path` (web chỉ nhận http/https). Audit `app_tasks.sync` chỉ có số đếm.
 - `GET /feeds/inquiries` (§86) nhận thêm khóa app có quyền `inquiries.read`; tổ chức lấy từ khóa. Khóa trong `.env` vẫn dùng được cho máy chủ cài trước.
 - Rollback: owner ngắt app (khóa hết hiệu lực, Việc của app bị hủy). `alembic downgrade 063_inquiry_campaign_code` từ chối khi đã có app hoặc mục ("connected apps would be lost").
+
+## 88. Trang Báo giá, Đơn hàng, Khách cũ mua lại cho mọi khách của ONE (ONE-116) — không migration, chỉ đọc
+
+- `GET /org/sales-cases?process=quote|repurchase&month=YYYY-MM` (admin+): Việc đang mở của quy trình (tối đa 200; bước, hạn, người phụ trách, khách theo dữ liệu đồng bộ của nguồn còn sống, tổng báo giá bản mới nhất ở `case_quotes`) và kết quả tháng theo múi giờ doanh nghiệp: mở mới, có đơn, tiền về (chỉ Việc tự đóng theo dữ liệu, `closed_by IS NULL`), tiền admin ghi tay để riêng, không mua theo lý do (bỏ `not_needed`), tỉ lệ chốt = có đơn / (có đơn + không mua), `null` khi chưa có Việc nào đóng. Tháng ngoài khoảng xem được, tháng tương lai, quy trình khác → 422.
+- `GET /org/orders?days=7|30|90&customer=<mã khách>` (admin+): tối đa 200 đơn mới nhất của nguồn còn sống, kèm số đơn, tổng tiền, số khách, trung bình (đơn hủy hiện trong danh sách, không tính vào tổng). Lọc theo đúng mã khách. Số ngày khác → 422.
+- Tên khách, số đơn, kênh, trạng thái làm sạch ký tự điều khiển/ẩn trước khi trả về. Không ghi gì, không audit (chỉ đọc).
+- Menu (mọi khách của ONE): Kinh doanh = Khách hỏi, Báo giá, Đơn hàng, Hợp đồng, Doanh thu tháng, Số liệu bán hàng; Khách hàng = Khách cũ mua lại, Duyệt khách mới, Chăm sóc khách, Đánh giá & giới thiệu; Marketing thêm Tìm khách quanh đây, Quảng cáo Google.
+- Form hợp đồng (§77) ghi chú: mỗi khoản tiền ghi một lần (dòng Thu tiền hoặc Mốc nghiệm thu), ghi cả hai thì số đã thu cộng đôi (review #218 Info).

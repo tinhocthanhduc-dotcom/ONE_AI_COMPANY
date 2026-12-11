@@ -47,6 +47,7 @@ import outbound_api
 import prospects_api
 import revenue_trend
 import review_asks_api
+import sales_pages
 import sales_push
 import sapo
 import scheduler
@@ -1211,6 +1212,38 @@ def get_sales_push(request: Request, month: Annotated[str | None, Query()] = Non
         except kpis.KpiError:
             raise HTTPException(422, "Invalid month") from None
         return sales_push.summary(c, m)
+
+
+@app.get("/org/sales-cases")
+@access("admin")
+def get_sales_cases(request: Request, process: Annotated[str, Query()], month: Annotated[str | None, Query()] = None):
+    """ONE-116: open quote or repurchase cases and what the month brought; read-only."""
+    if process not in sales_pages.PROCESSES:
+        raise HTTPException(422, "Invalid process")
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        tz = biz_metrics._timezone(c)
+        today = kpis.today_in(tz)
+        try:
+            m = kpis.parse_month(month) if month is not None else today.replace(day=1)
+            kpis.check_month(m, today, write=False)
+            if m > today.replace(day=1):
+                raise kpis.KpiError("month")
+        except kpis.KpiError:
+            raise HTTPException(422, "Invalid month") from None
+        return sales_pages.funnel(c, sales_pages.PROCESSES[process], m, tz)
+
+
+@app.get("/org/orders")
+@access("admin")
+def get_orders(request: Request, days: Annotated[int, Query()] = 30,
+               customer: Annotated[str, Query(max_length=100)] = ""):
+    """ONE-116: latest synced orders and the totals of the window; read-only."""
+    if days not in sales_pages.ORDER_DAYS:
+        raise HTTPException(422, "Invalid days")
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        return sales_pages.orders(c, days, customer.strip(), biz_metrics._timezone(c))
 
 
 @app.get("/org/board/weekly")
