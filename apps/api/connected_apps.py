@@ -26,7 +26,7 @@ from processes import DONE, Process, Step
 from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
-SCOPES = ("inquiries.read", "tasks.write")
+SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read")
 MAX_ITEMS = 300
 MAX_TITLE = 160
 DEFAULT_DUE = timedelta(hours=24)
@@ -110,6 +110,22 @@ def revoke(conn, org, app_id, *, user_id):
                      {"id": row["id"]})
     audit.record(conn, org, "connected_app.revoke", actor_id=user_id, target_type="connected_app", target_id=app_id,
                  metadata={"cancelled_cases": cancelled})
+    return True
+
+
+def set_scopes(conn, org, app_id, scopes, *, user_id):
+    """ONE-121: change an active app's scopes (the key stays the same). False when no active app has this id."""
+    scopes = sorted(set(scopes))
+    if not scopes or not set(scopes) <= set(SCOPES):
+        raise Invalid("scopes")
+    before = conn.scalar(text("SELECT scopes FROM connected_apps WHERE id=:id AND status='active' FOR UPDATE"),
+                         {"id": app_id})
+    if before is None:
+        return False
+    conn.execute(text("UPDATE connected_apps SET scopes=:s, updated_at=now(), version=version+1 WHERE id=:id"),
+                 {"s": scopes, "id": app_id})
+    audit.record(conn, org, "connected_app.scopes", actor_id=user_id, target_type="connected_app", target_id=app_id,
+                 metadata={"before": sorted(before), "after": scopes})
     return True
 
 

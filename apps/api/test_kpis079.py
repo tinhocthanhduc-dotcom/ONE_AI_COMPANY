@@ -88,7 +88,7 @@ def test_nc_079_01_owner_goals_split_and_actuals(kctx):
     goal = next(g for g in body["goals"] if g["key"] == "revenue")
     assert goal["target_minor"] == 9_000_000 and "0912345678" not in goal["note"]
     assert "7000000" not in str(body) and "9000000" not in str(kpi(body, "finance.receivables_overdue"))
-    assert {d["department"] for d in body["not_measured"]} == {"strategy", "research", "product", "marketing", "service"}
+    assert {d["department"] for d in body["not_measured"]} == {"strategy", "research", "product", "service"}
 
 
 def test_nc_079_02_split_keeps_owner_targets_and_audits(kctx):

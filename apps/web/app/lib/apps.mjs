@@ -1,8 +1,13 @@
 // ONE-114: department apps connected to ONE (Thiết lập › App kết nối). Checked here before anything reaches the API
 // (the API is the authority, owner only). The key is shown once, on a page that is never cached.
-import { field, uuid } from "./forms.mjs";
+import { field, isoDate, uuid } from "./forms.mjs";
 
-export const SCOPES = { "tasks.write": "Gửi việc chờ thành Việc trong ONE", "inquiries.read": "Đọc khách hỏi (không có tên, SĐT)" };
+export const SCOPES = {
+  "tasks.write": "Gửi việc chờ thành Việc trong ONE",
+  "inquiries.read": "Đọc khách hỏi (không có tên, SĐT)",
+  "results.write": "Gửi kết quả theo tháng (bài, khách hỏi, đơn, doanh thu)",
+  "briefs.read": "Nhận việc ONE giao (chiến dịch)",
+};
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 
@@ -22,6 +27,11 @@ export function appAction(f) {
     const scopes = f.getAll("scopes").filter((s) => typeof s === "string" && Object.hasOwn(SCOPES, s));
     if (!name || typeof department !== "string" || !DEPARTMENT.test(department) || !url || scopes.length === 0) return null;
     return ["/org/apps", { name, department, base_url: url, scopes: [...new Set(scopes)] }, "app_created"];
+  }
+  if (op === "scopes") {
+    const id = uuid(f, "app_id");
+    const scopes = f.getAll("scopes").filter((s) => typeof s === "string" && Object.hasOwn(SCOPES, s));
+    return id && scopes.length ? [`/org/apps/${id}/scopes`, { scopes: [...new Set(scopes)] }, "app_scopes"] : null;
   }
   if (op === "revoke") {
     const id = uuid(f, "app_id");
@@ -56,3 +66,38 @@ export function keyText(name, key) {
     "",
   ].join("\n");
 }
+
+// ONE-121: whole number 0..max from a form field ("" counts as 0); null when not a whole number in range.
+function whole(f, name, max) {
+  const raw = f.get(name);
+  if (raw === null || raw === "") return 0;
+  if (typeof raw !== "string" || !/^\d{1,13}$/.test(raw.trim())) return null;
+  const n = Number(raw.trim());
+  return n <= max ? n : null;
+}
+
+// ONE-121: work handed to an app. op -> [path, body, okCode] or null when the input is invalid.
+export function briefAction(f) {
+  const op = f.get("op");
+  if (op === "create") {
+    const appId = uuid(f, "app_id");
+    const title = field(f, "title", 160);
+    const products = typeof f.get("products") === "string" ? f.get("products").trim().slice(0, 500) : "";
+    const note = typeof f.get("note") === "string" ? f.get("note").trim().slice(0, 1000) : "";
+    const start = isoDate(f.get("start_on"));
+    const due = isoDate(f.get("due_on"));
+    const gi = whole(f, "goal_inquiries", 100000);
+    const go = whole(f, "goal_orders", 100000);
+    const budget = whole(f, "budget", 1000000000000);
+    if (!appId || !title || !start || !due || start > due || gi === null || go === null || budget === null) return null;
+    return ["/org/app-briefs", { app_id: appId, title, products, note, goal_inquiries: gi, goal_orders: go,
+      budget_minor: budget, start_on: start, due_on: due }, "brief_created"];
+  }
+  if (op === "send" || op === "cancel") {
+    const id = uuid(f, "brief_id");
+    return id ? [`/org/app-briefs/${id}/${op}`, {}, op === "send" ? "brief_sent" : "brief_cancelled"] : null;
+  }
+  return null;
+}
+
+export const BRIEF_STATUS = { draft: "Nháp", sent: "Đã gửi, chờ app nhận", accepted: "App đã nhận", cancelled: "Đã hủy" };
