@@ -67,6 +67,11 @@ services:
       # cloudflared container/IP here when /public/one/ goes through Cloudflare Tunnel (CF-Connecting-IP).
       ONE_TRUSTED_PROXIES: ${ONE_TRUSTED_PROXIES:-web}
     ports: ["127.0.0.1:8000:8000"]
+    networks:
+      default:
+        # ONE-113: other software on the same server that joins this network reaches the inquiry feed as
+        # http://one-api:8000 (their own network may already have a service called "api").
+        aliases: [one-api]
     depends_on:
       migrate:
         condition: service_completed_successfully
