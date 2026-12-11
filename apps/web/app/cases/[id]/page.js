@@ -4,6 +4,7 @@ import { isUuid } from "../../lib/api.mjs";
 import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES } from "../../lib/cases.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { ROLE_LABELS } from "../../lib/forms.mjs";
+import { appLink } from "../../lib/apps.mjs";
 import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
 import { AssigneeOptions } from "../../lib/caseviews.js";
@@ -31,7 +32,9 @@ export default async function CaseDetail({ params, searchParams }) {
   const people = Array.isArray(list?.body?.people) ? list.body.people.filter((p) => isUuid(p?.id)) : [];
   const agents = Array.isArray(list?.body?.agents) ? list.body.agents.filter((a) => isUuid(a?.id)) : [];
   // ONE-109: a step only its own action enters (e.g. "quoting") is not a plain move.
-  const next = Array.isArray(c?.next) ? c.next.filter((n) => typeof n?.key === "string" && n.form_only !== true) : [];
+  // ONE-114: a Việc from a department app is done (and closed) in the app, never moved here.
+  const next = Array.isArray(c?.next) && c?.form !== "app" ? c.next.filter((n) => typeof n?.key === "string" && n.form_only !== true) : [];
+  const link = appLink(c?.app_link);
   const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
@@ -81,9 +84,12 @@ export default async function CaseDetail({ params, searchParams }) {
               </form>
             </>
           ) : null}
+          {c.form === "app" ? (
+            <p>{link ? <a className="btn" href={link} target="_blank" rel="noopener noreferrer">Mở việc này trong app</a> : null} <small>Làm trong app phòng ban. Xong ở app thì ONE tự đóng Việc này trong lượt đồng bộ kế tiếp.</small></p>
+          ) : null}
           {c.status === "open" ? (
             <>
-              <h2>Chuyển bước</h2>
+              {next.length ? <h2>Chuyển bước</h2> : null}
               {next.map((n) => (
                 <form key={n.key} method="post" action="/actions/cases">
                   <input type="hidden" name="op" value="advance" />

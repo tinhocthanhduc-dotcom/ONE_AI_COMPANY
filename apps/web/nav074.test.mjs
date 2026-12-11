@@ -24,8 +24,8 @@ test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag",
   }
   same("admin", false, OLD_ADMIN);
   same("admin", true, [...OLD_ADMIN, ...OLD_LEDGER]);
-  same("owner", false, [...OLD_ADMIN, "/setup"]);
-  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/setup"]);
+  same("owner", false, [...OLD_ADMIN, "/apps", "/setup"]); // ONE-114: App kết nối, owner only
+  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/apps", "/setup"]);
   // No empty group headings for a viewer.
   for (const g of navGroups("viewer")) assert.ok(g.items.length > 0, g.title);
 });
@@ -58,7 +58,7 @@ test("NC-094-01 sales menu is generic: no recurring ink page, consents under Mar
   const groups = navGroups("owner", false);
   const of = (title) => (groups.find((g) => g.title === title)?.items || []).map((i) => i.href);
   assert.ok(!groups.flatMap((g) => g.items).some((i) => i.href === "/plans"));
-  // ONE-114: Kinh doanh = question → quote → order → contract → revenue; won customers under Khách hàng.
+  // ONE-116: Kinh doanh = question → quote → order → contract → revenue; won customers under Khách hàng.
   assert.deepEqual(of("Kinh doanh"), ["/inquiries", "/quotes", "/orders", "/contracts", "/revenue", "/metrics"]);
   assert.deepEqual(of("Khách hàng"), ["/repurchase", "/new-customers", "/support", "/reviews"]);
   assert.deepEqual(of("Marketing").slice(0, 2), ["/prospects", "/ads"]);

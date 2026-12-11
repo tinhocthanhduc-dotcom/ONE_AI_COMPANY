@@ -15,6 +15,7 @@ import briefing
 import cases
 import ceo_agent
 import collections_p6
+import connected_apps  # noqa: F401  (registers the app task process)
 import customer_care_agent
 import engineering_agent
 import finance_agent

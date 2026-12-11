@@ -11,6 +11,7 @@ from uuid import UUID
 import ads  # noqa: F401  (registers the ad plan process)
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
+import connected_apps  # noqa: F401  (registers the app task process, ONE-114)
 import inquiries  # noqa: F401  (registers the inquiry process)
 import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import one_lead_cases  # noqa: F401  (registers the lead process of ONE)
@@ -189,6 +190,9 @@ CASE_COLUMNS = """c.id, c.process_key, c.title, c.status, c.step_key, c.step_sta
   c.department, c.assignee_type, c.assignee_id, c.subject_type, c.escalation, c.outcome_code, c.outcome_amount_minor,
   c.created_at, c.updated_at, c.closed_at,
   (c.status = 'open' AND c.step_due_at < now()) AS overdue,
+  (SELECT ca.base_url || t.path FROM app_tasks t JOIN connected_apps ca ON ca.organization_id = t.organization_id
+    AND ca.id = t.app_id WHERE c.process_key = 'app_task' AND t.organization_id = c.organization_id
+    AND t.case_id = c.id ORDER BY t.first_seen_at DESC LIMIT 1) AS app_link,
   CASE c.assignee_type WHEN 'user' THEN (SELECT d.display_name FROM org_member_directory() d WHERE d.user_id = c.assignee_id)
     WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = c.assignee_id) END AS assignee_label"""
 VIEW_FILTER = {
@@ -306,6 +310,9 @@ def advance_case(case_id: UUID, data: CaseAdvance, request: Request):
             raise HTTPException(422, "outcome")
         target = process.step(data.to_step) if process is not None else None
         if target is not None and target.form_only:  # ONE-109: e.g. "quoting" opens the quote case first
+            raise HTTPException(409, "form")
+        current = process.step(row["step_key"]) if process is not None else None
+        if current is not None and current.form == "app":  # ONE-114: the work is done (and closed) in the app
             raise HTTPException(409, "form")
         try:
             cases.advance(c, s["organization_id"], row, data.to_step, actor_type="user", actor_id=s["user_id"], note=body,

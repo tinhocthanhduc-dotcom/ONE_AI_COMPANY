@@ -1,4 +1,4 @@
-"""ONE-114: sales pages for every client: quotes, repurchase (open cases + the month) and recent orders (read-only)."""
+"""ONE-116: sales pages for every client: quotes, repurchase (open cases + the month) and recent orders (read-only)."""
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,7 +59,7 @@ def get(client, path, **params):
     return r.json()
 
 
-def test_nc_114_01_quote_cases_open_value_and_month(sctx):
+def test_nc_116_01_quote_cases_open_value_and_month(sctx):
     k = customers(sctx)
     a = open_case(sctx, "quote", k["a"], "Báo giá mực cho A")
     quote(sctx, a, 2_000_000)
@@ -84,7 +84,7 @@ def test_nc_114_01_quote_cases_open_value_and_month(sctx):
     assert (body["money_minor"], body["manual_money_minor"]) == (5_000_000, 1_000_000)
 
 
-def test_nc_114_02_repurchase_month_access_and_errors(sctx):
+def test_nc_116_02_repurchase_month_access_and_errors(sctx):
     k = customers(sctx)
     seed_b(sctx)
     open_case(sctx, "repurchase", k["a"], "Mời A mua lại")
@@ -102,7 +102,7 @@ def test_nc_114_02_repurchase_month_access_and_errors(sctx):
     sign_in(sctx)
 
 
-def test_nc_114_03_orders_window_cancelled_customer_and_tenant(sctx):
+def test_nc_116_03_orders_window_cancelled_customer_and_tenant(sctx):
     seed_b(sctx)
     now = datetime.now(UTC)
     with sctx["admin"].begin() as c:
@@ -131,6 +131,6 @@ def test_nc_114_03_orders_window_cancelled_customer_and_tenant(sctx):
     assert sctx["client"].get("/org/orders", params={"days": 365}).status_code == 422
 
 
-def test_nc_114_04_image_copies_the_module():
+def test_nc_116_04_image_copies_the_module():
     dockerfile = (Path(__file__).parent / "Dockerfile").read_text()
     assert "sales_pages.py" in dockerfile and set(sales_pages.PROCESSES) == {"quote", "repurchase"}

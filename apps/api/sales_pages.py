@@ -1,4 +1,4 @@
-"""Sales pages for every client of ONE (ONE-114; DATA-CONTRACT §87): quotes, recent orders, repurchase.
+"""Sales pages for every client of ONE (ONE-116; DATA-CONTRACT §88): quotes, recent orders, repurchase.
 
 Read-only views over data ONE already has:
 - `funnel(conn, process_key, month, tz)`: the open cases of one sales process (P2 quote or P1 repurchase) with their

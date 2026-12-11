@@ -1,4 +1,4 @@
-// ONE-114: helpers for the Báo giá, Khách cũ mua lại and Đơn hàng pages. Pure functions; the API computes every figure.
+// ONE-116: helpers for the Báo giá, Khách cũ mua lại and Đơn hàng pages. Pure functions; the API computes every figure.
 import { LOST } from "./revenue.mjs";
 
 export const ORDER_DAYS = [7, 30, 90];

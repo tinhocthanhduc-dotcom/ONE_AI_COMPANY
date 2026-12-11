@@ -52,7 +52,7 @@ export function fileAction(handler) {
     } catch {
       return new NextResponse("Bad request", { status: 400 });
     }
-    const result = await handler({ form, token });
+    const result = await handler({ form, token, headers: request.headers });
     if (result instanceof NextResponse) return result;
     if (result.status === 401) return seeOther("/login");
     return seeOther(withParam(result.back, "error", result.error || "api"));

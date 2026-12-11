@@ -292,6 +292,11 @@ Quy tắc chung cho mọi quy trình:
 | 6 | Họp tuần: chốt 3 ưu tiên | Chủ | C | → Việc | Thứ Hai |
 | 7 | Cuối tháng: đánh giá phòng ban (KPI đạt/không, nguyên nhân) → bài học | CEO → Chủ | A → B | → `org_playbook` | Ngày 1 |
 
+## P13. Việc từ app phòng ban (ONE-114, `app_task`)
+- App của phòng ban (đã kết nối ở Thiết lập › App kết nối) gửi danh sách việc đang chờ theo nhịp. Mỗi việc mới thành một Việc: cần chủ quyết → giao chủ; còn lại → nhân viên ít việc nhất của phòng. Hạn do app gửi (mặc định 24 giờ), quá hạn nhắc như mọi Việc.
+- Một bước "Làm trong app phòng ban" (mức person): người phụ trách bấm "Mở việc này trong app" và làm trong app. Khi app không còn liệt kê việc đó, ONE tự đóng Việc ("Đã xử lý trong app"). Không bấm Xong ở ONE.
+- DATA-CONTRACT §87.
+
 ## P-ONE. Quy trình của chính ONE (bán Office AI ONE)
 | # | Bước | Ai | Mức | Trạng thái |
 | --- | --- | --- | --- | --- |

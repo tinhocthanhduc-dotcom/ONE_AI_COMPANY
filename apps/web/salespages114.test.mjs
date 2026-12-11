@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { FUNNELS, customerCode, days, lostRows, rate } from "./app/lib/salespages.mjs";
 
-test("NC-114-01 order window and customer code are whitelisted and trimmed", () => {
+test("NC-116-01 order window and customer code are whitelisted and trimmed", () => {
   assert.equal(days("7"), 7);
   assert.equal(days("90"), 90);
   for (const bad of [undefined, "", "365", "-1", "7.5", "abc"]) assert.equal(days(bad), 30, String(bad));
@@ -13,7 +13,7 @@ test("NC-114-01 order window and customer code are whitelisted and trimmed", () 
   assert.equal(customerCode(["KH"]), "");
 });
 
-test("NC-114-02 lost reasons and close rate are safe to show", () => {
+test("NC-116-02 lost reasons and close rate are safe to show", () => {
   assert.deepEqual(lostRows({ price: 2, no_need: 0, weird: 1, bad: "3" }), [
     { key: "price", label: "Chê giá", n: 2 }, { key: "weird", label: "weird", n: 1 }]);
   assert.deepEqual(lostRows(null), []);
@@ -22,7 +22,7 @@ test("NC-114-02 lost reasons and close rate are safe to show", () => {
   assert.deepEqual(Object.keys(FUNNELS), ["quote", "repurchase"]);
 });
 
-test("NC-114-03 pages read only: no forms posting, admin gate, API paths", () => {
+test("NC-116-03 pages read only: no forms posting, admin gate, API paths", () => {
   const funnel = readFileSync("app/lib/SalesFunnel.js", "utf8");
   const orders = readFileSync("app/orders/page.js", "utf8");
   for (const src of [funnel, orders]) {

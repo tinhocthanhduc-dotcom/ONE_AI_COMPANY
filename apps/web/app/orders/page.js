@@ -14,7 +14,7 @@ function vn(value) {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
 }
 
-// ONE-114: the latest orders synced from the business's own software (ONE never writes orders back).
+// ONE-116: the latest orders synced from the business's own software (ONE never writes orders back).
 export default async function Orders({ searchParams }) {
   const { days: rawDays, customer: rawCustomer } = await searchParams;
   const me = await load("/me");
