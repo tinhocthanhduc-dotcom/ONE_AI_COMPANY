@@ -26,6 +26,15 @@ Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Hiệ
 
 Phí cài đặt gồm: tạo tổ chức, hồ sơ doanh nghiệp, nối nguồn dữ liệu, đặt lịch agent, 1–2 buổi hướng dẫn chủ. Ghi bằng một hóa đơn riêng trong Sổ cái ONE.
 
+## Phí theo khách mới (Founder chốt 11/12/2026, ONE-104)
+
+ONE làm "phòng kinh doanh thuê ngoài": khách trả thêm khi ONE mang về khách mới có đơn.
+
+- **300.000 đ mỗi khách mới có đơn đầu**, một mức cho mọi gói. Khách mới = người hỏi qua kênh ONE theo dõi (khách hỏi, giới thiệu, quảng cáo, gọi/ghé doanh nghiệp quanh khu vực) rồi có đơn đầu tiên trong phần mềm bán hàng, ghép theo SĐT/MST. Hỏi nhiều lần vẫn tính một.
+- **Tháng không có khách mới thì không thu phí tháng.** Vì vậy gói tháng của khách dùng ONE trên hệ thống tính trả sau: đầu tháng sau mới lập hóa đơn tháng trước.
+- **Khách duyệt trước.** Từ ngày 3 tháng sau, owner của khách xem danh sách khách mới tháng trước trên trang "Duyệt khách mới", bỏ người không đúng (ghi lý do) rồi duyệt một lần. ONE lập hóa đơn nháp = giá gói + số khách đã duyệt × 300.000 đ; duyệt 0 khách thì không có hóa đơn tháng đó.
+- Phí cài đặt vẫn thu trước như trên. Khách thử 0 đ không tính phí khách mới. Trả theo năm chưa áp dụng cách tính này.
+
 ## Ưu đãi khách sáng lập (10 khách đầu)
 
 - Giảm 50% trong 6 tháng đầu, miễn phí cài đặt.
@@ -50,7 +59,7 @@ Khách thử đầu tiên. Gói Tăng trưởng, giá tháng 0 đ trong thời g
 
 ## Agent dùng bảng giá
 
-Agent Sales của tổ chức ONE (input `{"one_leads": true}`) đọc giá từ các gói đang bán trong Sổ cái ONE, không đọc file này. Đổi giá thì sửa cả hai.
+Agent Sales của tổ chức ONE (input `{"one_leads": true}`) đọc giá từ các gói đang bán trong Sổ cái ONE, không đọc file này. Đổi giá thì sửa cả hai. Phí mỗi khách mới nằm trong mã (`apps/api/new_customer_fee.py`, `FEE_MINOR`): đổi phí thì sửa cả file này.
 
 ## Chưa chốt
 

@@ -66,6 +66,7 @@ const OKS = {
   ad_plan_decided: "Đã ghi quyết định của chủ.",
   ad_plan_status: "Đã cập nhật trạng thái quảng cáo.",
   ad_spend_saved: "Đã lưu chi phí tuần.",
+  new_customers_approved: "Đã duyệt danh sách khách mới. ONE lập hóa đơn từ số đã duyệt.",
   review_result: "Đã ghi kết quả. Người được giới thiệu đã thành khách hỏi (nếu có).",
   my_promise: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   case_noted: "Đã ghi chú.",

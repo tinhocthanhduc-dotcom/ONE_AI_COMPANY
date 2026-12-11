@@ -14,11 +14,14 @@ Two case processes on top of the ONE ledger (ONE-038):
 Nothing here sends a message, issues an invoice, records a payment or suspends a customer: people do that, the
 owner approves. An invoice gets one collection case ever.
 """
+import logging
 from datetime import timedelta
+from uuid import uuid4
 
 import audit
 import cases
 import ledger
+import new_customer_fee
 import processes
 from processes import DONE, CheckResult, Process, Step
 from sqlalchemy import text
@@ -32,6 +35,7 @@ GRACE = timedelta(days=3)
 WAIT1 = timedelta(days=4)
 WAIT2 = timedelta(days=7)
 OPEN_PER_PASS = 50
+LOGGER = logging.getLogger("one.billing")
 COLLECT_OUTCOMES = ("paid", "extended", "paused", "write_off", "not_needed")
 H = timedelta(hours=1)
 
@@ -95,6 +99,108 @@ def bill_month(conn, org, on):
         row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": case_id}).mappings().first()
         cases.advance(conn, org, row, DONE, actor_type="system", note="Không có hóa đơn nào.", outcome_code="issued")
     return len(created)
+
+
+# --- Phí theo khách mới (ONE-104) ------------------------------------------------------------------------------
+
+FEE_KEY = "one_fee_bill"
+FEE_SUBJECT = "ledger_invoice"
+
+
+def fee_drafted(conn, row):
+    status = conn.scalar(text("SELECT status FROM ledger_invoices WHERE id = CAST(:id AS uuid)"),
+                         {"id": row["subject_ref"]})
+    if status != "draft":
+        return CheckResult(DONE, "Hóa đơn đã phát hành hoặc đã hủy.", "issued")
+    return None
+
+
+FEE_BILL = processes.register(Process(
+    key=FEE_KEY, version=1, title="Phát hành hóa đơn gói + phí khách mới", outcomes=("issued",),
+    steps=(
+        Step("issue", "Xem và phát hành hóa đơn (gói tháng trước + phí khách mới khách đã duyệt)", "finance", "C",
+             timedelta(days=3), (DONE,), check=fee_drafted, check_every=H, assign_to="owner"),
+    ),
+))
+
+
+def fee_due(conn, month):
+    """Paid subscriptions of customers linked to a platform organization, active in `month`, not settled yet."""
+    return conn.execute(text("""SELECT s.id AS subscription_id, s.customer_id, s.monthly_price_minor, c.client_org_id,
+        c.name AS customer_name, p.name AS plan_name
+      FROM ledger_subscriptions s
+      JOIN ledger_customers c ON c.organization_id = s.organization_id AND c.id = s.customer_id
+      JOIN ledger_plans p ON p.organization_id = s.organization_id AND p.id = s.plan_id
+      WHERE s.start_month <= :m AND (s.end_month IS NULL OR s.end_month >= :m) AND s.monthly_price_minor > 0
+        AND c.client_org_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM ledger_new_customer_months n WHERE n.organization_id = s.organization_id
+          AND n.subscription_id = s.id AND n.period_month = :m)
+      ORDER BY s.created_at, s.id"""), {"m": month}).mappings().all()
+
+
+def record_fee_month(conn, org, sub, month, numbers, on):
+    """Write the month's numbers once and draft its arrears invoice (none when nobody was approved).
+    Returns the invoice id or None. Call in the ONE organization's transaction."""
+    ledger.lock(conn, org, "invoices")
+    if conn.scalar(text("""SELECT 1 FROM ledger_new_customer_months WHERE subscription_id = :s AND period_month = :m"""),
+                   {"s": sub["subscription_id"], "m": month}) is not None:
+        return None
+    if conn.scalar(text("""SELECT 1 FROM ledger_invoices WHERE subscription_id = :s AND period_month = :m
+        AND status <> 'void'"""), {"s": sub["subscription_id"], "m": month}) is not None:
+        return None  # invoiced by hand already: the owner settles that month
+    fee = new_customer_fee.FEE_MINOR
+    invoice_id = None
+    ref = month.strftime("%m/%Y")
+    owner = _owner(conn, org)
+    if numbers["approved"] > 0:
+        if owner is None:
+            return None
+        amount = int(sub["monthly_price_minor"]) + numbers["approved"] * fee
+        description = (f"{sub['plan_name']} tháng {ref} + {numbers['approved']} khách mới × {_vnd(fee)}")[:300]
+        invoice_id, _number = ledger.insert_invoice(conn, org, owner, sub["customer_id"], description, amount, on,
+                                                   on + timedelta(days=ledger.DEFAULT_DUE_DAYS),
+                                                   sub["subscription_id"], month)
+    conn.execute(text("""INSERT INTO ledger_new_customer_months(id, organization_id, customer_id, subscription_id,
+        period_month, counted, excluded, approved, fee_each_minor, plan_minor, invoice_id, approved_at)
+      VALUES (:id, :org, :cust, :sub, :m, :counted, :excluded, :approved, :fee, :plan, :inv, :at)"""),
+      {"id": uuid4(), "org": org, "cust": sub["customer_id"], "sub": sub["subscription_id"], "m": month,
+       "counted": numbers["counted"], "excluded": numbers["excluded"], "approved": numbers["approved"], "fee": fee,
+       "plan": int(sub["monthly_price_minor"]), "inv": invoice_id, "at": numbers["approved_at"]})
+    audit.record(conn, org, "ledger.new_customer_month", actor_type="system", target_type="ledger_subscription",
+                 target_id=sub["subscription_id"],
+                 metadata={"month": month.isoformat()[:7], "approved": numbers["approved"],
+                           "excluded": numbers["excluded"], "invoice_id": invoice_id, "waived": invoice_id is None})
+    if invoice_id is not None:
+        name = " ".join(str(sub["customer_name"]).split())[:80]
+        total = int(sub["monthly_price_minor"]) + numbers["approved"] * fee
+        title = f"Phát hành hóa đơn {name} tháng {ref}: {numbers['approved']} khách mới, {_vnd(total)}"
+        cases.open_case(conn, org, FEE_BILL, title=title[:200], assignee_type="user", assignee_id=owner,
+                        subject_type=FEE_SUBJECT, subject_ref=str(invoice_id))
+    return invoice_id
+
+
+def fee_round(engine, house, on):
+    """Settle last month for the subscriptions billed by new customers: read each client's approved numbers, then
+    draft the invoice (or waive the month). Clients that have not approved yet are retried on the next pass.
+    Returns {"recorded", "waiting"}."""
+    month = new_customer_fee.previous_month(on)
+    if not new_customer_fee.ready(month, on):
+        return {"recorded": 0, "waiting": 0}
+    with ledger.tenant_transaction(engine, ledger.TenantContext(house)) as conn:
+        subs = [dict(r) for r in fee_due(conn, month)]
+    recorded = waiting = 0
+    for sub in subs:
+        try:  # one client's failure must not hold back the others
+            numbers = new_customer_fee.read_for_house(engine, sub["client_org_id"], house, month, on)
+            if numbers is None:
+                waiting += 1
+                continue
+            with ledger.tenant_transaction(engine, ledger.TenantContext(house)) as conn:
+                record_fee_month(conn, house, sub, month, numbers, on)
+            recorded += 1
+        except Exception:  # noqa: BLE001
+            LOGGER.error("new customer fee failed for subscription %s", sub["subscription_id"])
+    return {"recorded": recorded, "waiting": waiting}
 
 
 # --- Thu tiền khách ONE ------------------------------------------------------------------------------------------

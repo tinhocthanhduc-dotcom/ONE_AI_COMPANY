@@ -1,0 +1,234 @@
+"""ONE-104: fee per approved new customer, no monthly fee without one (house = org B, client = org A)."""
+# ruff: noqa: F811
+from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
+
+import cases
+import ledger
+import new_customer_fee
+import one_billing
+import pytest
+from main import engine
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from tenant import TenantContext, tenant_transaction
+from test_auth import sign_in
+from test_budget import budget_context, context  # noqa: F401
+from test_ledger import lctx  # noqa: F401
+
+PRICE = 2_000_000
+
+
+@pytest.fixture
+def fctx(lctx, monkeypatch):
+    ctx = lctx
+    house, client = ctx["b"], ctx["a"]
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(house))
+    ctx["house"], ctx["client_org"] = house, client
+    ctx["house_owner"] = uuid4()
+    ids = {"plan": uuid4(), "cust": uuid4(), "sub": uuid4()}
+    with ctx["admin"].begin() as c:
+        c.execute(text("INSERT INTO users(id,email,display_name,status) VALUES (:u,:e,'House','active')"),
+                  {"u": ctx["house_owner"], "e": f"house-{uuid4().hex[:8]}@example.test"})
+        c.execute(text("""INSERT INTO memberships(id,organization_id,user_id,role,status)
+          VALUES (:id,:b,:u,'owner','active')"""), {"id": uuid4(), "b": house, "u": ctx["house_owner"]})
+        c.execute(text("""INSERT INTO ledger_plans(id,organization_id,code,name,monthly_price_minor,created_by)
+          VALUES (:plan,:b,'TANGTRUONG','Tăng trưởng',:p,:u)"""), ids | {"b": house, "p": PRICE, "u": ctx["house_owner"]})
+        c.execute(text("""INSERT INTO ledger_customers(id,organization_id,name,client_org_id,created_by)
+          VALUES (:cust,:b,'Công ty Khách',:a,:u)"""), ids | {"b": house, "a": client, "u": ctx["house_owner"]})
+        c.execute(text("""INSERT INTO ledger_subscriptions(id,organization_id,customer_id,plan_id,monthly_price_minor,
+            start_month,created_by) VALUES (:sub,:b,:cust,:plan,:p,'2026-01-01',:u)"""),
+                  ids | {"b": house, "p": PRICE, "u": ctx["house_owner"]})
+    ctx.update(ids)
+    yield ctx
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for table in ("ledger_new_customer_months", "new_customer_reviews", "case_events", "cases", "inquiries",
+                      "audit_events", "ledger_invoices", "ledger_subscriptions", "ledger_customers", "ledger_plans"):
+            c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), ctx)
+        c.execute(text("DELETE FROM memberships WHERE user_id=:u"), {"u": ctx["house_owner"]})
+        c.execute(text("DELETE FROM users WHERE id=:u"), {"u": ctx["house_owner"]})
+
+
+def counted(ctx, month, n, org=None):
+    """n inquiries ONE counted as new customers with a first order in `month` (synthetic rows)."""
+    out = []
+    with ctx["admin"].begin() as c:
+        for k in range(n):
+            iid = uuid4()
+            at = datetime(month.year, month.month, 10 + k, 3, tzinfo=UTC)
+            c.execute(text("""INSERT INTO inquiries(id, organization_id, name, phone, source, created_by, received_at,
+                matched_at, matched_by, customer_id, customer_name, first_order_id, first_order_at, first_order_minor,
+                customer_was_new, counted_new)
+              VALUES (:id, :org, :name, '0912345678', 'google_maps', :u, :recv, :at, 'phone', :cust, 'KH', :ord, :at,
+                1500000, true, true)"""),
+                      {"id": iid, "org": org or ctx["client_org"], "name": f"Khách {k}", "u": ctx["owner"],
+                       "recv": at - timedelta(days=1), "at": at, "cust": uuid4(), "ord": uuid4()})
+            out.append(str(iid))
+    return out
+
+
+def months_back(n):
+    month = ledger.today().replace(day=1)
+    for _ in range(n):
+        month = new_customer_fee.previous_month(month)
+    return month
+
+
+def rows(ctx, sql, **params):
+    with ctx["admin"].connect() as c:
+        return c.execute(text(sql), ctx | params).mappings().all()
+
+
+def test_nc_104_01_owner_approves_the_list_once(fctx):
+    month = months_back(2)
+    ids = counted(fctx, month, 3)
+    counted(fctx, new_customer_fee.next_month(month), 1)  # another month: not in the list
+    owner = sign_in(fctx)
+    ref = month.isoformat()[:7]
+    got = owner.get(f"/org/new-customer-reviews?month={ref}").json()
+    assert got["ready"] and got["review"] is None and got["fee_each_minor"] == 300_000
+    assert sorted(c["id"] for c in got["customers"]) == sorted(ids)
+    assert owner.get("/org/new-customer-reviews?month=2020-01").status_code == 422
+    body = {"month": ref, "excluded_ids": [ids[0]]}
+    assert owner.post("/org/new-customer-reviews", json=body).status_code == 422  # leaving one out needs a note
+    bad = {"month": ref, "excluded_ids": [str(uuid4())], "note": "x"}
+    assert owner.post("/org/new-customer-reviews", json=bad).status_code == 422
+    r = owner.post("/org/new-customer-reviews", json=body | {"note": "khách cũ đổi số"})
+    assert r.status_code == 201, r.text
+    review = r.json()["review"]
+    assert (review["counted"], review["excluded"], review["approved"]) == (3, 1, 2)
+    assert [c["excluded"] for c in r.json()["customers"] if c["id"] == ids[0]] == [True]
+    assert owner.post("/org/new-customer-reviews", json={"month": ref}).status_code == 409
+    audit = rows(fctx, """SELECT metadata FROM audit_events WHERE organization_id=:a
+      AND action='new_customer_review.approve'""")
+    assert len(audit) == 1 and audit[0]["metadata"] == {"month": ref, "counted": 3, "excluded": 1}
+    # Written once: one_app cannot change or delete it.
+    with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        c.execute(text("UPDATE new_customer_reviews SET approved = 3"))
+    with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        c.execute(text("DELETE FROM new_customer_reviews"))
+
+
+def test_nc_104_02_only_the_owner_approves_and_not_before_the_month_settles(fctx, monkeypatch):
+    month = months_back(1)
+    from test_ledger import as_role
+    admin = as_role(fctx, "admin")
+    ref = month.isoformat()[:7]
+    assert admin.get(f"/org/new-customer-reviews?month={ref}").status_code == 200
+    assert admin.post("/org/new-customer-reviews", json={"month": ref}).status_code == 403
+    owner = sign_in(fctx)
+    monkeypatch.setattr(ledger, "today", lambda: new_customer_fee.next_month(month) + timedelta(days=1))
+    got = owner.get(f"/org/new-customer-reviews?month={ref}").json()
+    assert got["ready"] is False
+    assert owner.post("/org/new-customer-reviews", json={"month": ref}).status_code == 422
+
+
+def fee_round(ctx, on):
+    return one_billing.fee_round(engine(), ctx["house"], on)
+
+
+def test_nc_104_03_month_billed_in_arrears_after_approval(fctx):
+    month = date(2026, 11, 1)
+    ids = counted(fctx, month, 3)
+    assert fee_round(fctx, date(2026, 12, 2)) == {"recorded": 0, "waiting": 0}  # not settled yet
+    assert fee_round(fctx, date(2026, 12, 3)) == {"recorded": 0, "waiting": 1}
+    assert fee_round(fctx, date(2026, 12, 4)) == {"recorded": 0, "waiting": 1}
+    ask = rows(fctx, "SELECT * FROM cases WHERE organization_id=:a AND process_key='new_customer_review'")
+    assert len(ask) == 1 and ask[0]["subject_ref"] == "2026-11" and ask[0]["assignee_id"] == fctx["owner"]
+    assert "3 khách mới" in ask[0]["title"]
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], month, [ids[0]], "trùng", date(2026, 12, 4))
+    assert fee_round(fctx, date(2026, 12, 5)) == {"recorded": 1, "waiting": 0}
+    inv = rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b")
+    assert len(inv) == 1 and inv[0]["amount_minor"] == PRICE + 2 * 300_000 and inv[0]["status"] == "draft"
+    assert inv[0]["period_month"] == month and inv[0]["subscription_id"] == fctx["sub"]
+    assert "2 khách mới" in inv[0]["description"] and inv[0]["created_by"] == fctx["house_owner"]
+    rec = rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b")
+    assert len(rec) == 1 and (rec[0]["counted"], rec[0]["excluded"], rec[0]["approved"]) == (3, 1, 2)
+    assert rec[0]["invoice_id"] == inv[0]["id"] and rec[0]["fee_each_minor"] == 300_000
+    bill = rows(fctx, "SELECT * FROM cases WHERE organization_id=:b AND process_key='one_fee_bill'")
+    assert len(bill) == 1 and bill[0]["subject_ref"] == str(inv[0]["id"])
+    assert fee_round(fctx, date(2026, 12, 6)) == {"recorded": 0, "waiting": 0}  # once
+    # The client's case closes by itself; ONE's read is in the client's audit, with numbers only.
+    with fctx["admin"].begin() as c:
+        c.execute(text("UPDATE cases SET next_check_at = now() - interval '1 minute', version=version+1 WHERE id=:id"),
+                  {"id": ask[0]["id"]})
+    cases.run_due(engine(), fctx["client_org"])
+    assert rows(fctx, "SELECT status FROM cases WHERE id=:id", id=ask[0]["id"])[0]["status"] == "done"
+    reads = rows(fctx, """SELECT metadata FROM audit_events WHERE organization_id=:a
+      AND action='ledger.new_customers_read' ORDER BY created_at""")
+    assert [r["metadata"]["approved"] for r in reads] == [None, None, 2]
+    # ONE's issue case closes once the invoice is issued.
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        c.execute(text("UPDATE ledger_invoices SET status='issued', issued_at=now(), issued_by=:u WHERE id=:id"),
+                  {"u": fctx["house_owner"], "id": inv[0]["id"]})
+    with fctx["admin"].begin() as c:
+        c.execute(text("UPDATE cases SET next_check_at = now() - interval '1 minute', version=version+1 WHERE id=:id"),
+                  {"id": bill[0]["id"]})
+    cases.run_due(engine(), fctx["house"])
+    assert rows(fctx, "SELECT status FROM cases WHERE id=:id", id=bill[0]["id"])[0]["status"] == "done"
+
+
+def test_nc_104_04_no_new_customer_no_monthly_fee(fctx):
+    month = date(2026, 11, 1)
+    counted(fctx, date(2026, 10, 1), 2)  # last-but-one month does not count for November
+    assert fee_round(fctx, date(2026, 12, 3)) == {"recorded": 1, "waiting": 0}
+    assert rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b") == []
+    rec = rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b")
+    assert len(rec) == 1 and rec[0]["approved"] == 0 and rec[0]["invoice_id"] is None and rec[0]["period_month"] == month
+    assert rows(fctx, "SELECT * FROM cases WHERE organization_id IN (:a, :b)") == []
+    waived = rows(fctx, """SELECT metadata FROM audit_events WHERE organization_id=:b
+      AND action='ledger.new_customer_month'""")
+    assert waived[0]["metadata"]["waived"] is True
+
+
+def test_nc_104_05_monthly_drafts_skip_subscriptions_billed_by_new_customers(fctx):
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        ledger.lock(c, fctx["house"], "invoices")
+        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2026, 12, 1),
+                                               date(2026, 12, 1), date(2026, 12, 8))
+    assert made == []
+    # An unlinked customer of the same plan is still billed in advance.
+    with fctx["admin"].begin() as c:
+        cust, sub = uuid4(), uuid4()
+        c.execute(text("""INSERT INTO ledger_customers(id,organization_id,name,created_by)
+          VALUES (:c,:b,'Khách ngoài',:u)"""), {"c": cust, "b": fctx["house"], "u": fctx["house_owner"]})
+        c.execute(text("""INSERT INTO ledger_subscriptions(id,organization_id,customer_id,plan_id,monthly_price_minor,
+            start_month,created_by) VALUES (:s,:b,:c,:p,1000000,'2026-01-01',:u)"""),
+                  {"s": sub, "c": cust, "b": fctx["house"], "p": fctx["plan"], "u": fctx["house_owner"]})
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        made = ledger.draft_from_subscriptions(c, fctx["house"], fctx["house_owner"], date(2026, 12, 1),
+                                               date(2026, 12, 1), date(2026, 12, 8))
+    assert len(made) == 1
+
+
+def test_nc_104_06_invoiced_by_hand_or_unpaid_plans_are_left_alone(fctx):
+    counted(fctx, date(2026, 11, 1), 1)
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        ledger.insert_invoice(c, fctx["house"], fctx["house_owner"], fctx["cust"], "tay", PRICE, date(2026, 12, 1),
+                              date(2026, 12, 8), fctx["sub"], date(2026, 11, 1))
+    with tenant_transaction(engine(), TenantContext(fctx["client_org"])) as c:
+        new_customer_fee.approve(c, fctx["client_org"], fctx["owner"], date(2026, 11, 1), [], "", date(2026, 12, 3))
+    fee_round(fctx, date(2026, 12, 3))
+    assert len(rows(fctx, "SELECT * FROM ledger_invoices WHERE organization_id=:b")) == 1
+    assert rows(fctx, "SELECT * FROM ledger_new_customer_months WHERE organization_id=:b") == []
+    # A free subscription (trial) is never billed by new customers.
+    with fctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE ledger_subscriptions SET monthly_price_minor = 0 WHERE id=:sub"), fctx)
+    assert fee_round(fctx, date(2026, 12, 4)) == {"recorded": 0, "waiting": 0}
+
+
+def test_nc_104_07_house_report_and_other_organizations(fctx, monkeypatch):
+    counted(fctx, date(2026, 11, 1), 1)
+    monkeypatch.setattr(ledger, "today", lambda: date(2026, 12, 3))
+    client = sign_in(fctx)
+    assert client.get("/org/ledger/new-customer-months").status_code == 404  # org A is not ONE
+    fee_round(fctx, date(2026, 12, 3))
+    with tenant_transaction(engine(), TenantContext(fctx["house"])) as c:
+        waiting = one_billing.fee_due(c, date(2026, 11, 1))
+    assert [w["subscription_id"] for w in waiting] == [fctx["sub"]]
+    monkeypatch.setenv("ONE_HOUSE_ORG_ID", str(fctx["client_org"]))
+    report = client.get("/org/ledger/new-customer-months?month=2026-11")
+    assert report.status_code == 200 and report.json()["waiting"] == [] and report.json()["months"] == []

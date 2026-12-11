@@ -471,3 +471,27 @@ def create_capital(data: ledger.CapitalCreate, request: Request):
 @access("owner")
 def void_capital(entry_id: UUID, data: ledger.VoidRequest, request: Request):
     return _void(request, "ledger_capital", "ledger_capital", entry_id, data.reason)
+
+
+@router.get("/new-customer-months")
+@access("admin")
+def new_customer_months(request: Request, month: str | None = None):
+    """ONE-104: per subscription billed by new customers, the approved numbers of a month and its invoice, and the
+    subscriptions still waiting for the client's approval. Numbers only: never the client's customers."""
+    org, _s = _house(request)
+    import new_customer_fee
+    import one_billing
+    period = _month(month) if month is not None else new_customer_fee.previous_month(ledger.today())
+    with _tx(org) as c:
+        rows = _rows(c, """SELECT n.subscription_id, n.customer_id, c.name AS customer_name, n.counted, n.excluded,
+            n.approved, n.fee_each_minor, n.plan_minor, n.invoice_id, i.number AS invoice_number,
+            i.status AS invoice_status, i.amount_minor AS invoice_minor, n.approved_at
+          FROM ledger_new_customer_months n
+          JOIN ledger_customers c ON c.organization_id = n.organization_id AND c.id = n.customer_id
+          LEFT JOIN ledger_invoices i ON i.organization_id = n.organization_id AND i.id = n.invoice_id
+          WHERE n.period_month = :m ORDER BY c.name, n.subscription_id""", {"m": period})
+        waiting = [{"subscription_id": r["subscription_id"], "customer_id": r["customer_id"],
+                    "customer_name": r["customer_name"], "plan_minor": int(r["monthly_price_minor"])}
+                   for r in one_billing.fee_due(c, period)]
+    return {"month": period.isoformat()[:7], "fee_each_minor": new_customer_fee.FEE_MINOR,
+            "ready": new_customer_fee.ready(period, ledger.today()), "months": rows, "waiting": waiting}

@@ -61,6 +61,9 @@ export default async function Ledger({ searchParams }) {
   const m = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
   const [plans, customers, subs, invoices, payments, expenses, capital, bank] = await Promise.all(
     ["plans", "customers", "subscriptions", "invoices", "payments", "expenses", "capital", "bank-transactions"].map((p) => load(`/org/ledger/${p}`)));
+  // ONE-104: last month of the customers billed by new customers (plan + approved × fee, nothing when none).
+  const fees = await load("/org/ledger/new-customer-months");
+  const fee = fees.status === 200 && fees.body && typeof fees.body === "object" ? fees.body : null;
   const pnl = m?.pnl || {};
   const pos = m?.position || {};
   const exp = pnl.expenses_minor || {};
@@ -110,6 +113,25 @@ export default async function Ledger({ searchParams }) {
           )}
         </>
       )}
+
+      {fee ? (
+        <>
+          <h2>Phí theo khách mới tháng {text(fee.month)}</h2>
+          <p>Khách dùng ONE trên hệ thống trả sau: gói tháng + {formatVnd(fee.fee_each_minor)} mỗi khách mới khách đã duyệt; tháng không có khách mới thì không thu. Hệ thống lập hóa đơn nháp khi khách duyệt xong (từ ngày 3 tháng sau).</p>
+          {Array.isArray(fee.waiting) && fee.waiting.length ? (
+            <p role="alert">Chờ khách duyệt danh sách: {fee.waiting.slice(0, 50).map((w) => text(w.customer_name)).join(", ")}{fee.ready ? "" : " (tháng chưa chốt)"}</p>
+          ) : null}
+          {Array.isArray(fee.months) && fee.months.length ? (
+            <table>
+              <thead><tr><th>Khách</th><th>ONE đếm</th><th>Khách bỏ</th><th>Duyệt</th><th>Hóa đơn</th></tr></thead>
+              <tbody>{fee.months.slice(0, 100).map((f) => (
+                <tr key={text(f.subscription_id)}><td>{text(f.customer_name)}</td><td>{fmt(f.counted)}</td><td>{fmt(f.excluded)}</td><td>{fmt(f.approved)}</td>
+                  <td>{f.invoice_id ? `${text(f.invoice_number)} · ${formatVnd(f.invoice_minor)} (${STATUS[f.invoice_status] || text(f.invoice_status)})` : "Không thu (không có khách mới)"}</td></tr>
+              ))}</tbody>
+            </table>
+          ) : null}
+        </>
+      ) : null}
 
       <h2>Hóa đơn</h2>
       {owner ? (
