@@ -190,7 +190,9 @@ TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300
                "status": 50, "segment": 200, "province": 100, "channel": 100, "warehouse": 200,
                "customer_external_id": 200, "order_external_id": 200, "product_external_id": 200,
                # ONE-047 search terms (text of strangers' searches and page addresses: data only)
-               "query": 500, "page": 1000, "number": 40}
+               "query": 500, "page": 1000, "number": 40,
+               # ONE-120: code of the person who sold (matched to staff_profiles.seller_code)
+               "seller": 100}
 # ONE-119: the code of a ONE inquiry carried by a quote or an order; anything else is dropped, not an error.
 ONE_REF = re.compile(r"ONE-[0-9A-F]{8}")
 QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
@@ -284,6 +286,12 @@ def map_row(entity, mapping, row, org=None):
         elif canonical == "one_ref":
             code = value.strip().upper() if isinstance(value, str) else ""
             out[canonical] = code if ONE_REF.fullmatch(code) else None
+        elif canonical == "seller":
+            # ONE-120: a seller code too long to be a code is dropped (the order still counts), not an error.
+            try:
+                out[canonical] = clean_text(value, TEXT_LIMITS["seller"])
+            except ValueError:
+                out[canonical] = None
         elif canonical in ("ordered_at", "snapshot_at", "posted_at", "quoted_at"):
             out[canonical] = parse_timestamp(value)
         elif canonical in ("due_date", "date"):
@@ -361,7 +369,7 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
                 "ordered_at": v["ordered_at"], "status": v.get("status"), "total_minor": v["total"],
                 "discount_minor": v.get("discount") or 0, "channel": v.get("channel"),
-                "extra": json.dumps({k: v[k] for k in ("campaign", "one_ref") if v.get(k)})})
+                "extra": json.dumps({k: v[k] for k in ("campaign", "one_ref", "seller") if v.get(k)})})
     elif entity == "quotes":
         status = (v.get("status") or "").lower()
         _upsert(conn, "biz_quotes", org, source_id, {"external_id": v["external_id"],
