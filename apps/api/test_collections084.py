@@ -216,3 +216,32 @@ def test_nc_111_01_collected_money_comes_from_the_data(cctx):
     tick(cctx)
     assert case_for(cctx, ids["overdue"])["outcome_code"] == "paid"
     assert collected(cctx["viewer"]) == 1_000_000
+
+
+def test_nc_112_01_owner_step_credit_and_only_paid(cctx):
+    """Review #241: settled on the owner's step -> credit to the last person who did a reminder (I1); a write-off
+    with an amount is not money collected (L2)."""
+    ids, _source = seed(cctx)
+    open_due(cctx)
+    row = case_for(cctx, ids["overdue"])
+    shift(cctx, row["id"], assignee_type="user", assignee_id=cctx["viewer"])
+    staff = as_role(cctx, "operator")
+    assert staff.post(f"/org/my/cases/{row['id']}/done", json={"note": "đã nhắc"}).status_code == 200
+    owner = sign_in(cctx)
+    shift(cctx, row["id"], step_key="owner", assignee_type="user", assignee_id=cctx["owner"])
+    with cctx["admin"].begin() as c:
+        c.execute(text("UPDATE biz_receivables SET paid_minor = amount_minor WHERE id=:id"), {"id": ids["overdue"]})
+    shift(cctx, row["id"], next_check_at=datetime.now(UTC) - timedelta(minutes=1))
+    tick(cctx)
+    assert case_for(cctx, ids["overdue"])["outcome_code"] == "paid"
+    month = datetime.now(VN).strftime("%Y-%m")
+    rows = owner.get(f"/org/staff/kpi/{month}").json()["staff"]
+    money = {r["user_id"]: r["collected_minor"] for r in rows}
+    assert money[str(cctx["viewer"])] == 1_000_000 and money[str(cctx["owner"])] == 0
+    other = case_for(cctx, ids["today"])
+    shift(cctx, other["id"], step_key="owner", assignee_type="user", assignee_id=cctx["viewer"])
+    r = owner.post(f"/org/cases/{other['id']}/advance",
+                   json={"to_step": "done", "outcome": "write_off", "amount_minor": 500_000})
+    assert r.status_code == 200, r.text
+    rows = owner.get(f"/org/staff/kpi/{month}").json()["staff"]
+    assert {r["user_id"]: r["collected_minor"] for r in rows}[str(cctx["viewer"])] == 1_000_000

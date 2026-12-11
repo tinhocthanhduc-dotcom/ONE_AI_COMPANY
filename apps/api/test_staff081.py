@@ -143,6 +143,27 @@ def test_nc_081_04_staff_kpi_owner_only(sctx):
     assert next(r for r in rows if r["user_id"] == str(sctx["owner"]))["collected_minor"] == 0
 
 
+
+def test_nc_112_02_manual_money_once_and_only_when_accepted(sctx):
+    """Review #241: work sent back and done again counts its last amount once (L1); work closed other than
+    "completed" counts nothing (L2)."""
+    staff = as_role(sctx, "operator")
+    owner = sign_in(sctx)
+    first = create(owner, assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
+    second = create(owner, assignee={"type": "user", "id": str(sctx["viewer"])})["id"]
+    staff = sign_in(sctx, "viewer")
+    assert staff.post(f"/org/my/cases/{first}/done", json={"amount_minor": 5_000_000}).status_code == 200
+    owner = sign_in(sctx)
+    assert owner.post(f"/org/cases/{first}/advance", json={"to_step": "do", "note": "thiếu biên nhận"}).status_code == 200
+    staff = sign_in(sctx, "viewer")
+    assert staff.post(f"/org/my/cases/{first}/done", json={"amount_minor": 4_000_000}).status_code == 200
+    assert staff.post(f"/org/my/cases/{second}/done", json={"amount_minor": 9_000_000}).status_code == 200
+    owner = sign_in(sctx)
+    assert owner.post(f"/org/cases/{first}/advance", json={"to_step": "done", "outcome": "completed"}).status_code == 200
+    assert owner.post(f"/org/cases/{second}/advance", json={"to_step": "done", "outcome": "failed"}).status_code == 200
+    rows = owner.get(f"/org/staff/kpi/{MONTH}").json()["staff"]
+    assert next(r for r in rows if r["user_id"] == str(sctx["viewer"]))["collected_minor"] == 4_000_000
+
 def test_nc_081_05_staff_cli_adds_account_once(sctx, monkeypatch):
     admin = create_engine(os.environ["TEST_ADMIN_DATABASE_URL"])
     with admin.begin() as c:
