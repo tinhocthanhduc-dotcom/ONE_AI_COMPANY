@@ -24,6 +24,14 @@ test("NC-098-W1 record an inquiry", () => {
   assert.ok(allowedPost("/org/inquiries"));
 });
 
+test("NC-113-W1 campaign code read out by the customer", () => {
+  const good = { name: "Chị Lan", phone: "0912345678", source: "zalo", source_detail: "", need: "" };
+  assert.equal(OPS.add(form(good))[1].campaign_code, undefined);
+  assert.equal(OPS.add(form({ ...good, campaign_code: " td 136x " }))[1].campaign_code, "TD136X");
+  assert.equal(OPS.add(form({ ...good, campaign_code: "C-2611-TD0132" }))[1].campaign_code, "C-2611-TD0132");
+  for (const bad of ["X", "-TD", "TD_1", "TD#1", "A".repeat(25)]) assert.equal(OPS.add(form({ ...good, campaign_code: bad })), null, bad);
+});
+
 test("NC-098-W2 stage forward only, lost with a reason", () => {
   assert.deepEqual(OPS.stage(form({ inquiry_id: ID, stage: "replied" })), [`/org/inquiries/${ID}/stage`, { stage: "replied" }, "inquiry_stage"]);
   assert.equal(OPS.stage(form({ inquiry_id: ID, stage: "lost" })), null);

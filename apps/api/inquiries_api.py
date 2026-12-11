@@ -23,7 +23,7 @@ from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
 
 router = APIRouter()
-COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.need, i.stage, i.stage_at,
+COLUMNS = """i.id, i.name, i.phone, i.tax_code, i.source, i.source_detail, i.campaign_code, i.need, i.stage, i.stage_at,
   i.first_reply_at, i.lost_reason, i.received_at, i.matched_at, i.matched_by, i.customer_name, i.first_order_at,
   i.first_order_minor, i.customer_was_new, i.counted_new, i.no_reply"""
 CASE_OF = """(SELECT c.id FROM cases c WHERE c.process_key = 'inquiry' AND c.subject_type = 'inquiry'
@@ -54,6 +54,7 @@ class InquiryCreate(BaseModel):
     source: Literal[inquiries.SOURCES]
     source_detail: str = Field(default="", max_length=100)
     need: str = Field(default="", max_length=1000)
+    campaign_code: str | None = Field(default=None, max_length=40)
 
 
 class StageChange(BaseModel):
@@ -82,6 +83,7 @@ def create_inquiry(data: InquiryCreate, request: Request):
     try:
         number = inquiries.phone(data.phone)
         code = inquiries.tax_code(data.tax_code)
+        campaign = inquiries.campaign_code(data.campaign_code)
     except inquiries.Invalid as error:
         raise HTTPException(422, str(error)) from None
     if not name:
@@ -90,9 +92,11 @@ def create_inquiry(data: InquiryCreate, request: Request):
         raise HTTPException(422, "contact")  # nobody to call back and nothing to match the first order with
     with _tx(org) as c:
         inquiry_id, case_id, received = inquiries.create(c, org, user, name=name, phone=number, tax_code=code,
-                                                         source=data.source, source_detail=detail, need=need)
+                                                         source=data.source, source_detail=detail, need=need,
+                                                         campaign_code=campaign)
         audit.record(c, org, "inquiry.create", actor_id=user, target_type="inquiry", target_id=inquiry_id,
                      metadata={"source": data.source, "has_phone": number is not None, "has_tax_code": code is not None,
+                               "campaign_code": campaign,
                                "masked_values": name_hits + need_hits})
     return {"id": str(inquiry_id), "case_id": str(case_id), "reply_due_at": inquiries.reply_due(received),
             "masked_values": name_hits + need_hits}

@@ -13,6 +13,7 @@ export function InquiryForm({ back }) {
         <label>MST (nếu có) <input name="tax_code" inputMode="numeric" maxLength={14} /></label>
         <label>Nguồn <select name="source" required>{Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Chi tiết nguồn (VD tên người giới thiệu, từ khóa) <input name="source_detail" maxLength={100} /></label>
+        <label>Mã khách đọc (mã chiến dịch, VD TD136X) <input name="campaign_code" maxLength={40} autoCapitalize="characters" /></label>
         <label>Khách cần gì <input name="need" maxLength={1000} /></label>
         <button type="submit" className="btn">Ghi và giao Việc</button>
         <small>Cần số điện thoại hoặc MST.</small>

@@ -169,8 +169,9 @@ def test_nc_098_10_overdue_escalates_every_ten_minutes(ictx):
     assert tick(ictx, row["id"], step_due_at=datetime.now(VN) - timedelta(minutes=1)) == ["reminder"]
     after = case_of(ictx, iid)
     assert after["escalation"] == 1
-    gap = after["step_due_at"] - datetime.now(VN)
-    assert timedelta(minutes=8) < gap <= timedelta(minutes=10)  # not the default 24 hours
+    # Ten minutes later, moved to working hours (ONE-113: the old fixed 10-minute check failed after 17:50 VN).
+    expected = inquiries.escalation_due(datetime.now(VN))
+    assert timedelta(0) <= expected - after["step_due_at"] < timedelta(minutes=2)  # not the default 24 hours
 
 
 def test_nc_098_11_tick_follows_a_stage_set_elsewhere(ictx):

@@ -55,6 +55,8 @@ services:
       BANKFEED_ACCOUNT_NUMBER: ${BANKFEED_ACCOUNT_NUMBER:-}
       # ONE-052: khóa băm địa chỉ trong sổ đồng ý (chống trùng, danh sách chặn, ký liên kết hủy nhận).
       ONE_CONTACT_HASH_KEY: ${ONE_CONTACT_HASH_KEY:-}
+      INQUIRY_FEED_ORG_ID: ${INQUIRY_FEED_ORG_ID:-}
+      INQUIRY_FEED_KEY: ${INQUIRY_FEED_KEY:-}
       # ONE-064: form liên hệ ONE chỉ mở khi có email nhận yêu cầu về dữ liệu + số tháng lưu (thông báo Luật 91).
       ONE_PRIVACY_CONTACT: ${ONE_PRIVACY_CONTACT:-}
       ONE_LEAD_RETENTION_MONTHS: ${ONE_LEAD_RETENTION_MONTHS:-}
