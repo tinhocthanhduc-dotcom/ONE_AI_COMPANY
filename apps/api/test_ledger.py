@@ -107,7 +107,8 @@ def test_nc_038_04_read_admin_write_owner(lctx):
 def test_nc_038_05_profit_cash_capital_and_receivables(lctx):
     client = sign_in(lctx)
     plan = setup_books(client)
-    c1, c2 = customer(client, "Thành Đức", lctx["b"]), customer(client, "Khách lẻ")
+    # Not linked to a platform organization: billed in advance (linked customers are billed by new customers, ONE-104).
+    c1, c2 = customer(client, "Thành Đức"), customer(client, "Khách lẻ")
     sub = client.post("/org/ledger/subscriptions", json={"customer_id": c1, "plan_id": plan, "start_month": "2026-11"})
     assert sub.status_code == 201 and sub.json()["monthly_price_minor"] == 2_000_000
     drafts = client.post("/org/ledger/invoices/from-subscriptions", json={"month": "2026-11", "issue_date": "2026-11-01"})
@@ -313,7 +314,7 @@ def test_downgrade_refuses_to_drop_ledger(lctx, monkeypatch):
     down = subprocess.run(["alembic", "downgrade", "021_sales_reports"], cwd=here, env=env, capture_output=True, text=True, check=False)
     assert down.returncode != 0 and "ledger data would be lost" in down.stderr
     with lctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "059_ad_plans"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "060_new_customer_fee"
 
 
 def test_summary_range_limits():

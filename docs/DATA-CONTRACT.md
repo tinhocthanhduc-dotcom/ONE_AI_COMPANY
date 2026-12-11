@@ -799,3 +799,19 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
 - Audit: `ad_plan.create` / `ad_plan.decide` / `ad_plan.status` / `ad_spend.record` chỉ ghi số tiền, số ngày, số từ khóa, quyết định, trạng thái.
 - Web `/ads` "Quảng cáo Google" (menu Kinh doanh, admin+): báo cáo, form tạo (điền sẵn bản nháp), nút duyệt chỉ hiện cho owner, nút Đang chạy / Dừng, nhập chi phí tuần. `/my`: thẻ Việc có nút mở trang.
 
+## 83. Phí theo khách mới và "không có khách mới thì không thu phí tháng" (ONE-104) — E2 (migration 060, bảng mới)
+- Founder chốt 11/12/2026: 300.000 đ mỗi khách mới có đơn đầu, một mức cho mọi gói (`new_customer_fee.FEE_MINOR`); 30 ngày không có khách mới thì không thu phí tháng; khách duyệt danh sách khách mới tháng trước rồi ONE mới lập hóa đơn.
+- Khách mới của một tháng = khách hỏi `counted_new` (§79) có đơn đầu trong tháng theo ngày Việt Nam. Tháng chốt sau `SETTLE_DAYS` = 2 ngày (từ ngày 3 tháng sau) để đơn cuối tháng kịp đồng bộ.
+- `new_customer_reviews` (mọi tổ chức): một dòng mỗi tháng, ghi một lần, không sửa/xóa (forbid_mutation cả UPDATE): `counted`, `excluded_ids` (chỉ id khách hỏi trong danh sách tháng đó), `approved = counted − số bỏ`, `note` bắt buộc khi bỏ ai, `approved_by`.
+  - `GET /org/new-customer-reviews?month=YYYY-MM` admin+ (mặc định tháng trước, 1–24 tháng trước): danh sách (tên, nguồn, ngày + giá trị đơn đầu), không có SĐT/MST.
+  - `POST /org/new-customer-reviews` chỉ owner; tháng chưa chốt / bỏ id lạ / thiếu lý do → 422; đã duyệt → 409.
+  - Audit `new_customer_review.approve`: tháng, số đếm, số bỏ.
+  - Việc `new_customer_review` (mức C, owner, 3 ngày) do vòng phí của ONE mở khi có khách mới chưa duyệt; tự đóng khi đã duyệt.
+- `ledger_new_customer_months` (tổ chức ONE): một dòng mỗi gói × tháng, ghi một lần: số đếm/bỏ/duyệt, `fee_count` (số khách tính phí trên dòng này), phí mỗi khách, giá gói, hóa đơn (NULL khi duyệt 0 = miễn phí tháng).
+  - Khách có 2 gói trong tháng (đổi gói, mua thêm): mỗi gói một hóa đơn giá gói, phí khách mới chỉ tính một lần trên gói ghi đầu tiên; DB chặn bằng unique (khách, tháng) WHERE fee_count > 0.
+  - Vòng phí quét mọi tháng đã chốt từ `FEE_FROM` = 12/2026 (tối đa 24 tháng) chưa ghi và chưa có hóa đơn tay: khách duyệt trễ vẫn được lập hóa đơn; tháng chưa duyệt hiện trong "Chờ khách duyệt" kèm tháng.
+  - Áp dụng cho gói có giá > 0 của khách có `client_org_id` (khách dùng ONE trên hệ thống). Gói đó tính **trả sau**: không còn trong "Tạo hóa đơn nháp từ gói"/hóa đơn đầu tháng (ONE-089). Gói 0 đ (khách thử) và khách chưa nối tổ chức giữ cách cũ.
+  - Vòng phí (`one_billing.fee_round`, worker mỗi giờ): đọc số đã duyệt trong giao dịch của tổ chức khách (RLS) và ghi audit `ledger.new_customers_read` ở đó (chỉ con số); khách đếm 0 thì không cần duyệt. Có số duyệt > 0 → một hóa đơn nháp "Gói X tháng MM/YYYY + N khách mới × 300.000 đ" (giá gói + N × phí, kỳ = tháng đó) và Việc `one_fee_bill` cho chủ ONE phát hành. Tháng đã có hóa đơn tay thì bỏ qua.
+  - Hủy hóa đơn này không lập lại: chủ lập hóa đơn tay nếu cần.
+  - `GET /org/ledger/new-customer-months?month=` admin+ tổ chức ONE (khác 404): số theo khách + danh sách chờ khách duyệt. Web: mục "Phí theo khách mới" trên Sổ cái ONE; khách duyệt ở `/new-customers` "Duyệt khách mới" (menu Kinh doanh).
+- Chưa làm: khách không duyệt thì ONE không lập hóa đơn (chủ ONE nhắc); trả theo năm chưa hỗ trợ trong cách tính này.

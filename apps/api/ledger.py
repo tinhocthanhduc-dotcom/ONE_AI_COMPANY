@@ -48,6 +48,12 @@ def parse_month(value):
     return month
 
 
+def months_before(month, n):
+    """The first day of the month n months before `month` (a first day)."""
+    index = month.year * 12 + month.month - 1 - n
+    return date(index // 12, index % 12 + 1, 1)
+
+
 def month_end(month):
     return (month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
 
@@ -183,11 +189,14 @@ def insert_invoice(conn, org, user_id, customer_id, description, amount, issue_d
 
 def draft_from_subscriptions(conn, org, user_id, month, issue_date, due_date):
     """One draft invoice per paid subscription active in `month` that has no live invoice for it yet.
-    Returns [{"id", "number"}]. Caller holds lock(conn, org, "invoices")."""
+    Subscriptions of customers linked to a platform organization are billed in arrears from the approved new
+    customers instead (ONE-104, one_billing.fee_round). Returns [{"id", "number"}]. Caller holds lock(conn, org, "invoices")."""
     subs = conn.execute(text("""SELECT s.id, s.customer_id, s.monthly_price_minor, p.name AS plan_name
       FROM ledger_subscriptions s
       JOIN ledger_plans p ON p.organization_id = s.organization_id AND p.id = s.plan_id
+      JOIN ledger_customers c ON c.organization_id = s.organization_id AND c.id = s.customer_id
       WHERE s.start_month <= :m AND (s.end_month IS NULL OR s.end_month >= :m) AND s.monthly_price_minor > 0
+        AND c.client_org_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM ledger_invoices i WHERE i.organization_id = s.organization_id
           AND i.subscription_id = s.id AND i.period_month = :m AND i.status <> 'void')
       ORDER BY s.created_at, s.id"""), {"m": month}).mappings().all()

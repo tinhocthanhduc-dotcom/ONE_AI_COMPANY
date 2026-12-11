@@ -73,6 +73,16 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI (trang Quảng cáo Google, theo tháng):** chi phí, lượt nhấp, khách mới có đơn từ nguồn Quảng cáo Google, chi phí/khách mới.
 
+## P0e. Duyệt khách mới và hóa đơn phí theo khách mới (ONE-104)
+**Mục tiêu:** khách chỉ trả phí khi ONE mang về khách mới có đơn; số tính phí do chính khách duyệt.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Từ ngày 3 tháng sau, ONE đọc số khách mới tháng trước của khách (chỉ con số) | Hệ thống | A | → chờ duyệt / 0 khách | Mỗi giờ |
+| 2 | Có khách mới chưa duyệt: Việc "Duyệt khách mới tháng trước" cho owner của khách; bỏ người không đúng (ghi lý do) rồi duyệt, một lần | Owner của khách | C | → `new_customer_reviews` | 3 ngày |
+| 3 | Lập hóa đơn nháp trả sau: giá gói tháng + số duyệt × 300.000 đ; 0 khách thì không lập (miễn phí tháng) | Hệ thống | A | → `ledger_new_customer_months`, hóa đơn nháp, Việc "Phát hành hóa đơn" cho chủ ONE | Ngay |
+| 4 | Phát hành hóa đơn (ngoài ONE) rồi bấm Đã phát hành | Chủ ONE | C | → issued, sang "Thu tiền khách ONE" | 3 ngày |
+
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.
 

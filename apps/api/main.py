@@ -39,6 +39,7 @@ import kpis_api
 import ledger
 import ledger_api
 import model_catalog
+import new_customer_fee_api
 import one_leads_api
 import outbound_api
 import prospects_api
@@ -1280,6 +1281,7 @@ app.router.routes.extend(inquiries_api.router.routes)
 app.router.routes.extend(prospects_api.router.routes)
 app.router.routes.extend(review_asks_api.router.routes)
 app.router.routes.extend(ads_api.router.routes)
+app.router.routes.extend(new_customer_fee_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)
