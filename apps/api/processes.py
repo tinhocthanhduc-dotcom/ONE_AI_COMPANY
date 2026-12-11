@@ -77,7 +77,7 @@ class Step:
             raise ValueError(f"unknown department {self.department}")
         if not self.next:
             raise ValueError("a step needs at least one next step")
-        if self.form not in (None, "quote", "inquiry", "prospect", "review_ask"):
+        if self.form not in (None, "quote", "inquiry", "prospect", "review_ask", "ad_plan"):
             raise ValueError(f"unknown form {self.form}")
         if self.actor_of is not None and self.assign_to != "last_actor":
             raise ValueError("actor_of needs assign_to='last_actor'")

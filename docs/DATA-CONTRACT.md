@@ -770,3 +770,31 @@ IP client (sửa review vòng 1): web chạy bằng `server.mjs` (máy chủ HTT
   - Không gửi model.
   - Audit `review_ask.result` chỉ ghi kết quả, có đánh giá, có giới thiệu. `review.settings` chỉ ghi có link hay không.
 - Không đổi quà lấy đánh giá; trang ghi rõ chỉ xin đánh giá thật.
+
+## 82. Quảng cáo Google: ONE soạn, chủ duyệt chi, người chạy tay (ONE-102) — E2 (migration 059, bảng mới)
+
+- Việc 5 của lộ trình 11/12/2026, bản 1 (Founder chọn 11/12/2026 11:37 giờ VN): ONE **không** kết nối Google Ads, không tự chi tiền. Nối Google Ads API (cần developer token, OAuth) là việc sau, khi đã có số liệu chi phí/khách mới.
+- `GET /org/ad-plans/suggest` (admin+): bản nháp, không lưu, không gửi model. Gồm:
+  - Từ khóa: hàng bán chạy 90 ngày, thêm biến thể "tên hàng + khu vực" lấy theo hồ sơ doanh nghiệp, và ngành.
+  - 3–15 tiêu đề (≤ 30 ký tự) và 2–4 mô tả (≤ 90 ký tự), theo giới hạn quảng cáo tìm kiếm của Google.
+  - Ngân sách mặc định 100.000 đ/ngày × 30 ngày.
+- Bảng `ad_plans` (RLS, không xóa, `version`):
+  - Nội dung: tên, từ khóa (1–30), khu vực, ngân sách/ngày (10.000 đ–100 triệu), số ngày (1–90), tiêu đề, mô tả, trang đích https.
+  - Trạng thái: `draft` → `approved` | `rejected`; `approved` → `running` → `stopped` (hoặc `approved` → `stopped`). Trigger chặn đi lùi.
+  - Quyết định ghi một lần: người quyết, lúc quyết, ghi chú, `approved_cap_minor` = ngân sách/ngày × số ngày.
+  - one_app chỉ có quyền UPDATE các cột trạng thái, nên nội dung kế hoạch không sửa được. Muốn đổi thì tạo kế hoạch mới.
+  - Từ khóa/tiêu đề trùng bị bỏ. Dòng dài quá giới hạn bị từ chối 422, không bị cắt. SĐT/email trong chữ bị che.
+- Bảng `ad_spend`: chi phí, lượt nhấp, lượt hiển thị theo tuần (thứ Hai), một dòng mỗi kế hoạch × tuần. Ghi lại cùng tuần là sửa, không cộng dồn. Không nhận tuần tương lai. Chỉ nhập được khi kế hoạch đang chạy hoặc đã dừng.
+- Việc process `ad_plan`:
+  - Bước `approve`: mức C, giao chủ, hạn 2 ngày, tiêu đề "Duyệt chi quảng cáo: <tên>".
+  - Bước `launch`: "Tạo chiến dịch trên Google Ads", giao chủ.
+  - Việc đóng khi kế hoạch chạy / không duyệt / dừng.
+- API:
+  - `POST /org/ad-plans` (admin+).
+  - `GET /org/ad-plans` (admin+): danh sách kèm đã chi, lượt nhấp, cờ vượt ngân sách đã duyệt; báo cáo 6 tháng gồm chi phí (theo tuần bắt đầu), lượt nhấp, khách mới có đơn đầu nguồn `google_ads` (`counted_new`, §79), chi phí/khách mới.
+  - `POST /org/ad-plans/{id}/decide`: **chỉ owner**; không duyệt thì cần lý do; đã quyết → 409.
+  - `POST /org/ad-plans/{id}/status`: admin+; chưa duyệt → 409.
+  - `POST /org/ad-plans/{id}/spend`: admin+.
+- Audit: `ad_plan.create` / `ad_plan.decide` / `ad_plan.status` / `ad_spend.record` chỉ ghi số tiền, số ngày, số từ khóa, quyết định, trạng thái.
+- Web `/ads` "Quảng cáo Google" (menu Kinh doanh, admin+): báo cáo, form tạo (điền sẵn bản nháp), nút duyệt chỉ hiện cho owner, nút Đang chạy / Dừng, nhập chi phí tuần. `/my`: thẻ Việc có nút mở trang.
+

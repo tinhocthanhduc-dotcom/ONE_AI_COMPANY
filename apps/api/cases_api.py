@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
+import ads  # noqa: F401  (registers the ad plan process)
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import inquiries  # noqa: F401  (registers the inquiry process)

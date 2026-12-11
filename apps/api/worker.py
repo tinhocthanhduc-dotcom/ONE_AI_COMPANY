@@ -7,6 +7,7 @@ import os
 import time
 from uuid import UUID, uuid4
 
+import ads  # noqa: F401  (registers the ad plan process for case ticks)
 import audit
 import auditor_agent
 import bank_feed
