@@ -51,6 +51,16 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI (trang Tìm khách quanh đây):** số DN chờ theo quận, đang liên hệ, quan tâm, không quan tâm, đã là khách. Khách mới có đơn đầu từ nguồn "DN mới thành lập"/"Google Maps" xem ở bảng khách mới tháng (P0, ONE-099).
 
+## P0c. Xin đánh giá + giới thiệu sau đơn (ONE-101)
+**Mục tiêu:** khách vừa mua để lại đánh giá Google (khách mới tìm thấy cửa hàng) và giới thiệu người quen. Người được giới thiệu vào phễu P0.
+
+| # | Bước | Ai | Mức | Đầu vào → Đầu ra | Hạn |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Chọn đơn 2–14 ngày trước, mỗi khách 1 lần/180 ngày, khách mua lần đầu trước; tối đa 10/ngày | Hệ thống | A | → Việc "Xin đánh giá" giao nhân viên Bán hàng | Mỗi 15 phút |
+| 2 | Hỏi khách hài lòng không, gửi link đánh giá, xin người giới thiệu; ghi kết quả | Sales (người) | Người | Đã hỏi (đánh giá có/không, người giới thiệu → khách hỏi nguồn Giới thiệu) / Không muốn / Không liên lạc được | 3 ngày |
+
+**KPI (trang Đánh giá & giới thiệu, 90 ngày):** đã hỏi, số đánh giá, số người được giới thiệu, số người được giới thiệu thành khách mới có đơn.
+
 ## P1. Tìm khách và khách đến hạn mua lại
 **Mục tiêu:** mỗi khách cũ được nhắc đúng chu kỳ; mỗi lead được theo tới khi chốt hoặc đóng. **Kích hoạt:** hằng ngày 08:00 (khách đến hạn) hoặc khi có lead. **Kết thúc:** có đơn mới (→ P2/P3) hoặc đóng "không mua" có lý do.
 

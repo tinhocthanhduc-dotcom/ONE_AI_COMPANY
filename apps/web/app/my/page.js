@@ -4,6 +4,7 @@ import { FLAGS, QUOTE_ROWS, money } from "../lib/quote.mjs";
 import { STAGES } from "../lib/inquiries.mjs";
 import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { ResultForms } from "../lib/prospectviews.js";
+import { AskForms } from "../lib/reviewaskviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -80,6 +81,11 @@ export default async function MyCases({ searchParams }) {
   const calls = open.some((c) => c.form === "prospect") ? await load("/org/my/prospects") : null;
   const prospectOf = new Map((Array.isArray(calls?.body?.prospects) ? calls.body.prospects : [])
     .filter((p) => isUuid(p?.id) && isUuid(p?.case_id)).map((p) => [p.case_id, p]));
+  // ONE-101: customers to ask for a review and a referral (phone when they came through an inquiry).
+  const reviews = open.some((c) => c.form === "review_ask") ? await load("/org/my/review-asks") : null;
+  const askOf = new Map((Array.isArray(reviews?.body?.asks) ? reviews.body.asks : [])
+    .filter((a) => isUuid(a?.id) && isUuid(a?.case_id)).map((a) => [a.case_id, a]));
+  const reviewLink = typeof reviews?.body?.review_url === "string" && reviews.body.review_url.startsWith("https://") ? reviews.body.review_url : "";
   const products = Array.isArray(catalogue?.body?.products) ? catalogue.body.products.filter((p) => typeof p?.code === "string") : [];
   return (
     <main>
@@ -119,6 +125,9 @@ export default async function MyCases({ searchParams }) {
                     {prospectOf.has(c.id) ? (
                       <span className="row-meta">Gọi: <strong>{text(prospectOf.get(c.id).phone) || "—"}</strong> · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
                     ) : null}
+                    {askOf.has(c.id) ? (
+                      <span className="row-meta">Khách {text(askOf.get(c.id).customer_code) || ""} · {askOf.get(c.id).phone ? <>Gọi: <strong>{text(askOf.get(c.id).phone)}</strong></> : "tra SĐT theo mã khách trong phần mềm bán hàng"}{askOf.get(c.id).first_order ? " · đơn đầu tiên" : ""}{reviewLink ? <> · Link đánh giá: <code>{reviewLink}</code></> : null}</span>
+                    ) : null}
                     {inquiryOf.has(c.id) ? (
                       <span className="row-meta">Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong>{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}</span>
                     ) : null}
@@ -144,7 +153,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">

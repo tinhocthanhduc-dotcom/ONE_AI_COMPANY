@@ -18,6 +18,7 @@ import prospects  # noqa: F401  (registers the prospect process)
 import quote_p2
 import recurring_p5  # noqa: F401  (registers the ink process)
 import repurchase_p1  # noqa: F401  (registers the repurchase process)
+import review_asks  # noqa: F401  (registers the review ask process)
 import support
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field

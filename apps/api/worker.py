@@ -37,6 +37,7 @@ import quote_p2  # noqa: F401  (registers the quote process for the case tick)
 import recurring_p5  # noqa: F401  (ONE-094: P5 removed; registers the ink process so old cases still close)
 import repurchase_p1
 import research_agent
+import review_asks
 import sales_agent
 import scheduler
 import strategy_agent
@@ -247,6 +248,7 @@ REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
 BILLING_EVERY = 3600  # seconds between two passes of ONE's own billing round (ONE-089)
 INQUIRY_MATCH_EVERY = 600  # seconds between two first-order matching passes (ONE-099)
 PROSPECTS_EVERY = 900  # seconds between two passes opening call/visit cases (ONE-100)
+REVIEW_ASKS_EVERY = 900  # seconds between two passes opening review/referral asks (ONE-101)
 
 
 AGENT_RUNNERS = {
@@ -363,6 +365,9 @@ def main():
     # ONE-100: open "Gọi/ghé doanh nghiệp" cases from the pasted list; internal only, PROSPECTS_ENABLED=0 turns it off.
     prospects_enabled = cases_enabled and os.environ.get("PROSPECTS_ENABLED", "1") == "1"
     next_prospects = 0.0
+    # ONE-101: open "Xin đánh giá + giới thiệu" cases after orders; internal only, REVIEW_ASKS_ENABLED=0 turns it off.
+    review_asks_enabled = cases_enabled and os.environ.get("REVIEW_ASKS_ENABLED", "1") == "1"
+    next_review_asks = 0.0
     # ONE-089: ONE's own monthly drafts and collection cases, only in the ONE organization (ONE_HOUSE_ORG_ID).
     billing_enabled = cases_enabled and os.environ.get("ONE_BILLING_ENABLED", "1") == "1"
     next_billing = 0.0
@@ -443,6 +448,19 @@ def main():
                         prospects.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("prospect pass failed for organization %s", org)
+        if review_asks_enabled and time.monotonic() >= next_review_asks:
+            next_review_asks = time.monotonic() + REVIEW_ASKS_EVERY
+            try:
+                ask_orgs = review_asks.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("review ask discovery failed")
+                ask_orgs = []
+            for org in ask_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        review_asks.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("review ask pass failed for organization %s", org)
         if billing_enabled and time.monotonic() >= next_billing:
             next_billing = time.monotonic() + BILLING_EVERY
             house = ledger.house_org_id()
