@@ -81,7 +81,7 @@ export default async function Inquiries({ searchParams }) {
               <thead><tr><th>Nhận lúc</th><th>Khách</th><th>Nguồn · cần gì</th><th>Trạng thái</th><th>Người phụ trách</th><th></th></tr></thead>
               <tbody>
                 {rows.map((i) => (
-                  <tr key={i.id}>
+                  <tr key={i.id} id={typeof i.ref === "string" && /^ONE-[0-9A-F]{8}$/.test(i.ref) ? `kh-${i.ref}` : undefined}>
                     <td>{vn(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vn(i.reply_due_at)}</small></> : null}</td>
                     <td>{text(i.name)}{i.ref ? <> · <code>{text(i.ref)}</code></> : null}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}{fromMessenger(i) ? <>{i.phone || i.tax_code ? " · " : ""}<a href="/support">trả lời trên Messenger</a></> : null}</small></td>
                     <td>{SOURCES[i.source] || text(i.source)}{i.source_detail ? ` (${text(i.source_detail)})` : ""}{i.campaign_code ? ` · mã ${text(i.campaign_code)}` : ""}<br /><small>{text(i.need)}</small></td>

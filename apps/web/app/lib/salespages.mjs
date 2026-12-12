@@ -39,3 +39,31 @@ export function lostRows(lost) {
 export function rate(v) {
   return Number.isSafeInteger(v) ? `${v}%` : "—";
 }
+
+// ONE-128: quotes synced from the sales software (read-only; editing stays in that software).
+export const QUOTE_STATUS = {
+  draft: "Nháp", sent: "Đã gửi khách", accepted: "Khách đồng ý", rejected: "Khách từ chối", cancelled: "Đã hủy",
+};
+
+const ONE_REF = /^ONE-[0-9A-F]{8}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+
+export function syncedQuoteRows(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((q) => q && typeof q === "object" && UUID.test(String(q.id))).slice(0, 300).map((q) => {
+    const o = q.order && typeof q.order === "object" ? q.order : null;
+    return {
+      id: q.id, number: str(q.number, 40), quoted_at: q.quoted_at, total_minor: int(q.total_minor),
+      status: Object.hasOwn(QUOTE_STATUS, q.status) ? QUOTE_STATUS[q.status] : "—",
+      customer: str(q.customer, 120), customer_code: str(q.customer_code, 60),
+      one_ref: typeof q.one_ref === "string" && ONE_REF.test(q.one_ref) ? q.one_ref : null,
+      order: o ? { code: str(o.code, 60), ordered_at: o.ordered_at, total_minor: int(o.total_minor), by_ref: o.matched_by === "ref" } : null,
+    };
+  });
+}
+
+export function quoteStatusSummary(byStatus) {
+  if (!byStatus || typeof byStatus !== "object") return "";
+  return Object.keys(QUOTE_STATUS).filter((k) => int(byStatus[k]) > 0).map((k) => `${QUOTE_STATUS[k]} ${int(byStatus[k])}`).join(" · ");
+}
