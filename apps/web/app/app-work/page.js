@@ -39,7 +39,7 @@ function BriefForm({ apps, s, today }) {
       <p>
         <label>Mục tiêu khách hỏi <input name="goal_inquiries" type="number" min={0} max={100000} defaultValue={n(s?.goal_inquiries)} /></label>{" "}
         <label>Mục tiêu đơn <input name="goal_orders" type="number" min={0} max={100000} defaultValue={n(s?.goal_orders)} /></label>{" "}
-        <label>Ngân sách (đ) <input name="budget" type="number" min={0} step={1000} defaultValue={n(s?.budget_minor)} /></label>
+        <label>Ngân sách (đ) <input name="budget" type="number" min={0} step={1000} defaultValue={n(s?.budget_minor)} /> <small>có ngân sách thì chỉ chủ bấm Gửi được</small></label>
       </p>
       <p>
         <label>Từ ngày <input name="start_on" type="date" required defaultValue={text(s?.start_on || today)} /></label>{" "}

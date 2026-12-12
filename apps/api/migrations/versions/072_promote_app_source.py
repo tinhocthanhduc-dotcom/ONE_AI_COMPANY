@@ -12,8 +12,8 @@ SECURITY DEFINER because one_app may not write biz_* or data_sources.config; it 
 """
 from alembic import op
 
-revision = "071_promote_app_source"
-down_revision = "070_app_results_briefs"
+revision = "072_promote_app_source"
+down_revision = "071_brief_draft_cancel"
 branch_labels = None
 depends_on = None
 
