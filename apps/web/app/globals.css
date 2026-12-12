@@ -306,6 +306,9 @@ details.panel > :last-child { margin-bottom: 16px; }
 .skip-link:focus { top: 12px; }
 .skip-target { height: 0; outline: none; }
 
+/* Between phone and desktop, a card-ready table still scrolls sideways (review #292 I1). */
+@media (min-width: 641px) and (max-width: 900px) { main table.cards { display: block; overflow-x: auto; } }
+
 /* ONE-137: on a phone, tables with a header row become one card per row ("Label: value", see TableCards.js). */
 @media (max-width: 640px) {
   .fact-value { font-size: 20px; overflow-wrap: anywhere; }

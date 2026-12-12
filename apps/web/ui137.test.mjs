@@ -17,9 +17,14 @@ test("NC-137-02 wide tables become cards on a phone, keeping table roles and col
   assert.match(src, /head\.cells\.length < 5/);
   for (const role of ['"table"', '"rowgroup"', '"row"', '"columnheader"', '"cell"']) assert.ok(src.includes(role), role);
   assert.match(src, /cell\.dataset\.label = labels\[col\]/);
+  // Review #292 L1: rows re-rendered by a filter on the same path get labels too.
+  assert.match(src, /new MutationObserver\(\(\) => label\(\)\)/);
+  assert.match(src, /observe\(main, \{ childList: true, subtree: true \}\)/);
+  assert.match(src, /watch\.disconnect\(\)/);
   assert.doesNotMatch(src, /innerHTML|dangerouslySetInnerHTML/); // header text copied as text only
   assert.match(readFileSync("app/lib/messages.js", "utf8"), /<TableCards \/>/);
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /content: attr\(data-label\)/);
   assert.match(css, /main table:not\(\.cards\) \{ display: block; overflow-x: auto; \}/);
+  assert.match(css, /@media \(min-width: 641px\) and \(max-width: 900px\) \{ main table\.cards \{ display: block; overflow-x: auto; \} \}/);
 });
