@@ -399,3 +399,8 @@ form.review-link label { flex-wrap: wrap; max-width: 100%; }
 @media (max-width: 640px) { .my-actions > details:not([open]), .my-actions .my-act .btn { width: auto; } }
 @media (max-width: 640px) { details.agent-edit[open] { width: 100%; } .agent-edit-body form, .agent-edit-body select { width: 100%; } .agent-edit-body form { flex-wrap: wrap; } }
 @media (max-width: 640px) { .rows.my-cards { margin-left: -16px; margin-right: -16px; } .rows.my-cards > .row { padding-left: 16px; padding-right: 16px; } }
+/* ONE-144: a "Khác" menu opened inside a table cell stays inside the cell (Đánh giá trên điện thoại). */
+td .my-actions, td .more-list, td .more-list > details { max-width: 100%; min-width: 0; }
+td .my-actions details[open] > form.my-act { flex-direction: column; align-items: stretch; }
+td .my-actions details[open] > form.my-act label { flex-direction: column; align-items: stretch; }
+td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) { width: 100%; }
