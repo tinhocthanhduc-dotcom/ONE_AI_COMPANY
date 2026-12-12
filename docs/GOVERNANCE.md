@@ -17,7 +17,7 @@ Căn cứ: ADR-0007 D5 (Founder đồng ý làm C11 ngày 09/12/2026), Founder c
 4. **Hiệu lực tối đa 30 ngày**; hết hạn hoặc đổi bất kỳ điều gì trong quy tắc (kể cả mẫu) là một lần duyệt mới. Duyệt quy tắc là một approval của owner có hash toàn bộ quy tắc.
 5. **Mỗi lần gửi** vẫn có approval kỹ thuật do quy tắc cấp (ghi id quy tắc), hash nội dung, audit, chống trùng, và luật lỗi mơ hồ không gửi lại (ADR-0005 D6).
 6. **Cầu dao:** quy tắc tự tạm dừng khi khách phản hồi tiêu cực/khiếu nại/xin ngừng nhận, tin bị trả về hoặc báo spam vượt ngưỡng, Auditor gắn cờ, chạm hạn mức, hoặc Founder bấm "Dừng tất cả tự quyền". Tạm dừng → mọi việc quay về Founder duyệt từng tin. Bật lại là một lần duyệt mới.
-7. **Ngoại lệ khách hỏi mới (chờ Founder chọn trên thẻ ngày 12/12/2026):** một câu xác nhận cố định, không có giá ("Đã nhận yêu cầu, bên em báo giá trong X phút"), gửi đúng kênh khách vừa nhắn, trong cửa sổ trả lời của kênh, tối đa một lần cho mỗi lượt khách hỏi.
+7. **Ngoại lệ khách hỏi mới (Founder chọn thẻ "Cho, chỉ 1 câu cố định" ngày 12/12/2026 19:17 giờ VN):** một câu xác nhận cố định, không có giá ("Đã nhận yêu cầu, bên em báo giá trong X phút"), gửi đúng kênh khách vừa nhắn, trong cửa sổ trả lời của kênh, tối đa một lần cho mỗi lượt khách hỏi.
 
 **Không bao giờ tự gửi (luôn Founder duyệt hoặc tự làm):** chi tiền, hợp đồng, hóa đơn, hoàn tiền/đền bù, giá đặc biệt hoặc báo giá có giá, khiếu nại, mọi tin cho khách chưa từng giao dịch (ngoài điểm 7), tiếp thị cho người chưa đồng ý, nội dung tự do của model.
 
