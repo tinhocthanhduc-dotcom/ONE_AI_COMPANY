@@ -86,19 +86,21 @@ export default async function ContentPlan({ searchParams }) {
 
       {admin && plan.status === 200 && !items.length ? (
         <>
-          <h2>Lập lịch tháng {text(month)}</h2>
-          <form method="post" action="/actions/content-plan-create">
-            <input type="hidden" name="month" value={text(month)} />
-            <p>
-              <label>Bài website mỗi tuần <input name="web_per_week" type="number" min={0} max={7} defaultValue={2} /></label>{" "}
-              <label>Bài Facebook mỗi tuần <input name="facebook_per_week" type="number" min={0} max={14} defaultValue={3} /></label>{" "}
-              <button type="submit">Lập lịch</button>
-            </p>
-            <p>
-              Hệ thống chia đều các ngày còn lại trong tháng, lấy chủ đề từ từ khóa Google có cơ hội (website trước) và sản phẩm bán chạy
-              90 ngày (Facebook trước). Chỉ lưu nội bộ, không đăng gì.
-            </p>
-          </form>
+          <section>
+            <h2>Lập lịch tháng {text(month)}</h2>
+            <form method="post" action="/actions/content-plan-create">
+              <input type="hidden" name="month" value={text(month)} />
+              <p>
+                <label>Bài website mỗi tuần <input name="web_per_week" type="number" min={0} max={7} defaultValue={2} /></label>{" "}
+                <label>Bài Facebook mỗi tuần <input name="facebook_per_week" type="number" min={0} max={14} defaultValue={3} /></label>{" "}
+                <button type="submit">Lập lịch</button>
+              </p>
+              <p>
+                Hệ thống chia đều các ngày còn lại trong tháng, lấy chủ đề từ từ khóa Google có cơ hội (website trước) và sản phẩm bán chạy
+                90 ngày (Facebook trước). Chỉ lưu nội bộ, không đăng gì.
+              </p>
+            </form>
+          </section>
         </>
       ) : null}
     </main>

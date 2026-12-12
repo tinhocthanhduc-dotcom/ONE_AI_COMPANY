@@ -66,18 +66,20 @@ export default async function Apps({ searchParams }) {
               </tbody>
             </table>
           )}
-          <h2>Kết nối app mới</h2>
-          <form method="post" action="/downloads/app-key" className="my-act">
-            <input type="hidden" name="op" value="create" />
-            <p><label>Tên app <input name="name" required maxLength={80} placeholder="App marketing" /></label></p>
-            <p><label>Phòng ban <select name="department" defaultValue="marketing">{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label></p>
-            <p><label>Địa chỉ web của app <input name="base_url" type="url" required maxLength={200} size={40} placeholder="https://marketing.example.com" /></label></p>
-            <fieldset>
-              <legend>Quyền</legend>
-              {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked /> {v}</label>)}
-            </fieldset>
-            <p><button type="submit">Kết nối và tạo khóa</button> <small>Khóa chỉ hiện một lần trên trang kế tiếp. Chép ngay vào cấu hình của app.</small></p>
-          </form>
+          <section>
+            <h2>Kết nối app mới</h2>
+            <form method="post" action="/downloads/app-key" className="my-act">
+              <input type="hidden" name="op" value="create" />
+              <p><label>Tên app <input name="name" required maxLength={80} placeholder="App marketing" /></label></p>
+              <p><label>Phòng ban <select name="department" defaultValue="marketing">{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label></p>
+              <p><label>Địa chỉ web của app <input name="base_url" type="url" required maxLength={200} size={40} placeholder="https://marketing.example.com" /></label></p>
+              <fieldset>
+                <legend>Quyền</legend>
+                {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked /> {v}</label>)}
+              </fieldset>
+              <p><button type="submit">Kết nối và tạo khóa</button> <small>Khóa chỉ hiện một lần trên trang kế tiếp. Chép ngay vào cấu hình của app.</small></p>
+            </form>
+          </section>
         </>
       ) : null}
     </main>

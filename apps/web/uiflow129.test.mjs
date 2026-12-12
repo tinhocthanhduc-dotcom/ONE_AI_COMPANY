@@ -81,3 +81,15 @@ test("NC-UI-06 flow bar never scrolls the page: only the step list's scrollLeft 
   assert.equal(centerScroll(300, 700, 650, 50), 400); // last step: stop at the end
   assert.equal(centerScroll(300, NaN, 0, 0), null);
 });
+
+test("NC-UI-07 long pages: blocks are sections (panel look), add-source forms fold away", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.match(css, /main:has\(> nav\.side\) > section:not\(\.panel\)/);
+  const sources = readFileSync("app/sources/page.js", "utf8");
+  assert.equal((sources.match(/<details className="panel add-source">/g) || []).length, 9);
+  assert.doesNotMatch(sources, /<h2>Thêm nguồn/);
+  for (const page of ["ledger", "board", "channels", "einvoice", "staff", "goals", "consents", "setup", "costs", "ads", "brief"]) {
+    const src = readFileSync(`app/${page}/page.js`, "utf8");
+    assert.ok((src.match(/<section>/g) || []).length >= 1, page);
+  }
+});

@@ -32,36 +32,46 @@ export default async function Board({ searchParams }) {
       {b ? (
         <>
           <p>Tuần {text(b.week?.from)} → {text(b.week?.to)} (so với {text(b.week?.previous_from)} → {text(b.week?.previous_to)}). Mọi số do hệ thống tính, không qua AI.</p>
-          <h2>3 việc nên làm</h2>
-          {actions.length ? <ol>{actions.map((a, i) => <li key={i}>{text(a)}</li>)}</ol> : <p>Không có cờ nào tuần này.</p>}
-          <h2>Bán hàng</h2>
-          <table>
-            <thead><tr><th></th><th>Tuần này</th><th>Tuần trước</th><th>Thay đổi</th></tr></thead>
-            <tbody>
-              <tr><td>Doanh thu</td><td>{formatVnd(s.revenue_minor)}</td><td>{formatVnd(p.revenue_minor)}</td><td>{change(b.sales?.change_percent?.revenue)}</td></tr>
-              <tr><td>Số đơn</td><td>{count(s.orders)}</td><td>{count(p.orders)}</td><td>{change(b.sales?.change_percent?.orders)}</td></tr>
-              <tr><td>Giá trị đơn trung bình</td><td>{formatVnd(s.average_order_minor)}</td><td>{formatVnd(p.average_order_minor)}</td><td></td></tr>
-              <tr><td>Lãi gộp (phần có giá vốn)</td><td>{formatVnd(s.gross_profit_minor)}</td><td>{formatVnd(p.gross_profit_minor)}</td><td></td></tr>
-              <tr><td>Đơn hủy</td><td>{count(s.cancelled_orders)}</td><td>{count(p.cancelled_orders)}</td><td></td></tr>
-            </tbody>
-          </table>
-          <h2>Các phòng ban</h2>
-          <ul>
-            <li>Công nợ: đang mở {formatVnd(b.receivables?.open_minor)}, quá hạn {formatVnd(b.receivables?.overdue_minor)} ({count(b.receivables?.overdue_items)} khoản)</li>
-            <li>Kho: {count(b.inventory?.items)} dòng tồn, hết/âm {count(b.inventory?.out_of_stock)}</li>
-            <li>CSKH: đang chờ {count(b.support?.open)} (quá hạn {count(b.support?.overdue)}, khiếu nại quá hạn {count(b.support?.overdue_complaints)})</li>
-            <li>Đánh giá Google 90 ngày: {count(b.reviews?.total)}, chưa trả lời {count(b.reviews?.unanswered)} (từ 3 sao trở xuống {count(b.reviews?.unanswered_low)})</li>
-            <li>Gửi ra ngoài trong tuần: đã gửi {count(b.outbound?.sent)}, lỗi {count(b.outbound?.failed)}, chưa rõ {count(b.outbound?.needs_reconciliation)}</li>
-            <li>Chờ duyệt: {count(b.approvals?.pending)} (hết hạn {count(b.approvals?.pending_expired)})</li>
-            <li>Agent: {count(b.agents?.done)} lượt xong, {count(b.agents?.failed)} lượt lỗi</li>
-            <li>Chi phí AI trong tuần: {formatVnd(b.costs?.actual_minor)} ({count(b.costs?.calls)} lần gọi){Number.isInteger(b.costs?.month_used_percent) ? ` · ngân sách tháng đã dùng ${b.costs.month_used_percent}%` : ""}</li>
-            <li>Nguồn dữ liệu: lỗi {count(b.data?.sources_failed)}, lâu chưa đồng bộ {count(b.data?.sources_stale)}{b.data?.has_sources ? "" : " (chưa có nguồn nào)"}</li>
-            <li>Auditor: {b.audit ? `báo cáo ${text(b.audit.created_at).slice(0, 10)}, cờ: ${(Array.isArray(b.audit.flags) ? b.audit.flags : []).map(text).join(", ") || "không có"}` : "chưa có báo cáo Auditor trong 8 ngày (đặt lịch agent Auditor hằng tuần)"}</li>
-          </ul>
-          <h2>Cờ</h2>
-          {flags.length ? <ul>{flags.map((f) => <li key={text(f?.key)}>{FLAG_LABELS[f?.key] || text(f?.key)}</li>)}</ul> : <p>Không có.</p>}
-          <h2>Kiểm số (Auditor)</h2>
-          <ul>{checks.map((c) => <li key={text(c?.key)}>{c?.ok ? "✓" : "✗"} {CHECK_LABELS[c?.key] || text(c?.key)}{c?.ok ? "" : ` (bảng ${text(String(c?.board))}, nguồn ${text(String(c?.source))})`}</li>)}</ul>
+          <section>
+            <h2>3 việc nên làm</h2>
+            {actions.length ? <ol>{actions.map((a, i) => <li key={i}>{text(a)}</li>)}</ol> : <p>Không có cờ nào tuần này.</p>}
+          </section>
+          <section>
+            <h2>Bán hàng</h2>
+            <table>
+              <thead><tr><th></th><th>Tuần này</th><th>Tuần trước</th><th>Thay đổi</th></tr></thead>
+              <tbody>
+                <tr><td>Doanh thu</td><td>{formatVnd(s.revenue_minor)}</td><td>{formatVnd(p.revenue_minor)}</td><td>{change(b.sales?.change_percent?.revenue)}</td></tr>
+                <tr><td>Số đơn</td><td>{count(s.orders)}</td><td>{count(p.orders)}</td><td>{change(b.sales?.change_percent?.orders)}</td></tr>
+                <tr><td>Giá trị đơn trung bình</td><td>{formatVnd(s.average_order_minor)}</td><td>{formatVnd(p.average_order_minor)}</td><td></td></tr>
+                <tr><td>Lãi gộp (phần có giá vốn)</td><td>{formatVnd(s.gross_profit_minor)}</td><td>{formatVnd(p.gross_profit_minor)}</td><td></td></tr>
+                <tr><td>Đơn hủy</td><td>{count(s.cancelled_orders)}</td><td>{count(p.cancelled_orders)}</td><td></td></tr>
+              </tbody>
+            </table>
+          </section>
+          <section>
+            <h2>Các phòng ban</h2>
+            <ul>
+              <li>Công nợ: đang mở {formatVnd(b.receivables?.open_minor)}, quá hạn {formatVnd(b.receivables?.overdue_minor)} ({count(b.receivables?.overdue_items)} khoản)</li>
+              <li>Kho: {count(b.inventory?.items)} dòng tồn, hết/âm {count(b.inventory?.out_of_stock)}</li>
+              <li>CSKH: đang chờ {count(b.support?.open)} (quá hạn {count(b.support?.overdue)}, khiếu nại quá hạn {count(b.support?.overdue_complaints)})</li>
+              <li>Đánh giá Google 90 ngày: {count(b.reviews?.total)}, chưa trả lời {count(b.reviews?.unanswered)} (từ 3 sao trở xuống {count(b.reviews?.unanswered_low)})</li>
+              <li>Gửi ra ngoài trong tuần: đã gửi {count(b.outbound?.sent)}, lỗi {count(b.outbound?.failed)}, chưa rõ {count(b.outbound?.needs_reconciliation)}</li>
+              <li>Chờ duyệt: {count(b.approvals?.pending)} (hết hạn {count(b.approvals?.pending_expired)})</li>
+              <li>Agent: {count(b.agents?.done)} lượt xong, {count(b.agents?.failed)} lượt lỗi</li>
+              <li>Chi phí AI trong tuần: {formatVnd(b.costs?.actual_minor)} ({count(b.costs?.calls)} lần gọi){Number.isInteger(b.costs?.month_used_percent) ? ` · ngân sách tháng đã dùng ${b.costs.month_used_percent}%` : ""}</li>
+              <li>Nguồn dữ liệu: lỗi {count(b.data?.sources_failed)}, lâu chưa đồng bộ {count(b.data?.sources_stale)}{b.data?.has_sources ? "" : " (chưa có nguồn nào)"}</li>
+              <li>Auditor: {b.audit ? `báo cáo ${text(b.audit.created_at).slice(0, 10)}, cờ: ${(Array.isArray(b.audit.flags) ? b.audit.flags : []).map(text).join(", ") || "không có"}` : "chưa có báo cáo Auditor trong 8 ngày (đặt lịch agent Auditor hằng tuần)"}</li>
+            </ul>
+          </section>
+          <section>
+            <h2>Cờ</h2>
+            {flags.length ? <ul>{flags.map((f) => <li key={text(f?.key)}>{FLAG_LABELS[f?.key] || text(f?.key)}</li>)}</ul> : <p>Không có.</p>}
+          </section>
+          <section>
+            <h2>Kiểm số (Auditor)</h2>
+            <ul>{checks.map((c) => <li key={text(c?.key)}>{c?.ok ? "✓" : "✗"} {CHECK_LABELS[c?.key] || text(c?.key)}{c?.ok ? "" : ` (bảng ${text(String(c?.board))}, nguồn ${text(String(c?.source))})`}</li>)}</ul>
+          </section>
         </>
       ) : null}
     </main>

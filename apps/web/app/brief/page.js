@@ -40,10 +40,12 @@ function Summary({ s }) {
   const focus = Array.isArray(s.focus) ? s.focus.filter((f) => f && typeof f === "object") : [];
   return (
     <section className="panel" aria-label="CEO tóm tắt">
-      <h2>CEO tóm tắt: {text(s.headline)}</h2>
-      <p>{text(s.summary)}</p>
-      {focus.length ? <ol>{focus.map((f, i) => <li key={i}><strong>{text(f.label)}</strong> {text(f.why)}</li>)}</ol> : null}
-      <p className="row-meta">Do agent CEO (AI) viết lúc {vn(s.created_at)}; không chứa số liệu, số liệu xem bên dưới.</p>
+      <section>
+        <h2>CEO tóm tắt: {text(s.headline)}</h2>
+        <p>{text(s.summary)}</p>
+        {focus.length ? <ol>{focus.map((f, i) => <li key={i}><strong>{text(f.label)}</strong> {text(f.why)}</li>)}</ol> : null}
+        <p className="row-meta">Do agent CEO (AI) viết lúc {vn(s.created_at)}; không chứa số liệu, số liệu xem bên dưới.</p>
+      </section>
     </section>
   );
 }
@@ -81,30 +83,36 @@ export default async function Brief({ searchParams }) {
           {actions.length ? (<section className="panel"><h2>Nên làm</h2><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></section>) : <p>Không có việc cần anh/chị xử lý.</p>}
           {kind === "morning" ? (
             <>
-              <h2>3 số chính (tháng {text(b.month)})</h2>
-              <table>
-                <thead><tr><th>Chỉ số</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th className="num">Chỉ tiêu</th><th>Trạng thái</th></tr></thead>
-                <tbody>
-                  {(Array.isArray(b.headline) ? b.headline : []).map((h) => (
-                    <tr key={text(h?.key)}><td>{text(h?.title)}</td><td className="num">{figure(h?.unit, h?.actual)}</td><td className="num">{figure(h?.unit, h?.projected)}</td><td className="num">{figure(h?.unit, h?.target)}</td><td>{STATUS[h?.status] || ""}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-              {oneRows(b.one).length ? (<><h2>Công ty ONE (tháng {text(b.one.month)})</h2><table><tbody>{oneRows(b.one).map(([label, value]) => <tr key={label}><td>{label}</td><td className="num">{value}</td></tr>)}</tbody></table></>) : null}
-              {Array.isArray(b.behind) && b.behind.length ? (<><h3>KPI đang chậm</h3><ul>{b.behind.map((k) => <li key={text(k?.key)}>{text(k?.title)}: {figure(k?.unit, k?.actual)} / chỉ tiêu {figure(k?.unit, k?.target)}</li>)}</ul></>) : null}
-              <h2>Việc</h2>
-              <ul><Count label="Đang mở" value={counts.open} /><Count label="Quá hạn" value={counts.overdue} /><Count label="Chờ chủ" value={counts.exceptions} /><Count label="Đã báo CEO" value={counts.escalated} /><Count label="Chưa có người phụ trách" value={counts.unassigned} /><Count label="Chờ duyệt" value={counts.approvals} /></ul>
-              <CaseList title="Chờ anh/chị xử lý" items={b.exceptions} />
-              <CaseList title="Đã báo CEO" items={b.escalated} />
-              <CaseList title="Quá hạn khác" items={b.overdue} />
-              <CaseList title="Chưa có người phụ trách" items={b.unassigned} />
-              {Array.isArray(b.today) && b.today.length ? (<><h3>Còn hạn trong hôm nay</h3><ul>{b.today.map((t, i) => <li key={i}>{text(t?.who) || "chưa giao"} ({text(t?.department)}): {Number(t?.cases) || 0} việc</li>)}</ul></>) : null}
+              <section>
+                <h2>3 số chính (tháng {text(b.month)})</h2>
+                <table>
+                  <thead><tr><th>Chỉ số</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th className="num">Chỉ tiêu</th><th>Trạng thái</th></tr></thead>
+                  <tbody>
+                    {(Array.isArray(b.headline) ? b.headline : []).map((h) => (
+                      <tr key={text(h?.key)}><td>{text(h?.title)}</td><td className="num">{figure(h?.unit, h?.actual)}</td><td className="num">{figure(h?.unit, h?.projected)}</td><td className="num">{figure(h?.unit, h?.target)}</td><td>{STATUS[h?.status] || ""}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                {oneRows(b.one).length ? (<><h2>Công ty ONE (tháng {text(b.one.month)})</h2><table><tbody>{oneRows(b.one).map(([label, value]) => <tr key={label}><td>{label}</td><td className="num">{value}</td></tr>)}</tbody></table></>) : null}
+                {Array.isArray(b.behind) && b.behind.length ? (<><h3>KPI đang chậm</h3><ul>{b.behind.map((k) => <li key={text(k?.key)}>{text(k?.title)}: {figure(k?.unit, k?.actual)} / chỉ tiêu {figure(k?.unit, k?.target)}</li>)}</ul></>) : null}
+              </section>
+              <section>
+                <h2>Việc</h2>
+                <ul><Count label="Đang mở" value={counts.open} /><Count label="Quá hạn" value={counts.overdue} /><Count label="Chờ chủ" value={counts.exceptions} /><Count label="Đã báo CEO" value={counts.escalated} /><Count label="Chưa có người phụ trách" value={counts.unassigned} /><Count label="Chờ duyệt" value={counts.approvals} /></ul>
+                <CaseList title="Chờ anh/chị xử lý" items={b.exceptions} />
+                <CaseList title="Đã báo CEO" items={b.escalated} />
+                <CaseList title="Quá hạn khác" items={b.overdue} />
+                <CaseList title="Chưa có người phụ trách" items={b.unassigned} />
+                {Array.isArray(b.today) && b.today.length ? (<><h3>Còn hạn trong hôm nay</h3><ul>{b.today.map((t, i) => <li key={i}>{text(t?.who) || "chưa giao"} ({text(t?.department)}): {Number(t?.cases) || 0} việc</li>)}</ul></>) : null}
+              </section>
             </>
           ) : (
             <>
-              <h2>Trong ngày</h2>
-              <ul><Count label="Việc xong" value={counts.closed} /><Count label="Trong đó trễ hạn" value={counts.closed_late} /><Count label="Bước đã chuyển" value={counts.steps} /><Count label="Nhân viên trả lại" value={counts.declined} /><Count label="Việc mới" value={counts.opened} /><Count label="Còn quá hạn" value={counts.overdue} /><Count label="Đang mở" value={counts.open} /></ul>
-              <CaseList title="Tồn cho ngày mai" items={b.carry_over} />
+              <section>
+                <h2>Trong ngày</h2>
+                <ul><Count label="Việc xong" value={counts.closed} /><Count label="Trong đó trễ hạn" value={counts.closed_late} /><Count label="Bước đã chuyển" value={counts.steps} /><Count label="Nhân viên trả lại" value={counts.declined} /><Count label="Việc mới" value={counts.opened} /><Count label="Còn quá hạn" value={counts.overdue} /><Count label="Đang mở" value={counts.open} /></ul>
+                <CaseList title="Tồn cho ngày mai" items={b.carry_over} />
+              </section>
             </>
           )}
           {days.length > 1 && !live ? <p>Ngày khác: {days.map((d, i) => <span key={d}>{i ? " · " : ""}<Link href={`/brief?kind=${kind}&day=${d}`}>{d}</Link></span>)}</p> : null}

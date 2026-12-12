@@ -103,9 +103,10 @@ export default async function Sources({ searchParams }) {
           ) : null}
         </section>
       ))}
+      {owner ? <h2 className="section-title">Thêm nguồn dữ liệu</h2> : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Google Sheets</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Google Sheets</summary>
           {saEmail ? (
             <>
               <ol>
@@ -133,11 +134,11 @@ export default async function Sources({ searchParams }) {
               ))}
             </>
           ) : <p>Kết nối Google Sheets chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Google Search Console (từ khóa cho Marketing)</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Google Search Console (từ khóa cho Marketing)</summary>
           {saEmail ? (
             <>
               <ol>
@@ -154,11 +155,11 @@ export default async function Sources({ searchParams }) {
               </form>
             </>
           ) : <p>Kết nối Google chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn KiotViet</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn KiotViet</summary>
           <p role="note"><b>Lưu ý:</b> khóa kết nối KiotViet có <b>toàn quyền</b> trên gian hàng (tạo đơn, sửa giá…). ONE chỉ dùng để <b>đọc</b>, khóa được mã hóa và chỉ dịch vụ đồng bộ mở được. Hãy tạo một kết nối <b>riêng cho ONE</b> và xóa nó trong KiotViet khi ngừng dùng.</p>
           <ol>
             <li>Trong KiotViet: Thiết lập cửa hàng → Thiết lập kết nối API → tạo kết nối mới tên &ldquo;ONE&rdquo;, lấy Client ID và Mã bảo mật.</li>
@@ -180,11 +181,11 @@ export default async function Sources({ searchParams }) {
               </form>
             </details>
           ))}
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Sapo</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Sapo</summary>
           <ol>
             <li>Trong trang quản trị Sapo: Ứng dụng → Ứng dụng riêng → Tạo ứng dụng riêng tên &ldquo;ONE&rdquo;. Cấp quyền <b>Chỉ đọc</b> cho Sản phẩm, Đơn hàng, Khách hàng; mọi quyền khác để <b>Không cho phép</b>.</li>
             <li>Lưu lại API Key và Mật khẩu (API Secret) của ứng dụng.</li>
@@ -206,11 +207,11 @@ export default async function Sources({ searchParams }) {
               </form>
             </details>
           ))}
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn PostgreSQL chỉ đọc (hệ thống riêng của doanh nghiệp)</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn PostgreSQL chỉ đọc (hệ thống riêng của doanh nghiệp)</summary>
           <ol>
             <li>Trong database của doanh nghiệp: tạo schema <code>one_export</code>, mỗi loại dữ liệu một view có cột theo tên chuẩn của ONE (ví dụ <code>external_id</code>, <code>name</code>, <code>price</code>), và một tài khoản <b>chỉ được SELECT</b> các view đó (không quản trị, không ghi, không sở hữu bảng).</li>
             <li>Người vận hành máy chủ ONE cho phép địa chỉ database (biến <code>ONE_PG_SOURCE_HOSTS</code> của dịch vụ đồng bộ, xem docs/ONBOARDING.md).</li>
@@ -233,11 +234,11 @@ export default async function Sources({ searchParams }) {
               </form>
             </details>
           ))}
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Facebook Page (đo tương tác bài)</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Facebook Page (đo tương tác bài)</summary>
           <ol>
             <li>Dùng token Page có quyền <code>pages_read_engagement</code> và <code>read_insights</code> (cùng app Meta đã tạo cho kênh đăng). Nên tạo token riêng cho việc đọc.</li>
             <li>Page ID là dãy số trong trang Giới thiệu của Page.</li>
@@ -251,11 +252,11 @@ export default async function Sources({ searchParams }) {
             <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
             <button type="submit">Tạo nguồn</button>
           </form>
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Facebook Messenger (tin khách nhắn Page)</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Facebook Messenger (tin khách nhắn Page)</summary>
           <ol>
             <li>Trong app Meta của cửa hàng, xin quyền <code>pages_messaging</code>, <code>pages_read_engagement</code>, <code>pages_manage_metadata</code> ở mức Advanced Access (cần App Review và xác minh doanh nghiệp; nếu chưa có, chỉ đọc được tin của người có vai trò trên Page).</li>
             <li>Tạo token Page bằng tài khoản có quyền Tin nhắn trên Page. Kênh đăng Facebook (trang Kênh đăng) phải dùng token của cùng Page có quyền <code>pages_messaging</code> thì mới gửi trả lời được.</li>
@@ -269,11 +270,11 @@ export default async function Sources({ searchParams }) {
             <p><label>Token Page: <input name="access_token" type="password" maxLength={500} required /></label></p>
             <button type="submit">Tạo nguồn</button>
           </form>
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Google Business Profile (đọc đánh giá)</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Google Business Profile (đọc đánh giá)</summary>
           <ol>
             <li>Hồ sơ doanh nghiệp trên Google phải đã xác minh trên 60 ngày. Tạo một project Google Cloud, xin quyền Business Profile API (form &ldquo;Application for Basic API Access&rdquo; của Google, thường mất vài ngày), rồi bật My Business API.</li>
             <li>Tạo OAuth client (loại Web hoặc Desktop) trong project đó; người quản lý hồ sơ cấp quyền <code>business.manage</code> một lần để lấy refresh token (ví dụ qua OAuth Playground với client của mình).</li>
@@ -291,11 +292,11 @@ export default async function Sources({ searchParams }) {
             <p><label>Refresh token: <input name="refresh_token" type="password" maxLength={512} required /></label></p>
             <button type="submit">Tạo nguồn</button>
           </form>
-        </section>
+        </details>
       ) : null}
       {owner ? (
-        <section>
-          <h2>Thêm nguồn Excel/CSV</h2>
+        <details className="panel add-source">
+          <summary>Thêm nguồn Excel/CSV</summary>
           <p>Bước 1: khai báo nguồn và tên cột trong file (dòng đầu tiên của sheet là tên cột). Bước 2: tải file lên ở mục của nguồn vừa tạo. Mỗi lần tải lên, dữ liệu cũ của nguồn được thay bằng nội dung file mới. ONE chỉ đọc giá trị đã lưu trong ô, không chạy công thức hay macro.</p>
           {Object.entries(SOURCE_ENTITIES).map(([entity, def]) => (
             <details key={entity}>
@@ -311,7 +312,7 @@ export default async function Sources({ searchParams }) {
               </form>
             </details>
           ))}
-        </section>
+        </details>
       ) : null}
     </main>
   );

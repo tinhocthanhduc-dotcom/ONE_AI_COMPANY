@@ -74,58 +74,64 @@ export default async function AppWork({ searchParams }) {
           <p>ONE giao chiến dịch cho app phòng ban. App soạn nháp, người duyệt trong app như bình thường. Kết quả (bài đã đăng, khách hỏi, đơn, doanh thu) app gửi về đây và vào KPI phòng Marketing ở trang Mục tiêu & KPI.</p>
           <form method="get" className="my-act"><label>Tháng <input name="month" type="month" defaultValue={month} /></label> <button type="submit">Xem</button></form>
 
-          <h2>Yêu cầu đã giao</h2>
-          {briefs.length === 0 ? <p className="empty">Chưa có yêu cầu nào trong tháng này.</p> : (
-            <table>
-              <thead><tr><th>Yêu cầu</th><th>Thời gian</th><th>Tiến độ</th><th>Trạng thái</th><th></th></tr></thead>
-              <tbody>
-                {briefs.map((b) => (
-                  <tr key={b.id}>
-                    <td>{text(b.title)}<br /><small>{text(b.app_name)}{b.products ? ` · ${text(b.products)}` : ""}{n(b.budget_minor) ? ` · ngân sách ${formatVnd(b.budget_minor)}` : ""}</small></td>
-                    <td><small>{text(b.start_on)} → {text(b.due_on)}</small></td>
-                    <td><small>{[progress(b.results, n(b.goal_inquiries), "inquiries", "Khách hỏi"), progress(b.results, n(b.goal_orders), "orders", "Đơn"),
-                      n(b.results?.posts) ? `${n(b.results.posts)} bài` : null, n(b.results?.revenue_minor) ? formatVnd(b.results.revenue_minor) : null].filter(Boolean).join(" · ") || "Chưa có số"}</small></td>
-                    <td>{BRIEF_STATUS[b.status] || text(b.status)}{b.app_ref ? <><br /><small>Mã trong app: {text(b.app_ref)}</small></> : null}</td>
-                    <td>
-                      {b.status === "draft" ? (
-                        <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="send" /><input type="hidden" name="brief_id" value={b.id} /><button type="submit">Gửi cho app</button></form>
-                      ) : null}
-                      {b.status !== "cancelled" ? (
-                        <details>
-                          <summary>Hủy</summary>
-                          <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="cancel" /><input type="hidden" name="brief_id" value={b.id} />
-                            <p><small>App không còn thấy yêu cầu này. Nháp app đã làm vẫn ở trong app.</small></p><button type="submit">Hủy yêu cầu</button></form>
-                        </details>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <section>
+            <h2>Yêu cầu đã giao</h2>
+            {briefs.length === 0 ? <p className="empty">Chưa có yêu cầu nào trong tháng này.</p> : (
+              <table>
+                <thead><tr><th>Yêu cầu</th><th>Thời gian</th><th>Tiến độ</th><th>Trạng thái</th><th></th></tr></thead>
+                <tbody>
+                  {briefs.map((b) => (
+                    <tr key={b.id}>
+                      <td>{text(b.title)}<br /><small>{text(b.app_name)}{b.products ? ` · ${text(b.products)}` : ""}{n(b.budget_minor) ? ` · ngân sách ${formatVnd(b.budget_minor)}` : ""}</small></td>
+                      <td><small>{text(b.start_on)} → {text(b.due_on)}</small></td>
+                      <td><small>{[progress(b.results, n(b.goal_inquiries), "inquiries", "Khách hỏi"), progress(b.results, n(b.goal_orders), "orders", "Đơn"),
+                        n(b.results?.posts) ? `${n(b.results.posts)} bài` : null, n(b.results?.revenue_minor) ? formatVnd(b.results.revenue_minor) : null].filter(Boolean).join(" · ") || "Chưa có số"}</small></td>
+                      <td>{BRIEF_STATUS[b.status] || text(b.status)}{b.app_ref ? <><br /><small>Mã trong app: {text(b.app_ref)}</small></> : null}</td>
+                      <td>
+                        {b.status === "draft" ? (
+                          <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="send" /><input type="hidden" name="brief_id" value={b.id} /><button type="submit">Gửi cho app</button></form>
+                        ) : null}
+                        {b.status !== "cancelled" ? (
+                          <details>
+                            <summary>Hủy</summary>
+                            <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="cancel" /><input type="hidden" name="brief_id" value={b.id} />
+                              <p><small>App không còn thấy yêu cầu này. Nháp app đã làm vẫn ở trong app.</small></p><button type="submit">Hủy yêu cầu</button></form>
+                          </details>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
 
-          <h2>Giao việc mới</h2>
-          {apps.length === 0 ? (
-            <p className="empty">Chưa có app nào được quyền “Nhận việc ONE giao”. Chủ bật quyền này ở Thiết lập › App kết nối.</p>
-          ) : (
-            <>
-              {suggestions.length ? <p>Gợi ý từ hàng bán chạy và từ khóa khách tìm{hint.body?.inquiries_target ? `, chia chỉ tiêu ${n(hint.body.inquiries_target)} khách hỏi của tháng` : ""}. Sửa rồi bấm Tạo nháp.</p> : null}
-              {suggestions.map((s, i) => <details key={i}><summary>{text(s.title)}</summary><BriefForm apps={apps} s={s} today={today} /></details>)}
-              <details open={suggestions.length === 0}><summary>Tự nhập yêu cầu</summary><BriefForm apps={apps} s={null} today={today} /></details>
-            </>
-          )}
+          <section>
+            <h2>Giao việc mới</h2>
+            {apps.length === 0 ? (
+              <p className="empty">Chưa có app nào được quyền “Nhận việc ONE giao”. Chủ bật quyền này ở Thiết lập › App kết nối.</p>
+            ) : (
+              <>
+                {suggestions.length ? <p>Gợi ý từ hàng bán chạy và từ khóa khách tìm{hint.body?.inquiries_target ? `, chia chỉ tiêu ${n(hint.body.inquiries_target)} khách hỏi của tháng` : ""}. Sửa rồi bấm Tạo nháp.</p> : null}
+                {suggestions.map((s, i) => <details key={i}><summary>{text(s.title)}</summary><BriefForm apps={apps} s={s} today={today} /></details>)}
+                <details open={suggestions.length === 0}><summary>Tự nhập yêu cầu</summary><BriefForm apps={apps} s={null} today={today} /></details>
+              </>
+            )}
+          </section>
 
-          <h2>Kết quả app gửi về trong tháng</h2>
-          {results.length === 0 ? <p className="empty">App chưa gửi kết quả tháng này.</p> : (
-            <table>
-              <thead><tr><th>Bản ghi trong app</th><th>Số liệu</th></tr></thead>
-              <tbody>
-                {results.slice(0, 200).map((r, i) => (
-                  <tr key={`${text(r.ext_id)}-${i}`}><td>{text(r.title)}<br /><small>{text(r.app_name)} · {text(r.ext_id)}</small></td><td><small>{figures(r.metrics)}</small></td></tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <section>
+            <h2>Kết quả app gửi về trong tháng</h2>
+            {results.length === 0 ? <p className="empty">App chưa gửi kết quả tháng này.</p> : (
+              <table>
+                <thead><tr><th>Bản ghi trong app</th><th>Số liệu</th></tr></thead>
+                <tbody>
+                  {results.slice(0, 200).map((r, i) => (
+                    <tr key={`${text(r.ext_id)}-${i}`}><td>{text(r.title)}<br /><small>{text(r.app_name)} · {text(r.ext_id)}</small></td><td><small>{figures(r.metrics)}</small></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
         </>
       ) : null}
     </main>
