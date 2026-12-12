@@ -6,14 +6,10 @@ import { text } from "../lib/report.mjs";
 import { int, vnd } from "../lib/revenue.mjs";
 import { ORDER_DAYS, customerCode, days as pickDays } from "../lib/salespages.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-116: the latest orders synced from the business's own software (ONE never writes orders back).
 export default async function Orders({ searchParams }) {
@@ -65,7 +61,7 @@ export default async function Orders({ searchParams }) {
                   {rows.map((o) => (
                     <tr key={o.id}>
                       <td>{text(o.code)}</td>
-                      <td>{vn(o.ordered_at)}</td>
+                      <td>{vnDateTime(o.ordered_at)}</td>
                       <td>{o.customer_code ? <Link href={`/orders?${new URLSearchParams({ days: String(d), customer: o.customer_code })}`}>{text(o.customer) || text(o.customer_code)}</Link> : (text(o.customer) || "—")}</td>
                       <td>{text(o.channel) || "—"}</td>
                       <td>{o.cancelled ? <span className="badge state-bad">Đã hủy</span> : (text(o.status) || "—")}</td>

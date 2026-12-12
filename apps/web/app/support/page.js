@@ -5,13 +5,10 @@ import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { CATEGORIES, CHANNELS, PRIORITIES, minutes } from "../lib/support.mjs";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-054 (ADR-0006 D7): customer messages staff record from any channel, and answers the owner approved in advance.
 export default async function Support({ searchParams }) {
@@ -50,11 +47,11 @@ export default async function Support({ searchParams }) {
               <tbody>
                 {tickets.map((t) => (
                   <tr key={t.id}>
-                    <td>{vn(t.received_at)}</td>
+                    <td>{vnDateTime(t.received_at)}</td>
                     <td>{CHANNELS[t.channel] || text(t.channel)}</td>
                     <td>{text(t.customer_label)}</td>
                     <td style={{ whiteSpace: "pre-wrap", maxWidth: "30em" }}>{text(t.message)}{t.reply ? <><br /><small>Đã trả lời: {text(t.reply)}</small></> : null}</td>
-                    <td>{CATEGORIES[t.category] || "chưa phân loại"} · {PRIORITIES[t.priority] || "—"}{t.due_at ? <><br /><small>hạn {vn(t.due_at)}</small></> : null}</td>
+                    <td>{CATEGORIES[t.category] || "chưa phân loại"} · {PRIORITIES[t.priority] || "—"}{t.due_at ? <><br /><small>hạn {vnDateTime(t.due_at)}</small></> : null}</td>
                     <td>{t.status === "open" ? (t.overdue ? <strong>Quá hạn</strong> : "Chờ trả lời") : t.status === "answered" ? "Đã trả lời" : "Đã đóng"}</td>
                     <td>
                       {t.status === "open" ? (
@@ -98,7 +95,7 @@ export default async function Support({ searchParams }) {
               <thead><tr><th>Tin cuối của khách</th><th>Hạn trả lời</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
               <tbody>
                 {chats.map((c) => (
-                  <tr key={c.id}><td>{vn(c.last_customer_at)}</td><td>{c.window_open ? vn(c.window_closes_at) : <strong>Đã quá 24 giờ</strong>}</td><td style={{ whiteSpace: "pre-wrap", maxWidth: "30em" }}>{text(c.message) || "(không có chữ, có thể là ảnh)"}</td></tr>
+                  <tr key={c.id}><td>{vnDateTime(c.last_customer_at)}</td><td>{c.window_open ? vnDateTime(c.window_closes_at) : <strong>Đã quá 24 giờ</strong>}</td><td style={{ whiteSpace: "pre-wrap", maxWidth: "30em" }}>{text(c.message) || "(không có chữ, có thể là ảnh)"}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -112,7 +109,7 @@ export default async function Support({ searchParams }) {
               <thead><tr><th>Ngày</th><th>Sao</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
               <tbody>
                 {reviews.map((r) => (
-                  <tr key={r.id}><td>{vn(r.reviewed_at)}</td><td>{Number.isInteger(r.rating) ? r.rating : "?"}</td><td>{text(r.comment) || "(không có nội dung)"}</td></tr>
+                  <tr key={r.id}><td>{vnDateTime(r.reviewed_at)}</td><td>{Number.isInteger(r.rating) ? r.rating : "?"}</td><td>{text(r.comment) || "(không có nội dung)"}</td></tr>
                 ))}
               </tbody>
             </table>

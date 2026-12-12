@@ -12,14 +12,10 @@ import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { STATUS, figure } from "../lib/goals.mjs";
 import { NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 function Act({ id, action, label, quiet, children }) {
   return (
@@ -155,7 +151,7 @@ export default async function MyCases({ searchParams }) {
                   <div className="row-text">
                     <span className="row-meta">{c.accepted ? (c.started ? "Đang làm" : "Đã nhận") : <strong>Mới</strong>} · {text(c.department_name)} · {text(c.step_title)}</span>
                     <span className="row-title">{text(c.title)}</span>
-                    <span className="row-meta">Hạn {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
+                    <span className="row-meta">Hạn {vnDateTime(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
                     <QuoteView quote={c.quote} />
                     {prospectOf.has(c.id) ? (
                       <span className="row-meta">Gọi: <strong>{text(prospectOf.get(c.id).phone) || "—"}</strong> · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
@@ -228,7 +224,7 @@ export default async function MyCases({ searchParams }) {
             <>
               <section>
                 <h2>Đã xong 7 ngày qua</h2>
-                <ul>{closed.map((c) => <li key={c.id}>{text(c.title)} · {vn(c.closed_at)}</li>)}</ul>
+                <ul>{closed.map((c) => <li key={c.id}>{text(c.title)} · {vnDateTime(c.closed_at)}</li>)}</ul>
               </section>
             </>
           ) : null}

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { activeHref } from "./nav.mjs";
 
 // ONE-135: small line icons for the group headings (inline SVG: CSP allows no icon font or remote image).
@@ -29,10 +30,17 @@ function Icon({ name }) {
 export function NavLinks({ groups }) {
   const pathname = usePathname() || "/";
   const current = activeHref(pathname, groups.flatMap((g) => g.items.map((i) => i.href)));
+  // ONE-136 (review #288 I2): on a phone the menu is a dropdown, so only the current page's group starts open.
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 900px)").matches) return;
+    for (const el of document.querySelectorAll("nav.side details.nav-group[data-daily]")) {
+      if (!el.querySelector('[aria-current="page"]')) el.open = false;
+    }
+  }, [current]);
   return groups.map((g) => {
     const here = g.items.some((i) => i.href === current);
     return (
-      <details className="nav-group" key={g.title} open={g.open || here}>
+      <details className="nav-group" key={g.title} open={g.open || here} data-daily={g.open ? "" : undefined}>
         <summary className={here ? "nav-group-title here" : "nav-group-title"}><Icon name={g.icon} /><span>{g.title}</span></summary>
         <div className="nav-items">
           {g.items.map((i) => (

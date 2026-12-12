@@ -4,13 +4,10 @@ import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  const d = typeof value === "string" ? new Date(value) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
-}
 
 // ONE-114: ONE keeps goals, Việc, KPI and money; a department app does the work and reports what is waiting.
 // The owner connects each app with its own key (shown once) and can revoke it.
@@ -40,7 +37,7 @@ export default async function Apps({ searchParams }) {
                     <td>{text(a.name)}<br /><small>{text(a.department_name)} · {text(a.base_url)} · khóa …{text(a.key_hint)}</small></td>
                     <td>{(Array.isArray(a.scopes) ? a.scopes : []).filter((s) => Object.hasOwn(SCOPES, s)).map((s) => <div key={s}><small>{SCOPES[s]}</small></div>)}</td>
                     <td>{Number(a.open_tasks) || 0}</td>
-                    <td>{a.status === "revoked" ? `Đã ngắt ${vn(a.revoked_at)}` : vn(a.last_used_at) || "Chưa dùng"}</td>
+                    <td>{a.status === "revoked" ? `Đã ngắt ${vnDateTime(a.revoked_at)}` : vnDateTime(a.last_used_at) || "Chưa dùng"}</td>
                     <td>{a.status === "active" ? (<>
                       <details>
                         <summary>Đổi quyền</summary>

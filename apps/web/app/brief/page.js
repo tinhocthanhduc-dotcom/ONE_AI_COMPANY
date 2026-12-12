@@ -7,17 +7,13 @@ import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { oneRows } from "../lib/onebrief.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
 const KINDS = { morning: "Bản tin sáng", evening: "Chốt ngày" };
 const STATUS = { on_track: "Đạt / đúng hướng", behind: "Chậm", no_target: "Chưa có chỉ tiêu", no_data: "—" };
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 function CaseList({ title, items }) {
   const rows = Array.isArray(items) ? items.filter((c) => isUuid(c?.id)) : [];
@@ -27,7 +23,7 @@ function CaseList({ title, items }) {
       <h3>{title} ({rows.length})</h3>
       <ul>
         {rows.map((c) => (
-          <li key={c.id}><Link href={`/cases/${c.id}`}>{text(c.title)}</Link> · {text(c.assignee) || "chưa giao"} · hạn {vn(c.step_due_at) || "—"}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</li>
+          <li key={c.id}><Link href={`/cases/${c.id}`}>{text(c.title)}</Link> · {text(c.assignee) || "chưa giao"} · hạn {vnDateTime(c.step_due_at) || "—"}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</li>
         ))}
       </ul>
     </>
@@ -44,7 +40,7 @@ function Summary({ s }) {
         <h2>CEO tóm tắt: {text(s.headline)}</h2>
         <p>{text(s.summary)}</p>
         {focus.length ? <ol>{focus.map((f, i) => <li key={i}><strong>{text(f.label)}</strong> {text(f.why)}</li>)}</ol> : null}
-        <p className="row-meta">Do agent CEO (AI) viết lúc {vn(s.created_at)}; không chứa số liệu, số liệu xem bên dưới.</p>
+        <p className="row-meta">Do agent CEO (AI) viết lúc {vnDateTime(s.created_at)}; không chứa số liệu, số liệu xem bên dưới.</p>
       </section>
     </section>
   );
@@ -78,7 +74,7 @@ export default async function Brief({ searchParams }) {
       {data.status === 200 && !b ? <p className="empty">Chưa có {KINDS[kind].toLowerCase()} nào. Hệ thống lập lúc {kind === "morning" ? "07:45" : "17:30"} mỗi ngày; xem «Số liệu lúc này» để có ngay.</p> : null}
       {b ? (
         <>
-          <p className="row-meta">{live ? "Tính lúc này, không lưu." : `Ngày ${text(b.day)} · lập lúc ${vn(b.stored_at)}`} Số liệu do hệ thống tính, không qua AI, không gửi đi đâu.</p>
+          <p className="row-meta">{live ? "Tính lúc này, không lưu." : `Ngày ${text(b.day)} · lập lúc ${vnDateTime(b.stored_at)}`} Số liệu do hệ thống tính, không qua AI, không gửi đi đâu.</p>
           {!live ? <Summary s={data.body?.summary} /> : null}
           {actions.length ? (<section className="panel"><h2>Nên làm</h2><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></section>) : <p>Không có việc cần anh/chị xử lý.</p>}
           {kind === "morning" ? (

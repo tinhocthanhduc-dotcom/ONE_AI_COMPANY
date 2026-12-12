@@ -7,14 +7,10 @@ import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-073 (ADR-0007 D2): work items that follow a process step by step until a result.
 export default async function Cases({ searchParams }) {
@@ -49,7 +45,7 @@ export default async function Cases({ searchParams }) {
                     <td>{text(c.process_title)} · {text(c.step_title)} {c.level ? <small>({LEVELS[c.level] || text(c.level)})</small> : null}</td>
                     <td>{text(c.department_name)}</td>
                     <td>{c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "—"}</td>
-                    <td>{vn(c.step_due_at)}{c.overdue ? <strong> (quá hạn)</strong> : null}</td>
+                    <td>{vnDateTime(c.step_due_at)}{c.overdue ? <strong> (quá hạn)</strong> : null}</td>
                     <td>{c.status === "open" ? (ESCALATION[c.escalation] || "Đang làm") : c.status === "done" ? "Xong" : "Đã hủy"}</td>
                   </tr>
                 ))}

@@ -9,14 +9,10 @@ import { text } from "../../lib/report.mjs";
 import { load } from "../../lib/session.js";
 import { AssigneeOptions } from "../../lib/caseviews.js";
 import { FLAGS, QUOTE_ROWS, money } from "../../lib/quote.mjs";
+import { vnDateTime } from "../../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-073: one case, its timeline and the moves its current step allows.
 export default async function CaseDetail({ params, searchParams }) {
@@ -48,7 +44,7 @@ export default async function CaseDetail({ params, searchParams }) {
         <>
           <h1>{text(c.title)}</h1>
           <p>{text(c.process_title)} · bước <strong>{text(c.step_title)}</strong> {c.level ? `(${LEVELS[c.level] || text(c.level)})` : ""} · phòng {text(c.department_name)}</p>
-          <p>Phụ trách: {c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "chưa giao"} · hạn bước {vn(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{c.due_at ? ` · hạn chung ${vn(c.due_at)}` : ""}</p>
+          <p>Phụ trách: {c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "chưa giao"} · hạn bước {vnDateTime(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{c.due_at ? ` · hạn chung ${vnDateTime(c.due_at)}` : ""}</p>
           <p>Trạng thái: {c.status === "open" ? <strong>{ESCALATION[c.escalation] || "Đang làm"}</strong> : c.status === "done" ? `Xong${c.outcome_code ? ` – ${OUTCOMES[c.outcome_code] || text(c.outcome_code)}` : ""}` : "Đã hủy"}</p>
           {quote ? (
             <>
@@ -146,7 +142,7 @@ export default async function CaseDetail({ params, searchParams }) {
           <h2>Dòng thời gian</h2>
           <ol>
             {events.map((e) => (
-              <li key={String(e.id)}>{vn(e.created_at)} · {EVENT_KINDS[e.kind] || text(e.kind)}{e.to_step ? ` → ${text(e.to_step)}` : ""} · {e.actor_type === "system" ? "Hệ thống" : text(e.actor_label || e.actor_type)}{e.note ? <> · {text(e.note)}</> : null}</li>
+              <li key={String(e.id)}>{vnDateTime(e.created_at)} · {EVENT_KINDS[e.kind] || text(e.kind)}{e.to_step ? ` → ${text(e.to_step)}` : ""} · {e.actor_type === "system" ? "Hệ thống" : text(e.actor_label || e.actor_type)}{e.note ? <> · {text(e.note)}</> : null}</li>
             ))}
           </ol>
         </>
