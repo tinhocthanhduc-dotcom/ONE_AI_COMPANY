@@ -28,6 +28,95 @@ function Act({ id, action, label, quiet, children }) {
   );
 }
 
+// ONE-141: one clear action row per case. A new case shows only "Nhận việc"; once taken, the next step's
+// main buttons come first and every other choice (no sale, can't reach, close with reason, give back…)
+// sits under "Khác", so a card never shows a wall of equal buttons.
+function CaseActions({ c, inquiry, prospect, ask }) {
+  const outcomes = Array.isArray(c.staff_outcomes) ? c.staff_outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
+  const main = [];
+  const more = [];
+  if (!c.accepted) {
+    main.push(<Act key="accept" id={c.id} action="accept" label="Nhận việc" />);
+  } else {
+    if (c.promise) main.push(
+      <details key="promise">
+        <summary className="btn">Khách hứa trả</summary>
+        <Act id={c.id} action="promise" label="Ghi lời hứa">
+          <label>Ngày khách hứa trả <input type="date" name="promised_on" required /></label>
+          <label>Số tiền hứa (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 800.000" /></label>
+          <label>Ghi chú <input name="note" maxLength={500} /></label>
+        </Act>
+      </details>);
+    if (c.to_quote === true) main.push(
+      <details key="to_quote">
+        <summary className="btn">Chuyển sang báo giá</summary>
+        <Act id={c.id} action="to_quote" label="Mở Việc báo giá">
+          <label>Khách cần gì <input name="note" maxLength={500} placeholder="VD máy in A3, hợp đồng mực 6 tháng" /></label>
+        </Act>
+      </details>);
+    if (outcomes.length) {
+      if (c.moves_on === true) main.push(
+        <details key="called">
+          <summary className="btn">Đã gọi, khách hẹn</summary>
+          <Act id={c.id} action="done" label="Ghi đã gọi">
+            <label>Ghi chú <input name="note" maxLength={1000} placeholder="VD khách hẹn tuần sau" /></label>
+          </Act>
+        </details>);
+      (c.moves_on === true ? more : main).push(
+        <details key="close">
+          <summary className={c.moves_on === true ? "btn btn-quiet" : "btn"}>Đóng Việc (ghi lý do)</summary>
+          <Act id={c.id} action="done" label="Đóng Việc">
+            <label>Kết quả <select name="outcome" required>{outcomes.map((o) => <option key={o} value={o}>{OUTCOMES[o]}</option>)}</select></label>
+            <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
+          </Act>
+        </details>);
+    } else if (c.form === "quote") main.push(<QuoteForm key="quote" id={c.id} />);
+    else if (c.form === "inquiry" && inquiry) {
+      const link = quoteLink(inquiry.quote_link);
+      const missing = !inquiry.phone && !inquiry.tax_code;
+      if (link) main.push(<a key="quote" className="btn" href={link} target="_blank" rel="noopener noreferrer">Tạo báo giá</a>);
+      main.push(<StageForms key="stage" id={inquiry.id} stage={inquiry.stage} back="/my" part="main" />);
+      if (!inquiry.matched_at) (missing ? main : more).push(<ContactForm key="contact" id={inquiry.id} missing={missing} open={false} back="/my" />);
+      more.push(<StageForms key="lost" id={inquiry.id} stage={inquiry.stage} back="/my" part="more" />);
+    } else if (c.form === "prospect" && prospect) {
+      main.push(<ResultForms key="main" id={prospect.id} back="/my" part="main" />);
+      more.push(<ResultForms key="more" id={prospect.id} back="/my" part="more" />);
+    } else if (c.form === "review_ask" && ask) {
+      main.push(<AskForms key="main" id={ask.id} back="/my" part="main" />);
+      more.push(<AskForms key="more" id={ask.id} back="/my" part="more" />);
+    } else if (c.form === "ad_plan") main.push(<a key="ads" className="btn" href="/ads">Mở trang Quảng cáo Google</a>);
+    else if (c.form === "app") {
+      if (appLink(c.app_link)) main.push(<a key="app" className="btn" href={appLink(c.app_link)} target="_blank" rel="noopener noreferrer">Mở trong app</a>);
+      main.push(<span key="app-note" className="row-meta">Làm xong trong app thì Việc tự đóng</span>);
+    } else if (c.level === "A") main.push(<span key="wait" className="row-meta">Đang chờ, hệ thống tự chuyển bước</span>);
+    else if (!["inquiry", "prospect", "review_ask"].includes(c.form)) main.push(
+      <details key="done">
+        <summary className="btn">Báo xong</summary>
+        <Act id={c.id} action="done" label="Xác nhận xong">
+          <label>Ghi chú <input name="note" maxLength={1000} /></label>
+          {c.staff_amount === true ? <label>Số tiền đã thu (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 450.000" /></label> : null}
+        </Act>
+      </details>);
+    if (!c.started) more.push(<Act key="start" id={c.id} action="start" label="Đánh dấu đang làm" quiet />);
+  }
+  more.push(
+    <details key="decline">
+      <summary className="btn btn-quiet">Không làm được</summary>
+      <Act id={c.id} action="decline" label="Trả lại việc" quiet>
+        <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
+      </Act>
+    </details>);
+  return (
+    <div className="my-actions">
+      {main}
+      <details className="more">
+        <summary className="btn btn-quiet">Khác</summary>
+        <div className="more-list">{more}</div>
+      </details>
+    </div>
+  );
+}
+
 // ONE-086: the latest quote of a quote case (staff see flags, never cost or margin).
 function QuoteView({ quote }) {
   if (!quote || !Array.isArray(quote.lines)) return null;
@@ -165,59 +254,7 @@ export default async function MyCases({ searchParams }) {
                       <span className="row-meta">{fromMessenger(inquiryOf.get(c.id)) && !inquiryOf.get(c.id).phone ? <>Khách nhắn Fanpage: trả lời trên Messenger, xin SĐT rồi điền vào đây</> : <>Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong></>}{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}{inquiryOf.get(c.id).ref ? ` · mã ${text(inquiryOf.get(c.id).ref)}` : ""}{quoteSummary(inquiryOf.get(c.id).quote) ? ` · báo giá ${text(quoteSummary(inquiryOf.get(c.id).quote))}` : ""}</span>
                     ) : null}
                   </div>
-                  <div className="my-actions">
-                    {!c.accepted ? <Act id={c.id} action="accept" label="Nhận việc" /> : null}
-                    {c.accepted && !c.started ? <Act id={c.id} action="start" label="Đang làm" quiet /> : null}
-                    {c.promise ? (
-                      <details>
-                        <summary className="btn">Khách hứa trả</summary>
-                        <Act id={c.id} action="promise" label="Ghi lời hứa">
-                          <label>Ngày khách hứa trả <input type="date" name="promised_on" required /></label>
-                          <label>Số tiền hứa (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 800.000" /></label>
-                          <label>Ghi chú <input name="note" maxLength={500} /></label>
-                        </Act>
-                      </details>
-                    ) : null}
-                    {c.to_quote === true ? (
-                      <details>
-                        <summary className="btn">Chuyển sang báo giá</summary>
-                        <Act id={c.id} action="to_quote" label="Mở Việc báo giá">
-                          <label>Khách cần gì <input name="note" maxLength={500} placeholder="VD máy in A3, hợp đồng mực 6 tháng" /></label>
-                        </Act>
-                      </details>
-                    ) : null}
-                    {c.moves_on === true && Array.isArray(c.staff_outcomes) && c.staff_outcomes.length ? (
-                      <details>
-                        <summary className="btn btn-quiet">Đã gọi, khách hẹn</summary>
-                        <Act id={c.id} action="done" label="Ghi đã gọi">
-                          <label>Ghi chú <input name="note" maxLength={1000} placeholder="VD khách hẹn tuần sau" /></label>
-                        </Act>
-                      </details>
-                    ) : null}
-                    {Array.isArray(c.staff_outcomes) && c.staff_outcomes.length ? (
-                      <details>
-                        <summary className="btn btn-quiet">Đóng Việc (ghi lý do)</summary>
-                        <Act id={c.id} action="done" label="Đóng Việc">
-                          <label>Kết quả <select name="outcome" required>{c.staff_outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)).map((o) => <option key={o} value={o}>{OUTCOMES[o]}</option>)}</select></label>
-                          <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
-                        </Act>
-                      </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <>{quoteLink(inquiryOf.get(c.id).quote_link) ? <a className="btn" href={quoteLink(inquiryOf.get(c.id).quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a> : null}<StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" />{inquiryOf.get(c.id).matched_at ? null : <ContactForm id={inquiryOf.get(c.id).id} missing={!inquiryOf.get(c.id).phone && !inquiryOf.get(c.id).tax_code} back="/my" />}</> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.form === "ad_plan" ? <a className="btn" href="/ads">Mở trang Quảng cáo Google</a> : c.form === "app" ? <>{appLink(c.app_link) ? <a className="btn" href={appLink(c.app_link)} target="_blank" rel="noopener noreferrer">Mở trong app</a> : null} <span className="row-meta">Làm xong trong app thì Việc tự đóng</span></> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
-                      <details>
-                        <summary className="btn btn-quiet">Báo xong</summary>
-                        <Act id={c.id} action="done" label="Xác nhận xong">
-                          <label>Ghi chú <input name="note" maxLength={1000} /></label>
-                          {c.staff_amount === true ? <label>Số tiền đã thu (nếu có) <input name="amount_minor" inputMode="numeric" placeholder="VD 450.000" /></label> : null}
-                        </Act>
-                      </details>
-                    )}
-                    <details>
-                      <summary className="btn btn-quiet">Không làm được</summary>
-                      <Act id={c.id} action="decline" label="Trả lại việc" quiet>
-                        <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
-                      </Act>
-                    </details>
-                  </div>
+                  <CaseActions c={c} inquiry={inquiryOf.get(c.id)} prospect={prospectOf.get(c.id)} ask={askOf.get(c.id)} />
                 </li>
               ))}
             </ul>
