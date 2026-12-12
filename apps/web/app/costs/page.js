@@ -61,44 +61,48 @@ export default async function Costs({ searchParams }) {
       <Notice ok={ok} error={error} />
       {byDay.status !== 200 ? <p role="alert">Không tải được báo cáo chi phí (mã {byDay.status}).</p> : null}
 
-      <h2>Ngân sách kỳ hiện tại (giờ Việt Nam)</h2>
-      {budgets.length === 0 ? <p>Chưa có ngân sách cho kỳ này: agent sẽ không chạy. Owner tạo ở trang Thiết lập.</p> : (
-        <table>
-          <thead><tr><th>Phạm vi</th><th>Kỳ</th><th>Hạn mức</th><th>Đã dùng</th><th>Đang giữ</th><th>Còn lại</th><th>Trạng thái</th>{owner ? <th>Sửa hạn mức (đồng)</th> : null}</tr></thead>
-          <tbody>
-            {budgets.map((b) => (
-              <tr key={text(b.id)}>
-                <td>{scopeName(b)}</td><td>{b.period === "day" ? "ngày" : "tháng"} {text(b.period_start)}</td>
-                <td>{formatVnd(b.limit_minor)}</td><td>{formatVnd(b.spent_minor)}</td><td>{formatVnd(b.reserved_minor)}</td>
-                <td>{formatVnd(b.remaining_minor)}</td><td>{STATUS[b.status] || text(b.status)}</td>
-                {owner ? (
-                  <td>
-                    <form method="post" action="/actions/budget-limit">
-                      <input type="hidden" name="budget_id" value={text(b.id)} />
-                      <input name="limit" inputMode="numeric" pattern="[0-9]+" required defaultValue={text(b.limit_minor)} aria-label="Hạn mức mới" size={12} />{" "}
-                      <button type="submit">Lưu</button>
-                    </form>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <section>
+        <h2>Ngân sách kỳ hiện tại (giờ Việt Nam)</h2>
+        {budgets.length === 0 ? <p>Chưa có ngân sách cho kỳ này: agent sẽ không chạy. Owner tạo ở trang Thiết lập.</p> : (
+          <table>
+            <thead><tr><th>Phạm vi</th><th>Kỳ</th><th>Hạn mức</th><th>Đã dùng</th><th>Đang giữ</th><th>Còn lại</th><th>Trạng thái</th>{owner ? <th>Sửa hạn mức (đồng)</th> : null}</tr></thead>
+            <tbody>
+              {budgets.map((b) => (
+                <tr key={text(b.id)}>
+                  <td>{scopeName(b)}</td><td>{b.period === "day" ? "ngày" : "tháng"} {text(b.period_start)}</td>
+                  <td>{formatVnd(b.limit_minor)}</td><td>{formatVnd(b.spent_minor)}</td><td>{formatVnd(b.reserved_minor)}</td>
+                  <td>{formatVnd(b.remaining_minor)}</td><td>{STATUS[b.status] || text(b.status)}</td>
+                  {owner ? (
+                    <td>
+                      <form method="post" action="/actions/budget-limit">
+                        <input type="hidden" name="budget_id" value={text(b.id)} />
+                        <input name="limit" inputMode="numeric" pattern="[0-9]+" required defaultValue={text(b.limit_minor)} aria-label="Hạn mức mới" size={12} />{" "}
+                        <button type="submit">Lưu</button>
+                      </form>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
-      <h2>Chi tiêu tháng {range.month}</h2>
-      <form method="get" action="/costs">
-        <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit">Xem</button>
-      </form>
-      <p>
-        Tổng: <strong>{formatVnd(totals.actual_minor)}</strong> · đang giữ {formatVnd(totals.open_reserved_minor)} · {fmt(totals.calls)} lần gọi
-        {number(totals.unknown_usage_calls) ? <> · <strong role="alert">{fmt(totals.unknown_usage_calls)} lần gọi không rõ usage (task bị chặn, cần kiểm tra)</strong></> : null}
-        {number(report?.consistency_issues) ? <> · <strong role="alert">{fmt(report.consistency_issues)} sai lệch sổ ngân sách</strong></> : null}
-      </p>
-      <Table title="Theo model" rows={rowsOf(byModel)} label={(r) => text(r.key)} />
-      <Table title="Theo agent" rows={rowsOf(byAgent)} label={(r) => (r.key === "unassigned" ? "Không gắn agent" : agentName(r.key))} />
-      <Table title="Theo ngày" rows={rowsOf(byDay)} label={(r) => text(r.key)} />
-      <p><small>Chi phí theo giá danh mục đã duyệt, quy đổi 27.000 đ/USD, làm tròn lên; có thể cao hơn hóa đơn thật của nhà cung cấp một chút.</small></p>
+      <section>
+        <h2>Chi tiêu tháng {range.month}</h2>
+        <form method="get" action="/costs">
+          <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit">Xem</button>
+        </form>
+        <p>
+          Tổng: <strong>{formatVnd(totals.actual_minor)}</strong> · đang giữ {formatVnd(totals.open_reserved_minor)} · {fmt(totals.calls)} lần gọi
+          {number(totals.unknown_usage_calls) ? <> · <strong role="alert">{fmt(totals.unknown_usage_calls)} lần gọi không rõ usage (task bị chặn, cần kiểm tra)</strong></> : null}
+          {number(report?.consistency_issues) ? <> · <strong role="alert">{fmt(report.consistency_issues)} sai lệch sổ ngân sách</strong></> : null}
+        </p>
+        <Table title="Theo model" rows={rowsOf(byModel)} label={(r) => text(r.key)} />
+        <Table title="Theo agent" rows={rowsOf(byAgent)} label={(r) => (r.key === "unassigned" ? "Không gắn agent" : agentName(r.key))} />
+        <Table title="Theo ngày" rows={rowsOf(byDay)} label={(r) => text(r.key)} />
+        <p><small>Chi phí theo giá danh mục đã duyệt, quy đổi 27.000 đ/USD, làm tròn lên; có thể cao hơn hóa đơn thật của nhà cung cấp một chút.</small></p>
+      </section>
     </main>
   );
 }

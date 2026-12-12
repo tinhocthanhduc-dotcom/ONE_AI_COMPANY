@@ -71,7 +71,7 @@ export async function SalesFunnel({ kind, searchParams }) {
                 </table>
               )}
               {sq.truncated ? <p><small>Chỉ hiện 300 báo giá mới nhất của tháng.</small></p> : null}
-              <p><small>Đọc từ app bán hàng theo lịch đồng bộ; tạo và sửa báo giá vẫn làm trong app. “Thành đơn” = đơn đầu tiên trong {int(sq.order_after_days)} ngày sau báo giá, ưu tiên đơn mang cùng mã ONE, không có thì đơn sau của cùng khách (đơn hủy không tính).</small></p>
+              <p><small>Đọc từ app bán hàng theo lịch đồng bộ; tạo và sửa báo giá vẫn làm trong app. “Thành đơn” = đơn đầu tiên trong {int(sq.order_after_days)} ngày sau báo giá, ưu tiên đơn mang cùng mã ONE, không có thì đơn sau của cùng khách (đơn hủy không tính). Mỗi đơn chỉ tính cho một báo giá: báo giá cùng mã ONE, không có thì báo giá gần nhất trước đơn.</small></p>
             </>
           ) : null}
         </section>

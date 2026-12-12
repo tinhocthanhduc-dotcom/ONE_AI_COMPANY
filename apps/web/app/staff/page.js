@@ -29,46 +29,48 @@ function PersonTargets({ plan, people, month }) {
   const code = plan?.status;
   return (
     <>
-      <h2>Chỉ tiêu tháng {month.slice(5)}/{month.slice(0, 4)} của từng người <small>(chỉ chủ xem)</small></h2>
-      {code !== 200 ? <p role="alert">Không tải được chỉ tiêu (mã {code}).</p> : (
-        <>
-          <p><small>Nút «CEO chia» ở trang <a href={`/goals?month=${month}`}>Mục tiêu & KPI</a> chia chỉ tiêu phòng Bán hàng cho từng người của phòng: theo sức chứa, và khi đơn có mã người bán thì 50% theo doanh số 3 tháng trước + 50% theo sức chứa. Số anh/chị tự đặt cho ai được giữ, phần còn lại chia cho người khác. Doanh số từng người tính theo mã người bán trên đơn{plan.body?.seller_data ? "" : " (nguồn đơn hiện chưa có cột người bán nên chưa đo được)"}. Tiền thu qua Việc chỉ do chủ đặt chỉ tiêu.</small></p>
-          {people.length === 0 ? <p className="empty">Chưa có ai để đặt chỉ tiêu.</p> : people.map((p) => (
-            <section key={p.user_id}>
-              <h3>{text(p.name)} <small>{p.department_name ? text(p.department_name) : "chưa gắn phòng"}{typeof p.seller_code === "string" ? ` · mã ${text(p.seller_code)}` : ""}{p.active ? "" : " · đã khóa"}</small></h3>
-              <table>
-                <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th>Trạng thái</th><th>Chủ đặt</th></tr></thead>
-                <tbody>
-                  {(Array.isArray(p.items) ? p.items : []).filter((i) => typeof i?.key === "string").map((i) => (
-                    <tr key={i.key}>
-                      <td>{text(i.title)}</td>
-                      <td className="num">{figure(i.unit, i.target)}{i.source ? <><br /><small>{TARGET_SOURCE[i.source] || ""}</small></> : null}</td>
-                      <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
-                      <td className="num">{figure(i.unit, i.projected)}</td>
-                      <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
-                      <td>
-                        <form method="post" action="/actions/staff">
-                          <input type="hidden" name="action" value="target" /><input type="hidden" name="month" value={month} />
-                          <input type="hidden" name="user_id" value={p.user_id} /><input type="hidden" name="key" value={i.key} />
-                          <input name="target" inputMode="numeric" required size={12} aria-label={`Chỉ tiêu ${text(i.title)} của ${text(p.name)}`} />{" "}
-                          <button type="submit" className="btn-quiet">Đặt</button>
-                        </form>
-                        {i.source === "owner" ? (
+      <section>
+        <h2>Chỉ tiêu tháng {month.slice(5)}/{month.slice(0, 4)} của từng người <small>(chỉ chủ xem)</small></h2>
+        {code !== 200 ? <p role="alert">Không tải được chỉ tiêu (mã {code}).</p> : (
+          <>
+            <p><small>Nút «CEO chia» ở trang <a href={`/goals?month=${month}`}>Mục tiêu & KPI</a> chia chỉ tiêu phòng Bán hàng cho từng người của phòng: theo sức chứa, và khi đơn có mã người bán thì 50% theo doanh số 3 tháng trước + 50% theo sức chứa. Số anh/chị tự đặt cho ai được giữ, phần còn lại chia cho người khác. Doanh số từng người tính theo mã người bán trên đơn{plan.body?.seller_data ? "" : " (nguồn đơn hiện chưa có cột người bán nên chưa đo được)"}. Tiền thu qua Việc chỉ do chủ đặt chỉ tiêu.</small></p>
+            {people.length === 0 ? <p className="empty">Chưa có ai để đặt chỉ tiêu.</p> : people.map((p) => (
+              <section key={p.user_id}>
+                <h3>{text(p.name)} <small>{p.department_name ? text(p.department_name) : "chưa gắn phòng"}{typeof p.seller_code === "string" ? ` · mã ${text(p.seller_code)}` : ""}{p.active ? "" : " · đã khóa"}</small></h3>
+                <table>
+                  <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Thực tế</th><th className="num">Dự phóng</th><th>Trạng thái</th><th>Chủ đặt</th></tr></thead>
+                  <tbody>
+                    {(Array.isArray(p.items) ? p.items : []).filter((i) => typeof i?.key === "string").map((i) => (
+                      <tr key={i.key}>
+                        <td>{text(i.title)}</td>
+                        <td className="num">{figure(i.unit, i.target)}{i.source ? <><br /><small>{TARGET_SOURCE[i.source] || ""}</small></> : null}</td>
+                        <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
+                        <td className="num">{figure(i.unit, i.projected)}</td>
+                        <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
+                        <td>
                           <form method="post" action="/actions/staff">
-                            <input type="hidden" name="action" value="target_reset" /><input type="hidden" name="month" value={month} />
+                            <input type="hidden" name="action" value="target" /><input type="hidden" name="month" value={month} />
                             <input type="hidden" name="user_id" value={p.user_id} /><input type="hidden" name="key" value={i.key} />
-                            <button type="submit" className="btn-quiet">{i.split ? "Trả về CEO chia" : "Bỏ chỉ tiêu"}</button>
+                            <input name="target" inputMode="numeric" required size={12} aria-label={`Chỉ tiêu ${text(i.title)} của ${text(p.name)}`} />{" "}
+                            <button type="submit" className="btn-quiet">Đặt</button>
                           </form>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          ))}
-        </>
-      )}
+                          {i.source === "owner" ? (
+                            <form method="post" action="/actions/staff">
+                              <input type="hidden" name="action" value="target_reset" /><input type="hidden" name="month" value={month} />
+                              <input type="hidden" name="user_id" value={p.user_id} /><input type="hidden" name="key" value={i.key} />
+                              <button type="submit" className="btn-quiet">{i.split ? "Trả về CEO chia" : "Bỏ chỉ tiêu"}</button>
+                            </form>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            ))}
+          </>
+        )}
+      </section>
     </>
   );
 }
@@ -148,60 +150,62 @@ export default async function Staff({ searchParams }) {
               </tbody>
             </table>
           )}
-          <h2>Việc chưa có người phụ trách</h2>
-          {waiting === 0 ? <p className="empty">Không có Việc đang mở nào thiếu người.</p> : (
-            <>
-              <p>{waiting} Việc đang mở chưa giao cho ai: {unassigned.map((u) => `${text(u.department_name)} ${Number(u.count) || 0}`).join(" · ")}.</p>
+          <section>
+            <h2>Việc chưa có người phụ trách</h2>
+            {waiting === 0 ? <p className="empty">Không có Việc đang mở nào thiếu người.</p> : (
+              <>
+                <p>{waiting} Việc đang mở chưa giao cho ai: {unassigned.map((u) => `${text(u.department_name)} ${Number(u.count) || 0}`).join(" · ")}.</p>
+                <form method="post" action="/actions/staff">
+                  <input type="hidden" name="action" value="assign_open" />
+                  <button type="submit">Giao tự động theo phòng</button>
+                </form>
+                <p><small>Mỗi Việc vào người của đúng phòng đang ít việc nhất, chưa vượt sức chứa (tối đa 200 Việc mỗi lần). Phòng chưa có nhân viên thì Việc vẫn để trống. Nhân viên thấy việc ở trang «Việc của tôi».</small></p>
+              </>
+            )}
+            {owner ? (
               <form method="post" action="/actions/staff">
-                <input type="hidden" name="action" value="assign_open" />
-                <button type="submit">Giao tự động theo phòng</button>
+                <fieldset>
+                  <legend>Thêm nhân viên</legend>
+                  <input type="hidden" name="action" value="add" />
+                  <p><label>Họ tên <input name="name" required maxLength={200} size={28} /></label>{" "}
+                    <label>Email đăng nhập <input type="email" name="email" required maxLength={254} size={28} autoComplete="off" /></label></p>
+                  <p><label>Phòng <select name="department" defaultValue="">
+                    <option value="">Chưa gắn phòng</option>
+                    {departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}
+                  </select></label>{" "}
+                    <label>Vai trò <select name="role" defaultValue="operator">
+                      {Object.entries(ACCOUNT_ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select></label></p>
+                  <p><PasswordFields /></p>
+                  <p><small>Nhân viên chỉ thấy «Việc của tôi». Quản lý xem thêm báo cáo, giao Việc, sửa hồ sơ nhân viên. Không tạo được tài khoản Chủ từ đây. Mật khẩu từ {MIN_PASSWORD} ký tự; gửi cho nhân viên qua kênh riêng, khi cần thì đặt mật khẩu mới ở bảng trên.</small></p>
+                  <button type="submit">Tạo tài khoản</button>
+                </fieldset>
               </form>
-              <p><small>Mỗi Việc vào người của đúng phòng đang ít việc nhất, chưa vượt sức chứa (tối đa 200 Việc mỗi lần). Phòng chưa có nhân viên thì Việc vẫn để trống. Nhân viên thấy việc ở trang «Việc của tôi».</small></p>
-            </>
-          )}
-          {owner ? (
-            <form method="post" action="/actions/staff">
-              <fieldset>
-                <legend>Thêm nhân viên</legend>
-                <input type="hidden" name="action" value="add" />
-                <p><label>Họ tên <input name="name" required maxLength={200} size={28} /></label>{" "}
-                  <label>Email đăng nhập <input type="email" name="email" required maxLength={254} size={28} autoComplete="off" /></label></p>
-                <p><label>Phòng <select name="department" defaultValue="">
-                  <option value="">Chưa gắn phòng</option>
-                  {departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}
-                </select></label>{" "}
-                  <label>Vai trò <select name="role" defaultValue="operator">
-                    {Object.entries(ACCOUNT_ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select></label></p>
-                <p><PasswordFields /></p>
-                <p><small>Nhân viên chỉ thấy «Việc của tôi». Quản lý xem thêm báo cáo, giao Việc, sửa hồ sơ nhân viên. Không tạo được tài khoản Chủ từ đây. Mật khẩu từ {MIN_PASSWORD} ký tự; gửi cho nhân viên qua kênh riêng, khi cần thì đặt mật khẩu mới ở bảng trên.</small></p>
-                <button type="submit">Tạo tài khoản</button>
-              </fieldset>
-            </form>
-          ) : null}
-          {owner ? <PersonTargets plan={plan} people={planned} month={month} /> : null}
-          {owner ? (
-            <>
-              <h2>KPI nhân viên tháng {month.slice(5)}/{month.slice(0, 4)} <small>(chỉ chủ xem)</small></h2>
-              {kpi?.status !== 200 ? <p role="alert">Không tải được KPI (mã {kpi?.status}).</p> : (
-                <table>
-                  <thead><tr><th>Người</th><th className="num">Bước đã xong</th><th className="num">Đúng hạn</th><th className="num">Trả lại</th><th className="num">Tiền đã thu</th></tr></thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r.user_id}>
-                        <td>{text(r.name)}</td>
-                        <td className="num">{Number(r.finished) || 0}</td>
-                        <td className="num">{Number.isInteger(r.on_time_percent) ? `${r.on_time_percent}%` : "—"}</td>
-                        <td className="num">{Number(r.declined) || 0}</td>
-                        <td className="num">{vnd(r.collected_minor)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              <p><small>Số liệu tính từ dòng thời gian của Việc. Tiền đã thu: Việc thu nợ tính theo số đã trả trong dữ liệu khi khoản nợ thu xong; Việc giao tay tính số người làm ghi, sau khi người giao nghiệm thu. Agent không đánh giá, khen hay phạt nhân viên; đó là việc của chủ.</small></p>
-            </>
-          ) : null}
+            ) : null}
+            {owner ? <PersonTargets plan={plan} people={planned} month={month} /> : null}
+            {owner ? (
+              <>
+                <h2>KPI nhân viên tháng {month.slice(5)}/{month.slice(0, 4)} <small>(chỉ chủ xem)</small></h2>
+                {kpi?.status !== 200 ? <p role="alert">Không tải được KPI (mã {kpi?.status}).</p> : (
+                  <table>
+                    <thead><tr><th>Người</th><th className="num">Bước đã xong</th><th className="num">Đúng hạn</th><th className="num">Trả lại</th><th className="num">Tiền đã thu</th></tr></thead>
+                    <tbody>
+                      {rows.map((r) => (
+                        <tr key={r.user_id}>
+                          <td>{text(r.name)}</td>
+                          <td className="num">{Number(r.finished) || 0}</td>
+                          <td className="num">{Number.isInteger(r.on_time_percent) ? `${r.on_time_percent}%` : "—"}</td>
+                          <td className="num">{Number(r.declined) || 0}</td>
+                          <td className="num">{vnd(r.collected_minor)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <p><small>Số liệu tính từ dòng thời gian của Việc. Tiền đã thu: Việc thu nợ tính theo số đã trả trong dữ liệu khi khoản nợ thu xong; Việc giao tay tính số người làm ghi, sau khi người giao nghiệm thu. Agent không đánh giá, khen hay phạt nhân viên; đó là việc của chủ.</small></p>
+              </>
+            ) : null}
+          </section>
         </>
       ) : null}
     </main>

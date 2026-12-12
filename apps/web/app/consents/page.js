@@ -55,45 +55,51 @@ export default async function Consents({ searchParams }) {
       {r.status === 503 ? <p role="alert">Sổ đồng ý chưa được bật trên máy chủ (thiếu khóa).</p> : null}
       <p>Đang đồng ý: {number(counts.granted) ?? 0} · Đã rút: {number(counts.withdrawn) ?? 0} · Thư bị trả về: {number(counts.bounced) ?? 0} · Báo spam: {number(counts.complained) ?? 0}</p>
 
-      <h2>Thêm một người</h2>
-      <Form op="add" label="Ghi đồng ý">
-        <input name="address" required maxLength={254} placeholder="Email hoặc số điện thoại" aria-label="Địa chỉ" />{" "}
-        <input name="label" maxLength={200} placeholder="Tên (tùy chọn)" aria-label="Tên" />{" "}
-        <Common />
-      </Form>
+      <section>
+        <h2>Thêm một người</h2>
+        <Form op="add" label="Ghi đồng ý">
+          <input name="address" required maxLength={254} placeholder="Email hoặc số điện thoại" aria-label="Địa chỉ" />{" "}
+          <input name="label" maxLength={200} placeholder="Tên (tùy chọn)" aria-label="Tên" />{" "}
+          <Common />
+        </Form>
+      </section>
 
-      <h2>Nhập nhiều người cùng một cách đồng ý</h2>
-      <Form op="import" label="Nhập danh sách">
-        <textarea name="rows" required rows={6} cols={60} placeholder={"mỗi dòng: địa chỉ, tên\nan@example.com, Anh An"} aria-label="Danh sách" /><br />
-        <Common />
-      </Form>
-      <p><small>Tối đa 500 dòng mỗi lần. Dòng trùng (kể cả người đã rút) hoặc sai định dạng bị bỏ qua.</small></p>
+      <section>
+        <h2>Nhập nhiều người cùng một cách đồng ý</h2>
+        <Form op="import" label="Nhập danh sách">
+          <textarea name="rows" required rows={6} cols={60} placeholder={"mỗi dòng: địa chỉ, tên\nan@example.com, Anh An"} aria-label="Danh sách" /><br />
+          <Common />
+        </Form>
+        <p><small>Tối đa 500 dòng mỗi lần. Dòng trùng (kể cả người đã rút) hoặc sai định dạng bị bỏ qua.</small></p>
+      </section>
 
-      <h2>Danh sách</h2>
-      {data === null && r.status !== 503 ? <p role="alert">Không tải được sổ đồng ý (mã {r.status}).</p> : null}
-      {items.length === 0 ? <p>Chưa có ai trong sổ.</p> : (
-        <table>
-          <thead><tr><th>Kênh</th><th>Địa chỉ</th><th>Tên</th><th>Cách đồng ý</th><th>Ngày</th><th>Bằng chứng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-          <tbody>{items.map((c) => (
-            <tr key={text(c.id)}>
-              <td>{CHANNEL[c.channel] || text(c.channel)}</td>
-              <td>{c.erased_at ? <em>đã xóa</em> : text(c.address_hint)}</td><td>{text(c.label)}</td>
-              <td>{SOURCES[c.source] || text(c.source)}</td><td>{text(c.consent_at).slice(0, 10)}</td><td>{text(c.evidence)}</td>
-              <td>{STATUS[c.status] || text(c.status)}{c.status_via ? <><br /><small>{VIA[c.status_via] || text(c.status_via)}</small></> : null}</td>
-              <td>
-                {c.status === "granted" ? <Form op="withdraw" label="Rút đồng ý"><input type="hidden" name="id" value={text(c.id)} /></Form> : null}
-                {owner && !c.erased_at ? (
-                  <Form op="erase" label="Xóa dữ liệu">
-                    <input type="hidden" name="id" value={text(c.id)} />
-                    <input name="confirm" required pattern="XOA" placeholder="Gõ XOA" aria-label="Xác nhận xóa" size={6} />
-                  </Form>
-                ) : null}
-              </td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-      <p><small>Rút đồng ý là vĩnh viễn. «Xóa dữ liệu» (chỉ owner, khi khách yêu cầu) xóa địa chỉ và tên, chỉ giữ dấu mã hóa để không liên hệ lại; lịch sử đồng ý được giữ làm bằng chứng.</small></p>
+      <section>
+        <h2>Danh sách</h2>
+        {data === null && r.status !== 503 ? <p role="alert">Không tải được sổ đồng ý (mã {r.status}).</p> : null}
+        {items.length === 0 ? <p>Chưa có ai trong sổ.</p> : (
+          <table>
+            <thead><tr><th>Kênh</th><th>Địa chỉ</th><th>Tên</th><th>Cách đồng ý</th><th>Ngày</th><th>Bằng chứng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>{items.map((c) => (
+              <tr key={text(c.id)}>
+                <td>{CHANNEL[c.channel] || text(c.channel)}</td>
+                <td>{c.erased_at ? <em>đã xóa</em> : text(c.address_hint)}</td><td>{text(c.label)}</td>
+                <td>{SOURCES[c.source] || text(c.source)}</td><td>{text(c.consent_at).slice(0, 10)}</td><td>{text(c.evidence)}</td>
+                <td>{STATUS[c.status] || text(c.status)}{c.status_via ? <><br /><small>{VIA[c.status_via] || text(c.status_via)}</small></> : null}</td>
+                <td>
+                  {c.status === "granted" ? <Form op="withdraw" label="Rút đồng ý"><input type="hidden" name="id" value={text(c.id)} /></Form> : null}
+                  {owner && !c.erased_at ? (
+                    <Form op="erase" label="Xóa dữ liệu">
+                      <input type="hidden" name="id" value={text(c.id)} />
+                      <input name="confirm" required pattern="XOA" placeholder="Gõ XOA" aria-label="Xác nhận xóa" size={6} />
+                    </Form>
+                  ) : null}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        <p><small>Rút đồng ý là vĩnh viễn. «Xóa dữ liệu» (chỉ owner, khi khách yêu cầu) xóa địa chỉ và tên, chỉ giữ dấu mã hóa để không liên hệ lại; lịch sử đồng ý được giữ làm bằng chứng.</small></p>
+      </section>
     </main>
   );
 }

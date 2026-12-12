@@ -252,7 +252,16 @@ nav.flow li a:hover { background: var(--bg); }
 nav.flow [aria-current="step"] { padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
 .flow-next { margin-left: auto; font-weight: 600; text-decoration: none; }
 /* Pages not yet split into panels: each h2 section starts below a rule, like a panel boundary. */
-main:has(> nav.side) > h2 { padding-top: 20px; border-top: 1px solid var(--line); }
+main:has(> nav.side) > h2:not(.section-title) { padding-top: 20px; border-top: 1px solid var(--line); }
+/* A plain <section> straight under main is one block of the page: give it the panel look. */
+main:has(> nav.side) > section:not(.panel) { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 20px 0; }
+main:has(> nav.side) > section > h2:first-child { margin-top: 0; font-size: 18px; }
+.section-title { margin: 28px 0 10px; font-size: 18px; }
+details.panel { padding: 0; margin: 0 0 10px; }
+details.panel > summary { padding: 14px 18px; font-size: 16px; }
+details.panel[open] > summary { border-bottom: 1px solid var(--line); }
+details.panel > :not(summary) { margin-left: 18px; margin-right: 18px; }
+details.panel > :last-child { margin-bottom: 16px; }
 
 /* ---------- Phone and small tablet ---------- */
 @media (max-width: 900px) {
