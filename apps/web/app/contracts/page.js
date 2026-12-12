@@ -3,6 +3,7 @@ import { isUuid } from "../lib/api.mjs";
 import { ALERTS, ITEM_KINDS, ITEM_ROWS, KINDS, KIND_KEYS, STATUS, day, kindOf, statusOf, vnd } from "../lib/contracts.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -172,10 +173,9 @@ export default async function Contracts({ searchParams }) {
   return (
     <main>
       {nav}
-      <div className="page-head">
-        <h1>Hợp đồng</h1>
+      <PageHead title="Hợp đồng" intro="Hợp đồng với khách: đã giao, đã thu, còn lại, việc chậm và hợp đồng sắp hết hạn.">
         {adding ? null : <Link href="/contracts?new=1" className="btn">Thêm hợp đồng</Link>}
-      </div>
+      </PageHead>
       <Notice ok={ok} error={error} />
       {adding ? <NewContract kind={kindOf(rawKind)} filter={filter} /> : null}
       {data.status !== 200 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

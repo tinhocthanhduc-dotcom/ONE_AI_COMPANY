@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav } from "../lib/messages.js";
+import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { int, vnd } from "../lib/revenue.mjs";
 import { ORDER_DAYS, customerCode, days as pickDays } from "../lib/salespages.mjs";
@@ -33,11 +34,7 @@ export default async function Orders({ searchParams }) {
   return (
     <main>
       {nav}
-      <div className="page-head">
-        <h1>Đơn hàng</h1>
-        <Link href="/revenue" className="btn btn-quiet">Doanh thu tháng</Link>
-      </div>
-      <p><small>Đơn đồng bộ từ phần mềm bán hàng của doanh nghiệp. Tạo và sửa đơn vẫn làm ở phần mềm đó; ONE chỉ đọc.</small></p>
+      <PageHead title="Đơn hàng" intro="Đơn đồng bộ từ phần mềm bán hàng của doanh nghiệp. Tạo và sửa đơn vẫn làm ở phần mềm đó; ONE chỉ đọc." />
       <p>{ORDER_DAYS.map((n, i) => <span key={n}>{i ? " · " : ""}{n === d ? <strong>{n} ngày</strong> : <Link href={link(n)}>{n} ngày</Link>}</span>)}</p>
       <form method="get" action="/orders" className="inline">
         <input type="hidden" name="days" value={String(d)} />
@@ -45,7 +42,7 @@ export default async function Orders({ searchParams }) {
         <button type="submit" className="btn btn-quiet">Lọc</button>
         {code ? <Link href={`/orders?days=${d}`}>Bỏ lọc</Link> : null}
       </form>
-      {data.status !== 200 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      <LoadError status={data.status} />
       {body ? (
         <>
           <div className="facts">
@@ -60,8 +57,7 @@ export default async function Orders({ searchParams }) {
               <span className="fact-note">Trung bình {vnd(body.average_minor)} / đơn</span>
             </div>
           </div>
-          <section className="panel rev-block" aria-label="Đơn gần đây">
-            <div className="panel-head"><h2>Đơn gần đây</h2></div>
+          <Panel title="Đơn gần đây">
             {rows.length === 0 ? <p className="empty">Không có đơn nào trong khoảng này. Nếu vừa thêm nguồn dữ liệu, bấm Đồng bộ ở trang Nguồn dữ liệu.</p> : (
               <table>
                 <thead><tr><th scope="col">Số đơn</th><th scope="col">Ngày</th><th scope="col">Khách</th><th scope="col">Kênh</th><th scope="col">Trạng thái</th><th scope="col">Tiền</th></tr></thead>
@@ -80,7 +76,7 @@ export default async function Orders({ searchParams }) {
               </table>
             )}
             {body.truncated ? <p><small>Chỉ hiện 200 đơn mới nhất; số tổng ở trên vẫn tính đủ.</small></p> : null}
-          </section>
+          </Panel>
         </>
       ) : null}
     </main>

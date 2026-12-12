@@ -1,4 +1,5 @@
 import { Nav } from "../lib/messages.js";
+import { PageHead, Panel } from "../lib/PageParts.js";
 import { monthRange, vnMonthStart } from "../lib/forms.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -18,7 +19,7 @@ export default async function Metrics({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Số liệu kinh doanh</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Số liệu bán hàng</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
   }
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const r = await load(`/org/business-metrics?from=${range.from}&to=${range.to}`);
@@ -31,18 +32,18 @@ export default async function Metrics({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Số liệu kinh doanh</h1>
-      <p>Số do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.</p>
-      <form method="get" action="/metrics">
-        <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit">Xem</button>
-      </form>
+      <PageHead title="Số liệu bán hàng" intro="Bán hàng, tồn kho, công nợ do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.">
+        <form method="get" action="/metrics" className="inline">
+          <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit" className="btn btn-quiet">Xem</button>
+        </form>
+      </PageHead>
       {m === null ? <p role="alert">Không tải được số liệu (mã {r.status}).</p> : (
         <>
           {number(data.sources_failed) || number(data.sources_stale) ? (
             <p role="alert">Có {fmt(data.sources_failed)} nguồn lỗi và {fmt(data.sources_stale)} nguồn chậm đồng bộ: số dưới đây có thể chưa mới.</p>
           ) : null}
 
-          <h2>Bán hàng tháng {range.month}</h2>
+          <Panel title={`Bán hàng tháng ${range.month}`}>
           <table><tbody>
             <Row label="Doanh thu">{formatVnd(s.revenue_minor)}</Row>
             <Row label="Số đơn">{fmt(s.orders)} (giá trị trung bình {formatVnd(s.average_order_minor)})</Row>
@@ -72,7 +73,8 @@ export default async function Metrics({ searchParams }) {
             </table>
           )}
 
-          <h2>Tồn kho hiện tại</h2>
+          </Panel>
+          <Panel title="Tồn kho hiện tại">
           <table><tbody>
             <Row label="Mặt hàng (theo kho)">{fmt(inv.items)} ở {fmt(inv.warehouses)} kho</Row>
             <Row label="Hết hàng">{fmt(inv.out_of_stock)}</Row>
@@ -82,7 +84,8 @@ export default async function Metrics({ searchParams }) {
             <Row label="Bản chụp cũ nhất">{fmt(inv.oldest_snapshot_days)} ngày trước</Row>
           </tbody></table>
 
-          <h2>Công nợ phải thu hiện tại</h2>
+          </Panel>
+          <Panel title="Công nợ phải thu hiện tại">
           <table><tbody>
             <Row label="Còn phải thu">{formatVnd(rec.open_minor)} ({fmt(rec.open_items)} khoản, {fmt(rec.customers_open)} khách)</Row>
             <Row label="Quá hạn" alert={number(rec.overdue_minor) > 0}>{formatVnd(rec.overdue_minor)} ({fmt(rec.overdue_items)} khoản)</Row>
@@ -95,8 +98,9 @@ export default async function Metrics({ searchParams }) {
             <Row label="Thu vượt số phải thu" alert={number(rec.overpaid_items) > 0}>{fmt(rec.overpaid_items)} khoản</Row>
           </tbody></table>
 
-          <h2>Độ mới dữ liệu</h2>
-          {entities.length === 0 ? <p>Chưa có nguồn dữ liệu. Owner thêm ở trang Nguồn dữ liệu.</p> : (
+          </Panel>
+          <Panel title="Độ mới dữ liệu">
+          {entities.length === 0 ? <p className="empty">Chưa có nguồn dữ liệu. Owner thêm ở trang Nguồn dữ liệu.</p> : (
             <table>
               <thead><tr><th>Loại dữ liệu</th><th>Đang chạy</th><th>Lỗi</th><th>Chờ xác minh</th><th>Chậm đồng bộ</th><th>Đồng bộ gần nhất</th></tr></thead>
               <tbody>{entities.map(([key, e]) => (
@@ -107,6 +111,7 @@ export default async function Metrics({ searchParams }) {
               ))}</tbody>
             </table>
           )}
+          </Panel>
           <p><small>Doanh thu là tổng tiền các đơn không hủy trong tháng (giờ {text(m.timezone)}). Lãi gộp chỉ tính các dòng có giá vốn. Tên khách hàng không hiển thị ở đây.</small></p>
         </>
       )}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { CATEGORIES, CHANNELS, PRIORITIES, minutes } from "../lib/support.mjs";
@@ -29,27 +30,21 @@ export default async function Support({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Chăm sóc khách hàng</h1>
+      <PageHead title="Chăm sóc khách hàng" intro="Tin khách từ mọi kênh, Messenger và đánh giá Google đang chờ trả lời. Agent Customer Care soạn nháp; không có gì tự gửi cho khách.">
+        {data.status === 200 ? <a href="#ghi-tin" className="btn">Ghi tin khách</a> : null}
+      </PageHead>
       <Notice ok={ok} error={error} />
-      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này (có tin nhắn của khách).</p> : null}
-      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      <LoadError status={data.status} forbidden="Chỉ admin/owner xem được trang này (có tin nhắn của khách)." />
       {data.status === 200 ? (
         <>
-          <p>Đang chờ trả lời: <strong>{Number(m.open) || 0}</strong> (quá hạn {Number(m.overdue) || 0}) · khiếu nại mở {Number(m.open_complaints) || 0} (quá hạn {Number(m.overdue_complaints) || 0}) · {Number(m.days) || 30} ngày qua: nhận {Number(m.received_recent) || 0}, đã trả lời {Number(m.answered_recent) || 0}, thời gian trả lời đầu (trung vị) {minutes(m.median_first_response_minutes)}</p>
-          <p><small>Agent Customer Care đọc tin đang chờ, phân loại và soạn trả lời để anh/chị xem (giao task ở trang Giao task hoặc đặt lịch). Agent chỉ đọc nội dung tin khi policy cho phép trường support_message; tên khách không bao giờ gửi cho model. Không có gì tự gửi cho khách.</small></p>
-          <h2>Ghi tin khách</h2>
-          <form method="post" action="/actions/support">
-            <input type="hidden" name="op" value="ticket" />
-            <p><label>Kênh <select name="channel" required>{Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
-              <label>Tên/nick khách (không bắt buộc) <input name="customer_label" maxLength={100} /></label>{" "}
-              <label>Loại <select name="category" defaultValue=""><option value="">(để agent phân loại)</option>{Object.entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
-              <label>Nhận lúc (giờ VN, trống = bây giờ) <input type="datetime-local" name="received_at" /></label></p>
-            <p><label>Nội dung tin<br /><textarea name="message" required maxLength={2000} rows={4} cols={70} /></label></p>
-            <p><small>Email và số điện thoại trong tin được che trước khi lưu.</small></p>
-            <button type="submit">Ghi tin</button>
-          </form>
-          <h2>Tin khách</h2>
-          {tickets.length === 0 ? <p>Chưa có tin nào.</p> : (
+          <div className="facts">
+            <div className="fact"><span className="fact-label">Đang chờ trả lời</span><span className="fact-value">{Number(m.open) || 0}</span><span className="fact-note">Quá hạn {Number(m.overdue) || 0}</span></div>
+            <div className="fact"><span className="fact-label">Khiếu nại đang mở</span><span className={Number(m.overdue_complaints) ? "fact-value warn" : "fact-value"}>{Number(m.open_complaints) || 0}</span><span className="fact-note">Quá hạn {Number(m.overdue_complaints) || 0}</span></div>
+            <div className="fact"><span className="fact-label">{Number(m.days) || 30} ngày qua</span><span className="fact-value">{Number(m.received_recent) || 0}</span><span className="fact-note">Tin nhận · đã trả lời {Number(m.answered_recent) || 0}</span></div>
+            <div className="fact"><span className="fact-label">Trả lời lần đầu (trung vị)</span><span className="fact-value">{minutes(m.median_first_response_minutes)}</span></div>
+          </div>
+          <Panel title="Tin khách">
+          {tickets.length === 0 ? <p className="empty">Chưa có tin nào. Ghi tin khách ở khung bên dưới.</p> : (
             <table>
               <thead><tr><th>Nhận lúc</th><th>Kênh</th><th>Khách</th><th>Nội dung</th><th>Loại · ưu tiên</th><th>Trạng thái</th><th></th></tr></thead>
               <tbody>
@@ -83,9 +78,22 @@ export default async function Support({ searchParams }) {
               </tbody>
             </table>
           )}
-          <h2>Messenger đang chờ trả lời</h2>
+          </Panel>
+          <Panel title="Ghi tin khách" id="ghi-tin">
+          <form method="post" action="/actions/support">
+            <input type="hidden" name="op" value="ticket" />
+            <p><label>Kênh <select name="channel" required>{Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
+              <label>Tên/nick khách (không bắt buộc) <input name="customer_label" maxLength={100} /></label>{" "}
+              <label>Loại <select name="category" defaultValue=""><option value="">(để agent phân loại)</option>{Object.entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{" "}
+              <label>Nhận lúc (giờ VN, trống = bây giờ) <input type="datetime-local" name="received_at" /></label></p>
+            <p><label>Nội dung tin<br /><textarea name="message" required maxLength={2000} rows={4} cols={70} /></label></p>
+            <p><small>Email và số điện thoại trong tin được che trước khi lưu.</small></p>
+            <button type="submit">Ghi tin</button>
+          </form>
+          </Panel>
+          <Panel title="Messenger đang chờ trả lời">
           {mm ? <p>Đang chờ: <strong>{Number(mm.waiting) || 0}</strong> · còn trong {Number(mm.window_hours) || 24} giờ: {Number(mm.window_open) || 0} · quá {Number(mm.window_hours) || 24} giờ: {Number(mm.window_closed) || 0} (Meta không cho Page trả lời tự động nữa, trả lời trực tiếp trong Meta Business Suite)</p> : null}
-          {chats.length === 0 ? <p>Không có hội thoại nào đang chờ (hoặc chưa kết nối nguồn Facebook Messenger ở trang Nguồn dữ liệu).</p> : (
+          {chats.length === 0 ? <p className="empty">Không có hội thoại nào đang chờ (hoặc chưa kết nối nguồn Facebook Messenger ở trang Nguồn dữ liệu).</p> : (
             <table>
               <thead><tr><th>Tin cuối của khách</th><th>Hạn trả lời</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
               <tbody>
@@ -96,9 +104,10 @@ export default async function Support({ searchParams }) {
             </table>
           )}
           <p><small>Agent Customer Care soạn nháp trả lời (nội dung tin chỉ gửi cho model khi policy cho phép trường support_message; tên và mã khách không bao giờ gửi). Từ báo cáo, admin tạo yêu cầu gửi; chủ duyệt mới gửi qua Messenger của Page.</small></p>
-          <h2>Đánh giá Google chưa trả lời</h2>
+          </Panel>
+          <Panel title="Đánh giá Google chưa trả lời">
           {rm ? <p>{Number(rm.days) || 90} ngày qua: {Number(rm.total) || 0} đánh giá, trung bình {rm.average_rating == null ? "—" : `${Number(rm.average_rating).toLocaleString("vi-VN")} sao`} · chưa trả lời {Number(rm.unanswered) || 0} (từ 3 sao trở xuống {Number(rm.unanswered_low) || 0}){Number(rm.replies_rejected) ? ` · ${Number(rm.replies_rejected)} trả lời bị Google từ chối` : ""}</p> : null}
-          {reviews.length === 0 ? <p>Không có đánh giá nào đang chờ (hoặc chưa kết nối nguồn Google Business Profile ở trang Nguồn dữ liệu).</p> : (
+          {reviews.length === 0 ? <p className="empty">Không có đánh giá nào đang chờ (hoặc chưa kết nối nguồn Google Business Profile ở trang Nguồn dữ liệu).</p> : (
             <table>
               <thead><tr><th>Ngày</th><th>Sao</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
               <tbody>
@@ -109,7 +118,8 @@ export default async function Support({ searchParams }) {
             </table>
           )}
           <p><small>Agent Customer Care soạn nháp trả lời các đánh giá này (chỉ gửi số sao cho model; nội dung đánh giá chỉ khi policy cho phép trường review_comment). Anh/chị kiểm tra rồi dán trả lời trên Google.</small></p>
-          <h2>Câu trả lời mẫu (chủ duyệt)</h2>
+          </Panel>
+          <Panel title="Câu trả lời mẫu (chủ duyệt)">
           <p><small>Agent chỉ được trích nguyên văn các câu trả lời này cho giờ mở cửa, địa chỉ, chính sách, giá… Không sửa được: muốn đổi thì ngừng mẫu cũ và tạo mẫu mới.</small></p>
           <ul>
             {templates.map((q) => (
@@ -131,6 +141,7 @@ export default async function Support({ searchParams }) {
               <button type="submit">Duyệt câu trả lời mẫu</button>
             </form>
           ) : <p>Chỉ chủ (owner) thêm hoặc ngừng câu trả lời mẫu.</p>}
+          </Panel>
           <p><small>Báo cáo của agent Customer Care nằm ở <Link href="/tasks">trang task</Link>; trả lời qua email thì tạo yêu cầu gửi từ báo cáo, chủ duyệt mới gửi.</small></p>
         </>
       ) : null}

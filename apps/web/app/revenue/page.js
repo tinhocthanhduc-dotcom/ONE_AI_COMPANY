@@ -2,6 +2,7 @@ import Link from "next/link";
 import { month as pickMonth, shiftMonth } from "../lib/goals.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { barWidth, int, monthLabel, months, movers, pct, pushRows, signed, suggestions, vnd } from "../lib/revenue.mjs";
 import { load } from "../lib/session.js";
@@ -52,10 +53,9 @@ export default async function Revenue({ searchParams }) {
   return (
     <main>
       {nav}
-      <div className="page-head">
-        <h1>Doanh thu tháng</h1>
+      <PageHead title="Doanh thu tháng" intro="Doanh thu tăng giảm theo tháng, theo khách và sản phẩm, và gợi ý mục tiêu tháng sau.">
         <Link href="/goals" className="btn btn-quiet">Mục tiêu & KPI</Link>
-      </div>
+      </PageHead>
       <Notice ok={ok} error={error} />
       <p><Link href={`/revenue?month=${shiftMonth(m, -1)}`}>‹ Tháng trước</Link> · <strong>Tháng {monthLabel(m)}</strong>{m < current ? <> · <Link href={`/revenue?month=${shiftMonth(m, 1)}`}>Tháng sau ›</Link></> : null}</p>
       {data.status === 422 ? <p role="alert">Tháng này nằm ngoài khoảng xem được (24 tháng trước đến tháng này).</p> : null}

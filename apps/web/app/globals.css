@@ -238,6 +238,20 @@ form.decide { display: inline-flex; margin: 0 10px 4px 0; }
 .login input { width: 100%; min-height: 44px !important; }
 .login button { width: 100%; min-height: 46px; font-size: 15px; }
 
+/* ---------- Page frame: head, flow bar (UI consistency) ---------- */
+.page-title { min-width: 0; flex: 1 1 360px; }
+.page-intro { margin: 6px 0 0; color: var(--muted); max-width: 72ch; }
+.page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+nav.flow { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 0 0 18px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+.flow-title { color: var(--muted); }
+nav.flow ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+nav.flow li { display: flex; align-items: center; }
+nav.flow li + li::before { content: "›"; color: var(--line-strong); margin: 0 6px; }
+nav.flow li a { text-decoration: none; padding: 2px 6px; border-radius: 6px; }
+nav.flow li a:hover { background: var(--bg); }
+nav.flow [aria-current="step"] { padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.flow-next { margin-left: auto; font-weight: 600; text-decoration: none; }
+
 /* ---------- Phone and small tablet ---------- */
 @media (max-width: 900px) {
   nav.side { position: sticky; top: 0; width: auto; bottom: auto; max-height: 100vh; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; }
@@ -256,6 +270,9 @@ form.decide { display: inline-flex; margin: 0 10px 4px 0; }
   main.login { margin: 24px 16px; padding: 24px 20px; }
   main:has(> nav.side) > nav.side { margin: 0 -16px 20px; }
   h1 { font-size: 24px; }
+  nav.flow { margin: 0 0 14px; }
+  nav.flow ol { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; white-space: nowrap; }
+  .flow-next { margin-left: 0; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select { min-height: 44px; }
   button, .btn { min-height: 44px; }
 }
