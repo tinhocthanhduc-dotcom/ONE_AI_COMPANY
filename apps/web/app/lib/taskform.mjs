@@ -27,7 +27,7 @@ export function agentSpecs(today = vnToday()) {
   const r = ranges(today);
   return {
     sales: {
-      name: "Sales", desc: "Soạn tin nhắc khách sắp hết mực và báo giá. Chủ duyệt rồi mới gửi.", cost: "dưới 1.000 đ",
+      name: "Bán hàng", desc: "Soạn tin nhắc khách sắp hết mực và báo giá. Chủ duyệt rồi mới gửi.", cost: "dưới 1.000 đ",
       fields: [date("as_of", "Tính đến ngày", "Để trống là hôm nay"), num("lead_days", "Báo trước mấy ngày", 0, 60, "7"),
         num("default_cycle_days", "Chu kỳ cho khách mới mua 1 lần (ngày)", 7, 730, "", "Để trống là mặc định"), num("max_customers", "Tối đa bao nhiêu khách", 1, 15, "10"),
         txt("offer", "Ưu đãi chèn nguyên văn vào tin", 200, "Ví dụ: Miễn phí giao hàng nội thành"), NOTE],
@@ -57,7 +57,7 @@ export function agentSpecs(today = vnToday()) {
       ],
     },
     operations: {
-      name: "Operations (kho)", desc: "Cảnh báo hàng sắp hết, gợi ý nhập, hàng chậm bán.", cost: "dưới 1.000 đ",
+      name: "Kho", desc: "Cảnh báo hàng sắp hết, gợi ý nhập, hàng chậm bán.", cost: "dưới 1.000 đ",
       fields: [date("as_of", "Tính đến ngày", "Để trống là hôm nay"), num("sales_days", "Xét số bán trong (ngày)", 7, 365, "30"),
         num("cover_days", "Báo sắp hết khi còn đủ bán dưới (ngày)", 1, 180, "14"), num("target_days", "Gợi ý nhập đủ bán (ngày)", 1, 365, "30", "Không nhỏ hơn ô trên"),
         num("slow_days", "Chậm bán khi không bán trong (ngày)", 14, 730, "90"), num("max_items", "Tối đa bao nhiêu mục", 1, 30, "20"), NOTE],
@@ -67,7 +67,7 @@ export function agentSpecs(today = vnToday()) {
       ],
     },
     finance: {
-      name: "Finance", desc: "Báo cáo doanh thu, lãi gộp, công nợ, chi phí theo khoảng ngày.", cost: "dưới 1.000 đ",
+      name: "Tài chính", desc: "Báo cáo doanh thu, lãi gộp, công nợ, chi phí theo khoảng ngày.", cost: "dưới 1.000 đ",
       fields: [date("from", "Từ ngày", "", true), date("to", "Đến ngày", "", true), txt("question", "Câu hỏi thêm", 500, "Ví dụ: dịch vụ nào lãi nhất?", "Không bắt buộc")],
       defaults: r.last7,
       templates: [
@@ -77,7 +77,7 @@ export function agentSpecs(today = vnToday()) {
       ],
     },
     auditor: {
-      name: "Auditor", desc: "Soát chi tiêu và số liệu, tìm điểm bất thường.", cost: "dưới 1.000 đ",
+      name: "Kiểm soát", desc: "Soát chi tiêu và số liệu, tìm điểm bất thường.", cost: "dưới 1.000 đ",
       fields: [date("from", "Từ ngày", "", true), date("to", "Đến ngày", "", true)],
       defaults: r.last7,
       templates: [{ label: "Soát tuần trước", values: r.week }, { label: "Soát tháng trước", values: r.month }],
@@ -93,23 +93,23 @@ export function agentSpecs(today = vnToday()) {
       ],
     },
     strategy: {
-      name: "Strategy", desc: "Đề xuất mục tiêu tháng hoặc quý dựa trên số liệu.", cost: "khoảng 1.000 đ",
+      name: "Chiến lược", desc: "Đề xuất mục tiêu tháng hoặc quý dựa trên số liệu.", cost: "khoảng 1.000 đ",
       fields: [date("as_of", "Tính đến ngày", "Để trống là hôm nay"), { name: "horizon", label: "Mục tiêu cho", type: "select", options: STRATEGY_HORIZONS },
         num("lookback_months", "Dựa trên số tháng gần nhất", 1, 12, "3"), num("max_goals", "Tối đa mục tiêu", 1, 5, "3"), txt("focus", "Trọng tâm", 500, "Ví dụ: dịch vụ mực định kỳ")],
       templates: [{ label: "Mục tiêu tháng tới", values: { horizon: "month" } }, { label: "Mục tiêu quý", values: { horizon: "quarter", lookback_months: "6" } }],
     },
     product: {
-      name: "Product", desc: "Đề xuất cải tiến sản phẩm và dịch vụ.", cost: "khoảng 1.000 đ",
+      name: "Sản phẩm", desc: "Đề xuất cải tiến sản phẩm và dịch vụ.", cost: "khoảng 1.000 đ",
       fields: [date("as_of", "Tính đến ngày", "Để trống là hôm nay"), num("review_days", "Xem lại số ngày", 30, 365, "90"), num("max_ideas", "Tối đa đề xuất", 1, 10, "5"), txt("focus", "Trọng tâm", 500, "")],
       templates: [{ label: "Ý tưởng gói mực định kỳ", values: { focus: "Gói mực định kỳ cho văn phòng nhỏ" } }],
     },
     engineering: {
-      name: "Engineering", desc: "Đề xuất cải tiến kỹ thuật. Không sửa code, không deploy.", cost: "khoảng 1.000 đ",
+      name: "Kỹ thuật", desc: "Đề xuất cải tiến kỹ thuật. Không sửa code, không deploy.", cost: "khoảng 1.000 đ",
       fields: [num("review_days", "Xem lại số ngày", 7, 365, "30"), num("max_ideas", "Tối đa đề xuất", 1, 10, "5"), txt("focus", "Trọng tâm", 500, "")],
       templates: [{ label: "Rà lỗi đồng bộ dữ liệu", values: { focus: "Lỗi đồng bộ nguồn dữ liệu và lượt agent chạy lỗi" } }],
     },
     research: {
-      name: "Research", desc: "Tìm hiểu và trả lời một câu hỏi, có nguồn.", cost: "khoảng 1.000 đ",
+      name: "Nghiên cứu", desc: "Tìm hiểu và trả lời một câu hỏi, có nguồn.", cost: "khoảng 1.000 đ",
       fields: [txt("question", "Câu hỏi", 500, "Ví dụ: Máy in nào bán chạy cho văn phòng nhỏ năm nay?")],
       templates: [{ label: "Giá dịch vụ của đối thủ", values: { question: "Giá nạp mực máy in Brother ở TP.HCM hiện nay khoảng bao nhiêu?" } }],
     },

@@ -16,7 +16,7 @@ test("NC-075-01 approval line: kind label, short title, hidden payload stays hid
 });
 
 test("NC-075-02 dates and numbers", () => {
-  assert.equal(vnShort("2026-12-09T14:05:00Z"), "09/12 21:05");
+  assert.equal(vnShort("2026-12-09T14:05:00Z"), "21:05 9/12/26"); // ONE-138: shared format
   assert.equal(vnShort("not a date"), "");
   assert.equal(vnShort(null), "");
   assert.equal(vnDateLine(new Date("2026-12-09T14:05:00Z")), "Thứ Tư, 09/12/2026");

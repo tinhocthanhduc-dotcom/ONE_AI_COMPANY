@@ -56,7 +56,7 @@ test("NC-040-W3 marketing and operations reports render as text with their label
     as_of: "2026-11-30", params: { sales_days: 30 }, totals: { out_of_stock: 1, low_stock: 0, slow_moving: 1 }, unmatched_inventory_rows: 2,
     items: [{ kind: "out_of_stock", label: "Hàng A", on_hand: 0, warehouses: 1, units_sold: 6, suggested_quantity: 6, comment: "Đặt lại." },
       { kind: "slow_moving", label: "Hàng B", on_hand: 20, warehouses: 1, units_sold: 0, days_since_last_sale: null, stock_value_at_cost_minor: 200000, comment: "Xả hàng." }] } });
-  assert.equal(o.kind, "Operations");
+  assert.equal(o.kind, "Kho");
   assert.match(o.badge, /NỘI BỘ/);
   assert.ok(o.items[0].label.startsWith("[HẾT HÀNG]") && o.items[0].detail.includes("Gợi ý nhập thêm: 6"));
   assert.ok(o.items[1].detail.includes("Chưa bán trong kỳ xem xét") && o.items[1].detail.includes("200.000 đ"));

@@ -1,6 +1,7 @@
 // ONE-075: plain view data for the home page ("Hôm nay"). Inputs are API JSON; outputs are strings/numbers
 // that React renders as text.
 import { text } from "./report.mjs";
+import { vnDateTime } from "./datetime.mjs";
 
 export const APPROVAL_KINDS = {
   "ceo.subtask": "Việc con CEO đề xuất",
@@ -31,12 +32,9 @@ export function approvalLine(row) {
   return { kind, title: title || kind, to };
 }
 
-// Vietnam date/time for a stored ISO timestamp: "09/12 21:05"; "" when invalid.
+// Vietnam date/time for a stored ISO timestamp, same form as every other page (ONE-138): "21:05 9/12/26".
 export function vnShort(iso) {
-  const d = typeof iso === "string" ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return "";
-  const v = new Date(d.getTime() + 7 * 3600 * 1000).toISOString();
-  return `${v.slice(8, 10)}/${v.slice(5, 7)} ${v.slice(11, 16)}`;
+  return vnDateTime(iso);
 }
 
 export function greeting(pending) {

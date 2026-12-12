@@ -37,8 +37,13 @@ export default async function Inquiries({ searchParams }) {
       <LoadError status={data.status} forbidden="Chỉ admin/owner xem được danh sách. Nhân viên ghi khách hỏi ở trang Việc của tôi." />
       {body ? (
         <>
-          <p>Mỗi người hỏi (gọi, Zalo, Facebook, đến cửa hàng...) ghi vào đây kèm nguồn; người lần đầu nhắn Fanpage qua Messenger được ghi tự động (chưa có SĐT thì nhân viên điền thêm). Hệ thống mở ngay Việc <strong>trả lời trong 5 phút</strong> (giờ làm việc thứ 2–thứ 7, 7:30–18:00) cho nhân viên bán hàng; quá hạn thì nhắc, 10 phút sau báo CEO, rồi chờ chủ.</p>
-          <InquiryForm back="/inquiries" />
+          <div className="quick-actions">
+            <InquiryForm back="/inquiries" />
+            <details className="quick help">
+              <summary className="btn btn-quiet">Cách hoạt động</summary>
+              <p>Mỗi người hỏi (gọi, Zalo, Facebook, đến cửa hàng...) ghi vào đây kèm nguồn; người lần đầu nhắn Fanpage qua Messenger được ghi tự động (chưa có SĐT thì nhân viên điền thêm). Hệ thống mở ngay Việc <strong>trả lời trong 5 phút</strong> (giờ làm việc thứ 2–thứ 7, 7:30–18:00) cho nhân viên bán hàng; quá hạn thì nhắc, 10 phút sau báo CEO, rồi chờ chủ.</p>
+            </details>
+          </div>
           <h2>{n(summary.days) || 30} ngày qua theo nguồn</h2>
           {sources.length === 0 ? <p className="empty">Chưa có khách hỏi.</p> : (
             <table>
@@ -60,7 +65,7 @@ export default async function Inquiries({ searchParams }) {
           {nc ? (
             <>
               <h2>Khách mới tháng {text(nc.month)}</h2>
-              {nc.matching ? null : <p role="alert">Chưa ghép được đơn: máy chủ chưa đặt khóa băm ONE_CONTACT_HASH_KEY (xem hướng dẫn cài đặt).</p>}
+              {nc.matching ? null : <p className="note-warn">Chưa ghép được khách hỏi với đơn hàng: máy chủ chưa bật ghép theo SĐT/MST. Nhờ người cài đặt máy chủ bật (khóa ONE_CONTACT_HASH_KEY, mục cài đặt).</p>}
               <p>Khách mới có đơn đầu tháng này: <strong>{n(nc.all_new_customers)}</strong> (mọi khách trong phần mềm bán hàng) · qua khách hỏi: <strong>{n(nc.via_inquiries)}</strong>, đơn đầu {money(nc.via_inquiries_minor)} · khách cũ quay lại qua khách hỏi: {n(nc.returning_via_inquiries)}{nc.repeat_inquiries ? ` · hỏi lại (không tính thêm): ${n(nc.repeat_inquiries)}` : ""}</p>
               {Array.isArray(nc.by_source) && nc.by_source.length ? (
                 <table>

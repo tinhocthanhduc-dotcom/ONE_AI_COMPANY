@@ -43,20 +43,20 @@ test("NC-041-W3 strategy, product and engineering reports render as text", () =>
     horizon: "month", target_period: { from: "2026-12-01", to: "2026-12-31" }, window: { from: "2026-09-01", to: "2026-11-30", months: 3 },
     summary: XSS, goals: [{ metric: "baseline.sales.revenue_minor", baseline: 233333, target: 280000, change_percent: 20, title: XSS, rationale: "Lý do", actions: ["Gọi khách"] }],
     observations: [{ metric: "baseline.sales.orders", value: 4, comment: "Ổn" }], risks: [] } });
-  assert.equal(s.kind, "Strategy");
+  assert.equal(s.kind, "Chiến lược");
   assert.match(s.badge, /ĐỀ XUẤT/);
   assert.ok(s.items[0].label.includes(XSS) && s.items[0].detail.includes("233.333 đ") && s.items[0].detail.includes("(+20%)"));
   assert.ok(s.notes[0].startsWith("baseline.sales.orders = 4"));
   const p = reportView({ id: "r", kind: "product", actual_minor: 0, report: {
     as_of: "2026-11-30", summary: "Tóm tắt", ideas: [{ kind: "bundle", title: "Combo", problem: "A", proposal: "B", about: ["Mực", XSS], priority: "high", effort: "low" }],
     products: [{ label: "Mực", revenue_minor: 3000, previous_revenue_minor: 1000 }] } });
-  assert.equal(p.kind, "Product");
+  assert.equal(p.kind, "Sản phẩm");
   assert.ok(p.items[0].label.startsWith("[Combo]") && p.items[0].detail.includes(XSS));
   assert.ok(p.notes.includes("Mực: 3.000 đ (kỳ trước 1.000 đ)"));
   const e = reportView({ id: "r", kind: "engineering", actual_minor: 0, report: {
     window: { from: "2026-11-08T00:00:00+00:00", to: "2026-12-08T00:00:00+00:00" }, summary: "Tóm tắt",
     proposals: [{ area: "agents", title: XSS, problem: "A", proposal: "B", verify: "C", priority: "low", values: { "audit.agent.output_rejected": 2, "cost.actual_minor": 500 } }] } });
-  assert.equal(e.kind, "Engineering");
+  assert.equal(e.kind, "Kỹ thuật");
   assert.match(e.badge, /không sửa code/);
   assert.equal(e.title, "Đề xuất kỹ thuật 2026-11-08 → 2026-12-08");
   assert.ok(e.items[0].detail.includes("audit.agent.output_rejected = 2") && e.items[0].detail.includes("cost.actual_minor = 500 đ"));

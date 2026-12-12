@@ -127,8 +127,9 @@ export default async function MyCases({ searchParams }) {
       {data.status === 200 ? <MyTargets plan={plan} /> : null}
       {data.status === 200 ? (
         <>
+          <div className="quick-actions">
           <InquiryForm back="/my" />
-          <details>
+          <details className="quick">
             <summary className="btn btn-quiet">Mở Việc báo giá</summary>
             <form method="post" action="/actions/my" className="my-act">
               <input type="hidden" name="action" value="open_quote" />
@@ -138,6 +139,7 @@ export default async function MyCases({ searchParams }) {
               <button type="submit" className="btn">Mở Việc</button>
             </form>
           </details>
+          </div>
           {products.length ? (
             <datalist id="quote-products">
               {products.map((p) => <option key={p.code} value={p.code}>{text(p.name)} · {money(p.price_minor)}</option>)}

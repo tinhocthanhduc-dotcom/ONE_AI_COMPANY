@@ -311,3 +311,26 @@ details.panel > :last-child { margin-bottom: 16px; }
 .my-act { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; }
 .my-act .btn { min-height: 44px; }
 @media (max-width: 640px) { .my-actions, .my-actions details, .my-act .btn { width: 100%; } }
+
+/* ---------- ONE-138: review 12/12 ---------- */
+/* Disclosure: one chevron for every fold-out (menu groups already draw their own). */
+details > summary:not(.btn):not(.nav-group-title) { list-style: none; display: flex; align-items: center; gap: 10px; }
+details > summary:not(.btn):not(.nav-group-title)::-webkit-details-marker { display: none; }
+details > summary:not(.btn):not(.nav-group-title)::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(-45deg); transition: transform .15s ease; }
+details[open] > summary:not(.btn):not(.nav-group-title)::before { transform: rotate(45deg); }
+/* Page actions that open a short form (Ghi khách hỏi, Mở Việc báo giá): a button row, the form opens full width. */
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin: 0 0 16px; }
+details.quick { background: none; border: 0; padding: 0; margin: 0; }
+details.quick[open] { flex: 1 1 100%; order: 1; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+details.quick > summary { list-style: none; }
+details.quick > summary::-webkit-details-marker { display: none; }
+/* "Duyệt nghĩa là gì?" and similar help: quiet, no box. */
+details.help:not(.quick) { background: none; border: 0; padding: 0; margin: 4px 0 10px; }
+details.help:not(.quick) > summary { font-weight: 400; font-size: 14px; color: var(--brand-ink); }
+/* A setup note that is not an error: amber, not the red alert. */
+.note-warn { background: #fff7ec; border: 1px solid #f1d3a8; color: #7a3b05; border-radius: 10px; padding: 10px 14px; }
+/* GET filters (Mã khách + Lọc) on one line, wrapping as a group. */
+form.filter-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
+form.filter-form label { display: flex; align-items: center; gap: 8px; margin: 0; }
+form.filter-form input { width: 11em; }
+@media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
