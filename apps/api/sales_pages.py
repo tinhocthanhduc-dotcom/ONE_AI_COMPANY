@@ -9,7 +9,8 @@ Read-only views over data ONE already has:
   count and total of the window (cancelled orders listed, not counted).
 - `synced_quotes(conn, month, tz)` (ONE-128): the quotes the sales software made in the month (biz_quotes of live
   sources) with their customer, ONE inquiry code and the first later order that followed (same ONE code first, else
-  the same customer within ORDER_AFTER_QUOTE_DAYS), plus the month's counts by status. Editing stays in the software.
+  the same customer within ORDER_AFTER_QUOTE_DAYS; ONE-132: an order counts for one quote only, the one with its ONE
+  code, else the latest before it), plus the month's counts by status and quotes with an order (whole month). Editing stays in the software.
 
 Admin+ only (customer names and amounts). Nothing here writes.
 """
@@ -129,23 +130,40 @@ def synced_quotes(conn, month, tz):
               "days": ORDER_AFTER_QUOTE_DAYS}
     live_q = biz_metrics._LIVE.format(t="q")
     cancelled = biz_metrics._CANCELLED_SQL.format(col="o.status")
-    rows = conn.execute(text(f"""SELECT q.id, q.number, q.external_id, q.quoted_at, q.status, q.total_minor, q.one_ref,
+    live_o = biz_metrics._LIVE.format(t="o")
+    # Each order goes to one quote only: among the quotes it could follow (same ONE code, else same customer, within
+    # the window), the one carrying its ONE code, else the latest before it. Each quote then shows its first order.
+    owned = f"""WITH cq AS (
+        SELECT q.id, q.one_ref, q.customer_id, q.quoted_at FROM biz_quotes q
+        WHERE {live_q} AND q.quoted_at >= CAST(:start AS timestamptz) - make_interval(days => :days)
+          AND q.quoted_at < CAST(:stop AS timestamptz) + make_interval(days => :days)),
+      pairs AS (
+        SELECT cq.id AS quote_id, cq.quoted_at, o.id AS order_id, o.ordered_at,
+          coalesce(o.extra->>'one_ref' = cq.one_ref, false) AS by_ref
+        FROM cq JOIN biz_orders o ON {live_o} AND NOT {cancelled}
+          AND o.ordered_at >= cq.quoted_at AND o.ordered_at < cq.quoted_at + make_interval(days => :days)
+          AND ((cq.one_ref IS NOT NULL AND o.extra->>'one_ref' = cq.one_ref)
+            OR (cq.customer_id IS NOT NULL AND o.customer_id = cq.customer_id))),
+      owner AS (
+        SELECT DISTINCT ON (order_id) quote_id, order_id, ordered_at, by_ref FROM pairs
+        ORDER BY order_id, by_ref DESC, quoted_at DESC, quote_id),
+      firsts AS (
+        SELECT DISTINCT ON (quote_id) quote_id, order_id, by_ref FROM owner
+        ORDER BY quote_id, by_ref DESC, ordered_at, order_id)"""
+    rows = conn.execute(text(f"""{owned}
+      SELECT q.id, q.number, q.external_id, q.quoted_at, q.status, q.total_minor, q.one_ref,
         c.code AS customer_code, c.display_name AS customer,
         (SELECT i.id FROM inquiries i WHERE q.one_ref IS NOT NULL AND i.ref = q.one_ref LIMIT 1) AS inquiry_id,
-        o.external_id AS order_code, o.ordered_at, o.total_minor AS order_minor, o.by_ref
+        o.external_id AS order_code, o.ordered_at, o.total_minor AS order_minor, f.by_ref
       FROM biz_quotes q
       LEFT JOIN biz_customers c ON c.organization_id = q.organization_id AND c.id = q.customer_id
-      LEFT JOIN LATERAL (
-        SELECT o.external_id, o.ordered_at, o.total_minor,
-          coalesce(o.extra->>'one_ref' = q.one_ref, false) AS by_ref
-        FROM biz_orders o
-        WHERE o.organization_id = q.organization_id AND {biz_metrics._LIVE.format(t="o")} AND NOT {cancelled}
-          AND o.ordered_at >= q.quoted_at AND o.ordered_at < q.quoted_at + make_interval(days => :days)
-          AND ((q.one_ref IS NOT NULL AND o.extra->>'one_ref' = q.one_ref)
-            OR (q.customer_id IS NOT NULL AND o.customer_id = q.customer_id))
-        ORDER BY coalesce(o.extra->>'one_ref' = q.one_ref, false) DESC, o.ordered_at, o.id LIMIT 1) o ON true
+      LEFT JOIN firsts f ON f.quote_id = q.id
+      LEFT JOIN biz_orders o ON o.id = f.order_id
       WHERE q.quoted_at >= :start AND q.quoted_at < :stop AND {live_q}
       ORDER BY q.quoted_at DESC, q.id LIMIT :limit"""), params).mappings().all()
+    ordered = conn.execute(text(f"""{owned}
+      SELECT count(*) FROM biz_quotes q JOIN firsts f ON f.quote_id = q.id
+      WHERE q.quoted_at >= :start AND q.quoted_at < :stop AND {live_q}"""), params).scalar_one()
     groups = conn.execute(text(f"""SELECT q.status, count(*) AS n, coalesce(sum(q.total_minor), 0) AS total_minor,
         count(*) FILTER (WHERE q.one_ref IS NOT NULL) AS with_ref
       FROM biz_quotes q WHERE q.quoted_at >= :start AND q.quoted_at < :stop AND {live_q} GROUP BY q.status"""),
@@ -170,6 +188,6 @@ def synced_quotes(conn, month, tz):
     return {
         "month": month.strftime("%Y-%m"), "count": int(totals["n"]), "sent_minor": int(totals["sent_minor"]),
         "with_ref": int(totals["with_ref"]), "by_status": by_status,
-        "ordered": sum(1 for r in listed if r["order"]), "quotes": listed, "truncated": len(rows) == MAX_QUOTES,
+        "ordered": int(ordered), "quotes": listed, "truncated": len(rows) == MAX_QUOTES,
         "order_after_days": ORDER_AFTER_QUOTE_DAYS,
     }
