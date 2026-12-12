@@ -28,13 +28,17 @@ function figures(m) {
   return parts.join(" · ");
 }
 
-function BriefForm({ apps, s, today }) {
+// ONE-134: one shared list of product names, rendered with the hand-typed form; every form's product box uses it.
+const PRODUCT_LIST = "brief-products";
+
+function BriefForm({ apps, s, today, products = null }) {
   return (
     <form method="post" action="/actions/app-briefs" className="my-act">
+      {products ? <datalist id={PRODUCT_LIST}>{products.map((p) => <option key={p} value={p} />)}</datalist> : null}
       <input type="hidden" name="op" value="create" />
       <p><label>App <select name="app_id">{apps.map((a) => <option key={a.id} value={a.id}>{text(a.name)}</option>)}</select></label></p>
       <p><label>Chủ đề <input name="title" required maxLength={160} size={50} defaultValue={text(s?.title)} /></label></p>
-      <p><label>Sản phẩm <input name="products" maxLength={500} size={50} defaultValue={text(s?.products)} /></label></p>
+      <p><label>Sản phẩm <input name="products" maxLength={500} size={50} list={PRODUCT_LIST} autoComplete="off" defaultValue={text(s?.products)} /></label> <small>gõ vài chữ để chọn tên trong danh sách hàng; nhiều sản phẩm cách nhau dấu phẩy</small></p>
       <p><label>Ghi chú cho app <input name="note" maxLength={1000} size={50} defaultValue={text(s?.note)} /></label></p>
       <p>
         <label>Mục tiêu khách hỏi <input name="goal_inquiries" type="number" min={0} max={100000} defaultValue={n(s?.goal_inquiries)} /></label>{" "}
@@ -62,6 +66,7 @@ export default async function AppWork({ searchParams }) {
   const briefs = Array.isArray(body?.briefs) ? body.briefs.filter((b) => isUuid(b?.id)) : [];
   const results = Array.isArray(body?.results) ? body.results : [];
   const today = typeof body?.today === "string" ? body.today : "";
+  const products = Array.isArray(body?.products) ? [...new Set(body.products.filter((p) => typeof p === "string" && p.trim()))].slice(0, 2000) : [];
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
@@ -95,7 +100,7 @@ export default async function AppWork({ searchParams }) {
                           <details>
                             <summary>Hủy</summary>
                             <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="cancel" /><input type="hidden" name="brief_id" value={b.id} />
-                              <p><small>App không còn thấy yêu cầu này. Nháp app đã làm vẫn ở trong app.</small></p><button type="submit">Hủy yêu cầu</button></form>
+                              <p><small>Lần đồng bộ sau app tạm dừng chiến dịch đã tạo cho yêu cầu này (nếu có). App không xóa bài hay số liệu.</small></p><button type="submit">Hủy yêu cầu</button></form>
                           </details>
                         ) : null}
                       </td>
@@ -114,7 +119,7 @@ export default async function AppWork({ searchParams }) {
               <>
                 {suggestions.length ? <p>Gợi ý từ hàng bán chạy và từ khóa khách tìm{hint.body?.inquiries_target ? `, chia chỉ tiêu ${n(hint.body.inquiries_target)} khách hỏi của tháng` : ""}. Sửa rồi bấm Tạo nháp.</p> : null}
                 {suggestions.map((s, i) => <details key={i}><summary>{text(s.title)}</summary><BriefForm apps={apps} s={s} today={today} /></details>)}
-                <details open={suggestions.length === 0}><summary>Tự nhập yêu cầu</summary><BriefForm apps={apps} s={null} today={today} /></details>
+                <details open={suggestions.length === 0}><summary>Tự nhập yêu cầu</summary><BriefForm apps={apps} s={null} today={today} products={products} /></details>
               </>
             )}
           </section>

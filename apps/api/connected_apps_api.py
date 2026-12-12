@@ -225,7 +225,8 @@ def list_briefs(request: Request, month: str | None = Query(default=None, max_le
             """SELECT id, name, department FROM connected_apps WHERE status='active' AND 'briefs.read' = ANY(scopes)
                ORDER BY name, id""")).mappings()]
         return {"month": first.isoformat()[:7], "today": today.isoformat(), "apps": apps,
-                "briefs": app_briefs.list_briefs(c, first), "results": app_briefs.results_of(c, first)}
+                "briefs": app_briefs.list_briefs(c, first), "results": app_briefs.results_of(c, first),
+                "products": app_briefs.product_names(c)}
 
 
 @router.get("/org/app-briefs/suggest")

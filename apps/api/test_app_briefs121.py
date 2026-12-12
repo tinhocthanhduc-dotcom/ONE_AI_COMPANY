@@ -109,7 +109,8 @@ def test_nc_121_02_brief_flow_draft_send_accept_cancel(ctx):
     assert client.post(f"/org/app-briefs/{brief['id']}/send").status_code == 409
     assert client.post(f"/org/app-briefs/{brief['id']}/cancel").status_code == 409
     assert client.post(f"/org/app-briefs/{uuid4()}/cancel").status_code == 404
-    assert ctx["client"].get("/ext/v1/briefs", headers=as_app(ctx, made["key"])).json() == {"briefs": []}
+    seen = ctx["client"].get("/ext/v1/briefs", headers=as_app(ctx, made["key"])).json()["briefs"]
+    assert [(b["id"], b["status"]) for b in seen] == [(brief["id"], "cancelled")]  # ONE-134: the app stops its work
     with pytest.raises(DBAPIError), ctx["admin"].begin() as c:
         c.execute(text("UPDATE app_briefs SET status='sent', cancelled_at=NULL, version=version+1 WHERE id=:id"),
                   {"id": brief["id"]})
@@ -304,3 +305,36 @@ def test_nc_125_03_a_draft_can_be_cancelled_and_downgrade_keeps_it(ctx):
     expected = ("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) "
                 "cancelled draft briefs would break the old check")
     assert raised == [expected]
+
+
+def test_nc_134_01_app_sees_a_sent_brief_after_it_is_cancelled(ctx):
+    made = connect(ctx)
+    draft, sent = make_brief(ctx, made["id"]), make_brief(ctx, made["id"], title="Đẩy bán mực Brother")
+    sign_in(ctx).post(f"/org/app-briefs/{sent['id']}/send")
+    for b in (draft, sent):
+        assert sign_in(ctx).post(f"/org/app-briefs/{b['id']}/cancel").json()["status"] == "cancelled"
+    seen = ctx["client"].get("/ext/v1/briefs", headers=as_app(ctx, made["key"])).json()["briefs"]
+    assert [(b["id"], b["status"]) for b in seen] == [(sent["id"], "cancelled")]  # a draft never reached the app
+    accept = ctx["client"].post(f"/ext/v1/briefs/{sent['id']}/accept", json={"app_ref": "C-1"},
+                                headers=as_app(ctx, made["key"]))
+    assert accept.status_code == 409
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))  # the flow trigger keeps a cancel final
+        c.execute(text("UPDATE app_briefs SET cancelled_at = now() - interval '31 days' WHERE id=:id"), {"id": sent["id"]})
+    assert ctx["client"].get("/ext/v1/briefs", headers=as_app(ctx, made["key"])).json() == {"briefs": []}
+    other = connect(ctx, name="App kho")
+    assert ctx["client"].get("/ext/v1/briefs", headers=as_app(ctx, other["key"])).json() == {"briefs": []}
+
+
+def test_nc_134_02_brief_form_lists_product_names(ctx):
+    from test_biz_metrics import seed_a, seed_b
+
+    seed_a(ctx)
+    seed_b(ctx)
+    names = sign_in(ctx).get("/org/app-briefs").json()["products"]
+    assert "Mực HP 12A" in names and "Máy in cũ" in names
+    assert "Hàng của B" not in names  # another organisation's products
+    assert names == sorted(set(names))
+    with ctx["admin"].begin() as c:  # a deleted source's products are not offered
+        c.execute(text("UPDATE data_sources SET status = 'deleted', deleted_at = now() WHERE organization_id = :a"), ctx)
+    assert sign_in(ctx).get("/org/app-briefs").json()["products"] == []
