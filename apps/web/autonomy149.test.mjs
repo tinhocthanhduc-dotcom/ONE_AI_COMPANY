@@ -47,3 +47,12 @@ test("NC-149-W3 approvals: autonomy.rule decided on the web by the owner only", 
   assert.match(ai, /Dừng tất cả tự quyền/);
   assert.match(ai, /Đã tự làm hôm nay/);
 });
+
+test("NC-150-W1 amount box accepts 5,000,000 (step 1000 counted from min 1000)", () => {
+  const ai = readFileSync("app/ai-staff/page.js", "utf8");
+  const m = ai.match(/name="max_amount_minor" min=\{(\d+)\} max=\{AUTO\.maxAmount\} step=\{(\d+)\}/);
+  assert.ok(m);
+  const [min, step] = [Number(m[1]), Number(m[2])];
+  assert.equal((AUTO.maxAmount - min) % step, 0);
+  assert.equal((3_000_000 - min) % step, 0);
+});
