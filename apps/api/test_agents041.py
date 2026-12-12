@@ -420,7 +420,7 @@ def test_nc_041_15_downgrade_refuses_to_drop_new_reports(ectx, monkeypatch):
     message = "strategy, product or engineering reports would be lost"
     assert raised == [f"sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) {message}"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "076_draft_edit"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "077_draft_original_guard"
 
 
 def test_synthetic_plans_validate():

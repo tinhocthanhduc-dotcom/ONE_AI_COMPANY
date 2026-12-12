@@ -1001,4 +1001,5 @@ Founder 12/12/2026 18:59 VN (thẻ "Nút Soạn lại trên trang AI làm thay n
 - Chỉ tin `pending` mà Việc vẫn ở đúng bước đó và vẫn do agent giữ; tin đã quyết hoặc Việc đã đổi bước → 409. Không thấy → 404. Admin/operator/viewer → 403.
 - **DB (076_draft_edit):** one_app được UPDATE `body, original_body, edited_by, edited_at`. Trigger `case_drafts_guard`: tin chờ chỉ đổi chữ (không đổi Việc, bước, mẫu, agent, ngày tạo, không mang quyết định); tin quyết đúng một lần và không đổi chữ khi quyết; tin đã quyết không sửa được. Audit `agent_staff.edit` (mẫu, độ dài) và `agent_staff.redraft` (mẫu): không lưu chữ.
 - Web `/ai-staff`: mỗi tin là ô sửa được, nút **Lưu bản sửa**, **Soạn lại**, Sao chép (chép bản đã lưu).
+- ONE-148 (review #310): migration 077_draft_original_guard: `original_body` chỉ được ghi một lần, bằng chữ mà lần sửa đầu thay đi, sau đó không đổi (kể cả về NULL). Nút Sao chép lấy chữ đang có trong ô (kể cả chưa Lưu). Test thêm: Việc vào lại bước / đổi người giữ → 409; mẫu của bước đổi → Soạn lại 409 `step`.
 - Rollback: downgrade 076 từ chối khi đã có tin được sửa; ẩn nút bằng cách revert web.
