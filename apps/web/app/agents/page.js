@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { AGENT_ROLES, ROLE_LABELS } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -18,7 +19,7 @@ export default async function Agents({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Agent</h1>
+      <PageHead title="Đội agent" intro="Các agent phòng ban của công ty, model đang dùng và trạng thái." />
       <Notice ok={ok} error={error} />
       {agents.status !== 200 ? <p role="alert">Không tải được agent (mã {agents.status}).</p> : null}
       <ul>

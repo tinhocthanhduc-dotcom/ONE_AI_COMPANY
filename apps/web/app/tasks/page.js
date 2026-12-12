@@ -2,6 +2,7 @@ import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { text } from "../lib/report.mjs";
 import { Nav } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { load } from "../lib/session.js";
 import { TASK_STATES, vnShort } from "../lib/home.mjs";
 
@@ -18,10 +19,9 @@ export default async function Tasks() {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <div className="page-head">
-        <h1>Việc đã giao</h1>
+      <PageHead title="Việc đã giao" intro="Việc đã giao cho agent và kết quả; báo cáo cần gửi ra ngoài sẽ vào Chờ duyệt.">
         {canGive ? <Link href="/tasks/new" className="btn">Giao việc mới</Link> : null}
-      </div>
+      </PageHead>
       {status !== 200 ? <p role="alert">Không tải được danh sách task (mã {status}).</p> : null}
       {status === 200 && tasks.length === 0 ? <p className="empty-box">Chưa giao việc nào.{canGive ? <> <Link href="/tasks/new">Giao việc đầu tiên</Link></> : null}</p> : null}
       {tasks.length ? (

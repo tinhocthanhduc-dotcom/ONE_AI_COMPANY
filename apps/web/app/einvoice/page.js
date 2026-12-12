@@ -2,6 +2,7 @@ import { isUuid } from "../lib/api.mjs";
 import { MAX_EXPORT, VAT_RATES } from "../lib/einvoice.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { formatVnd, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -39,7 +40,7 @@ export default async function Einvoice({ searchParams }) {
       {data.status !== 200 && data.status !== 403 && data.status !== 404 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {body ? (
         <>
-          <h1>Hóa đơn điện tử (bản nháp)</h1>
+          <PageHead title="Hóa đơn điện tử" />
           <Notice ok={ok} error={error} />
           <p>ONE soạn file Excel từ hóa đơn trong Sổ cái ONE để nhập vào phần mềm hóa đơn điện tử (MISA, Viettel...). <strong>ONE không phát hành và không gửi gì cho cơ quan thuế</strong>: anh/chị kiểm tra, ký phát hành trong phần mềm, rồi ghi lại ký hiệu-số ở đây để không xuất trùng.</p>
           <h2>Hóa đơn chưa có hóa đơn điện tử</h2>

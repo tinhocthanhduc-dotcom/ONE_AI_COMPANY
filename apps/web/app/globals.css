@@ -251,6 +251,8 @@ nav.flow li a { text-decoration: none; padding: 2px 6px; border-radius: 6px; }
 nav.flow li a:hover { background: var(--bg); }
 nav.flow [aria-current="step"] { padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
 .flow-next { margin-left: auto; font-weight: 600; text-decoration: none; }
+/* Pages not yet split into panels: each h2 section starts below a rule, like a panel boundary. */
+main:has(> nav.side) > h2 { padding-top: 20px; border-top: 1px solid var(--line); }
 
 /* ---------- Phone and small tablet ---------- */
 @media (max-width: 900px) {

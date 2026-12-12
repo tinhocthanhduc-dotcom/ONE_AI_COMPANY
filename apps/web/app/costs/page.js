@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS, monthRange, vnMonthStart } from "../lib/forms.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -56,7 +57,7 @@ export default async function Costs({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Chi phí AI</h1>
+      <PageHead title="Chi phí AI" intro="Tiền model AI đã dùng theo agent và ngân sách tháng." />
       <Notice ok={ok} error={error} />
       {byDay.status !== 200 ? <p role="alert">Không tải được báo cáo chi phí (mã {byDay.status}).</p> : null}
 

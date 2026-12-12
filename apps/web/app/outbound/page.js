@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { OUTBOUND_ERRORS, OUTBOUND_STATUS, bulkSummary } from "../lib/outbound.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -18,7 +19,7 @@ export default async function Outbound({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Gửi đi</h1>
+      <PageHead title="Thư và bài chờ gửi" intro="Thư, bài, tin nhắn đã được chủ duyệt và trạng thái gửi." />
       <Notice ok={ok} error={error} />
       <p><small>Chỉ thư/bài đã được chủ duyệt mới vào đây. Bài WordPress chưa rõ kết quả: chủ mở trang Bài viết trên WordPress kiểm rồi xác nhận. Kênh email thật mặc định tắt; khi tắt, thư nằm ở trạng thái chờ gửi. Hệ thống không bao giờ tự gửi lại một thư chưa rõ kết quả.</small></p>
       {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

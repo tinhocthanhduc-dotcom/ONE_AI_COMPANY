@@ -1,6 +1,7 @@
 import { isUuid } from "../lib/api.mjs";
 import { SOURCES, STAGES } from "../lib/leads.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -41,7 +42,7 @@ export default async function OneLeads({ searchParams }) {
       {data.status !== 200 && data.status !== 403 && data.status !== 404 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {body ? (
         <>
-          <h1>Khách tiềm năng của ONE</h1>
+          <PageHead title="Khách tiềm năng ONE" intro="Doanh nghiệp quan tâm tới ONE và giai đoạn bán hàng." />
           <Notice ok={ok} error={error} />
           <p>{Object.entries(STAGES).map(([k, v]) => `${v}: ${Number(stages[k]) || 0}`).join(" · ")}</p>
           <p>{Number(recent.days) || 90} ngày qua: nhận {Number(recent.received) || 0} (từ form {Number(recent.from_form) || 0}), chốt {Number(recent.won) || 0}, không thành {Number(recent.lost) || 0}{Number.isInteger(recent.win_rate_percent) ? `, tỉ lệ chốt ${recent.win_rate_percent}%` : ""} · cần liên hệ lại hôm nay {Number(recent.follow_ups_due) || 0} · mới quá 24 giờ chưa liên hệ {Number(recent.new_over_24h) || 0}</p>

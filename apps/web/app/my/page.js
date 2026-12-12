@@ -7,6 +7,7 @@ import { ContactForm, InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { ResultForms } from "../lib/prospectviews.js";
 import { AskForms } from "../lib/reviewaskviews.js";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { STATUS, figure } from "../lib/goals.mjs";
@@ -121,7 +122,7 @@ export default async function MyCases({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Việc của tôi</h1>
+      <PageHead title="Việc của tôi" intro="Việc được giao cho anh/chị, việc gấp và quá hạn lên đầu." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Trang này dành cho nhân viên (operator) trở lên.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

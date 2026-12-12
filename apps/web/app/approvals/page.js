@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { ESCALATION } from "../lib/cases.mjs";
 import { ROLE_LABELS, WEB_DECIDABLE } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
@@ -51,7 +52,7 @@ export default async function Approvals({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>{filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"}</h1>
+      <PageHead title={filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"} intro="Việc agent và hệ thống cần chủ quyết trước khi gửi ra ngoài, chi tiền hay đổi quyền." />
       <Notice ok={ok} error={error} />
       {all.length || exceptions.length ? (
         <nav aria-label="Lọc theo loại" className="chips filter">

@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { KIOTVIET_ENTITIES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -58,7 +59,7 @@ export default async function Sources({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Nguồn dữ liệu</h1>
+      <PageHead title="Nguồn dữ liệu" />
       <Notice ok={ok} error={error} />
       <p>Dữ liệu bán hàng, kho, công nợ của doanh nghiệp được đọc từ các nguồn này vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc. Không lưu số điện thoại, email, địa chỉ khách.</p>
       {list.status !== 200 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : rows.length === 0 ? <p>Chưa có nguồn nào.</p> : rows.map((s) => (

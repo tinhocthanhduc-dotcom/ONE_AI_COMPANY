@@ -1,6 +1,7 @@
 import { isUuid } from "../lib/api.mjs";
 import { STATUSES } from "../lib/ads.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { money } from "../lib/quote.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -37,7 +38,7 @@ export default async function Ads({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Quảng cáo Google</h1>
+      <PageHead title="Quảng cáo Google" intro="ONE soạn chiến dịch, chủ duyệt mức chi, người chạy tay trên Google Ads; ONE không tự chi tiền." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { monthRange, vnMonthStart, vnToday } from "../lib/forms.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -73,7 +74,7 @@ export default async function Ledger({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Sổ cái ONE</h1>
+      <PageHead title="Sổ cái ONE" />
       <p>Sổ của chính ONE: gói dịch vụ, hóa đơn, thu tiền, chi phí, vốn. Số do hệ thống tính, không qua AI. <strong>Chỉ ghi sổ</strong>: ONE không tự gửi hóa đơn, không thu hay chi tiền; anh/chị làm ngoài hệ thống rồi ghi lại ở đây.</p>
       <Notice ok={ok} error={error} />
       <form method="get" action="/ledger">

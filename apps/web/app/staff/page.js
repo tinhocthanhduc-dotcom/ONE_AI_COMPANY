@@ -2,6 +2,7 @@ import { isUuid } from "../lib/api.mjs";
 import { STATUS, figure, vnd } from "../lib/goals.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { ACCOUNT_ROLES, MIN_PASSWORD, NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
@@ -90,7 +91,7 @@ export default async function Staff({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Nhân viên</h1>
+      <PageHead title="Nhân viên" intro="Tài khoản nhân viên, phòng, sức chứa Việc và kết quả từng người." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

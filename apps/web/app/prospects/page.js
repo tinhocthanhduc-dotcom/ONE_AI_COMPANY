@@ -2,6 +2,7 @@ import { isUuid } from "../lib/api.mjs";
 import { LIST_KINDS, STATUSES } from "../lib/prospects.mjs";
 import { ResultForms } from "../lib/prospectviews.js";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -20,7 +21,7 @@ export default async function Prospects({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Tìm khách quanh đây</h1>
+      <PageHead title="Tìm khách quanh đây" intro="Doanh nghiệp quanh khu vực để nhân viên gọi hoặc ghé chào; mỗi nơi thành một Việc." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

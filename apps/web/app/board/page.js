@@ -1,5 +1,6 @@
 import { CHECK_LABELS, FLAG_LABELS, change, count, weekParam } from "../lib/board.mjs";
 import { Nav } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { formatVnd, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -20,7 +21,7 @@ export default async function Board({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Bảng điều hành tuần</h1>
+      <PageHead title="Bảng tuần" intro="Một trang tóm tắt 7 ngày qua: doanh thu, công nợ, kho, chi phí AI và việc cần làm." />
       <form method="get" action="/board">
         <label>Tuần kết thúc ngày (trống = hôm qua) <input type="date" name="week_end" defaultValue={week || ""} /></label>{" "}
         <button type="submit">Xem</button>

@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { SOURCES } from "../lib/consents.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
@@ -48,7 +49,7 @@ export default async function Consents({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={ledger} />
-      <h1>Sổ đồng ý nhận tin</h1>
+      <PageHead title="Sổ đồng ý nhận tin" intro="Ai đã đồng ý nhận tin qua kênh nào; ONE chỉ gửi cho người có tên trong sổ." />
       <p>Chỉ ghi khách <strong>đã đồng ý rõ ràng</strong> nhận tin tiếp thị, kèm cách đồng ý và bằng chứng (Luật Bảo vệ dữ liệu cá nhân 91/2025). Không nhập danh sách mua hoặc thu thập không có đồng ý. Địa chỉ được mã hóa; trang này chỉ hiện dạng che. Khách rút đồng ý (qua liên kết hủy nhận hoặc báo cửa hàng) sẽ không bao giờ nằm trong lô gửi.</p>
       <Notice ok={ok} error={error} />
       {r.status === 503 ? <p role="alert">Sổ đồng ý chưa được bật trên máy chủ (thiếu khóa).</p> : null}
