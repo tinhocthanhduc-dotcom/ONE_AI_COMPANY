@@ -6,14 +6,10 @@ import { LoadError, PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { money } from "../lib/quote.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 function n(value) {
   return Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -82,10 +78,10 @@ export default async function Inquiries({ searchParams }) {
               <tbody>
                 {rows.map((i) => (
                   <tr key={i.id} id={typeof i.ref === "string" && /^ONE-[0-9A-F]{8}$/.test(i.ref) ? `kh-${i.ref}` : undefined}>
-                    <td>{vn(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vn(i.reply_due_at)}</small></> : null}</td>
+                    <td>{vnDateTime(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vnDateTime(i.reply_due_at)}</small></> : null}</td>
                     <td>{text(i.name)}{i.ref ? <> · <code>{text(i.ref)}</code></> : null}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}{fromMessenger(i) ? <>{i.phone || i.tax_code ? " · " : ""}<a href="/support">trả lời trên Messenger</a></> : null}</small></td>
                     <td>{SOURCES[i.source] || text(i.source)}{i.source_detail ? ` (${text(i.source_detail)})` : ""}{i.campaign_code ? ` · mã ${text(i.campaign_code)}` : ""}<br /><small>{text(i.need)}</small></td>
-                    <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vn(i.first_order_at)}: {money(i.first_order_minor)}{i.counted_new ? " (khách mới)" : i.customer_was_new ? " (khách mới, đã tính ở lần hỏi trước)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{quoteSummary(i.quote) ? <><br /><small>Báo giá: {text(quoteSummary(i.quote))}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
+                    <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vnDateTime(i.first_order_at)}: {money(i.first_order_minor)}{i.counted_new ? " (khách mới)" : i.customer_was_new ? " (khách mới, đã tính ở lần hỏi trước)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vnDateTime(i.first_reply_at)}</small></> : null}{quoteSummary(i.quote) ? <><br /><small>Báo giá: {text(quoteSummary(i.quote))}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
                     <td>{text(i.assignee_label) || "—"}</td>
                     <td>{quoteLink(i.quote_link) ? <p><a className="btn" href={quoteLink(i.quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a></p> : null}<StageForms id={i.id} stage={i.stage} back="/inquiries" />{i.matched_at ? null : <ContactForm id={i.id} missing={!i.phone && !i.tax_code} back="/inquiries" />}</td>
                   </tr>

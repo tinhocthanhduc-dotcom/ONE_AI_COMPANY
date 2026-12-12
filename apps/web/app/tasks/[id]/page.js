@@ -7,6 +7,7 @@ import { Nav, Notice } from "../../lib/messages.js";
 import { leadReplyDrafts } from "../../lib/leads.mjs";
 import { CHANNEL_LABELS, MAX_TOPIC, openItems, vnMonth } from "../../lib/contentplan.mjs";
 import { load } from "../../lib/session.js";
+import { vnDateTime } from "../../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -155,10 +156,6 @@ function PrepareFacebook({ row, taskId, plan }) {
   );
 }
 
-function vnShort(value) {
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-066: admin/owner turn a Customer Care chat draft into a Messenger reply; nothing is sent until an owner approves it.
 function PrepareMessenger({ row, taskId }) {
@@ -170,7 +167,7 @@ function PrepareMessenger({ row, taskId }) {
       <p><small>Văn bản thuần, tối đa {MAX_MESSENGER} ký tự. Chỉ gửi được trong 24 giờ từ tin cuối của khách (quy định của Meta); yêu cầu tự hết hạn khi hết giờ. Cần kết nối Facebook ở trang Kênh đăng.</small></p>
       {drafts.map((d) => (
         <details key={d.index}>
-          <summary>Chuẩn bị trả lời {text(d.ref)}{d.closes ? ` (hạn ${vnShort(d.closes)})` : ""}</summary>
+          <summary>Chuẩn bị trả lời {text(d.ref)}{d.closes ? ` (hạn ${vnDateTime(d.closes)})` : ""}</summary>
           <form method="post" action="/actions/messenger-prepare">
             <input type="hidden" name="task_id" value={taskId} />
             <input type="hidden" name="report_id" value={row.id} />

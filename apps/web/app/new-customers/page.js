@@ -6,14 +6,10 @@ import { monthRef } from "../lib/newcustomers.mjs";
 import { money } from "../lib/quote.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDate } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-}
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -43,7 +39,7 @@ export default async function NewCustomers({ searchParams }) {
           </div>
           <p><small>Khách mới là người hỏi (qua khách hỏi, giới thiệu, quảng cáo, gọi/ghé...) rồi có <strong>đơn đầu tiên</strong> trong tháng, ghép theo SĐT/MST. Phí ONE: <strong>{money(body.fee_each_minor)}</strong> mỗi khách mới được duyệt. Tháng không có khách mới nào được duyệt thì không tính phí tháng. Quá 7 ngày kể từ khi có Việc duyệt mà chưa duyệt thì ONE tự duyệt cả danh sách.</small></p>
           {review ? (
-            <p>{review.auto_approved ? "ONE tự duyệt (quá 7 ngày chưa duyệt) lúc" : "Đã duyệt lúc"} {vn(review.approved_at)}: <strong>{n(review.approved)}</strong> khách mới (ONE đếm {n(review.counted)}, bỏ {n(review.excluded)}){review.note ? ` · ${text(review.note)}` : ""}. Không sửa được nữa.</p>
+            <p>{review.auto_approved ? "ONE tự duyệt (quá 7 ngày chưa duyệt) lúc" : "Đã duyệt lúc"} {vnDate(review.approved_at)}: <strong>{n(review.approved)}</strong> khách mới (ONE đếm {n(review.counted)}, bỏ {n(review.excluded)}){review.note ? ` · ${text(review.note)}` : ""}. Không sửa được nữa.</p>
           ) : body.ready ? null : <p role="alert">Tháng này chưa chốt: duyệt được từ ngày thứ 3 của tháng sau (chờ đồng bộ đơn cuối tháng).</p>}
           <Panel title="Danh sách khách mới">
           {rows.length === 0 ? <p className="empty">ONE không đếm được khách mới nào trong tháng này.</p> : (
@@ -57,7 +53,7 @@ export default async function NewCustomers({ searchParams }) {
                       <td>{review ? (c.excluded ? "Đã bỏ" : "") : <input type="checkbox" name="excluded" value={c.id} aria-label={`Bỏ ${text(c.name)}`} disabled={!owner || !body.ready} />}</td>
                       <td>{text(c.name)}</td>
                       <td>{SOURCES[c.source] || text(c.source)}</td>
-                      <td>{vn(c.first_order_at)} · {money(c.first_order_minor)}</td>
+                      <td>{vnDate(c.first_order_at)} · {money(c.first_order_minor)}</td>
                     </tr>
                   ))}
                 </tbody>

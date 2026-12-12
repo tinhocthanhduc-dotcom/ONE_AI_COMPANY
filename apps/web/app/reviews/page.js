@@ -6,13 +6,10 @@ import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { money } from "../lib/quote.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDate } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  const d = typeof value === "string" ? new Date(value) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
-}
 
 function n(value) {
   return Number(value) || 0;
@@ -54,7 +51,7 @@ export default async function Reviews({ searchParams }) {
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td>{text(a.customer_name)}{a.customer_code ? <><br /><small>Mã {text(a.customer_code)}</small></> : null}</td>
-                    <td>{vn(a.order_at)} · {money(a.order_minor)}{a.first_order ? <><br /><small>Đơn đầu tiên</small></> : null}</td>
+                    <td>{vnDate(a.order_at)} · {money(a.order_minor)}{a.first_order ? <><br /><small>Đơn đầu tiên</small></> : null}</td>
                     <td>{RESULTS[a.result] || text(a.result)}{a.reviewed ? <><br /><small>Đã đánh giá</small></> : null}{a.referral_inquiry_id ? <><br /><small>Có người được giới thiệu</small></> : null}{a.result_note ? <><br /><small>{text(a.result_note)}</small></> : null}</td>
                     <td>{a.result === "pending" ? <AskForms id={a.id} back="/reviews" /> : null}</td>
                   </tr>

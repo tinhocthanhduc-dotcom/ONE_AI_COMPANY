@@ -8,12 +8,8 @@ import { text } from "./report.mjs";
 import { int, monthLabel, vnd } from "./revenue.mjs";
 import { FUNNELS, lostRows, quoteStatusSummary, rate, syncedQuoteRows } from "./salespages.mjs";
 import { load } from "./session.js";
+import { vnDateTime } from "./datetime.mjs";
 
-function vn(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 // ONE-116: one sales process (P2 quotes or P1 repurchase): the cases still open and what the month brought.
 export async function SalesFunnel({ kind, searchParams }) {
@@ -59,12 +55,12 @@ export async function SalesFunnel({ kind, searchParams }) {
                     {sqRows.map((q) => (
                       <tr key={q.id}>
                         <td>{text(q.number) || "—"}</td>
-                        <td>{vn(q.quoted_at)}</td>
+                        <td>{vnDateTime(q.quoted_at)}</td>
                         <td>{text(q.customer) || "—"}{q.customer_code ? <><br /><small>{text(q.customer_code)}</small></> : null}</td>
                         <td>{vnd(q.total_minor)}</td>
                         <td>{q.status}</td>
                         <td>{q.one_ref ? <Link href={`/inquiries#kh-${q.one_ref}`}><code>{q.one_ref}</code></Link> : "—"}</td>
-                        <td>{q.order ? <>{text(q.order.code)} · {vnd(q.order.total_minor)}<br /><small>{vn(q.order.ordered_at)}{q.order.by_ref ? " · cùng mã ONE" : " · đơn sau của cùng khách"}</small></> : "Chưa"}</td>
+                        <td>{q.order ? <>{text(q.order.code)} · {vnd(q.order.total_minor)}<br /><small>{vnDateTime(q.order.ordered_at)}{q.order.by_ref ? " · cùng mã ONE" : " · đơn sau của cùng khách"}</small></> : "Chưa"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -112,7 +108,7 @@ export async function SalesFunnel({ kind, searchParams }) {
                       <td>{text(r.step_title)}{int(r.escalation) >= 3 ? <> <span className="badge state-warn">Chờ chủ</span></> : null}</td>
                       {quote ? <td>{Number.isSafeInteger(r.quote_minor) ? vnd(r.quote_minor) : "Chưa nhập"}</td> : null}
                       <td>{r.assignee_label ? text(ROLE_LABELS[r.assignee_label] ? `Agent ${ROLE_LABELS[r.assignee_label]}` : r.assignee_label) : "—"}</td>
-                      <td>{vn(r.step_due_at)}{r.overdue ? <strong> (quá hạn)</strong> : null}</td>
+                      <td>{vnDateTime(r.step_due_at)}{r.overdue ? <strong> (quá hạn)</strong> : null}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -6,17 +6,13 @@ import { ESCALATION } from "../lib/cases.mjs";
 import { ROLE_LABELS, WEB_DECIDABLE } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
 const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)", "outbound.facebook_message": "Trả lời tin nhắn Messenger" };
 
 // ONE-046: publish time as Vietnam time for the owner.
-function vnTime(iso) {
-  const d = typeof iso === "string" ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return null;
-  return `${new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")} (giờ VN)`;
-}
 const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing", customer_care: "Customer Care" };
 // ONE-077: filter chips on top of the cards (?type=); only narrows what is shown.
 const FILTERS = { msg: ["Tin gửi khách", ["outbound.email", "outbound.facebook_message"]], post: ["Bài đăng", ["outbound.wordpress", "outbound.facebook_page"]],
@@ -84,7 +80,7 @@ export default async function Approvals({ searchParams }) {
         const p = r.action_payload && typeof r.action_payload === "object" ? r.action_payload : {};
         return (
           <article key={r.id} id={r.id} className="approval-card">
-            <div className="card-meta"><span>{ACTIONS[r.action_type] || text(r.action_type)}</span>{vnTime(r.created_at) ? <span>Tạo {vnTime(r.created_at)}</span> : null}</div>
+            <div className="card-meta"><span>{ACTIONS[r.action_type] || text(r.action_type)}</span>{vnDateTime(r.created_at) ? <span>Tạo {vnDateTime(r.created_at)}</span> : null}</div>
             <h2>{cardTitle(r.action_type, p)}</h2>
             {r.action_type === "ceo.subtask" ? (
               <ul>
@@ -112,7 +108,7 @@ export default async function Approvals({ searchParams }) {
                 <>
                   <ul>
                     <li>Tiêu đề: <strong>{text(p.title)}</strong></li>
-                    <li>Đăng lúc: {p.publish_at ? vnTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
+                    <li>Đăng lúc: {p.publish_at ? vnDateTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
                     <li>Đường dẫn: {text(p.slug)}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
@@ -126,7 +122,7 @@ export default async function Approvals({ searchParams }) {
               ) : (
                 <>
                   <ul>
-                    <li>Đăng lúc: {p.publish_at ? vnTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
+                    <li>Đăng lúc: {p.publish_at ? vnDateTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
                   <pre className="content-box">{text(p.message)}</pre>
@@ -164,7 +160,7 @@ export default async function Approvals({ searchParams }) {
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
-            <p className="card-foot"><small>Hết hạn: {vnTime(r.expires_at) || text(r.expires_at)}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
+            <p className="card-foot"><small>Hết hạn: {vnDateTime(r.expires_at) || text(r.expires_at)}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
             {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : admin ? ["approved", "rejected"].map((d) => (
               <form key={d} method="post" action="/actions/approval-decide" className="decide">
                 <input type="hidden" name="approval_id" value={r.id} />

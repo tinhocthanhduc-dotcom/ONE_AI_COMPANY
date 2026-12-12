@@ -4,13 +4,10 @@ import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-function vn(value) {
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-}
 
 function Op({ op, id, label, children }) {
   return (
@@ -72,7 +69,7 @@ export default async function OneLeads({ searchParams }) {
                     const next = NEXT[l.stage];
                     return (
                       <tr key={l.id}>
-                        <td>{vn(l.received_at)}</td>
+                        <td>{vnDateTime(l.received_at)}</td>
                         <td>{text(l.business_name)}{l.industry ? <><br /><small>{text(l.industry)}</small></> : null}</td>
                         <td>{text(l.contact_name)}<br /><small>{text(l.contact)}</small>{l.marketing_opt_in ? <><br /><small>{l.consent_id ? "Đã ghi sổ đồng ý" : "Đồng ý nhận tin (chưa ghi sổ)"}</small></> : null}</td>
                         <td>{SOURCES[l.source] || text(l.source)}<br /><small>{text(l.need)}</small></td>
@@ -85,7 +82,7 @@ export default async function OneLeads({ searchParams }) {
                           {open && !l.erased_at ? <Op op="follow" id={l.id} label="Lưu"><input type="date" name="next_action_on" aria-label="Liên hệ lại ngày" /><input name="note" maxLength={1000} placeholder="Ghi chú" /></Op> : null}
                           {l.marketing_opt_in && !l.consent_id && l.source === "website_form" && !l.erased_at ? <Op op="consent" id={l.id} label="Ghi vào sổ đồng ý" /> : null}
                           {owner && !l.erased_at ? <Op op="erase" id={l.id} label="Xóa dữ liệu cá nhân (theo yêu cầu)"><label><input type="checkbox" name="confirm" value="1" required /> xác nhận (không hoàn tác)</label></Op> : null}
-                          {l.erased_at ? <small>Đã xóa dữ liệu cá nhân {vn(l.erased_at)}{l.consent_id ? " · xóa tiếp dòng trong Sổ đồng ý" : ""}</small> : null}
+                          {l.erased_at ? <small>Đã xóa dữ liệu cá nhân {vnDateTime(l.erased_at)}{l.consent_id ? " · xóa tiếp dòng trong Sổ đồng ý" : ""}</small> : null}
                           {l.form_version ? <><br /><small>Form {text(l.form_version)}</small></> : null}
                         </td>
                       </tr>

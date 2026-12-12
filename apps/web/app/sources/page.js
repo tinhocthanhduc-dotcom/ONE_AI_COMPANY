@@ -3,6 +3,7 @@ import { PageHead } from "../lib/PageParts.js";
 import { KIOTVIET_ENTITIES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ const RUN_ERRORS = {
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
 const sources = (r) => (r.status === 200 && Array.isArray(r.body) ? r.body.slice(0, 50) : []);
 const fmt = (v) => new Intl.NumberFormat("vi-VN").format(number(v) ?? 0);
-const when = (v) => (typeof v === "string" ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—");
+const when = (v) => vnDateTime(v) || "—";
 
 function LastRun({ run }) {
   if (!run || typeof run !== "object") return <>Chưa đồng bộ lần nào.</>;
