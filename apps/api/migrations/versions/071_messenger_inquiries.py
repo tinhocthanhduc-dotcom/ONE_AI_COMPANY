@@ -1,4 +1,4 @@
-"""ONE-124: the first Messenger message of a new customer becomes an inquiry (DATA-CONTRACT §94).
+"""ONE-126: the first Messenger message of a new customer becomes an inquiry (DATA-CONTRACT §95).
 
 A person who writes to the business's Facebook Page for the first time must reach the five-minute answering case
 without anybody typing it again (Founder 12/12/2026). The worker looks at the conversations the Messenger source

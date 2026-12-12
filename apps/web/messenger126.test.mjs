@@ -11,7 +11,7 @@ function form(values) {
   return data;
 }
 
-test("NC-124-W1 fill in the phone or tax code later", () => {
+test("NC-126-W1 fill in the phone or tax code later", () => {
   assert.deepEqual(OPS.contact(form({ inquiry_id: ID, phone: "0912 345 678", tax_code: "" })),
     [`/org/inquiries/${ID}/contact`, { phone: "0912 345 678" }, "inquiry_contact"]);
   assert.deepEqual(OPS.contact(form({ inquiry_id: ID, tax_code: "0312 345 678" }))[1], { tax_code: "0312345678" });
@@ -22,7 +22,7 @@ test("NC-124-W1 fill in the phone or tax code later", () => {
   assert.ok(!allowedPost(`/org/inquiries/${ID}/contactx`));
 });
 
-test("NC-124-W2 Messenger inquiries recognised", () => {
+test("NC-126-W2 Messenger inquiries recognised", () => {
   assert.ok(fromMessenger({ source: "facebook", source_detail: "Messenger" }));
   assert.ok(!fromMessenger({ source: "facebook", source_detail: "" }));
   assert.ok(!fromMessenger(null));

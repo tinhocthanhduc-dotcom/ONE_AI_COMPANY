@@ -22,7 +22,7 @@ export function InquiryForm({ back }) {
   );
 }
 
-// ONE-124: fill in the phone / tax code (open by default when the inquiry has neither, e.g. from Messenger).
+// ONE-126: fill in the phone / tax code (open by default when the inquiry has neither, e.g. from Messenger).
 export function ContactForm({ id, missing, back }) {
   return (
     <details open={missing}>

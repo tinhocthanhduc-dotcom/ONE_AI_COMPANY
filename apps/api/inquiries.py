@@ -130,7 +130,7 @@ def create(conn, org, user, *, name, phone, tax_code, source, source_detail="", 
            campaign_code=None, received_at=None, ext_ref=None, due_from=None):
     """Insert an inquiry (values already cleaned and normalized) and open its answering case in the same
     transaction. Returns (inquiry id, case id, received at). ONE-118: a request read from the website keeps the
-    time the customer sent it (`received_at`, never later than now) and the feed's id (`ext_ref`). ONE-124: a
+    time the customer sent it (`received_at`, never later than now) and the feed's id (`ext_ref`). ONE-126: a
     Messenger conversation is read late (every 15 minutes at best), so its five minutes count from `due_from`, the
     moment ONE saw it."""
     inquiry_id = uuid4()

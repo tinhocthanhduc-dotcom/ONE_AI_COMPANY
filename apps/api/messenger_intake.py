@@ -1,4 +1,4 @@
-"""The first Messenger message of a new customer becomes an inquiry (ONE-124, DATA-CONTRACT §94).
+"""The first Messenger message of a new customer becomes an inquiry (ONE-126, DATA-CONTRACT §95).
 
 The Messenger source (ONE-066) syncs the Page's conversations of the last days into biz_conversations. Every
 PASS_EVERY seconds the worker looks at them, per organization with a live Messenger source:

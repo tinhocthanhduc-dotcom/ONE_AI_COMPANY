@@ -1,4 +1,4 @@
-"""ONE-124: the first Messenger message of a new customer becomes an inquiry (synthetic data)."""
+"""ONE-126: the first Messenger message of a new customer becomes an inquiry (synthetic data)."""
 # ruff: noqa: F811
 import json
 from datetime import UTC, datetime, timedelta
@@ -80,7 +80,7 @@ def seen(ctx):
         return c.execute(text("SELECT * FROM messenger_seen WHERE organization_id=:a"), ctx).mappings().all()
 
 
-def test_nc_124_01_first_pass_only_records_what_is_there(ctx):
+def test_nc_126_01_first_pass_only_records_what_is_there(ctx):
     src = source(ctx)
     chat(ctx, src, minutes_ago=60)
     chat(ctx, src, minutes_ago=40, page_minutes_ago=35)
@@ -91,7 +91,7 @@ def test_nc_124_01_first_pass_only_records_what_is_there(ctx):
     assert mi.run(engine(), ctx["a"]) == (0, 0)  # still nothing: all seen
 
 
-def test_nc_124_02_new_conversation_becomes_an_inquiry_once(ctx):
+def test_nc_126_02_new_conversation_becomes_an_inquiry_once(ctx):
     src = source(ctx)
     baseline(ctx)
     staff = sales_staff(ctx)
@@ -119,7 +119,7 @@ def test_nc_124_02_new_conversation_becomes_an_inquiry_once(ctx):
     assert [i["id"] for i in listed] == [str(r["id"])]
 
 
-def test_nc_124_03_existing_talks_and_other_sources_skipped(ctx):
+def test_nc_126_03_existing_talks_and_other_sources_skipped(ctx):
     src = source(ctx)
     baseline(ctx, minutes_ago=30)
     chat(ctx, src, minutes_ago=5, page_minutes_ago=24 * 60)  # the Page talked with this person before the start
@@ -132,7 +132,7 @@ def test_nc_124_03_existing_talks_and_other_sources_skipped(ctx):
     assert rows(ctx) == [] and len(seen(ctx)) == 2  # the paused source's conversation is not even looked at
 
 
-def test_nc_124_04_hourly_cap_waits_for_the_next_hour(ctx, monkeypatch):
+def test_nc_126_04_hourly_cap_waits_for_the_next_hour(ctx, monkeypatch):
     monkeypatch.setattr(mi, "MAX_PER_HOUR", 2)
     src = source(ctx)
     baseline(ctx, minutes_ago=90)
@@ -147,7 +147,7 @@ def test_nc_124_04_hourly_cap_waits_for_the_next_hour(ctx, monkeypatch):
         assert c.scalar(text("SELECT total_created FROM messenger_intake_status WHERE organization_id=:a"), ctx) == 3
 
 
-def test_nc_124_05_page_answer_marks_it_replied(ctx):
+def test_nc_126_05_page_answer_marks_it_replied(ctx):
     src = source(ctx)
     baseline(ctx)
     external = chat(ctx, src, minutes_ago=3)
@@ -165,7 +165,7 @@ def test_nc_124_05_page_answer_marks_it_replied(ctx):
     assert [x["stage"] for x in rows(ctx)] == ["replied", "new"]
 
 
-def test_nc_124_06_staff_fill_in_the_phone(ctx):
+def test_nc_126_06_staff_fill_in_the_phone(ctx):
     src = source(ctx)
     baseline(ctx)
     staff = sales_staff(ctx)
@@ -189,7 +189,7 @@ def test_nc_124_06_staff_fill_in_the_phone(ctx):
     assert staff.post(f"/org/inquiries/{uuid4()}/contact", json={"phone": "0912345678"}).status_code == 404
 
 
-def test_nc_124_07_others_and_matched_inquiries_refused(ctx):
+def test_nc_126_07_others_and_matched_inquiries_refused(ctx):
     owner = sign_in(ctx)
     iid = owner.post("/org/inquiries", json={"name": "Anh Nam", "tax_code": "0312345678", "source": "zalo"}).json()["id"]
     staff = as_role(ctx, "operator")  # not assigned (no Sales profile: the owner got the case)
@@ -203,7 +203,7 @@ def test_nc_124_07_others_and_matched_inquiries_refused(ctx):
         c.execute(text("UPDATE inquiries SET phone='0912345678', version=version+1 WHERE id=:id"), {"id": iid})
 
 
-def test_nc_124_08_discovery_and_isolation(ctx):
+def test_nc_126_08_discovery_and_isolation(ctx):
     assert ctx["a"] not in mi.due_organizations(engine())
     src = source(ctx, status="paused")
     assert ctx["a"] not in mi.due_organizations(engine())

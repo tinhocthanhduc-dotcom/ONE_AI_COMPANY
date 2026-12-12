@@ -926,7 +926,7 @@ Founder 12/12/2026: ONE đặt mục tiêu, giao việc cho app phòng ban, đo 
 - **KPI phòng Marketing** (bỏ khỏi "chưa đo được"): `marketing.inquiries` = khách hỏi ghi trong ONE theo `received_at` (giờ tổ chức); `marketing.posts`, `marketing.campaign_orders`, `marketing.campaign_revenue` = tổng `posts`, `orders`, `revenue_minor` các app gửi cho tháng đó, không có app nào gửi thì để trống (không phải 0). CEO chia chưa đặt chỉ tiêu cho 4 KPI này; chủ đặt tay.
 - Khóa chuẩn số liệu app nên gửi: `posts`, `posts_<kênh>`, `inquiries`, `orders` (mức A/B), `revenue_minor`. Không nhận dữ liệu khách (chỉ số).
 
-## 94. Tin nhắn Messenger đầu tiên của khách mới thành khách hỏi (ONE-124, issue #265) — E1 (migration 071, dữ liệu đã có, không gửi ra ngoài)
+## 95. Tin nhắn Messenger đầu tiên của khách mới thành khách hỏi (ONE-126, issue #265) — E1 (migration 071, dữ liệu đã có, không gửi ra ngoài)
 
 Founder 12/12/2026: người lần đầu nhắn Fanpage phải vào Việc trả lời 5 phút như khách gọi điện hay gửi form web, không ai phải gõ lại.
 

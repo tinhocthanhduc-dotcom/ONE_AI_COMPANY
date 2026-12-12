@@ -370,7 +370,7 @@ def main():
     # ONE-118: read each connected website's inquiry feed (needs the channel private key); WEB_FORM_ENABLED=0 stops it.
     web_form_key = outbound_wordpress.private_key() if cases_enabled and web_form.enabled() else None
     next_web_form = 0.0
-    # ONE-124: new Messenger conversations become inquiries; internal only, MESSENGER_INTAKE_ENABLED=0 turns it off.
+    # ONE-126: new Messenger conversations become inquiries; internal only, MESSENGER_INTAKE_ENABLED=0 turns it off.
     messenger_intake_enabled = cases_enabled and messenger_intake.enabled()
     next_messenger_intake = 0.0
     # ONE-100: open "Gọi/ghé doanh nghiệp" cases from the pasted list; internal only, PROSPECTS_ENABLED=0 turns it off.

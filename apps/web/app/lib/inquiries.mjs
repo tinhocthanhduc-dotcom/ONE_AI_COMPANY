@@ -77,7 +77,7 @@ export const OPS = {
     }
     return [`/org/inquiries/${id}/stage`, body, "inquiry_stage"];
   },
-  // ONE-124: fill in the phone and/or tax code later (a Messenger customer often leaves none).
+  // ONE-126: fill in the phone and/or tax code later (a Messenger customer often leaves none).
   contact: (f) => {
     const id = uuid(f, "inquiry_id");
     const phone = optional(f, "phone", 20);
@@ -92,7 +92,7 @@ export const OPS = {
   },
 };
 
-// ONE-124: an inquiry recorded from a Facebook Page conversation (answered on Messenger).
+// ONE-126: an inquiry recorded from a Facebook Page conversation (answered on Messenger).
 export function fromMessenger(i) {
   return i?.source === "facebook" && i?.source_detail === "Messenger";
 }

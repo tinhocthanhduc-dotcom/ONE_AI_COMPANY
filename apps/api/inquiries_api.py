@@ -6,7 +6,7 @@
 - GET /org/my/inquiries: operator+ sees the inquiries whose case is assigned to them (with the phone to call back).
 - POST /org/inquiries/{id}/stage: admin+, or the person the case is assigned to, moves the stage forward
   (replied, quoted, won, lost with a reason); the case follows at once.
-- POST /org/inquiries/{id}/contact (ONE-124): the same people fill in or correct the phone and/or tax code (a
+- POST /org/inquiries/{id}/contact (ONE-126): the same people fill in or correct the phone and/or tax code (a
   Messenger customer often leaves none), until the first order is matched.
 Audit holds ids, source and stage only: never the name, phone, tax code or need. Nothing here sends anything.
 """
@@ -219,7 +219,7 @@ def change_stage(inquiry_id: UUID, data: StageChange, request: Request):
 @router.post("/org/inquiries/{inquiry_id}/contact")
 @access("operator")
 def change_contact(inquiry_id: UUID, data: ContactChange, request: Request):
-    """ONE-124: fill in the phone and/or tax code (a field left out keeps its value)."""
+    """ONE-126: fill in the phone and/or tax code (a field left out keeps its value)."""
     s = request.state.session
     org, user = s["organization_id"], s["user_id"]
     try:
