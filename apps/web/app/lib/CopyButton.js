@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-// ONE-138: copy a message the owner sends himself (Zalo, SMS). Plain text only; nothing leaves the page.
+// ONE-139: copy a message the owner sends himself (Zalo, SMS). Plain text only; nothing leaves the page.
 export function CopyButton({ value, label = "Sao chép" }) {
   const [done, setDone] = useState(false);
   async function copy() {

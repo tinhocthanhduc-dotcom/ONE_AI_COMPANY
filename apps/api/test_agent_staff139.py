@@ -1,4 +1,4 @@
-"""ONE-138: AI does the staff work of a department; the owner sends what it prepared (DATA-CONTRACT §98)."""
+"""ONE-139: AI does the staff work of a department; the owner sends what it prepared (DATA-CONTRACT §98)."""
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -68,11 +68,20 @@ def shift(ctx, case_id, **values):
         c.execute(text(f"UPDATE cases SET {sets}, version=version+1 WHERE id=:id"), values | {"id": case_id})
 
 
+def age(ctx, draft_id, hours):
+    """Move a decided draft's decision back in time (the trigger forbids it otherwise)."""
+    with ctx["admin"].begin() as c:
+        c.execute(text("ALTER TABLE case_drafts DISABLE TRIGGER case_drafts_once"))
+        c.execute(text("UPDATE case_drafts SET decided_at = now() - make_interval(hours => :h) WHERE id=:id"),
+                  {"h": hours, "id": draft_id})
+        c.execute(text("ALTER TABLE case_drafts ENABLE TRIGGER case_drafts_once"))
+
+
 def enable(client, department="finance", on=True):
     return client.post("/org/agent-staff/departments", json={"department": department, "enabled": on})
 
 
-def test_nc_138_01_nothing_changes_until_the_owner_turns_it_on(actx):
+def test_nc_139_01_nothing_changes_until_the_owner_turns_it_on(actx):
     debt = seed(actx)
     open_due(actx)
     assert run(actx)["to_agent"] == 0
@@ -81,7 +90,7 @@ def test_nc_138_01_nothing_changes_until_the_owner_turns_it_on(actx):
     assert actx["a"] not in agent_staff.due_organizations(engine())
 
 
-def test_nc_138_02_agent_takes_the_reminder_and_writes_it_from_data(actx):
+def test_nc_139_02_agent_takes_the_reminder_and_writes_it_from_data(actx):
     debt = seed(actx)
     open_due(actx)
     owner = actx["client"]
@@ -101,7 +110,7 @@ def test_nc_138_02_agent_takes_the_reminder_and_writes_it_from_data(actx):
     assert actx["a"] in agent_staff.due_organizations(engine())
 
 
-def test_nc_138_03_sent_moves_the_case_like_done(actx):
+def test_nc_139_03_sent_moves_the_case_like_done(actx):
     debt = seed(actx)
     open_due(actx)
     owner = actx["client"]
@@ -127,7 +136,7 @@ def test_nc_138_03_sent_moves_the_case_like_done(actx):
     assert second["template_key"] == "collect.remind2" and "quá hạn 6 ngày" in second["body"]
 
 
-def test_nc_138_04_steps_needing_a_person_go_to_the_owner(actx):
+def test_nc_139_04_steps_needing_a_person_go_to_the_owner(actx):
     debt = seed(actx)
     open_due(actx)
     owner = actx["client"]
@@ -142,7 +151,7 @@ def test_nc_138_04_steps_needing_a_person_go_to_the_owner(actx):
     assert owner.get("/org/agent-staff").json()["drafts"] == []
 
 
-def test_nc_138_05_skip_gives_the_step_to_the_owner(actx):
+def test_nc_139_05_skip_gives_the_step_to_the_owner(actx):
     debt = seed(actx)
     open_due(actx)
     owner = actx["client"]
@@ -156,7 +165,7 @@ def test_nc_138_05_skip_gives_the_step_to_the_owner(actx):
     assert drafts(actx, row["id"])[0]["status"] == "skipped"
 
 
-def test_nc_138_06_stale_draft_does_not_move_a_moved_case(actx):
+def test_nc_139_06_stale_draft_does_not_move_a_moved_case(actx):
     debt = seed(actx)
     open_due(actx)
     owner = actx["client"]
@@ -169,7 +178,7 @@ def test_nc_138_06_stale_draft_does_not_move_a_moved_case(actx):
     assert case_for(actx, debt)["step_key"] == "remind2" and drafts(actx, row["id"])[0]["status"] == "stale"
 
 
-def test_nc_138_07_owner_only_and_tenant_isolated(actx):
+def test_nc_139_07_owner_only_and_tenant_isolated(actx):
     debt = seed(actx)
     open_due(actx)
     enable(actx["client"])
@@ -189,7 +198,7 @@ def test_nc_138_07_owner_only_and_tenant_isolated(actx):
             agent_staff.decide(c, actx["b"], d["id"], "sent", user_id=actx["owner"])
 
 
-def test_nc_138_08_input_checks(actx):
+def test_nc_139_08_input_checks(actx):
     owner = actx["client"]
     assert enable(owner, "owner").status_code == 422
     assert enable(owner, "service").status_code == 422
@@ -202,7 +211,7 @@ def test_nc_138_08_input_checks(actx):
     assert owner.post("/org/agent-staff/drafts/decide", json={"ids": [one], "decision": "sent"}).json()["failed"] == 1
 
 
-def test_nc_138_09_turning_off_stops_new_handovers(actx):
+def test_nc_139_09_turning_off_stops_new_handovers(actx):
     debt = seed(actx)
     owner = actx["client"]
     enable(owner)
@@ -212,7 +221,7 @@ def test_nc_138_09_turning_off_stops_new_handovers(actx):
     assert case_for(actx, debt)["assignee_type"] is None
 
 
-def test_nc_138_10_drafts_are_decided_once_and_kept_90_days(actx):
+def test_nc_139_10_drafts_are_decided_once_and_kept_90_days(actx):
     debt = seed(actx)
     open_due(actx)
     enable(actx["client"])
@@ -227,8 +236,87 @@ def test_nc_138_10_drafts_are_decided_once_and_kept_90_days(actx):
     with tenant_transaction(engine(), TenantContext(actx["a"])) as c, \
             pytest.raises(Exception, match="already decided"), c.begin_nested():
         c.execute(text("UPDATE case_drafts SET status='skipped' WHERE id=:id"), {"id": d["id"]})
-    with actx["admin"].begin() as c:
-        c.execute(text("ALTER TABLE case_drafts DISABLE TRIGGER case_drafts_once"))
-        c.execute(text("UPDATE case_drafts SET decided_at = now() - interval '91 days' WHERE id=:id"), {"id": d["id"]})
-        c.execute(text("ALTER TABLE case_drafts ENABLE TRIGGER case_drafts_once"))
+    age(actx, d["id"], 91 * 24)
     assert run(actx)["purged"] == 1
+
+
+def manual_case(ctx, department, atype=None, aid=None):
+    import processes
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        case_id, _ = cases.open_case(c, ctx["a"], processes.get("manual"), title="Việc tay", department=department,
+                                     assignee_type=atype, assignee_id=aid, created_by=ctx["owner"])
+    with ctx["admin"].connect() as c:
+        return c.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": case_id}).mappings().one()
+
+
+def test_nc_139_11_cases_given_to_an_agent_by_hand_are_left_alone(actx):
+    # Review #296 M1: nothing turned on, a case an admin gave the sales agent by hand stays with it.
+    row = manual_case(actx, "sales")
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        locked = cases.lock(c, row["id"])
+        cases.assign(c, actx["a"], locked, "agent", actx["sales_agent"], actor_id=actx["owner"])
+    assert actx["a"] not in agent_staff.due_organizations(engine())
+    assert run(actx)["to_owner"] == 0
+    enable(actx["client"], "sales")  # even with the department on, a hand-given case is not the pass's
+    with actx["admin"].connect() as c:
+        now = c.execute(text("SELECT assignee_type, assignee_id FROM cases WHERE id=:id"), {"id": row["id"]}).one()
+    assert (now.assignee_type, now.assignee_id) == ("agent", actx["sales_agent"])
+
+
+def test_nc_139_12_only_enabled_departments_are_taken(actx):
+    # Review #296 L1: turning on Finance does not touch an unassigned Sales case.
+    row = manual_case(actx, "sales")
+    enable(actx["client"], "finance")
+    with actx["admin"].connect() as c:
+        assert c.scalar(text("SELECT assignee_type FROM cases WHERE id=:id"), {"id": row["id"]}) is None
+    enable(actx["client"], "sales")  # a manual step needs a person: the owner gets it
+    with actx["admin"].connect() as c:
+        now = c.execute(text("SELECT assignee_type, assignee_id FROM cases WHERE id=:id"), {"id": row["id"]}).one()
+    assert (now.assignee_type, now.assignee_id) == ("user", actx["owner"])
+
+
+def test_nc_139_13_recent_decisions_are_kept(actx):
+    # Review #296 L2: only drafts decided more than 90 days ago are deleted.
+    debt = seed(actx)
+    open_due(actx)
+    enable(actx["client"])
+    [d] = drafts(actx, case_for(actx, debt)["id"])
+    actx["client"].post("/org/agent-staff/drafts/decide", json={"ids": [str(d["id"])], "decision": "sent"})
+    age(actx, d["id"], 89 * 24)
+    assert run(actx)["purged"] == 0
+
+
+def test_nc_139_14_suspended_agent_hands_over_second_agent_keeps(actx):
+    # Review #296 L3: a case on a suspended agent goes to the owner; a second active agent of the role keeps its case.
+    debt = seed(actx)
+    open_due(actx)
+    enable(actx["client"])
+    row = case_for(actx, debt)
+    second = uuid4()
+    with actx["admin"].begin() as c:
+        c.execute(text("INSERT INTO agents(id, organization_id, role_key, status) VALUES (:id, :a, 'finance', 'active')"),
+                  {"id": second, "a": actx["a"]})
+        c.execute(text("UPDATE cases SET assignee_id=:s, version=version+1 WHERE id=:id"), {"s": second, "id": row["id"]})
+    assert run(actx)["to_owner"] == 0
+    with actx["admin"].begin() as c:
+        c.execute(text("UPDATE agents SET status='suspended' WHERE id=:s"), {"s": second})
+    assert run(actx)["to_owner"] == 1
+    moved = case_for(actx, debt)
+    assert (moved["assignee_type"], moved["assignee_id"]) == ("user", actx["owner"])
+
+
+def test_nc_139_15_a_draft_goes_stale_when_the_step_is_entered_again_or_the_case_changes_hands(actx):
+    # Review #296 I1/I2.
+    debt = seed(actx)
+    open_due(actx)
+    enable(actx["client"])
+    row = case_for(actx, debt)
+    [d] = drafts(actx, row["id"])
+    shift(actx, row["id"], step_started_at=datetime.now(UTC))  # same step, entered again
+    run(actx)
+    assert drafts(actx, row["id"])[0]["status"] == "stale"
+    newest = drafts(actx, row["id"])[-1]
+    assert newest["status"] == "pending" and newest["id"] != d["id"]
+    shift(actx, row["id"], assignee_type="user", assignee_id=actx["owner"])
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        assert agent_staff.mark_stale(c) == 1

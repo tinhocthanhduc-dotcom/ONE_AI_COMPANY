@@ -3,7 +3,7 @@ import { errorCode, formAction } from "../../lib/action.mjs";
 import { forwardIpHeader } from "../../lib/clientip.mjs";
 import { OPS } from "../../lib/aistaff.mjs";
 
-// ONE-138: turn "AI làm thay" on/off for a department; mark AI-written messages sent (or "I do it myself").
+// ONE-139: turn "AI làm thay" on/off for a department; mark AI-written messages sent (or "I do it myself").
 export const POST = formAction(async ({ form, token, headers }) => {
   const back = "/ai-staff";
   const op = form.get("op");

@@ -1,4 +1,4 @@
-"""HTTP routes of "AI làm thay" (ONE-138, DATA-CONTRACT §98). Owner only: the drafts name customers and amounts.
+"""HTTP routes of "AI làm thay" (ONE-139, DATA-CONTRACT §98). Owner only: the drafts name customers and amounts.
 
 - GET /org/agent-staff: departments that can be handed to AI (on/off, cases on the agent, cases with nobody) and
   the messages the agents prepared, waiting for the owner to send.

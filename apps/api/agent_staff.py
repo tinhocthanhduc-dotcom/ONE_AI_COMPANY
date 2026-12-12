@@ -1,4 +1,4 @@
-"""AI does the staff work of a department (ONE-138, Founder 12/12/2026: a one-person company, AI instead of staff).
+"""AI does the staff work of a department (ONE-139, Founder 12/12/2026: a one-person company, AI instead of staff).
 
 The owner turns on "AI làm thay" for a department. Then, every worker pass:
 
@@ -37,6 +37,9 @@ NAME_CHARS = 80
 PRODUCT_CHARS = 60
 MAX_BODY = 1500
 DECISIONS = ("sent", "skip")
+# The note of a handover to an agent by "AI làm thay". Only cases handed over this way are worked by the pass:
+# a case an admin gave an agent by hand (C01) is left alone (review #296 M1).
+HANDOVER = "AI làm thay: AI soạn tin, chủ gửi"
 
 
 class DraftError(Exception):
@@ -184,8 +187,12 @@ def set_enabled(conn, org, department, on, *, actor_id, request=None):
 
 
 def _agents(conn):
-    return {r.role_key: r.id for r in conn.execute(text("""SELECT DISTINCT ON (role_key) role_key, id FROM agents
-      WHERE status='active' ORDER BY role_key, created_at, id"""))}
+    """(role -> the agent that takes new cases, ids of every active agent)."""
+    rows = conn.execute(text("SELECT role_key, id FROM agents WHERE status='active' ORDER BY role_key, created_at, id")).all()
+    first = {}
+    for r in rows:
+        first.setdefault(r.role_key, r.id)
+    return first, {r.id for r in rows}
 
 
 def _owner(conn, org):
@@ -211,7 +218,7 @@ def _step(row):
 def run(conn, org):
     """One pass for the organization (tenant transaction). Returns counts."""
     on = enabled(conn)
-    agents = _agents(conn)
+    agents, active = _agents(conn)
     owner = _owner(conn, org)
     counts = {"to_agent": 0, "to_owner": 0, "drafted": 0, "stale": 0, "purged": 0}
     if on:
@@ -224,19 +231,22 @@ def run(conn, org):
                 continue  # unknown, or a waiting step that moves on data
             agent = agents.get(DEPARTMENT_ROLES.get(row["department"]))
             if step.level == "person" and template_for(row) and agent:
-                _give(conn, org, row, "agent", agent, "AI làm thay: AI soạn tin, chủ gửi")
+                _give(conn, org, row, "agent", agent, HANDOVER)
                 counts["to_agent"] += 1
             elif owner is not None:
                 _give(conn, org, row, "user", owner, "AI làm thay: bước cần người thật, giao chủ")
                 counts["to_owner"] += 1
-    rows = conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='agent'
-      ORDER BY step_started_at, id LIMIT :n FOR UPDATE SKIP LOCKED"""), {"n": PER_PASS}).mappings().all()
+    rows = conn.execute(text("""SELECT * FROM cases c WHERE c.status='open' AND c.assignee_type='agent'
+        AND EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = c.id AND e.kind = 'assign'
+          AND e.actor_type = 'system' AND e.note = :handover)
+      ORDER BY c.step_started_at, c.id LIMIT :n FOR UPDATE OF c SKIP LOCKED"""),
+      {"n": PER_PASS, "handover": HANDOVER}).mappings().all()
     for row in rows:
         step = _step(row)
         if step is None or (step.level == "A" and step.check is not None):
             continue  # waits on data with the agent; the next step decides
         found = template_for(row)
-        if found is None or row["assignee_id"] not in agents.values():
+        if found is None or row["assignee_id"] not in active:
             if owner is not None:
                 _give(conn, org, row, "user", owner, "AI không làm được bước này, giao chủ")
                 counts["to_owner"] += 1
@@ -310,7 +320,7 @@ def pending(conn, limit=200):
 
 def overview(conn):
     on = enabled(conn)
-    agents = _agents(conn)
+    agents, _active = _agents(conn)
     counts = {r.department: (int(r.agent), int(r.nobody)) for r in conn.execute(text("""SELECT department,
         count(*) FILTER (WHERE assignee_type='agent') AS agent, count(*) FILTER (WHERE assignee_type IS NULL) AS nobody
       FROM cases WHERE status='open' GROUP BY department"""))}

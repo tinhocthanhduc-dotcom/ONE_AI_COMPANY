@@ -14,7 +14,7 @@ function n(value) {
   return Number(value) || 0;
 }
 
-// ONE-138: departments the owner hands to AI, and the messages AI prepared for him to send (phone/Zalo).
+// ONE-139: departments the owner hands to AI, and the messages AI prepared for him to send (phone/Zalo).
 // ONE sends nothing: "Đã gửi" records that the owner sent it, and the case moves to its next step.
 export default async function AiStaff({ searchParams }) {
   const { ok, error } = await searchParams;

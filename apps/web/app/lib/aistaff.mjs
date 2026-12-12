@@ -1,4 +1,4 @@
-// ONE-138: "AI làm thay" (owner only; the API is the authority). AI prepares messages from fixed templates; the owner
+// ONE-139: "AI làm thay" (owner only; the API is the authority). AI prepares messages from fixed templates; the owner
 // sends them himself (phone/Zalo) and marks them sent. Nothing here sends anything outside ONE.
 import { isUuid } from "./api.mjs";
 import { oneOf } from "./forms.mjs";

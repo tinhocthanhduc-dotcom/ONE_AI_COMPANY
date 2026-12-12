@@ -388,7 +388,7 @@ def main():
     next_billing = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
-    # ONE-138: departments the owner handed to AI; internal only (drafts for the owner), AGENT_STAFF_ENABLED=0 stops it.
+    # ONE-139: departments the owner handed to AI; internal only (drafts for the owner), AGENT_STAFF_ENABLED=0 stops it.
     agent_staff_enabled = cases_enabled and os.environ.get("AGENT_STAFF_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
     # Off unless a provider is enabled; API tokens live only on the worker.

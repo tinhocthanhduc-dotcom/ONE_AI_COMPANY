@@ -15,7 +15,7 @@ function form(values, ids = []) {
   return data;
 }
 
-test("NC-138-W1 department on/off: known departments only", () => {
+test("NC-139-W1 department on/off: known departments only", () => {
   assert.deepEqual(OPS.department(form({ department: "finance", enabled: "1" })), ["/org/agent-staff/departments", { department: "finance", enabled: true }, "ai_on"]);
   assert.deepEqual(OPS.department(form({ department: "sales", enabled: "0" }))[1], { department: "sales", enabled: false });
   for (const bad of [{ department: "owner", enabled: "1" }, { department: "finance", enabled: "yes" }, { department: "finance" }]) {
@@ -24,7 +24,7 @@ test("NC-138-W1 department on/off: known departments only", () => {
   assert.ok(allowedPost("/org/agent-staff/departments") && allowedPost("/org/agent-staff/drafts/decide"));
 });
 
-test("NC-138-W2 decide: 1-50 distinct ids, sent or skip", () => {
+test("NC-139-W2 decide: 1-50 distinct ids, sent or skip", () => {
   assert.deepEqual(OPS.decide(form({ decision: "sent" }, [ID, ID2])), ["/org/agent-staff/drafts/decide", { ids: [ID, ID2], decision: "sent" }, "ai_sent"]);
   assert.equal(OPS.decide(form({ decision: "skip" }, [ID]))[2], "ai_skip");
   assert.equal(OPS.decide(form({ decision: "sent" })), null);
@@ -35,7 +35,7 @@ test("NC-138-W2 decide: 1-50 distinct ids, sent or skip", () => {
   assert.equal(OPS.decide(form({ decision: "sent" }, many)), null);
 });
 
-test("NC-138-W3 menu: owner only; the page never sends anything itself", () => {
+test("NC-139-W3 menu: owner only; the page never sends anything itself", () => {
   const links = (role) => navGroups(role).flatMap((g) => g.items.map((i) => i.href));
   assert.ok(links("owner").includes("/ai-staff"));
   for (const role of ["admin", "operator", "viewer"]) assert.ok(!links(role).includes("/ai-staff"), role);

@@ -1,4 +1,4 @@
-"""ONE-138: AI does the staff work of a department (Founder 12/12/2026: a one-person company, AI instead of staff).
+"""ONE-139: AI does the staff work of a department (Founder 12/12/2026: a one-person company, AI instead of staff).
 
 - `agent_departments`: departments where the owner turned on "AI làm thay". Open cases there that nobody has go to
   the department's agent when the step is a message with a template, otherwise to the owner (calls, deliveries,
@@ -7,8 +7,8 @@
   model). ONE sends nothing: the owner copies it, sends it by phone/Zalo, then marks it sent, which moves the case.
   The body names the customer and the amount (level R): owner only, deleted 90 days after it was decided or became
   stale. A draft is decided once (pending -> sent | skipped | stale).
-- agent_staff_due_organizations(): active organizations with an enabled department or a case on an agent, for the
-  worker's pass.
+- agent_staff_due_organizations(): active organizations with an enabled department or an open case that "AI làm
+  thay" handed to an agent (not one an admin gave an agent by hand), for the worker's pass.
 """
 from alembic import op
 
@@ -85,13 +85,16 @@ def upgrade():
     CREATE TRIGGER case_drafts_once BEFORE UPDATE OR DELETE ON case_drafts
       FOR EACH ROW EXECUTE FUNCTION case_drafts_guard();
 
+    CREATE POLICY agent_staff_discovery ON case_events FOR SELECT TO one_owner USING (true);
     CREATE FUNCTION agent_staff_due_organizations() RETURNS TABLE(organization_id uuid)
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
       SELECT o.id FROM public.organizations o
       WHERE o.status = 'active' AND o.deleted_at IS NULL
         AND (EXISTS (SELECT 1 FROM public.agent_departments a WHERE a.organization_id = o.id)
           OR EXISTS (SELECT 1 FROM public.cases c WHERE c.organization_id = o.id AND c.status = 'open'
-            AND c.assignee_type = 'agent'))
+            AND c.assignee_type = 'agent' AND EXISTS (SELECT 1 FROM public.case_events e
+              WHERE e.case_id = c.id AND e.kind = 'assign' AND e.actor_type = 'system'
+                AND e.note = 'AI làm thay: AI soạn tin, chủ gửi')))
     $$;
     REVOKE ALL ON FUNCTION agent_staff_due_organizations() FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION agent_staff_due_organizations() TO one_app;
@@ -108,6 +111,7 @@ def downgrade():
       END IF;
     END $$;
     DROP FUNCTION agent_staff_due_organizations();
+    DROP POLICY agent_staff_discovery ON case_events;
     DROP TABLE case_drafts;
     DROP FUNCTION case_drafts_guard();
     DROP TABLE agent_departments;
