@@ -12,7 +12,8 @@ import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { STATUS, figure } from "../lib/goals.mjs";
 import { NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
-import { vnDateTime } from "../lib/datetime.mjs";
+import { vnDate, vnDateTime } from "../lib/datetime.mjs";
+import { TABS, dueText, kindLabel, pageTime, pickView, shortTitle, telHref, viewHref } from "../lib/mycases.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -151,36 +152,45 @@ function QuoteForm({ id }) {
 // ONE-081 (ADR-0007 D7): a staff member's own cases, by deadline. Works on a phone: one card per case, big
 // buttons. Only the person's own cases are shown; notifications stay inside ONE (no e-mail, no Zalo).
 // ONE-120: this month's targets of the signed-in person only (set by the CEO split or by the owner).
+// ONE-145: in the side column, one bar per target (done of target), then the forecast in words.
 function MyTargets({ plan }) {
   const items = plan?.status === 200 && Array.isArray(plan.body?.me?.items)
     ? plan.body.me.items.filter((i) => typeof i?.key === "string" && Number.isInteger(i.target)) : [];
   if (items.length === 0) return null;
   const m = typeof plan.body.month === "string" ? plan.body.month : "";
   return (
-    <section>
-      <section>
-        <h2>Chỉ tiêu tháng {m.slice(5)}/{m.slice(0, 4)} của tôi</h2>
-        <table>
-          <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Đã làm</th><th className="num">Dự phóng cả tháng</th><th>Trạng thái</th></tr></thead>
-          <tbody>
-            {items.map((i) => (
-              <tr key={i.key}>
-                <td>{text(i.title)}<br /><small>{TARGET_SOURCE[i.source] || ""}</small></td>
-                <td className="num">{figure(i.unit, i.target)}</td>
-                <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
-                <td className="num">{figure(i.unit, i.projected)}</td>
-                <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+    <section className="panel my-side-panel" aria-labelledby="my-targets">
+      <h2 id="my-targets">Chỉ tiêu tháng {m.slice(5)}/{m.slice(0, 4)} của tôi</h2>
+      <ul className="target-list">
+        {items.map((i) => {
+          const pct = Number.isInteger(i.percent) ? Math.max(0, Math.min(100, i.percent)) : 0;
+          const behind = i.status === "behind";
+          return (
+            <li key={i.key}>
+              <div className="target-row">
+                <span>{text(i.title)}</span>
+                <strong>{i.reason ? "—" : figure(i.unit, i.actual)} / {figure(i.unit, i.target)}</strong>
+              </div>
+              <div className="target-bar" aria-hidden="true"><span className={behind ? "behind" : ""} style={{ width: `${pct}%` }} /></div>
+              <small className={behind ? "target-note behind" : "target-note"}>
+                {i.reason ? NOT_MEASURED[i.reason] || "" : <>{behind ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""} · dự phóng cả tháng {figure(i.unit, i.projected)}</>}
+                {TARGET_SOURCE[i.source] ? ` · ${TARGET_SOURCE[i.source]}` : ""}
+              </small>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
+const STATE = (c) => (c.accepted ? (c.started ? "Đang làm" : "Đã nhận") : "Mới");
+const one = (v) => (typeof v === "string" ? v : "");
+
 export default async function MyCases({ searchParams }) {
-  const { ok, error } = await searchParams;
+  const params = await searchParams;
+  const { ok, error } = params;
+  const now = pageTime();
   const me = await load("/me");
   const data = await load("/org/my/cases");
   const plan = await load("/org/my/targets");
@@ -206,14 +216,15 @@ export default async function MyCases({ searchParams }) {
     .filter((a) => isUuid(a?.id) && isUuid(a?.case_id)).map((a) => [a.case_id, a]));
   const reviewLink = typeof reviews?.body?.review_url === "string" && reviews.body.review_url.startsWith("https://") ? reviews.body.review_url : "";
   const products = Array.isArray(catalogue?.body?.products) ? catalogue.body.products.filter((p) => typeof p?.code === "string") : [];
+  const view = pickView(open, one(params?.xem), one(params?.loai), now);
+  const phoneLink = (p) => (telHref(p) ? <a href={telHref(p)}><strong>{text(p)}</strong></a> : <strong>{text(p) || "—"}</strong>);
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title="Việc của tôi" intro="Việc được giao cho anh/chị, việc gấp và quá hạn lên đầu." />
+      <PageHead title="Việc của tôi" intro={data.status === 200 ? `${Number(counts.open) || 0} việc đang mở · ${view.counts.now} việc cần làm ngay · ${Number(counts.new) || 0} việc mới chưa nhận` : "Việc được giao cho anh/chị, việc gấp lên đầu."} />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Trang này dành cho nhân viên (operator) trở lên.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
-      {data.status === 200 ? <MyTargets plan={plan} /> : null}
       {data.status === 200 ? (
         <>
           <div className="quick-actions">
@@ -234,40 +245,66 @@ export default async function MyCases({ searchParams }) {
               {products.map((p) => <option key={p.code} value={p.code}>{text(p.name)} · {money(p.price_minor)}</option>)}
             </datalist>
           ) : null}
-          <p>Đang có <strong>{Number(counts.open) || 0}</strong> việc · <strong>{Number(counts.new) || 0} việc mới</strong> chưa nhận · quá hạn {Number(counts.overdue) || 0}</p>
-          {open.length === 0 ? <p className="empty">Bạn chưa có việc nào. Việc mới được giao sẽ hiện ở đây.</p> : (
-            <ul className="rows my-cards">
-              {open.map((c) => (
-                <li key={c.id} className="row">
-                  <div className="row-text">
-                    <span className="row-meta">{c.accepted ? (c.started ? "Đang làm" : "Đã nhận") : <strong>Mới</strong>} · {text(c.department_name)} · {text(c.step_title)}</span>
-                    <span className="row-title">{text(c.title)}</span>
-                    <span className="row-meta">Hạn {vnDateTime(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
-                    <QuoteView quote={c.quote} />
-                    {prospectOf.has(c.id) ? (
-                      <span className="row-meta">Gọi: <strong>{text(prospectOf.get(c.id).phone) || "—"}</strong> · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
-                    ) : null}
-                    {askOf.has(c.id) ? (
-                      <span className="row-meta">Khách {text(askOf.get(c.id).customer_code) || ""} · {askOf.get(c.id).phone ? <>Gọi: <strong>{text(askOf.get(c.id).phone)}</strong></> : "tra SĐT theo mã khách trong phần mềm bán hàng"}{askOf.get(c.id).first_order ? " · đơn đầu tiên" : ""}{reviewLink ? <> · Link đánh giá: <code>{reviewLink}</code></> : null}</span>
-                    ) : null}
-                    {inquiryOf.has(c.id) ? (
-                      <span className="row-meta">{fromMessenger(inquiryOf.get(c.id)) && !inquiryOf.get(c.id).phone ? <>Khách nhắn Fanpage: trả lời trên Messenger, xin SĐT rồi điền vào đây</> : <>Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong></>}{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}{inquiryOf.get(c.id).ref ? ` · mã ${text(inquiryOf.get(c.id).ref)}` : ""}{quoteSummary(inquiryOf.get(c.id).quote) ? ` · báo giá ${text(quoteSummary(inquiryOf.get(c.id).quote))}` : ""}</span>
-                    ) : null}
-                  </div>
-                  <CaseActions c={c} inquiry={inquiryOf.get(c.id)} prospect={prospectOf.get(c.id)} ask={askOf.get(c.id)} />
-                </li>
+          <nav className="my-tabs" aria-label="Xem việc theo hạn">
+            {TABS.map((t) => (
+              <a key={t.key} href={viewHref(t.key, view.kind)} className={t.key === "now" && view.counts.now ? "my-tab warn" : "my-tab"} aria-current={view.tab === t.key ? "page" : undefined}>
+                <strong>{view.counts[t.key]}</strong><span>{t.label}</span><small>{t.hint}</small>
+              </a>
+            ))}
+          </nav>
+          {view.kinds.length > 1 ? (
+            <nav className="chips filter" aria-label="Loại việc">
+              <a className="chip" href={viewHref(view.tab, "")} aria-current={view.kind === "" ? "true" : undefined}>Tất cả loại {view.total}</a>
+              {view.kinds.map((k) => (
+                <a key={k.key} className="chip" href={viewHref(view.tab, k.key)} aria-current={view.kind === k.key ? "true" : undefined}>{k.label} {k.count}</a>
               ))}
-            </ul>
-          )}
-          {closed.length ? (
-            <>
-              <section>
-                <h2>Đã xong 7 ngày qua</h2>
-                <ul>{closed.map((c) => <li key={c.id}>{text(c.title)} · {vnDateTime(c.closed_at)}</li>)}</ul>
-              </section>
-            </>
+            </nav>
           ) : null}
-          <p><small>Email và số điện thoại trong ghi chú được che trước khi lưu. Không có gì gửi ra ngoài.</small></p>
+          <div className="my-layout">
+            <div className="my-main">
+              {open.length === 0 ? <p className="empty">Bạn chưa có việc nào. Việc mới được giao sẽ hiện ở đây.</p> : null}
+              {open.length > 0 && view.groups.length === 0 ? <p className="empty">Không có việc nào ở mục này. <a href={viewHref("all", "")}>Xem tất cả việc</a></p> : null}
+              {view.groups.map((g) => (
+                <section key={g.key} className="my-group" aria-labelledby={`nhom-${g.key}`}>
+                  <h2 id={`nhom-${g.key}`}><span className={`dot dot-${g.key}`} aria-hidden="true" />{g.title} <span className="muted">{g.cases.length}</span></h2>
+                  <ul className="my-cards">
+                    {g.cases.map((c) => (
+                      <li key={c.id} className={g.key === "over" ? "my-card late" : "my-card"}>
+                        <div className="my-card-top">
+                          <span className="row-meta"><span className="kind-pill">{kindLabel(c)}</span> {c.accepted ? STATE(c) : <strong>Mới</strong>} · {text(c.department_name)} · {text(c.step_title)}{ESCALATION[c.escalation] ? ` · ${ESCALATION[c.escalation]}` : ""}</span>
+                          <span className={`due due-${g.key}`}>{dueText(c, now)}</span>
+                        </div>
+                        <h3 className="my-card-title">{text(shortTitle(c))}</h3>
+                        <QuoteView quote={c.quote} />
+                        {prospectOf.has(c.id) ? (
+                          <span className="row-meta">Gọi: {phoneLink(prospectOf.get(c.id).phone)} · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
+                        ) : null}
+                        {askOf.has(c.id) ? (
+                          <span className="row-meta">Khách {text(askOf.get(c.id).customer_code) || ""} · {askOf.get(c.id).phone ? <>Gọi: {phoneLink(askOf.get(c.id).phone)}</> : "tra SĐT theo mã khách trong phần mềm bán hàng"}{askOf.get(c.id).first_order ? " · đơn đầu tiên" : ""}{reviewLink ? <> · Link đánh giá: <code>{reviewLink}</code></> : null}</span>
+                        ) : null}
+                        {inquiryOf.has(c.id) ? (
+                          <span className="row-meta">{fromMessenger(inquiryOf.get(c.id)) && !inquiryOf.get(c.id).phone ? <>Khách nhắn Fanpage: trả lời trên Messenger, xin SĐT rồi điền vào đây</> : <>Gọi: {phoneLink(inquiryOf.get(c.id).phone)}</>}{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}{inquiryOf.get(c.id).ref ? ` · mã ${text(inquiryOf.get(c.id).ref)}` : ""}{quoteSummary(inquiryOf.get(c.id).quote) ? ` · báo giá ${text(quoteSummary(inquiryOf.get(c.id).quote))}` : ""}</span>
+                        ) : null}
+                        <CaseActions c={c} inquiry={inquiryOf.get(c.id)} prospect={prospectOf.get(c.id)} ask={askOf.get(c.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+            <aside className="my-side" aria-label="Chỉ tiêu và việc đã xong">
+              <MyTargets plan={plan} />
+              <section className="panel my-side-panel" aria-labelledby="my-done">
+                <h2 id="my-done">Đã xong 7 ngày qua <span className="muted">{closed.length}</span></h2>
+                {closed.length === 0 ? <p className="empty">Chưa có việc xong trong 7 ngày.</p> : (
+                  <ul className="done-list">
+                    {closed.map((c) => <li key={c.id}><span>{text(c.title)}</span><small>{vnDate(c.closed_at)}</small></li>)}
+                  </ul>
+                )}
+              </section>
+              <p><small>Email và số điện thoại trong ghi chú được che trước khi lưu. Không có gì gửi ra ngoài.</small></p>
+            </aside>
+          </div>
         </>
       ) : null}
     </main>
