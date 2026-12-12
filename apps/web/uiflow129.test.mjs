@@ -56,9 +56,9 @@ test("NC-UI-04 frame: the flow bar comes with the menu; shared head and panels o
 
 test("NC-UI-05 every menu page starts with the shared head; titles match the menu", () => {
   const pages = { prospects: "Tìm khách quanh đây", ads: "Quảng cáo Google", channels: "Kênh đăng bài", consents: "Sổ đồng ý nhận tin",
-    outbound: "Thư và bài chờ gửi", agents: "Đội agent", schedules: "Lịch chạy tự động", cases: "Việc", goals: "Mục tiêu & KPI",
+    outbound: "Thư và bài chờ gửi", agents: "Đội agent", schedules: "Lịch chạy tự động", cases: "Tất cả việc", goals: "Mục tiêu & KPI",
     board: "Bảng tuần", my: "Việc của tôi", profile: "Hồ sơ doanh nghiệp", sources: "Nguồn dữ liệu", staff: "Nhân viên",
-    costs: "Chi phí AI", apps: "App kết nối", setup: "Thiết lập", ledger: "Sổ cái ONE", "one-leads": "Khách tiềm năng ONE",
+    costs: "Chi phí AI", apps: "App kết nối", setup: "Chính sách & ngân sách", ledger: "Sổ cái ONE", "one-leads": "Khách tiềm năng ONE",
     einvoice: "Hóa đơn điện tử", tasks: "Việc đã giao" };
   const labels = new Map(navGroups("owner", true).flatMap((g) => g.items.map((i) => [i.href, i.label])));
   for (const [page, title] of Object.entries(pages)) {

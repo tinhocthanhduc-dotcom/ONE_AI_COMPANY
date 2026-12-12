@@ -66,9 +66,19 @@ nav.side {
 .nav-toggle { display: none; } /* desktop: menu always open, no hidden Tab stop */
 .nav-toggle-label { display: none; }
 .side:has(.nav-toggle:focus-visible) .nav-toggle-label { outline: 3px solid #2e8b76; outline-offset: 2px; }
-.nav-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 12px; }
-.nav-group-title { margin: 0; padding: 0 10px 4px; font-size: 12.5px; color: var(--muted); }
-.nav-link { display: flex; align-items: center; min-height: 34px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: #26322e; font-size: 14px; }
+/* ONE-135: each group folds (<details>); icon + name, chevron on the right, links indented under the name. */
+nav.side details.nav-group { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 2px; }
+.nav-group-title { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 8px; list-style: none; cursor: pointer; user-select: none; font-size: 13.5px; font-weight: 600; color: #3c4a45; }
+.nav-group-title::-webkit-details-marker { display: none; }
+.nav-group-title::after { content: ""; margin-left: auto; width: 7px; height: 7px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(-45deg); transition: transform .15s ease; }
+.nav-group[open] > .nav-group-title::after { transform: rotate(45deg); }
+.nav-group-title:hover { background: var(--bg); color: var(--ink); }
+.nav-group-title.here { color: var(--brand-ink); }
+.nav-icon { flex: none; color: var(--muted); }
+.nav-group-title.here .nav-icon { color: var(--brand); }
+.nav-items { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 8px 18px; margin-left: 10px; border-left: 1px solid var(--line); }
+.nav-link { display: flex; align-items: center; min-height: 32px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: #26322e; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .nav-group-title::after { transition: none; } }
 .nav-link:hover { background: var(--bg); color: var(--ink); }
 .nav-link[aria-current="page"] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
 .nav-logout { margin: 8px 0 0; padding: 12px 10px 0; border-top: 1px solid var(--line); }

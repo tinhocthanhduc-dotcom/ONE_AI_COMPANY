@@ -63,7 +63,7 @@ export default async function Costs({ searchParams }) {
 
       <section>
         <h2>Ngân sách kỳ hiện tại (giờ Việt Nam)</h2>
-        {budgets.length === 0 ? <p>Chưa có ngân sách cho kỳ này: agent sẽ không chạy. Owner tạo ở trang Thiết lập.</p> : (
+        {budgets.length === 0 ? <p>Chưa có ngân sách cho kỳ này: agent sẽ không chạy. Owner tạo ở Thiết lập › Chính sách &amp; ngân sách.</p> : (
           <table>
             <thead><tr><th>Phạm vi</th><th>Kỳ</th><th>Hạn mức</th><th>Đã dùng</th><th>Đang giữ</th><th>Còn lại</th><th>Trạng thái</th>{owner ? <th>Sửa hạn mức (đồng)</th> : null}</tr></thead>
             <tbody>

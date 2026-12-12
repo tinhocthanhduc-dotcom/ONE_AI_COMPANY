@@ -31,7 +31,7 @@ export default async function Cases({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title="Việc" intro="Mỗi Việc đi theo quy trình từng bước, có người phụ trách và hạn; quá hạn thì nhắc, báo CEO rồi chuyển chủ." />
+      <PageHead title="Tất cả việc" intro="Mỗi Việc đi theo quy trình từng bước, có người phụ trách và hạn; quá hạn thì nhắc, báo CEO rồi chuyển chủ." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
