@@ -3,7 +3,7 @@ import { SOURCES, STAGES, nextStages } from "./inquiries.mjs";
 // ONE-098: the form to record an inquiry (operator+), used on /inquiries and /my.
 export function InquiryForm({ back }) {
   return (
-    <details>
+    <details className="quick">
       <summary className="btn">Ghi khách hỏi</summary>
       <form method="post" action="/actions/inquiries" className="my-act">
         <input type="hidden" name="op" value="add" />

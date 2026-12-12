@@ -31,8 +31,8 @@ export default async function Orders({ searchParams }) {
     <main>
       {nav}
       <PageHead title="Đơn hàng" intro="Đơn đồng bộ từ phần mềm bán hàng của doanh nghiệp. Tạo và sửa đơn vẫn làm ở phần mềm đó; ONE chỉ đọc." />
-      <p>{ORDER_DAYS.map((n, i) => <span key={n}>{i ? " · " : ""}{n === d ? <strong>{n} ngày</strong> : <Link href={link(n)}>{n} ngày</Link>}</span>)}</p>
-      <form method="get" action="/orders" className="inline">
+      <nav aria-label="Khoảng thời gian" className="chips filter">{ORDER_DAYS.map((n) => <Link key={n} href={link(n)} className="chip" aria-current={n === d ? "true" : undefined}>{n} ngày</Link>)}</nav>
+      <form method="get" action="/orders" className="inline filter-form">
         <input type="hidden" name="days" value={String(d)} />
         <label>Mã khách <input name="customer" defaultValue={code} maxLength={100} /></label>
         <button type="submit" className="btn btn-quiet">Lọc</button>

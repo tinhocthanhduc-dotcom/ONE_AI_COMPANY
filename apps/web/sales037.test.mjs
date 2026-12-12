@@ -28,7 +28,7 @@ test("NC-037-W2 sales drafts render as text and are marked unsent", () => {
     as_of: "2026-11-30", summary: XSS, candidates_total: 3, truncated: true, notes: [XSS],
     drafts: [{ customer_name: XSS, kind: "due", last_order_date: "2026-10-31", cycle_days: 30, subject: XSS, message: XSS,
       next_step: XSS, overdue_receivable_minor: 400000, quote: { total_minor: 590000, lines: [] } }, { kind: "x" }, null] } });
-  assert.equal(view.kind, "Sales / CSKH");
+  assert.equal(view.kind, "Bán hàng");
   assert.match(view.badge, /CHƯA GỬI/);
   assert.equal(view.items.length, 3);
   assert.match(view.items[0].detail, /590\.000 đ/);

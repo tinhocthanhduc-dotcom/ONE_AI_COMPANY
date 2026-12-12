@@ -34,7 +34,7 @@ export default async function Cases({ searchParams }) {
       {data.status === 200 ? (
         <>
           <p>Đang mở <strong>{Number(counts.open) || 0}</strong> · quá hạn {Number(counts.overdue) || 0} · đã báo CEO {Number(counts.escalated) || 0} · <strong>chờ chủ {Number(counts.exceptions) || 0}</strong> · xong 7 ngày qua {Number(counts.done_7d) || 0}</p>
-          <p>{Object.entries(VIEWS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === current ? <strong>{v}</strong> : <Link href={`/cases?view=${k}`}>{v}</Link>}</span>)}</p>
+          <nav aria-label="Lọc Việc" className="chips filter">{Object.entries(VIEWS).map(([k, v]) => <Link key={k} href={`/cases?view=${k}`} className="chip" aria-current={k === current ? "true" : undefined}>{v}</Link>)}</nav>
           {rows.length === 0 ? <p>Không có Việc nào.</p> : (
             <table>
               <thead><tr><th>Việc</th><th>Quy trình · bước</th><th>Phòng</th><th>Phụ trách</th><th>Hạn bước</th><th>Trạng thái</th></tr></thead>
