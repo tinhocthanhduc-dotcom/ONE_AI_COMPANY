@@ -1,4 +1,4 @@
-"""ONE-145 (DATA-CONTRACT §100): the owner edits an AI-written message or has AI write it again from today's data."""
+"""ONE-146 (DATA-CONTRACT §100): the owner edits an AI-written message or has AI write it again from today's data."""
 from uuid import uuid4
 
 import agent_staff
@@ -39,7 +39,7 @@ def redraft(client, draft_id):
     return client.post(f"/org/agent-staff/drafts/{draft_id}/redraft")
 
 
-def test_nc_145_01_edit_keeps_the_agents_text_and_is_what_gets_sent(actx):  # noqa: F811
+def test_nc_146_01_edit_keeps_the_agents_text_and_is_what_gets_sent(actx):  # noqa: F811
     _debt, row, d = ready(actx)
     owner = actx["client"]
     r = edit(owner, d["id"], "  Chào anh, em nhắc khoản nợ ạ.  ")
@@ -58,7 +58,7 @@ def test_nc_145_01_edit_keeps_the_agents_text_and_is_what_gets_sent(actx):  # no
     assert redraft(owner, d["id"]).status_code == 409
 
 
-def test_nc_145_02_redraft_uses_todays_data_and_replaces_an_edit(actx):  # noqa: F811
+def test_nc_146_02_redraft_uses_todays_data_and_replaces_an_edit(actx):  # noqa: F811
     debt, row, d = ready(actx)
     owner = actx["client"]
     assert "1.000.000 đ" in d["body"]
@@ -73,7 +73,7 @@ def test_nc_145_02_redraft_uses_todays_data_and_replaces_an_edit(actx):  # noqa:
     assert x["template_key"] == d["template_key"] and x["status"] == "pending"
 
 
-def test_nc_145_03_checks(actx):  # noqa: F811
+def test_nc_146_03_checks(actx):  # noqa: F811
     _debt, row, d = ready(actx)
     owner = actx["client"]
     assert edit(owner, d["id"], "").status_code == 422
@@ -93,7 +93,7 @@ def test_nc_145_03_checks(actx):  # noqa: F811
         assert redraft(other, d["id"]).status_code == 403, role
 
 
-def test_nc_145_04_database_keeps_identity_and_decided_text(actx):  # noqa: F811
+def test_nc_146_04_database_keeps_identity_and_decided_text(actx):  # noqa: F811
     _debt, _row, d = ready(actx)
     with actx["admin"].begin() as c, pytest.raises(DBAPIError, match="identity"):
         c.execute(text("UPDATE case_drafts SET template_key='collect.remind2' WHERE id=:id"), {"id": d["id"]})

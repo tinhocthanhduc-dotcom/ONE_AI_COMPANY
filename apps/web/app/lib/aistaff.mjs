@@ -20,7 +20,7 @@ export const OPS = {
     if (!decision || ids.length === 0 || ids.length > MAX_DECIDE || !ids.every(isUuid) || new Set(ids).size !== ids.length) return null;
     return ["/org/agent-staff/drafts/decide", { ids, decision }, decision === "sent" ? "ai_sent" : "ai_skip"];
   },
-  // ONE-145: the owner rewrites one message, or has AI write it again from today's data.
+  // ONE-146: the owner rewrites one message, or has AI write it again from today's data.
   edit: (f) => {
     const id = uuid(f, "draft");
     const body = field(f, "body", MAX_BODY);

@@ -992,7 +992,7 @@ Founder 12/12/2026 (thẻ "Làm theo đề xuất", ticket 3): giới hạn cu�
 - ONE-143 (review #300 L1): Việc ở bước gọi do agent đã tạm dừng giữ cũng đi qua trần 5 cuộc/ngày; phần dư nằm yên chờ suất hôm sau, agent đã dừng không soạn tin.
 - Rollback: như §98 (tắt phòng hoặc `AGENT_STAFF_ENABLED=0`).
 
-## 100. Sửa tin và "Soạn lại" tin AI soạn (ONE-145, ticket sau §99) — E2 (migration 076, cột và quyền mới; không gửi ra ngoài)
+## 100. Sửa tin và "Soạn lại" tin AI soạn (ONE-146, ticket sau §99) — E2 (migration 076, cột và quyền mới; không gửi ra ngoài)
 
 Founder 12/12/2026 18:59 VN (thẻ "Nút Soạn lại trên trang AI làm thay nên làm gì?", chọn "Cả hai").
 

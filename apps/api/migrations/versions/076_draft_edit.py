@@ -1,4 +1,4 @@
-"""ONE-145: the owner edits an AI-written message, or has AI write it again from today's data (Founder 12/12/2026,
+"""ONE-146: the owner edits an AI-written message, or has AI write it again from today's data (Founder 12/12/2026,
 card "Cả hai").
 
 - `case_drafts.original_body`: the text the agent wrote, kept when the owner first edits it (to learn from later,

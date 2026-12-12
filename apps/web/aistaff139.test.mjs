@@ -50,7 +50,7 @@ test("NC-140-W1 the page lists the owner's calls for today", () => {
   assert.match(page, /isUuid\(c\?\.case_id\)/);
 });
 
-test("NC-145-W1 edit and redraft: one draft id, text 1-1500", () => {
+test("NC-146-W1 edit and redraft: one draft id, text 1-1500", () => {
   assert.deepEqual(OPS.edit(form({ draft: ID, body: "  Chào anh  " })), [`/org/agent-staff/drafts/${ID}/edit`, { body: "Chào anh" }, "ai_edited"]);
   assert.equal(OPS.edit(form({ draft: ID, body: "   " })), null);
   assert.equal(OPS.edit(form({ draft: ID, body: "x".repeat(1501) })), null);

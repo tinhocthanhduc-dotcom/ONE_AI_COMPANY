@@ -475,7 +475,7 @@ def _live_draft(conn, draft_id):
 
 
 def edit(conn, org, draft_id, body, *, user_id, request=None):
-    """ONE-145: the owner rewrites the message before sending it. The agent's text is kept once (original_body)."""
+    """ONE-146: the owner rewrites the message before sending it. The agent's text is kept once (original_body)."""
     body = (body or "").strip()
     if not 1 <= len(body) <= MAX_BODY:
         raise DraftError("body")
@@ -490,7 +490,7 @@ def edit(conn, org, draft_id, body, *, user_id, request=None):
 
 
 def redraft(conn, org, draft_id, *, user_id, request=None):
-    """ONE-145: AI writes the message again from today's data (e.g. the customer paid part of the debt). The template
+    """ONE-146: AI writes the message again from today's data (e.g. the customer paid part of the debt). The template
     stays the same; an edit by the owner is replaced (the agent's first text stays in original_body)."""
     draft, row = _live_draft(conn, draft_id)
     found = TEMPLATES.get((row["process_key"], row["step_key"]))

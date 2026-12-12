@@ -5,8 +5,8 @@
 - POST /org/agent-staff/departments: turn "AI làm thay" on or off for a department; on runs one pass at once.
 - POST /org/agent-staff/drafts/decide: the owner sent these messages (the cases move to their next step), or does
   those steps himself (the cases go to him). At most 50 at a time.
-- POST /org/agent-staff/drafts/{id}/edit: the owner rewrites a message before sending it (ONE-145).
-- POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-145).
+- POST /org/agent-staff/drafts/{id}/edit: the owner rewrites a message before sending it (ONE-146).
+- POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-146).
 Nothing here sends anything outside ONE.
 """
 from typing import Literal
