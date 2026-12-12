@@ -990,6 +990,37 @@ def _store_upload(source_id, request, content, file_format):
             "sync_run_id": str(run_id) if run_id else None, "sync_pending": open_run}
 
 
+@app.post("/org/data-sources/{source_id}/promote")
+@access("owner")
+def promote_data_source(source_id: UUID, request: Request):
+    """ONE-124: an app API source in compare mode becomes the primary source. The organization's database sources of
+    the same entity give it their rows (same ids, so inquiries and cases keep their links) and are deleted."""
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        _source_or_404(c, source_id, lock=True)
+        try:
+            with c.begin_nested():
+                result = c.scalar(text("SELECT promote_app_source(:id)"), {"id": source_id})
+        except SQLAlchemyError as exc:
+            state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+            if state == "P0002":
+                raise HTTPException(404, "Not found") from None
+            if state == "P0001":
+                raise HTTPException(409, "Source must be an active app API source in compare mode, without rows") from None
+            raise
+        for old in result["replaced_ids"]:
+            audit.record(c, org, "source.delete", actor_id=s["user_id"], target_type="data_source", target_id=old,
+                         request=request, metadata={"replaced_by": str(source_id)})
+        audit.record(c, org, "source.promote", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                     request=request, metadata={"replaced": result["replaced"], "rows_moved": result["rows"]})
+        c.execute(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
+          SELECT :id,:org,:source,'manual',:user WHERE NOT EXISTS (SELECT 1 FROM sync_runs
+            WHERE source_id=:source AND status IN ('queued','running'))"""),
+                  {"id": uuid4(), "org": org, "source": source_id, "user": s["user_id"]})
+        return data_sources.view(_source_or_404(c, source_id)) | {"replaced": result["replaced"], "rows_moved": result["rows"]}
+
+
 @app.get("/org/data-sources/{source_id}/comparisons")
 @access("admin")
 def list_source_comparisons(source_id: UUID, request: Request):
