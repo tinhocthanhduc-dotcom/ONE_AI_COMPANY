@@ -991,3 +991,14 @@ Founder 12/12/2026 (thẻ "Làm theo đề xuất", ticket 3): giới hạn cu�
 - ONE-142 (review #298 L1): phòng đã bật nhưng không có agent đang chạy thì bước gọi vẫn chỉ giao chủ trong trần 5 cuộc/ngày; phần dư để trống chờ suất hôm sau (không giao chủ ngoài trần). Có test cho mốc đầu ngày của `calls_today` và lọc người nhận của danh sách gọi.
 - ONE-143 (review #300 L1): Việc ở bước gọi do agent đã tạm dừng giữ cũng đi qua trần 5 cuộc/ngày; phần dư nằm yên chờ suất hôm sau, agent đã dừng không soạn tin.
 - Rollback: như §98 (tắt phòng hoặc `AGENT_STAFF_ENABLED=0`).
+
+## 100. Sửa tin và "Soạn lại" tin AI soạn (ONE-146, ticket sau §99) — E2 (migration 076, cột và quyền mới; không gửi ra ngoài)
+
+Founder 12/12/2026 18:59 VN (thẻ "Nút Soạn lại trên trang AI làm thay nên làm gì?", chọn "Cả hai").
+
+- **Sửa tin:** chủ sửa chữ của tin đang chờ (`POST /org/agent-staff/drafts/{id}/edit`, owner, 1–1500 ký tự). Lần sửa đầu giữ chữ AI viết ở `case_drafts.original_body` (để sau này học theo ADR-0007 D6); `edited_by`, `edited_at` ghi người sửa. "Đã gửi" ghi nhận đúng bản đang lưu.
+- **Soạn lại:** AI viết lại bằng **cùng mẫu** từ số liệu mới nhất (`POST /org/agent-staff/drafts/{id}/redraft`, owner), ví dụ khách vừa trả một phần nợ. Bản chủ sửa bị thay; `original_body` giữ nguyên. Không có dữ liệu → 409 `no_data`, tin giữ như cũ. Không gọi model.
+- Chỉ tin `pending` mà Việc vẫn ở đúng bước đó và vẫn do agent giữ; tin đã quyết hoặc Việc đã đổi bước → 409. Không thấy → 404. Admin/operator/viewer → 403.
+- **DB (076_draft_edit):** one_app được UPDATE `body, original_body, edited_by, edited_at`. Trigger `case_drafts_guard`: tin chờ chỉ đổi chữ (không đổi Việc, bước, mẫu, agent, ngày tạo, không mang quyết định); tin quyết đúng một lần và không đổi chữ khi quyết; tin đã quyết không sửa được. Audit `agent_staff.edit` (mẫu, độ dài) và `agent_staff.redraft` (mẫu): không lưu chữ.
+- Web `/ai-staff`: mỗi tin là ô sửa được, nút **Lưu bản sửa**, **Soạn lại**, Sao chép (chép bản đã lưu).
+- Rollback: downgrade 076 từ chối khi đã có tin được sửa; ẩn nút bằng cách revert web.

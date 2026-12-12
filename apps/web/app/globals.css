@@ -342,6 +342,7 @@ details.panel > :last-child { margin-bottom: 16px; }
 .draft-pick { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; }
 .draft-pick input { width: 22px; height: 22px; flex: none; }
 .draft-body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 76ch; line-height: 1.6; }
+textarea.draft-body { width: 100%; font: inherit; padding: 8px; box-sizing: border-box; }
 /* ---------- ONE-138: review 12/12 ---------- */
 /* Disclosure: one chevron for every fold-out (menu groups already draw their own). */
 details > summary:not(.btn):not(.nav-group-title) { list-style: none; display: flex; align-items: center; gap: 10px; }

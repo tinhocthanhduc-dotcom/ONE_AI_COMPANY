@@ -371,7 +371,8 @@ def due_organizations(engine):
 # ---- the owner's page -----------------------------------------------------------------------------------------
 
 def pending(conn, limit=200):
-    rows = conn.execute(text("""SELECT d.id, d.case_id, d.template_key, d.body, d.created_at, c.title AS case_title,
+    rows = conn.execute(text("""SELECT d.id, d.case_id, d.template_key, d.body, d.created_at, d.edited_at,
+        c.title AS case_title,
         c.department, c.process_key, c.step_key, c.step_due_at, c.escalation
       FROM case_drafts d JOIN cases c ON c.id = d.case_id
       WHERE d.status='pending' AND c.status='open' AND c.step_key = d.step_key AND c.step_started_at = d.step_started_at
@@ -382,6 +383,7 @@ def pending(conn, limit=200):
         step = _step(r)
         out.append({"id": str(r["id"]), "case_id": str(r["case_id"]), "template": r["template_key"],
                     "body": r["body"], "created_at": r["created_at"].isoformat(), "case_title": r["case_title"],
+                    "edited": r["edited_at"] is not None,
                     "department": r["department"],
                     "department_name": processes.DEPARTMENT_NAMES.get(r["department"], r["department"]),
                     "step_title": step.title if step else r["step_key"],
@@ -456,6 +458,57 @@ def decide(conn, org, draft_id, decision, *, user_id, request=None):
     audit.record(conn, org, f"agent_staff.{decision}", actor_id=user_id, request=request, target_type="case",
                  target_id=row["id"], metadata={"template": draft["template_key"]})
     return decision
+
+
+def _live_draft(conn, draft_id):
+    """(draft, case) for a pending draft whose case is still on that step with the agent; stale/decided raise."""
+    draft = conn.execute(text("SELECT * FROM case_drafts WHERE id=:id FOR UPDATE"), {"id": draft_id}).mappings().first()
+    if draft is None:
+        raise DraftError("not_found")
+    if draft["status"] != "pending":
+        raise DraftError("decided")
+    row = conn.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": draft["case_id"]}).mappings().first()
+    if (row is None or row["status"] != "open" or row["step_key"] != draft["step_key"]
+            or row["step_started_at"] != draft["step_started_at"] or row["assignee_type"] != "agent"):
+        raise DraftError("stale")  # the worker marks it stale (mark_stale); the error rolls this transaction back
+    return draft, row
+
+
+def edit(conn, org, draft_id, body, *, user_id, request=None):
+    """ONE-146: the owner rewrites the message before sending it. The agent's text is kept once (original_body)."""
+    body = (body or "").strip()
+    if not 1 <= len(body) <= MAX_BODY:
+        raise DraftError("body")
+    draft, _row = _live_draft(conn, draft_id)
+    if body == draft["body"]:
+        return "unchanged"
+    conn.execute(text("""UPDATE case_drafts SET original_body = COALESCE(original_body, body), body=:b,
+        edited_by=:u, edited_at=now() WHERE id=:id"""), {"b": body, "u": user_id, "id": draft_id})
+    audit.record(conn, org, "agent_staff.edit", actor_id=user_id, request=request, target_type="case",
+                 target_id=draft["case_id"], metadata={"template": draft["template_key"], "length": len(body)})
+    return "edited"
+
+
+def redraft(conn, org, draft_id, *, user_id, request=None):
+    """ONE-146: AI writes the message again from today's data (e.g. the customer paid part of the debt). The template
+    stays the same; an edit by the owner is replaced (the agent's first text stays in original_body)."""
+    draft, row = _live_draft(conn, draft_id)
+    found = TEMPLATES.get((row["process_key"], row["step_key"]))
+    if found is None or found[0] != draft["template_key"]:
+        raise DraftError("step")
+    try:
+        with conn.begin_nested():
+            body = found[1](conn, row)
+    except Exception:  # noqa: BLE001 - a failed render leaves the draft as it was
+        LOGGER.error("redraft failed process=%s step=%s", row["process_key"], row["step_key"])
+        raise DraftError("no_data") from None
+    if not body:
+        raise DraftError("no_data")
+    conn.execute(text("UPDATE case_drafts SET body=:b, edited_by=NULL, edited_at=NULL WHERE id=:id"),
+                 {"b": body[:MAX_BODY], "id": draft_id})
+    audit.record(conn, org, "agent_staff.redraft", actor_id=user_id, request=request, target_type="case",
+                 target_id=draft["case_id"], metadata={"template": draft["template_key"]})
+    return "redrafted"
 
 
 def decide_many(conn, org, ids, decision, *, user_id, request=None):
