@@ -3,6 +3,7 @@ import { BRAND_NAME } from "./brand.mjs";
 import { navGroups } from "./nav.mjs";
 import { FlowBar } from "./FlowBar.js";
 import { NavLinks } from "./NavLinks.js";
+import { TableCards } from "./TableCards.js";
 
 const ERRORS = {
   input: "Dữ liệu nhập chưa hợp lệ.",
@@ -125,6 +126,7 @@ export function Nav({ role, ledger = false }) {
   // The flow bar renders right after the side menu, so it sits at the top of every page's content.
   return (
     <>
+    <a href="#noi-dung" className="skip-link">Bỏ qua menu</a>
     <nav className="side" aria-label="Menu chính">
       <div className="side-top">
         <Link href="/" className="side-brand"><span className="side-logo" aria-hidden="true">1</span>{BRAND_NAME}</Link>
@@ -136,7 +138,9 @@ export function Nav({ role, ledger = false }) {
         <form method="post" action="/auth/logout" className="nav-logout"><button type="submit" className="btn-quiet">Đăng xuất</button></form>
       </div>
     </nav>
+    <div id="noi-dung" tabIndex={-1} className="skip-target" />
     <FlowBar hrefs={groups.flatMap((g) => g.items.map((i) => i.href))} />
+    <TableCards />
     </>
   );
 }

@@ -13,10 +13,28 @@ export const dynamic = "force-dynamic";
 const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)", "outbound.facebook_message": "Trả lời tin nhắn Messenger" };
 
 // ONE-046: publish time as Vietnam time for the owner.
-const SOURCES = { sales: "Sales / CSKH", marketing: "Marketing", customer_care: "Customer Care" };
+const SOURCES = { sales: "Bán hàng", marketing: "Marketing", customer_care: "Chăm sóc khách" };
 // ONE-077: filter chips on top of the cards (?type=); only narrows what is shown.
 const FILTERS = { msg: ["Tin gửi khách", ["outbound.email", "outbound.facebook_message"]], post: ["Bài đăng", ["outbound.wordpress", "outbound.facebook_page"]],
   bulk: ["Email hàng loạt", ["outbound.email_bulk"]], task: ["Việc con", ["ceo.subtask"]] };
+
+// ONE-138: a detail line only when it has a value (no empty "Giao cho:" / "Đường dẫn:" rows).
+function Item({ label, value, strong = false }) {
+  const v = text(value);
+  if (!v) return null;
+  return <li>{label}: {strong ? <strong>{v}</strong> : v}</li>;
+}
+
+// ONE-138: the body of the message or post, only when there is one.
+function Body({ value }) {
+  const v = text(value);
+  return v ? <pre className="content-box">{v}</pre> : null;
+}
+
+// ONE-138: what "Duyệt" does for this kind, folded so it does not repeat in full on every card.
+function Help({ children }) {
+  return <details className="help"><summary>Duyệt nghĩa là gì?</summary><p><small>{children}</small></p></details>;
+}
 
 // A one-line heading for the card from the payload (hidden payloads show no content).
 function cardTitle(type, p) {
@@ -84,10 +102,10 @@ export default async function Approvals({ searchParams }) {
             <h2>{cardTitle(r.action_type, p)}</h2>
             {r.action_type === "ceo.subtask" ? (
               <ul>
-                <li>Tiêu đề: {text(p.title)}</li>
-                <li>Giao cho: {ROLE_LABELS[p.role_key] || text(p.role_key)}</li>
-                <li>Mô tả: {text(p.brief)}</li>
-                <li>Ưu tiên: {text(p.priority)}</li>
+                <Item label="Tiêu đề" value={p.title} />
+                <Item label="Giao cho" value={ROLE_LABELS[p.role_key] || p.role_key} />
+                <Item label="Mô tả" value={p.brief} />
+                <Item label="Ưu tiên" value={p.priority} />
               </ul>
             ) : r.action_type === "outbound.email" ? (
               p.hidden ? <p>Nội dung thư chỉ admin/owner xem được.</p> : (
@@ -97,8 +115,8 @@ export default async function Approvals({ searchParams }) {
                     <li>Tiêu đề: {text(p.subject) || "(trống, hệ thống dùng tiêu đề mặc định)"}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre className="content-box">{text(p.body)}</pre>
-                  <p><small>Duyệt = cho phép gửi thật đúng nội dung trên, một lần (khi kênh email đang bật). Muốn sửa thì từ chối rồi chuẩn bị lại từ báo cáo. Nếu báo xung đột: đã đủ hạn mức thư/ngày, thư giống hệt đã gửi trong 24 giờ, hoặc nội dung không hợp lệ.</small></p>
+                  <Body value={p.body} />
+                  <Help>Duyệt = cho phép gửi thật đúng nội dung trên, một lần (khi kênh email đang bật). Muốn sửa thì từ chối rồi chuẩn bị lại từ báo cáo. Nếu báo xung đột: đã đủ hạn mức thư/ngày, thư giống hệt đã gửi trong 24 giờ, hoặc nội dung không hợp lệ.</Help>
                 </>
               )
             ) : r.action_type === "outbound.wordpress" ? (
@@ -107,13 +125,13 @@ export default async function Approvals({ searchParams }) {
               ) : (
                 <>
                   <ul>
-                    <li>Tiêu đề: <strong>{text(p.title)}</strong></li>
+                    <Item label="Tiêu đề" value={p.title} strong />
                     <li>Đăng lúc: {p.publish_at ? vnDateTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
-                    <li>Đường dẫn: {text(p.slug)}</li>
+                    <Item label="Đường dẫn" value={p.slug} />
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre className="content-box">{text(p.body)}</pre>
-                  <p><small>Duyệt = cho phép đăng đúng bài trên lên WordPress của cửa hàng (hẹn giờ thì WordPress tự đăng đúng giờ). Đổi ý sau khi đã đẩy lên: vào trang Gửi đi bấm Gỡ bài. Nếu báo xung đột: chưa kết nối WordPress, giờ đăng còn dưới 10 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
+                  <Body value={p.body} />
+                  <Help>Duyệt = cho phép đăng đúng bài trên lên WordPress của cửa hàng (hẹn giờ thì WordPress tự đăng đúng giờ). Đổi ý sau khi đã đẩy lên: vào trang Gửi đi bấm Gỡ bài. Nếu báo xung đột: chưa kết nối WordPress, giờ đăng còn dưới 10 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</Help>
                 </>
               )
             ) : r.action_type === "outbound.facebook_page" ? (
@@ -125,8 +143,8 @@ export default async function Approvals({ searchParams }) {
                     <li>Đăng lúc: {p.publish_at ? vnDateTime(p.publish_at) || text(p.publish_at) : "ngay khi duyệt"}</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre className="content-box">{text(p.message)}</pre>
-                  <p><small>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</small></p>
+                  <Body value={p.message} />
+                  <Help>Duyệt = cho phép đăng đúng nội dung trên lên Facebook Page của cửa hàng (hẹn giờ thì Facebook tự đăng đúng giờ, thấy ở mục Bài đã lên lịch). Nếu báo xung đột: chưa kết nối Facebook, giờ đăng còn dưới 20 phút, đủ hạn mức bài/ngày hoặc bài giống hệt đã đăng trong 24 giờ.</Help>
                 </>
               )
             ) : r.action_type === "outbound.facebook_message" ? (
@@ -136,8 +154,8 @@ export default async function Approvals({ searchParams }) {
                     <li>Trả lời một khách đã nhắn Page (tin của khách xem ở trang <Link href="/support">CSKH</Link>, mục Messenger)</li>
                     {p.source && typeof p.source === "object" ? <li>Từ bản nháp: {SOURCES[p.source.kind] || text(p.source.kind)} #{Number(p.source.draft_index) + 1}</li> : null}
                   </ul>
-                  <pre className="content-box">{text(p.message)}</pre>
-                  <p><small>Duyệt = cho phép gửi đúng tin trên cho khách đó qua Messenger của Page, một lần. Chỉ gửi được trước giờ hết hạn (24 giờ từ tin cuối của khách). Nếu báo xung đột: chưa kết nối Facebook, đã hết cửa sổ 24 giờ, đủ hạn mức tin/ngày hoặc tin giống hệt đã gửi cho khách này trong 24 giờ.</small></p>
+                  <Body value={p.message} />
+                  <Help>Duyệt = cho phép gửi đúng tin trên cho khách đó qua Messenger của Page, một lần. Chỉ gửi được trước giờ hết hạn (24 giờ từ tin cuối của khách). Nếu báo xung đột: chưa kết nối Facebook, đã hết cửa sổ 24 giờ, đủ hạn mức tin/ngày hoặc tin giống hệt đã gửi cho khách này trong 24 giờ.</Help>
                 </>
               )
             ) : r.action_type === "outbound.email_bulk" ? (
@@ -156,11 +174,11 @@ export default async function Approvals({ searchParams }) {
                     })}</ol>
                   </details>
                   <pre className="content-box">{text(p.body)}{"\n\n--\n"}{text(p.footer)}{"\n\n"}Bạn nhận thư này vì đã đồng ý nhận tin… Để từ chối nhận mọi thư quảng cáo, mở liên kết: (liên kết riêng của từng người)</pre>
-                  <p><small>Duyệt = cho phép gửi đúng thư trên, mỗi người một thư, qua tài khoản Brevo của cửa hàng. Nếu báo xung đột: chưa kết nối Brevo, kết nối đã đổi, hoặc vượt hạn mức số người nhận/ngày.</small></p>
+                  <Help>Duyệt = cho phép gửi đúng thư trên, mỗi người một thư, qua tài khoản Brevo của cửa hàng. Nếu báo xung đột: chưa kết nối Brevo, kết nối đã đổi, hoặc vượt hạn mức số người nhận/ngày.</Help>
                 </>
               )
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
-            <p className="card-foot"><small>Hết hạn: {vnDateTime(r.expires_at) || text(r.expires_at)}{isUuid(r.task_id) ? <> · <Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
+            <p className="card-foot"><small>{vnDateTime(r.expires_at) ? `Hết hạn: ${vnDateTime(r.expires_at)}` : null}{vnDateTime(r.expires_at) && isUuid(r.task_id) ? " · " : null}{isUuid(r.task_id) ? <><Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
             {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : admin ? ["approved", "rejected"].map((d) => (
               <form key={d} method="post" action="/actions/approval-decide" className="decide">
                 <input type="hidden" name="approval_id" value={r.id} />

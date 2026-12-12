@@ -33,7 +33,7 @@ export default async function Metrics({ searchParams }) {
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
       <PageHead title="Số liệu bán hàng" intro="Bán hàng, tồn kho, công nợ do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.">
-        <form method="get" action="/metrics" className="inline">
+        <form method="get" action="/metrics" className="inline filter-form">
           <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit" className="btn btn-quiet">Xem</button>
         </form>
       </PageHead>

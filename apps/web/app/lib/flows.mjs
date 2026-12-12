@@ -7,7 +7,7 @@ export const FLOWS = [
   { key: "sales", title: "Kinh doanh", steps: [["/inquiries", "Khách hỏi"], ["/quotes", "Báo giá"], ["/orders", "Đơn hàng"], ["/contracts", "Hợp đồng"], ["/revenue", "Doanh thu tháng"]] },
   { key: "customers", title: "Khách hàng", steps: [["/repurchase", "Khách cũ mua lại"], ["/support", "Chăm sóc khách"], ["/reviews", "Đánh giá & giới thiệu"]] },
   { key: "marketing", title: "Marketing", steps: [["/prospects", "Tìm khách"], ["/ads", "Quảng cáo"], ["/content-plan", "Lịch nội dung"], ["/outbound", "Chờ gửi"]] },
-  { key: "work", title: "Giao việc cho agent", steps: [["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/approvals", "Chờ duyệt"]] },
+  { key: "work", title: "Agent làm, chủ duyệt", steps: [["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/approvals", "Chờ duyệt"]] },
 ];
 
 // The flow of a path for the hrefs the menu shows: { key, title, steps: [{ href, label, current }], next } or null.

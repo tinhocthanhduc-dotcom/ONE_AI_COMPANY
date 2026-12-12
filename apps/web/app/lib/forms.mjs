@@ -11,9 +11,9 @@ export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:clau
 export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk",
   "outbound.facebook_message"];
 
-export const ROLE_LABELS = { research: "Research", ceo: "CEO", finance: "Finance", auditor: "Auditor", sales: "Sales / CSKH", marketing: "Marketing", operations: "Operations (kho)",
-  strategy: "Strategy (mục tiêu)", product: "Product (sản phẩm)", engineering: "Engineering (kỹ thuật)",
-  customer_care: "Customer Care (CSKH)" };
+// ONE-138: Vietnamese names everywhere the owner sees an agent (role keys stay English in the API).
+export const ROLE_LABELS = { research: "Nghiên cứu", ceo: "CEO", finance: "Tài chính", auditor: "Kiểm soát", sales: "Bán hàng", marketing: "Marketing", operations: "Kho",
+  strategy: "Chiến lược", product: "Sản phẩm", engineering: "Kỹ thuật", customer_care: "Chăm sóc khách" };
 
 // The first policy version: approvals (CEO subtasks) need one to exist. Content is fixed here.
 export const DEFAULT_POLICY = { name: "default", created_via: "web", note: "Mọi task con của CEO và mọi hành động ra ngoài cần người duyệt." };

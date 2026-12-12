@@ -310,9 +310,9 @@ function customerCare(report) {
 
 const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering,
   customer_care: customerCare };
-const LABELS = { research: "Research", ceo_plan: "CEO", finance: "Finance", audit: "Auditor", sales: "Sales / CSKH",
-  marketing: "Marketing", operations: "Operations", strategy: "Strategy", product: "Product", engineering: "Engineering",
-  customer_care: "Customer Care" };
+const LABELS = { research: "Nghiên cứu", ceo_plan: "CEO", finance: "Tài chính", audit: "Kiểm soát", sales: "Bán hàng",
+  marketing: "Marketing", operations: "Kho", strategy: "Chiến lược", product: "Sản phẩm", engineering: "Kỹ thuật",
+  customer_care: "Chăm sóc khách" }; // ONE-138: same Vietnamese names as ROLE_LABELS
 
 export function reportView(row) {
   const report = row?.report && typeof row.report === "object" && !Array.isArray(row.report) ? row.report : {};

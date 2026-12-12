@@ -37,7 +37,7 @@ test("NC-054-W2 Customer Care agent and report", () => {
   const row = { id: ID, kind: "customer_care", report: { summary: "Tóm tắt", metrics: { open: 2 },
     drafts: [{ ref: "t1", category: "price", priority: "high", subject: "Phản hồi", reply: "Dạ <b>cảm ơn</b>", templates: ["Giờ"] }] } };
   const view = reportView(row);
-  assert.equal(view.kind, "Customer Care");
+  assert.equal(view.kind, "Chăm sóc khách");
   assert.match(view.items[0].detail, /cảm ơn/);
   assert.match(view.badge, /không tự gửi/);
   assert.deepEqual(sendableDrafts(row).map((d) => [d.subject, d.body]), [["Phản hồi", "Dạ <b>cảm ơn</b>"]]);

@@ -67,8 +67,8 @@ export default async function Brief({ searchParams }) {
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
       <PageHead title={KINDS[kind]} />
-      <p>{Object.entries(KINDS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === kind && !live ? <strong>{v}</strong> : <Link href={`/brief?kind=${k}`}>{v}</Link>}</span>)}
-        {" · "}{live ? <strong>Số liệu lúc này</strong> : <Link href={`/brief?kind=${kind}&live=1`}>Số liệu lúc này</Link>}</p>
+      <nav aria-label="Loại bản tin" className="chips filter">{Object.entries(KINDS).map(([k, v]) => <Link key={k} href={`/brief?kind=${k}`} className="chip" aria-current={k === kind && !live ? "true" : undefined}>{v}</Link>)}
+        <Link href={`/brief?kind=${kind}&live=1`} className="chip" aria-current={live ? "true" : undefined}>Số liệu lúc này</Link></nav>
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {data.status === 200 && !b ? <p className="empty">Chưa có {KINDS[kind].toLowerCase()} nào. Hệ thống lập lúc {kind === "morning" ? "07:45" : "17:30"} mỗi ngày; xem «Số liệu lúc này» để có ngay.</p> : null}
