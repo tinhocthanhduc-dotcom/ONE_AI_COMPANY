@@ -2,6 +2,7 @@ import Link from "next/link";
 import { month as pickMonth, shiftMonth } from "./goals.mjs";
 import { isUuid } from "./api.mjs";
 import { Nav } from "./messages.js";
+import { LoadError, PageHead } from "./PageParts.js";
 import { ROLE_LABELS, vnToday } from "./forms.mjs";
 import { text } from "./report.mjs";
 import { int, monthLabel, vnd } from "./revenue.mjs";
@@ -40,11 +41,9 @@ export async function SalesFunnel({ kind, searchParams }) {
   return (
     <main>
       {nav}
-      <div className="page-head">
-        <h1>{f.title}</h1>
+      <PageHead title={f.title} intro={`${f.intro} ONE không gửi gì cho khách.`}>
         <Link href="/cases" className="btn btn-quiet">Tất cả Việc</Link>
-      </div>
-      <p><small>{f.intro} ONE không gửi gì cho khách.</small></p>
+      </PageHead>
       {quote ? (
         <section className="panel rev-block" aria-label="Báo giá từ app bán hàng">
           <div className="panel-head"><h2>Báo giá từ app bán hàng · tháng {monthLabel(m)}</h2></div>
@@ -79,7 +78,7 @@ export async function SalesFunnel({ kind, searchParams }) {
       ) : null}
 
       {quote ? <h2>Việc báo giá trong ONE</h2> : null}
-      {data.status !== 200 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      <LoadError status={data.status} />
       {body ? (
         <>
           <div className="facts">

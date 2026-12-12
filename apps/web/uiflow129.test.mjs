@@ -66,5 +66,7 @@ test("NC-UI-05 every menu page starts with the shared head; titles match the men
     assert.match(src, new RegExp(`<PageHead title="${title}"`), page);
     assert.equal(labels.get(`/${page}`), title, page);
   }
+  assert.match(readFileSync("app/inquiries/page.js", "utf8"), /<PageHead title="Khách hỏi"/);
+  assert.match(readFileSync("app/lib/SalesFunnel.js", "utf8"), /<PageHead title=\{f\.title\}/);
   for (const page of ["content-plan", "approvals", "brief"]) assert.match(readFileSync(`app/${page}/page.js`, "utf8"), /<PageHead title=\{/, page);
 });
