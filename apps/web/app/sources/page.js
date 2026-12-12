@@ -59,9 +59,9 @@ export default async function Sources({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <PageHead title="Nguồn dữ liệu" />
+      <PageHead title="Nguồn dữ liệu" intro="Nơi ONE đọc bán hàng, kho, công nợ của doanh nghiệp vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc." />
       <Notice ok={ok} error={error} />
-      <p>Dữ liệu bán hàng, kho, công nợ của doanh nghiệp được đọc từ các nguồn này vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc. Không lưu số điện thoại, email, địa chỉ khách.</p>
+      <p><small>Không lưu số điện thoại, email, địa chỉ khách.</small></p>
       {list.status !== 200 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : rows.length === 0 ? <p>Chưa có nguồn nào.</p> : rows.map((s) => (
         <section key={text(s.id)}>
           <h2>{text(s.name)}</h2>

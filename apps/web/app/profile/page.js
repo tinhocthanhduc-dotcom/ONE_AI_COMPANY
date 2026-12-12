@@ -15,9 +15,9 @@ export default async function Profile({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title="Hồ sơ doanh nghiệp" />
+      <PageHead title="Hồ sơ doanh nghiệp" intro="Thông tin nền agent đọc để hiểu doanh nghiệp: ngành, sản phẩm, khách hàng, giọng văn. Đây không phải lệnh." />
       <Notice ok={ok} error={error} />
-      <p>Agent đọc hồ sơ này để hiểu doanh nghiệp (ngành, sản phẩm, khách hàng, giọng văn). Đây là thông tin nền, không phải lệnh. Không ghi số điện thoại, email, mật khẩu: các giá trị đó bị lọc trước khi gửi cho model.</p>
+      <p><small>Không ghi số điện thoại, email, mật khẩu: các giá trị đó bị lọc trước khi gửi cho model.</small></p>
       {profile.status === 200 ? <p>Phiên bản {text(profile.body?.version)}.</p> : profile.status === 404 ? <p>Chưa có hồ sơ.</p> : <p role="alert">Không tải được hồ sơ (mã {profile.status}).</p>}
       {owner ? (
         <form method="post" action="/actions/profile-save">

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FLOWS, flowFor } from "./app/lib/flows.mjs";
+import { FLOWS, centerScroll, flowFor } from "./app/lib/flows.mjs";
 import { navGroups } from "./app/lib/nav.mjs";
 
 const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
@@ -66,5 +66,18 @@ test("NC-UI-05 every menu page starts with the shared head; titles match the men
     assert.match(src, new RegExp(`<PageHead title="${title}"`), page);
     assert.equal(labels.get(`/${page}`), title, page);
   }
+  assert.match(readFileSync("app/inquiries/page.js", "utf8"), /<PageHead title="Khách hỏi"/);
+  assert.match(readFileSync("app/lib/SalesFunnel.js", "utf8"), /<PageHead title=\{f\.title\}/);
   for (const page of ["content-plan", "approvals", "brief"]) assert.match(readFileSync(`app/${page}/page.js`, "utf8"), /<PageHead title=\{/, page);
+});
+
+test("NC-UI-06 flow bar never scrolls the page: only the step list's scrollLeft (review #280 M1)", () => {
+  const bar = readFileSync("app/lib/FlowBar.js", "utf8");
+  assert.doesNotMatch(bar, /scrollIntoView|window\.scroll|scrollTo\(/);
+  assert.match(bar, /ol\.scrollLeft = left/);
+  assert.equal(centerScroll(400, 380, 300, 80), null); // fits: nothing to move
+  assert.equal(centerScroll(300, 700, 300, 100), 200); // centre the step
+  assert.equal(centerScroll(300, 700, 20, 80), 0); // first step: stay at the start
+  assert.equal(centerScroll(300, 700, 650, 50), 400); // last step: stop at the end
+  assert.equal(centerScroll(300, NaN, 0, 0), null);
 });

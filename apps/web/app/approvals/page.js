@@ -52,7 +52,7 @@ export default async function Approvals({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title={filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"} intro="Việc agent và hệ thống cần chủ quyết trước khi gửi ra ngoài, chi tiền hay đổi quyền." />
+      <PageHead title={filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"} intro="Thư, tin nhắn, bài đăng, việc CEO đề xuất và các Việc chờ chủ quyết. Chỉ khi chủ duyệt, ONE mới gửi hoặc chạy." />
       <Notice ok={ok} error={error} />
       {all.length || exceptions.length ? (
         <nav aria-label="Lọc theo loại" className="chips filter">

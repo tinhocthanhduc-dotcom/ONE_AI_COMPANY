@@ -2,6 +2,7 @@ import { isUuid } from "../lib/api.mjs";
 import { SOURCES, STAGES, fromMessenger, quoteLink, quoteSummary } from "../lib/inquiries.mjs";
 import { ContactForm, InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { Nav, Notice } from "../lib/messages.js";
+import { LoadError, PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { money } from "../lib/quote.mjs";
 import { load } from "../lib/session.js";
@@ -35,10 +36,9 @@ export default async function Inquiries({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Khách hỏi</h1>
+      <PageHead title="Khách hỏi" intro="Người hỏi theo nguồn, tốc độ trả lời và kết quả; khách cần giá thì sang bước Báo giá." />
       <Notice ok={ok} error={error} />
-      {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được danh sách. Nhân viên ghi khách hỏi ở trang Việc của tôi.</p> : null}
-      {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
+      <LoadError status={data.status} forbidden="Chỉ admin/owner xem được danh sách. Nhân viên ghi khách hỏi ở trang Việc của tôi." />
       {body ? (
         <>
           <p>Mỗi người hỏi (gọi, Zalo, Facebook, đến cửa hàng...) ghi vào đây kèm nguồn; người lần đầu nhắn Fanpage qua Messenger được ghi tự động (chưa có SĐT thì nhân viên điền thêm). Hệ thống mở ngay Việc <strong>trả lời trong 5 phút</strong> (giờ làm việc thứ 2–thứ 7, 7:30–18:00) cho nhân viên bán hàng; quá hạn thì nhắc, 10 phút sau báo CEO, rồi chờ chủ.</p>
