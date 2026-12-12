@@ -137,7 +137,7 @@ export default async function AiStaff({ searchParams }) {
                   <input type="hidden" name="op" value="rule" />
                   <input type="hidden" name="kind" value="collect_remind" />
                   <label>Tối đa tin/ngày <input type="number" name="daily_limit" min={1} max={AUTO.maxDaily} defaultValue={10} required /></label>
-                  <label>Khoản nợ tối đa (đ) <input type="number" name="max_amount_minor" min={1} max={AUTO.maxAmount} step={1000} defaultValue={AUTO.maxAmount} required /></label>
+                  <label>Khoản nợ tối đa (đ) <input type="number" name="max_amount_minor" min={1000} max={AUTO.maxAmount} step={1000} defaultValue={AUTO.maxAmount} required /></label>
                   <label>Từ giờ <input type="number" name="send_from_hour" min={AUTO.firstHour} max={AUTO.lastHour - 1} defaultValue={AUTO.firstHour} required /></label>
                   <label>Đến giờ <input type="number" name="send_to_hour" min={AUTO.firstHour + 1} max={AUTO.lastHour} defaultValue={AUTO.lastHour} required /></label>
                   <label>Hiệu lực (ngày) <input type="number" name="valid_days" min={1} max={AUTO.maxDays} defaultValue={AUTO.maxDays} required /></label>
