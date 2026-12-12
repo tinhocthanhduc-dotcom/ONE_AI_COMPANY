@@ -258,3 +258,49 @@ def test_nc_121_13_kpi_catalog_has_marketing():
     keys = {k.key for k in kpis.CATALOG}
     assert {"marketing.inquiries", "marketing.posts", "marketing.campaign_orders",
             "marketing.campaign_revenue"} <= keys
+
+
+def test_nc_124_01_only_the_owner_sends_a_brief_with_a_budget(ctx):
+    made = connect(ctx)
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE organization_id=:a AND user_id<>:owner"), ctx)
+    paid = make_brief(ctx, made["id"])  # made by the owner, budget 500.000
+    admin = sign_in(ctx, "viewer")  # now an admin
+    drafted = admin.post("/org/app-briefs", json=brief_body(made["id"], budget_minor=10**12))
+    assert drafted.status_code == 201  # an admin may draft one
+    for brief in (paid, drafted.json()):
+        assert sign_in(ctx, "viewer").post(f"/org/app-briefs/{brief['id']}/send").status_code == 403
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM app_briefs WHERE organization_id=:a AND status='draft'"), ctx) == 2
+    free = make_brief(ctx, made["id"], budget_minor=0)
+    assert sign_in(ctx, "viewer").post(f"/org/app-briefs/{free['id']}/send").json()["status"] == "sent"
+    assert sign_in(ctx, "viewer").post(f"/org/app-briefs/{uuid4()}/send").status_code == 404
+    assert sign_in(ctx, "viewer").post(f"/org/app-briefs/{paid['id']}/cancel").json()["status"] == "cancelled"
+    assert sign_in(ctx).post(f"/org/app-briefs/{drafted.json()['id']}/send").json()["status"] == "sent"
+
+
+def test_nc_124_02_an_app_replaces_only_its_own_results(ctx):
+    first, second = connect(ctx), connect(ctx, name="App kho")
+    assert results(ctx, first["key"], [row(1), row(2)]).status_code == 200
+    assert results(ctx, second["key"], [row(1)]).status_code == 200  # same id, same month, other app
+    assert results(ctx, second["key"], [row(9)]).status_code == 200  # replaces the second app's month only
+    with ctx["admin"].connect() as c:
+        stored = c.execute(text("""SELECT a.name, r.ext_id FROM app_results r JOIN connected_apps a ON a.id = r.app_id
+            WHERE r.organization_id=:a ORDER BY 1, 2"""), ctx).all()
+    assert [tuple(s) for s in stored] == [("App kho", "C-2612-9"), ("App marketing", "C-2612-1"),
+                                          ("App marketing", "C-2612-2")]
+
+
+def test_nc_124_03_a_draft_can_be_cancelled_and_downgrade_keeps_it(ctx):
+    made = connect(ctx)
+    brief = make_brief(ctx, made["id"], budget_minor=0)
+    assert sign_in(ctx).post(f"/org/app-briefs/{brief['id']}/cancel").json()["status"] == "cancelled"
+    with ctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT sent_at FROM app_briefs WHERE id=:id"), {"id": brief["id"]}) is None
+    result = subprocess.run(["alembic", "downgrade", "070_app_results_briefs"], cwd=os.path.dirname(__file__),
+                            capture_output=True, text=True, check=False)
+    raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
+    assert result.returncode != 0
+    expected = ("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) "
+                "cancelled draft briefs would break the old check")
+    assert raised == [expected]
