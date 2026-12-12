@@ -283,7 +283,7 @@ details.panel > :last-child { margin-bottom: 16px; }
   .nav-toggle-label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 8px; font-weight: 600; cursor: pointer; }
   .nav-toggle { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .nav-groups { display: none; padding-top: 12px; }
-  main table { display: block; overflow-x: auto; } /* phone only: wide tables scroll instead of breaking the page */
+  main table:not(.cards) { display: block; overflow-x: auto; } /* phone only: tables without a header row scroll */
   .login { margin: 24px 16px; padding: 24px 20px; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fact-value { font-size: 22px; }
@@ -299,6 +299,30 @@ details.panel > :last-child { margin-bottom: 16px; }
   .flow-next { margin-left: 0; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select { min-height: 44px; }
   button, .btn { min-height: 44px; }
+}
+
+/* ONE-137: skip link, first Tab stop on every page with the menu; visible only when focused. */
+.skip-link { position: fixed; left: 12px; top: -60px; z-index: 50; padding: 10px 16px; background: var(--brand); color: #fff; border-radius: 8px; font-weight: 600; text-decoration: none; }
+.skip-link:focus { top: 12px; }
+.skip-target { height: 0; outline: none; }
+
+/* Between phone and desktop, a card-ready table still scrolls sideways (review #292 I1). */
+@media (min-width: 641px) and (max-width: 900px) { main table.cards { display: block; overflow-x: auto; } }
+
+/* ONE-137: on a phone, tables with a header row become one card per row ("Label: value", see TableCards.js). */
+@media (max-width: 640px) {
+  .fact-value { font-size: 20px; overflow-wrap: anywhere; }
+  main table.cards { display: block; border: 0; background: none; border-radius: 0; overflow: visible; }
+  main table.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  main table.cards tbody { display: flex; flex-direction: column; gap: 10px; }
+  main table.cards tr { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; }
+  main table.cards td, main table.cards tbody th { display: block; position: relative; min-height: 1.5em; padding: 7px 0 7px calc(36% + 10px); border-bottom: 1px solid #eef2f0; text-align: left; overflow-wrap: anywhere; }
+  main table.cards tr > :last-child { border-bottom: 0; }
+  main table.cards td::before, main table.cards tbody th::before { content: attr(data-label); position: absolute; left: 0; top: 7px; width: 36%; color: var(--muted); font-weight: 400; font-size: 13px; }
+  main table.cards td:not([data-label]), main table.cards tbody th:not([data-label]) { padding-left: 0; }
+  main table.cards td:not([data-label])::before, main table.cards tbody th:not([data-label])::before { content: none; }
+  main table.cards td.num { text-align: left; }
+  main table.cards tr[aria-current] { border-color: var(--brand); }
 }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
