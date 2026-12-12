@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { FLOWS, flowFor } from "./app/lib/flows.mjs";
+import { navGroups } from "./app/lib/nav.mjs";
+
+const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
+
+test("NC-UI-01 every flow step is a menu page, a page sits in one flow at most", () => {
+  const all = new Set(hrefs("owner", true));
+  const seen = new Set();
+  for (const f of FLOWS) {
+    for (const [href] of f.steps) {
+      assert.ok(all.has(href), href);
+      assert.ok(!seen.has(href), `${href} in two flows`);
+      seen.add(href);
+    }
+  }
+});
+
+test("NC-UI-02 sales flow: current step, next step, sub-pages and the last step", () => {
+  const owner = hrefs("owner");
+  const f = flowFor("/quotes", owner);
+  assert.equal(f.title, "Kinh doanh");
+  assert.deepEqual(f.steps.map((s) => s.href), ["/inquiries", "/quotes", "/orders", "/contracts", "/revenue"]);
+  assert.deepEqual(f.steps.filter((s) => s.current).map((s) => s.href), ["/quotes"]);
+  assert.equal(f.next.href, "/orders");
+  assert.equal(flowFor("/revenue", owner).next, null);
+  assert.equal(flowFor("/tasks/3e18aa97-3a6a-40eb-8343-0e7a1f2d6b23", owner).steps.find((s) => s.current).href, "/tasks");
+  assert.equal(flowFor("/tasks/new", owner).next.href, "/tasks");
+  for (const p of ["/", "/profile", "/login", "/inquiriesx", undefined]) assert.equal(flowFor(p, owner), null, String(p));
+});
+
+test("NC-UI-03 a role only sees steps its menu shows; under two steps no bar", () => {
+  const operator = hrefs("operator");
+  assert.equal(flowFor("/inquiries", operator), null); // admin pages are not in an operator's menu
+  const f = flowFor("/tasks", operator);
+  assert.deepEqual(f.steps.map((s) => s.href), ["/tasks/new", "/tasks", "/approvals"]);
+  const viewer = flowFor("/tasks", hrefs("viewer"));
+  assert.deepEqual(viewer.steps.map((s) => s.href), ["/tasks", "/approvals"]); // no "Giao việc" for a viewer
+  assert.equal(flowFor("/quotes", []), null);
+});
+
+test("NC-UI-04 frame: the flow bar comes with the menu; shared head and panels on the reworked pages", () => {
+  const nav = readFileSync("app/lib/messages.js", "utf8");
+  assert.match(nav, /<FlowBar hrefs=\{groups\.flatMap/);
+  const bar = readFileSync("app/lib/FlowBar.js", "utf8");
+  assert.match(bar, /^"use client";/);
+  assert.doesNotMatch(bar, /dangerouslySetInnerHTML/);
+  for (const page of ["orders", "contracts", "revenue", "metrics", "new-customers", "support", "reviews"]) {
+    const src = readFileSync(`app/${page}/page.js`, "utf8");
+    assert.match(src, /<PageHead title=/, page);
+    assert.ok((src.match(/<h1>/g) || []).length <= 1, page); // a plain h1 only in the admin-only early return
+  }
+});

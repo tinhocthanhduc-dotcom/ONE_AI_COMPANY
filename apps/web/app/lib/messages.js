@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BRAND_NAME } from "./brand.mjs";
 import { navGroups } from "./nav.mjs";
+import { FlowBar } from "./FlowBar.js";
 import { NavLinks } from "./NavLinks.js";
 
 const ERRORS = {
@@ -116,7 +117,10 @@ export function Notice({ ok, error }) {
 }
 
 export function Nav({ role, ledger = false }) {
+  const groups = navGroups(role, ledger);
+  // The flow bar renders right after the side menu, so it sits at the top of every page's content.
   return (
+    <>
     <nav className="side" aria-label="Menu chính">
       <div className="side-top">
         <Link href="/" className="side-brand"><span className="side-logo" aria-hidden="true">1</span>{BRAND_NAME}</Link>
@@ -124,9 +128,11 @@ export function Nav({ role, ledger = false }) {
       </div>
       <input type="checkbox" id="nav-toggle" className="nav-toggle" />
       <div className="nav-groups">
-        <NavLinks groups={navGroups(role, ledger)} />
+        <NavLinks groups={groups} />
         <form method="post" action="/auth/logout" className="nav-logout"><button type="submit" className="btn-quiet">Đăng xuất</button></form>
       </div>
     </nav>
+    <FlowBar hrefs={groups.flatMap((g) => g.items.map((i) => i.href))} />
+    </>
   );
 }
