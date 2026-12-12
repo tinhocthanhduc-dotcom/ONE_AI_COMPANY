@@ -1,5 +1,6 @@
 """ONE-140 (DATA-CONTRACT §99): "Anh gọi hôm nay" (at most 5 calls a day, biggest first); a debt call beyond that becomes a message."""
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import agent_staff
 from main import engine
@@ -82,3 +83,45 @@ def test_nc_140_03_calls_today_counts_only_this_organization(actx):  # noqa: F81
     with tenant_transaction(engine(), TenantContext(actx["b"])) as c:
         assert agent_staff.calls_today(c) == 0
         assert agent_staff.call_list(c, actx["owner"]) == []
+
+
+def test_nc_142_01_no_running_agent_still_five_calls_a_day(actx):  # noqa: F811
+    ids = seed_many(actx)
+    open_due(actx)
+    with actx["admin"].begin() as c:
+        c.execute(text("UPDATE agents SET status='suspended' WHERE organization_id=:a"), actx)
+    enable(actx["client"], "sales")
+    to_call(actx)
+    counts = run(actx)
+    assert counts["calls"] == 5 and counts["to_owner"] == 0
+    now = held(actx)
+    assert list(now.values()).count(("user", "call")) == 5
+    for small in ids[:2]:
+        assert now[str(small)] == (None, "call")  # waits for tomorrow's slots
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        assert agent_staff.calls_today(c) == 5
+    assert run(actx)["calls"] == 0
+
+
+def test_nc_142_02_calls_today_starts_at_midnight(actx):  # noqa: F811
+    seed_many(actx, 3)
+    open_due(actx)
+    enable(actx["client"])
+    to_call(actx)
+    run(actx)
+    with actx["admin"].begin() as c:
+        c.execute(text("""UPDATE case_events SET created_at = now() - interval '1 day'
+          WHERE organization_id=:a AND note LIKE :n"""), {**actx, "n": agent_staff.CALL_NOTE + "%"})
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        assert agent_staff.calls_today(c) == 0
+
+
+def test_nc_142_03_call_list_shows_only_my_calls(actx):  # noqa: F811
+    seed_many(actx, 3)
+    open_due(actx)
+    enable(actx["client"])
+    to_call(actx)
+    run(actx)
+    with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
+        assert len(agent_staff.call_list(c, actx["owner"])) == 3
+        assert agent_staff.call_list(c, uuid4()) == []

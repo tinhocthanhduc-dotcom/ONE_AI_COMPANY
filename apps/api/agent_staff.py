@@ -302,7 +302,7 @@ def run(conn, org):
             if step is None or (step.level == "A" and step.check is not None):
                 continue  # unknown, or a waiting step that moves on data
             agent = agents.get(DEPARTMENT_ROLES.get(row["department"]))
-            if agent and _is_call(step):
+            if _is_call(step):  # with or without an agent: the daily cap holds either way
                 calls.append((row, agent))
             elif step.level == "person" and template_for(row) and agent:
                 _give(conn, org, row, "agent", agent, HANDOVER)
@@ -338,6 +338,8 @@ def run(conn, org):
             counts["calls"] += 1
             continue
         if row["assignee_type"] is None:
+            if agent is None:
+                continue  # no agent to hold it: stays unassigned until a call slot frees up tomorrow
             _give(conn, org, row, "agent", agent, HANDOVER)  # waits for a call slot; a message where a template exists
             counts["to_agent"] += 1
             row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": row["id"]}).mappings().one()

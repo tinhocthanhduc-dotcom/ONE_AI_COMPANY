@@ -988,4 +988,5 @@ Founder 12/12/2026 (thẻ "Làm theo đề xuất", ticket 3): giới hạn cu�
 - **Giao chủ tối đa 5 cuộc/ngày** (`CALLS_PER_DAY`, ngày theo múi giờ tổ chức; đếm sự kiện `assign` của hệ thống ghi "Anh gọi hôm nay"), khoản tiền lớn nhất trước (thu nợ: số còn nợ; khác: 0), rồi theo lúc vào bước. Vượt suất: Việc ở lại agent chờ ngày sau; riêng thu nợ, agent soạn thêm một tin `collect.call_msg` (hỏi ngày khách thanh toán) — "Đã gửi" chuyển Việc sang `remind3` như khi gọi mà khách không hứa.
 - **Không hai tin trong 48 giờ** cho cùng một Việc: agent không soạn tin mới khi tin trước của Việc được đánh dấu đã gửi dưới 48 giờ.
 - `GET /org/agent-staff` thêm `calls` (Việc ở bước gọi đang giao cho chính chủ, quá hạn trước, tối đa 50), `calls_per_day`, `calls_today`. Web `/ai-staff` thêm khối "Anh gọi hôm nay"; kết quả cuộc gọi vẫn ghi ở trang Việc.
+- ONE-142 (review #298 L1): phòng đã bật nhưng không có agent đang chạy thì bước gọi vẫn chỉ giao chủ trong trần 5 cuộc/ngày; phần dư để trống chờ suất hôm sau (không giao chủ ngoài trần). Có test cho mốc đầu ngày của `calls_today` và lọc người nhận của danh sách gọi.
 - Rollback: như §98 (tắt phòng hoặc `AGENT_STAFF_ENABLED=0`).
