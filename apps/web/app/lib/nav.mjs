@@ -10,7 +10,7 @@ export function navGroups(role, ledger = false) {
   // `icon` names a glyph in NavLinks; `open` groups start expanded (the group of the current page always does).
   const groups = [
     { title: "Điều hành", icon: "home", open: true, items: [["/", "Hôm nay"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/goals", "Mục tiêu & KPI"], admin && ["/metrics", "Số liệu bán hàng"]] },
-    { title: "Việc & duyệt", icon: "check", open: true, items: [canGive && ["/my", "Việc của tôi"], admin && ["/cases", "Tất cả việc"], ["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
+    { title: "Việc & duyệt", icon: "check", open: true, items: [canGive && ["/my", "Việc của tôi"], admin && ["/cases", "Tất cả việc"], ["/approvals", "Chờ duyệt"], role === "owner" && ["/ai-staff", "Tin AI soạn"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     // ONE-116: Kinh doanh = the path from a question to money (inquiry → quote → order → contract → revenue);
     // Khách hàng = customers already won; finding new customers is Marketing. Shared by every client of ONE.
     { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/revenue", "Doanh thu tháng"]] },

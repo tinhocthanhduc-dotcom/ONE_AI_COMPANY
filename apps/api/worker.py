@@ -8,6 +8,7 @@ import time
 from uuid import UUID, uuid4
 
 import ads  # noqa: F401  (registers the ad plan process for case ticks)
+import agent_staff
 import audit
 import auditor_agent
 import bank_feed
@@ -387,6 +388,8 @@ def main():
     next_billing = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
+    # ONE-138: departments the owner handed to AI; internal only (drafts for the owner), AGENT_STAFF_ENABLED=0 stops it.
+    agent_staff_enabled = cases_enabled and os.environ.get("AGENT_STAFF_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
     # Off unless a provider is enabled; API tokens live only on the worker.
     bank_client = bank_feed.api_client() if bank_feed.any_enabled() else None
@@ -543,6 +546,18 @@ def main():
                     cases.run_due(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("case pass failed for organization %s", org)
+        if agent_staff_enabled:
+            try:
+                staff_orgs = agent_staff.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("agent staff discovery failed")
+                staff_orgs = []
+            for org in staff_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        agent_staff.run(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("agent staff pass failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

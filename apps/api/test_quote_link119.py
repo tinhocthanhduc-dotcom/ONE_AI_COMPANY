@@ -181,7 +181,7 @@ def test_nc_119_11_downgrade_refuses_when_matched_by_code(qctx):
     assert raised == [("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) quote sources or inquiries "
                        "matched by code would be lost")]
     with qctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "074_app_inquiries"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "075_agent_staff"
 
 
 assert KEY  # the hash key fixture is shared with ONE-099

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import ads_api
+import agent_staff_api
 import audit
 import bank_feed_api
 import biz_metrics
@@ -1406,6 +1407,8 @@ app.router.routes.extend(prospects_api.router.routes)
 app.router.routes.extend(review_asks_api.router.routes)
 app.router.routes.extend(ads_api.router.routes)
 app.router.routes.extend(new_customer_fee_api.router.routes)
+# ONE-138: AI does the staff work of a department; the owner sends what it prepared.
+app.router.routes.extend(agent_staff_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

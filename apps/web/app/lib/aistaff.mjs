@@ -1,0 +1,22 @@
+// ONE-138: "AI làm thay" (owner only; the API is the authority). AI prepares messages from fixed templates; the owner
+// sends them himself (phone/Zalo) and marks them sent. Nothing here sends anything outside ONE.
+import { isUuid } from "./api.mjs";
+import { oneOf } from "./forms.mjs";
+
+export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations"];
+export const MAX_DECIDE = 50;
+
+export const OPS = {
+  department: (f) => {
+    const department = oneOf(f, "department", DEPARTMENTS);
+    const on = oneOf(f, "enabled", ["1", "0"]);
+    if (!department || !on) return null;
+    return ["/org/agent-staff/departments", { department, enabled: on === "1" }, on === "1" ? "ai_on" : "ai_off"];
+  },
+  decide: (f) => {
+    const decision = oneOf(f, "decision", ["sent", "skip"]);
+    const ids = f.getAll("id");
+    if (!decision || ids.length === 0 || ids.length > MAX_DECIDE || !ids.every(isUuid) || new Set(ids).size !== ids.length) return null;
+    return ["/org/agent-staff/drafts/decide", { ids, decision }, decision === "sent" ? "ai_sent" : "ai_skip"];
+  },
+};

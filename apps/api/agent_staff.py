@@ -1,0 +1,373 @@
+"""AI does the staff work of a department (ONE-138, Founder 12/12/2026: a one-person company, AI instead of staff).
+
+The owner turns on "AI làm thay" for a department. Then, every worker pass:
+
+1. An open case of that department that nobody has goes to the department's agent when its step is a message with a
+   template here (debt reminders, buy-again invitations, quote follow-ups); any other step that needs a person
+   (a call, a delivery, a decision) goes to the owner. Waiting steps are left alone: they move on data.
+2. A case on an agent whose step has no template (it moved on to a call, say) goes to the owner.
+3. For a case on an agent at a templated step, the agent writes the message once per step entry: a fixed Vietnamese
+   template filled by code from the synced data (customer name, amount, due date, products). No model writes the
+   text, and ONE sends nothing (mức B, ADR-0007 D5): the owner copies the message, sends it by phone/Zalo, then
+   marks it sent; the case moves to its next step exactly as when a person presses "Xong".
+
+The drafts hold customer names and amounts (level R): owner only, deleted 90 days after they were decided or went
+stale. Audit holds ids, keys and counts only.
+"""
+import logging
+from uuid import uuid4
+
+import audit
+import biz_metrics
+import business_profile
+import cases
+import processes
+import support
+from sqlalchemy import text
+
+LOGGER = logging.getLogger("one.agent_staff")
+
+# Department -> the agent role that works there. Only these departments can be handed to AI.
+DEPARTMENT_ROLES = {"finance": "finance", "sales": "sales", "customer_care": "customer_care",
+                    "marketing": "marketing", "operations": "operations"}
+PER_PASS = 100
+MAX_DECIDE = 50
+KEEP_DAYS = 90
+NAME_CHARS = 80
+PRODUCT_CHARS = 60
+MAX_BODY = 1500
+DECISIONS = ("sent", "skip")
+
+
+class DraftError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _vnd(minor):
+    return f"{int(minor):,}".replace(",", ".") + " đ"
+
+
+def _clean(value, limit):
+    cleaned, _hits = support.mask(" ".join(str(value or "").split())[:limit])
+    return cleaned
+
+
+def _business(conn):
+    row = business_profile.current(conn)
+    name = row["document"].get("name") if row is not None and isinstance(row["document"], dict) else ""
+    return _clean(name, NAME_CHARS) or "bên em"
+
+
+def _customer(conn, customer_id):
+    if not customer_id:
+        return None
+    return conn.scalar(text(f"""SELECT c.display_name FROM biz_customers c
+      WHERE c.id = CAST(:id AS uuid) AND {biz_metrics._LIVE.format(t="c")}"""), {"id": str(customer_id)})
+
+
+def _today(conn):
+    return conn.scalar(text("SELECT (now() AT TIME ZONE :tz)::date"), {"tz": biz_metrics._timezone(conn)})
+
+
+# ---- templates: (process, step) -> fn(conn, case_row) -> message | None (None: no data, no draft) -------------------
+
+def _receivable(conn, row):
+    if row["subject_type"] != "receivable" or not row["subject_ref"]:
+        return None
+    return conn.execute(text(f"""SELECT r.amount_minor - r.paid_minor AS open, r.due_date, r.customer_id
+      FROM biz_receivables r WHERE r.id = CAST(:id AS uuid) AND {biz_metrics._LIVE.format(t="r")}
+        AND r.amount_minor > r.paid_minor"""), {"id": row["subject_ref"]}).mappings().first()
+
+
+def _debt(nth):
+    def render(conn, row):
+        r = _receivable(conn, row)
+        if r is None:
+            return None
+        name = _clean(_customer(conn, r["customer_id"]), NAME_CHARS) or "quý khách"
+        biz = _business(conn)
+        due = r["due_date"].strftime("%d/%m/%Y") if r["due_date"] else ""
+        late = max(0, (_today(conn) - r["due_date"]).days) if r["due_date"] else 0
+        amount = _vnd(r["open"])
+        if nth == 1:
+            return (f"Dạ chào quý khách {name}, {biz} xin phép nhắc khoản công nợ {amount}"
+                    f"{f' đến hạn ngày {due}' if due else ''}. Quý khách vui lòng thanh toán giúp bên em; "
+                    "chuyển khoản xong quý khách nhắn lại để bên em đối chiếu. Cảm ơn quý khách!")
+        if nth == 2:
+            return (f"Dạ chào quý khách {name}, {biz} nhắc lại khoản công nợ {amount}"
+                    f"{f' đã quá hạn {late} ngày (hạn {due})' if late else ''}. Nếu quý khách đã thanh toán, "
+                    "nhờ quý khách báo giúp để bên em kiểm tra lại. Cảm ơn quý khách!")
+        return (f"Dạ chào quý khách {name}, khoản công nợ {amount} tại {biz}"
+                f"{f' đã quá hạn {late} ngày' if late else ''}. Bên em mong quý khách thanh toán trong tuần này, "
+                "hoặc báo giúp bên em ngày cụ thể để bên em sắp xếp. Cảm ơn quý khách!")
+    return render
+
+
+def _products(conn, customer_id):
+    """Up to two product names of the customer's latest live, not cancelled order."""
+    rows = conn.execute(text(f"""SELECT p.name FROM biz_orders o
+      JOIN biz_order_lines l ON l.order_id = o.id AND {biz_metrics._LIVE.format(t="l")}
+      JOIN biz_products p ON p.id = l.product_id AND {biz_metrics._LIVE.format(t="p")}
+      WHERE o.id = (SELECT o2.id FROM biz_orders o2 WHERE o2.customer_id = CAST(:c AS uuid)
+          AND NOT {biz_metrics._CANCELLED_SQL.format(col="o2.status")} AND {biz_metrics._LIVE.format(t="o2")}
+          ORDER BY o2.ordered_at DESC, o2.id LIMIT 1)
+      ORDER BY l.line_total_minor DESC, l.id LIMIT 2"""),
+      {"c": str(customer_id), "cancelled": list(biz_metrics.CANCELLED)}).scalars().all()
+    names = [n for n in (_clean(r, PRODUCT_CHARS) for r in rows) if n]
+    return ", ".join(names)
+
+
+def _customer_case(row):
+    return row["subject_ref"] if row["subject_type"] == "customer" and row["subject_ref"] else None
+
+
+def _buy_again(nth):
+    def render(conn, row):
+        customer = _customer_case(row)
+        name = _clean(_customer(conn, customer), NAME_CHARS) if customer else ""
+        if not name:
+            return None
+        biz = _business(conn)
+        products = _products(conn, customer)
+        if nth == 1:
+            what = f"{products} quý khách dùng lần trước" if products else "hàng quý khách dùng lần trước"
+            return (f"Dạ chào quý khách {name}, {biz} xin hỏi thăm: {what} chắc cũng sắp cần thay hoặc bổ sung. "
+                    "Quý khách cần bên em giao thêm không ạ? Quý khách nhắn số lượng, bên em giao tận nơi.")
+        what = f" {products}" if products else ""
+        return (f"Dạ {biz} nhắn lại quý khách {name}: bên em vẫn sẵn hàng{what}. "
+                "Quý khách cần đặt cứ nhắn bên em, bên em giao ngay. Cảm ơn quý khách!")
+    return render
+
+
+def _quote_follow(conn, row):
+    customer = _customer_case(row)
+    name = _clean(_customer(conn, customer), NAME_CHARS) if customer else ""
+    if not name:
+        return None
+    return (f"Dạ chào quý khách {name}, {_business(conn)} xin hỏi quý khách đã xem báo giá bên em gửi hôm trước chưa ạ? "
+            "Quý khách cần điều chỉnh gì cứ báo bên em, bên em sửa ngay.")
+
+
+TEMPLATES = {
+    ("collect", "remind1"): ("collect.remind1", _debt(1)),
+    ("collect", "remind2"): ("collect.remind2", _debt(2)),
+    ("collect", "remind3"): ("collect.remind3", _debt(3)),
+    ("repurchase", "contact"): ("repurchase.contact", _buy_again(1)),
+    ("repurchase", "follow_up"): ("repurchase.follow_up", _buy_again(2)),
+    ("quote", "follow_up"): ("quote.follow_up", _quote_follow),
+}
+
+
+def template_for(row):
+    """(template key, render) for the case's current step, or None."""
+    return TEMPLATES.get((row["process_key"], row["step_key"]))
+
+
+# ---- settings -------------------------------------------------------------------------------------------------
+
+def enabled(conn):
+    return set(conn.execute(text("SELECT department FROM agent_departments")).scalars().all())
+
+
+def set_enabled(conn, org, department, on, *, actor_id, request=None):
+    if department not in DEPARTMENT_ROLES:
+        raise DraftError("department")
+    if on:
+        conn.execute(text("""INSERT INTO agent_departments(organization_id, department, enabled_by)
+          VALUES (:org, :d, :by) ON CONFLICT DO NOTHING"""), {"org": org, "d": department, "by": actor_id})
+    else:
+        conn.execute(text("DELETE FROM agent_departments WHERE department=:d"), {"d": department})
+    audit.record(conn, org, "agent_staff.department", actor_id=actor_id, request=request,
+                 metadata={"department": department, "enabled": bool(on)})
+
+
+def _agents(conn):
+    return {r.role_key: r.id for r in conn.execute(text("""SELECT DISTINCT ON (role_key) role_key, id FROM agents
+      WHERE status='active' ORDER BY role_key, created_at, id"""))}
+
+
+def _owner(conn, org):
+    return conn.scalar(text("""SELECT user_id FROM memberships WHERE organization_id=:org AND role='owner'
+      AND status='active' AND deleted_at IS NULL ORDER BY created_at, user_id LIMIT 1"""), {"org": org})
+
+
+def _give(conn, org, row, atype, aid, why):
+    conn.execute(text("""UPDATE cases SET assignee_type=:t, assignee_id=:a, updated_at=now(), version=version+1
+      WHERE id=:id"""), {"t": atype, "a": aid, "id": row["id"]})
+    cases.event(conn, org, row["id"], "assign", actor_type="system", from_step=row["step_key"], note=why)
+    audit.record(conn, org, "agent_staff.assign", actor_type="system", target_type="case", target_id=row["id"],
+                 metadata={"process": row["process_key"], "step": row["step_key"], "assignee_type": atype})
+
+
+def _step(row):
+    process = processes.get(row["process_key"])
+    return process.step(row["step_key"]) if process else None
+
+
+# ---- the worker pass ------------------------------------------------------------------------------------------
+
+def run(conn, org):
+    """One pass for the organization (tenant transaction). Returns counts."""
+    on = enabled(conn)
+    agents = _agents(conn)
+    owner = _owner(conn, org)
+    counts = {"to_agent": 0, "to_owner": 0, "drafted": 0, "stale": 0, "purged": 0}
+    if on:
+        rows = conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type IS NULL
+          AND department = ANY(:d) ORDER BY step_due_at NULLS LAST, created_at, id LIMIT :n FOR UPDATE SKIP LOCKED"""),
+          {"d": sorted(on), "n": PER_PASS}).mappings().all()
+        for row in rows:
+            step = _step(row)
+            if step is None or (step.level == "A" and step.check is not None):
+                continue  # unknown, or a waiting step that moves on data
+            agent = agents.get(DEPARTMENT_ROLES.get(row["department"]))
+            if step.level == "person" and template_for(row) and agent:
+                _give(conn, org, row, "agent", agent, "AI làm thay: AI soạn tin, chủ gửi")
+                counts["to_agent"] += 1
+            elif owner is not None:
+                _give(conn, org, row, "user", owner, "AI làm thay: bước cần người thật, giao chủ")
+                counts["to_owner"] += 1
+    rows = conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='agent'
+      ORDER BY step_started_at, id LIMIT :n FOR UPDATE SKIP LOCKED"""), {"n": PER_PASS}).mappings().all()
+    for row in rows:
+        step = _step(row)
+        if step is None or (step.level == "A" and step.check is not None):
+            continue  # waits on data with the agent; the next step decides
+        found = template_for(row)
+        if found is None or row["assignee_id"] not in agents.values():
+            if owner is not None:
+                _give(conn, org, row, "user", owner, "AI không làm được bước này, giao chủ")
+                counts["to_owner"] += 1
+            continue
+        key, render = found
+        exists = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_drafts WHERE case_id=:c AND step_key=:s
+          AND step_started_at=:t)"""), {"c": row["id"], "s": row["step_key"], "t": row["step_started_at"]})
+        if exists:
+            continue
+        body = None
+        try:
+            with conn.begin_nested():
+                body = render(conn, row)
+        except Exception:  # noqa: BLE001 - one bad case must not stop the pass
+            LOGGER.error("draft failed process=%s step=%s", row["process_key"], row["step_key"])
+            continue
+        if not body:  # no data to write it from (e.g. the customer is gone): a person looks
+            if owner is not None:
+                _give(conn, org, row, "user", owner, "AI không đủ dữ liệu để soạn tin, giao chủ")
+                counts["to_owner"] += 1
+            continue
+        conn.execute(text("""INSERT INTO case_drafts(id, organization_id, case_id, step_key, step_started_at,
+            template_key, body, agent_id) VALUES (:id, :org, :c, :s, :t, :k, :b, :a)"""),
+                     {"id": uuid4(), "org": org, "c": row["id"], "s": row["step_key"], "t": row["step_started_at"],
+                      "k": key, "b": body[:MAX_BODY], "a": row["assignee_id"]})
+        cases.event(conn, org, row["id"], "note", actor_type="agent", actor_id=row["assignee_id"],
+                    from_step=row["step_key"], note="AI đã soạn tin, chờ chủ gửi (trang Tin AI soạn)")
+        audit.record(conn, org, "agent_staff.draft", actor_type="agent", actor_id=row["assignee_id"],
+                     target_type="case", target_id=row["id"], metadata={"template": key})
+        counts["drafted"] += 1
+    counts["stale"] = mark_stale(conn)
+    counts["purged"] = conn.execute(text("""DELETE FROM case_drafts WHERE status <> 'pending'
+      AND decided_at < now() - make_interval(days => :d)"""), {"d": KEEP_DAYS}).rowcount
+    return counts
+
+
+def mark_stale(conn):
+    """Pending drafts whose case left that step (moved, closed, cancelled) or went to someone else."""
+    return conn.execute(text("""UPDATE case_drafts d SET status='stale', decided_at=now()
+      FROM cases c WHERE c.id = d.case_id AND d.status='pending'
+        AND (c.status <> 'open' OR c.step_key <> d.step_key OR c.step_started_at <> d.step_started_at
+          OR c.assignee_type IS DISTINCT FROM 'agent')""")).rowcount
+
+
+def due_organizations(engine):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT organization_id FROM agent_staff_due_organizations()")).scalars().all()
+
+
+# ---- the owner's page -----------------------------------------------------------------------------------------
+
+def pending(conn, limit=200):
+    rows = conn.execute(text("""SELECT d.id, d.case_id, d.template_key, d.body, d.created_at, c.title AS case_title,
+        c.department, c.process_key, c.step_key, c.step_due_at, c.escalation
+      FROM case_drafts d JOIN cases c ON c.id = d.case_id
+      WHERE d.status='pending' AND c.status='open' AND c.step_key = d.step_key AND c.step_started_at = d.step_started_at
+        AND c.assignee_type = 'agent'
+      ORDER BY c.step_due_at NULLS LAST, d.created_at, d.id LIMIT :n"""), {"n": limit}).mappings().all()
+    out = []
+    for r in rows:
+        step = _step(r)
+        out.append({"id": str(r["id"]), "case_id": str(r["case_id"]), "template": r["template_key"],
+                    "body": r["body"], "created_at": r["created_at"].isoformat(), "case_title": r["case_title"],
+                    "department": r["department"],
+                    "department_name": processes.DEPARTMENT_NAMES.get(r["department"], r["department"]),
+                    "step_title": step.title if step else r["step_key"],
+                    "step_due_at": r["step_due_at"].isoformat() if r["step_due_at"] else None,
+                    "overdue": r["escalation"] > 0})
+    return out
+
+
+def overview(conn):
+    on = enabled(conn)
+    agents = _agents(conn)
+    counts = {r.department: (int(r.agent), int(r.nobody)) for r in conn.execute(text("""SELECT department,
+        count(*) FILTER (WHERE assignee_type='agent') AS agent, count(*) FILTER (WHERE assignee_type IS NULL) AS nobody
+      FROM cases WHERE status='open' GROUP BY department"""))}
+    return [{"department": d, "name": processes.DEPARTMENT_NAMES[d], "enabled": d in on,
+             "has_agent": role in agents, "agent_cases": counts.get(d, (0, 0))[0],
+             "unassigned": counts.get(d, (0, 0))[1]} for d, role in DEPARTMENT_ROLES.items()]
+
+
+def _following(process, step):
+    """The step a plain "Xong" moves to (same rule as a person's done, cases.staff_action)."""
+    return next((n for n in step.next if n != processes.DONE and not process.step(n).form_only), None)
+
+
+def decide(conn, org, draft_id, decision, *, user_id, request=None):
+    """The owner sent the message (the case moves on) or does the step himself (the case goes to him).
+    Returns "sent", "skip" or "stale"."""
+    if decision not in DECISIONS:
+        raise DraftError("decision")
+    draft = conn.execute(text("SELECT * FROM case_drafts WHERE id=:id FOR UPDATE"), {"id": draft_id}).mappings().first()
+    if draft is None:
+        raise DraftError("not_found")
+    if draft["status"] != "pending":
+        raise DraftError("decided")
+    row = conn.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": draft["case_id"]}).mappings().first()
+    if (row is None or row["status"] != "open" or row["step_key"] != draft["step_key"]
+            or row["step_started_at"] != draft["step_started_at"] or row["assignee_type"] != "agent"):
+        conn.execute(text("UPDATE case_drafts SET status='stale', decided_at=now() WHERE id=:id"), {"id": draft_id})
+        return "stale"
+    process = processes.get(row["process_key"])
+    step = process.step(row["step_key"]) if process else None
+    if decision == "sent":
+        following = _following(process, step) if step is not None and step.form is None else None
+        if following is None:
+            raise DraftError("step")
+        cases.advance(conn, org, row, following, actor_type="user", actor_id=user_id,
+                      note="Chủ đã gửi tin do AI soạn")
+    else:
+        conn.execute(text("""UPDATE cases SET assignee_type='user', assignee_id=:u, updated_at=now(), version=version+1
+          WHERE id=:id"""), {"u": user_id, "id": row["id"]})
+        cases.event(conn, org, row["id"], "assign", actor_type="user", actor_id=user_id, from_step=row["step_key"],
+                    note="Chủ tự làm bước này, không dùng tin AI soạn")
+    conn.execute(text("""UPDATE case_drafts SET status=:s, decided_by=:u, decided_at=now() WHERE id=:id"""),
+                 {"s": "sent" if decision == "sent" else "skipped", "u": user_id, "id": draft_id})
+    audit.record(conn, org, f"agent_staff.{decision}", actor_id=user_id, request=request, target_type="case",
+                 target_id=row["id"], metadata={"template": draft["template_key"]})
+    return decision
+
+
+def decide_many(conn, org, ids, decision, *, user_id, request=None):
+    if not 1 <= len(ids) <= MAX_DECIDE or len(set(ids)) != len(ids):
+        raise DraftError("ids")
+    out = {"sent": 0, "skip": 0, "stale": 0, "failed": 0}
+    for draft_id in ids:
+        try:
+            with conn.begin_nested():
+                out[decide(conn, org, draft_id, decision, user_id=user_id, request=request)] += 1
+        except (DraftError, cases.CaseError):
+            out["failed"] += 1
+    return out
+

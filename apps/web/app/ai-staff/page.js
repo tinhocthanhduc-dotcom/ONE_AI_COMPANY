@@ -1,0 +1,86 @@
+import Link from "next/link";
+import { isUuid } from "../lib/api.mjs";
+import { DEPARTMENTS } from "../lib/aistaff.mjs";
+import { CopyButton } from "../lib/CopyButton.js";
+import { Nav, Notice } from "../lib/messages.js";
+import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+import { vnDateTime } from "../lib/datetime.mjs";
+
+export const dynamic = "force-dynamic";
+
+function n(value) {
+  return Number(value) || 0;
+}
+
+// ONE-138: departments the owner hands to AI, and the messages AI prepared for him to send (phone/Zalo).
+// ONE sends nothing: "Đã gửi" records that the owner sent it, and the case moves to its next step.
+export default async function AiStaff({ searchParams }) {
+  const { ok, error } = await searchParams;
+  const me = await load("/me");
+  const data = await load("/org/agent-staff");
+  const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
+  const departments = Array.isArray(body?.departments) ? body.departments.filter((d) => DEPARTMENTS.includes(d?.department)) : [];
+  const drafts = Array.isArray(body?.drafts) ? body.drafts.filter((d) => isUuid(d?.id) && isUuid(d?.case_id)) : [];
+  return (
+    <main>
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <PageHead title="AI làm thay" intro="Phòng nào chưa có nhân viên, anh/chị bật AI làm thay. AI soạn sẵn tin nhắc nợ, mời mua lại, nhắc báo giá; anh/chị sao chép, gửi qua Zalo hoặc điện thoại rồi bấm Đã gửi. Việc cần người thật (gọi, giao hàng, quyết định) tự về Việc của tôi." />
+      <Notice ok={ok} error={error} />
+      <LoadError status={data.status} forbidden="Chỉ chủ doanh nghiệp xem được trang này." />
+      {body ? (
+        <>
+          <Panel title={`Tin AI soạn chờ gửi (${drafts.length})`}>
+            {drafts.length === 0 ? <p className="empty">Chưa có tin nào chờ gửi. Bật AI làm thay cho một phòng ở bên dưới; tin mới xuất hiện ở đây sau vài phút.</p> : (
+              <form method="post" action="/actions/ai-staff" className="ai-drafts">
+                <input type="hidden" name="op" value="decide" />
+                <p><small>Chọn các tin đã gửi (tối đa 50 một lần). ONE không tự gửi tin nào.</small></p>
+                <ul className="draft-list">
+                  {drafts.map((d) => (
+                    <li key={d.id} className="draft-item">
+                      <label className="draft-pick">
+                        <input type="checkbox" name="id" value={d.id} />{" "}
+                        <strong>{text(d.case_title)}</strong>
+                      </label>
+                      <p><small>{text(d.department_name)} · {text(d.step_title)}{d.overdue ? " · quá hạn" : ""}{d.step_due_at ? ` · hạn ${vnDateTime(d.step_due_at)}` : ""} · <Link href={`/cases/${d.case_id}`}>Xem Việc</Link></small></p>
+                      <p className="draft-body">{text(d.body)}</p>
+                      <CopyButton value={typeof d.body === "string" ? d.body : ""} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="my-act">
+                  <button type="submit" name="decision" value="sent" className="btn">Đã gửi các tin đã chọn</button>
+                  <button type="submit" name="decision" value="skip" className="btn btn-quiet">Tôi tự làm các Việc đã chọn</button>
+                </div>
+              </form>
+            )}
+          </Panel>
+          <Panel title="Phòng giao cho AI">
+            <table>
+              <thead><tr><th>Phòng</th><th>Việc AI đang giữ</th><th>Việc chưa ai nhận</th><th></th></tr></thead>
+              <tbody>
+                {departments.map((d) => (
+                  <tr key={d.department}>
+                    <td>{text(d.name)}{d.has_agent ? null : <><br /><small>Chưa có agent phòng này: chỉ giao việc cần người cho anh/chị.</small></>}</td>
+                    <td>{n(d.agent_cases)}</td>
+                    <td>{n(d.unassigned)}</td>
+                    <td>
+                      <form method="post" action="/actions/ai-staff">
+                        <input type="hidden" name="op" value="department" />
+                        <input type="hidden" name="department" value={d.department} />
+                        <input type="hidden" name="enabled" value={d.enabled ? "0" : "1"} />
+                        <button type="submit" className={d.enabled ? "btn btn-quiet" : "btn"}>{d.enabled ? "Tắt AI làm thay" : "Bật AI làm thay"}</button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p><small>Bật: Việc chưa ai nhận của phòng sẽ được giao ngay. Bước nhắn tin có mẫu thì AI soạn tin; bước gọi điện, giao hàng hay quyết định thì giao anh/chị. Tắt: Việc đã giao giữ nguyên, có thể giao lại ở trang Việc.</small></p>
+          </Panel>
+        </>
+      ) : null}
+    </main>
+  );
+}
