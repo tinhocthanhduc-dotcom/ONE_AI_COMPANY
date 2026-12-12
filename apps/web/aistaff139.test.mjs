@@ -43,3 +43,9 @@ test("NC-139-W3 menu: owner only; the page never sends anything itself", () => {
   assert.match(page, /action="\/actions\/ai-staff"/);
   assert.doesNotMatch(page, /fetch\(|outbound/);
 });
+
+test("NC-140-W1 the page lists the owner's calls for today", () => {
+  const page = readFileSync("app/ai-staff/page.js", "utf8");
+  assert.match(page, /Anh gọi hôm nay/);
+  assert.match(page, /isUuid\(c\?\.case_id\)/);
+});

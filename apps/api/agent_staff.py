@@ -40,6 +40,13 @@ DECISIONS = ("sent", "skip")
 # The note of a handover to an agent by "AI làm thay". Only cases handed over this way are worked by the pass:
 # a case an admin gave an agent by hand (C01) is left alone (review #296 M1).
 HANDOVER = "AI làm thay: AI soạn tin, chủ gửi"
+# ONE-140: calls the owner makes himself. At most CALLS_PER_DAY a day ("Anh gọi hôm nay"), the most money first;
+# the others wait with the agent for the next day's slots, and a debt call is replaced by one more message.
+CALL_STEPS = ("call", "call_again", "offer")
+CALLS_PER_DAY = 5
+CALL_NOTE = "Anh gọi hôm nay"
+# Never two messages to the same customer case within this many hours.
+MIN_GAP_HOURS = 48
 
 
 class DraftError(Exception):
@@ -102,6 +109,10 @@ def _debt(nth):
             return (f"Dạ chào quý khách {name}, {biz} nhắc lại khoản công nợ {amount}"
                     f"{f' đã quá hạn {late} ngày (hạn {due})' if late else ''}. Nếu quý khách đã thanh toán, "
                     "nhờ quý khách báo giúp để bên em kiểm tra lại. Cảm ơn quý khách!")
+        if nth == "call":
+            return (f"Dạ chào quý khách {name}, {biz} đã nhắn hai lần về khoản công nợ {amount}"
+                    f"{f' (quá hạn {late} ngày)' if late else ''}. Quý khách cho bên em xin ngày quý khách thanh toán "
+                    "để bên em ghi nhận, hoặc báo nếu có vướng mắc gì. Cảm ơn quý khách!")
         return (f"Dạ chào quý khách {name}, khoản công nợ {amount} tại {biz}"
                 f"{f' đã quá hạn {late} ngày' if late else ''}. Bên em mong quý khách thanh toán trong tuần này, "
                 "hoặc báo giúp bên em ngày cụ thể để bên em sắp xếp. Cảm ơn quý khách!")
@@ -157,6 +168,8 @@ TEMPLATES = {
     ("collect", "remind1"): ("collect.remind1", _debt(1)),
     ("collect", "remind2"): ("collect.remind2", _debt(2)),
     ("collect", "remind3"): ("collect.remind3", _debt(3)),
+    # ONE-140: a debt call beyond the owner's daily calls becomes one more message.
+    ("collect", "call"): ("collect.call_msg", _debt("call")),
     ("repurchase", "contact"): ("repurchase.contact", _buy_again(1)),
     ("repurchase", "follow_up"): ("repurchase.follow_up", _buy_again(2)),
     ("quote", "follow_up"): ("quote.follow_up", _quote_follow),
@@ -215,12 +228,71 @@ def _step(row):
 
 # ---- the worker pass ------------------------------------------------------------------------------------------
 
+def _is_call(step):
+    return step.level == "person" and step.key in CALL_STEPS
+
+
+def _value(conn, row):
+    """Money at stake, to put the biggest calls first: the open debt of a collection case, else 0."""
+    if row["process_key"] == "collect":
+        r = _receivable(conn, row)
+        return int(r["open"]) if r is not None else 0
+    return 0
+
+
+def calls_today(conn):
+    return int(conn.scalar(text("""SELECT count(*) FROM case_events WHERE kind='assign' AND actor_type='system'
+      AND note LIKE :n AND created_at >= ((now() AT TIME ZONE :tz)::date::timestamp AT TIME ZONE :tz)"""),
+      {"n": CALL_NOTE + "%", "tz": biz_metrics._timezone(conn)}))
+
+
+def _draft(conn, org, row, owner, counts):
+    """Write the agent's message for the case's step once (no template or no data: the owner gets the case)."""
+    found = template_for(row)
+    if found is None:
+        if owner is not None:
+            _give(conn, org, row, "user", owner, "AI không làm được bước này, giao chủ")
+            counts["to_owner"] += 1
+        return
+    key, render = found
+    exists = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_drafts WHERE case_id=:c AND step_key=:s
+      AND step_started_at=:t)"""), {"c": row["id"], "s": row["step_key"], "t": row["step_started_at"]})
+    # ONE-140: never two messages to the same case within MIN_GAP_HOURS (e.g. a debt call replaced by a message,
+    # then the third reminder right after it).
+    recent = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_drafts WHERE case_id=:c AND status='sent'
+      AND decided_at > now() - make_interval(hours => :h))"""), {"c": row["id"], "h": MIN_GAP_HOURS})
+    if exists or recent:
+        return
+    body = None
+    try:
+        with conn.begin_nested():
+            body = render(conn, row)
+    except Exception:  # noqa: BLE001 - one bad case must not stop the pass
+        LOGGER.error("draft failed process=%s step=%s", row["process_key"], row["step_key"])
+        return
+    if not body:  # no data to write it from (e.g. the customer is gone): a person looks
+        if owner is not None:
+            _give(conn, org, row, "user", owner, "AI không đủ dữ liệu để soạn tin, giao chủ")
+            counts["to_owner"] += 1
+        return
+    conn.execute(text("""INSERT INTO case_drafts(id, organization_id, case_id, step_key, step_started_at,
+        template_key, body, agent_id) VALUES (:id, :org, :c, :s, :t, :k, :b, :a)"""),
+                 {"id": uuid4(), "org": org, "c": row["id"], "s": row["step_key"], "t": row["step_started_at"],
+                  "k": key, "b": body[:MAX_BODY], "a": row["assignee_id"]})
+    cases.event(conn, org, row["id"], "note", actor_type="agent", actor_id=row["assignee_id"],
+                from_step=row["step_key"], note="AI đã soạn tin, chờ chủ gửi (trang AI làm thay)")
+    audit.record(conn, org, "agent_staff.draft", actor_type="agent", actor_id=row["assignee_id"],
+                 target_type="case", target_id=row["id"], metadata={"template": key})
+    counts["drafted"] += 1
+
+
 def run(conn, org):
     """One pass for the organization (tenant transaction). Returns counts."""
     on = enabled(conn)
     agents, active = _agents(conn)
     owner = _owner(conn, org)
-    counts = {"to_agent": 0, "to_owner": 0, "drafted": 0, "stale": 0, "purged": 0}
+    counts = {"to_agent": 0, "to_owner": 0, "calls": 0, "drafted": 0, "stale": 0, "purged": 0}
+    calls = []  # (case row, agent that holds or will hold it)
     if on:
         rows = conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type IS NULL
           AND department = ANY(:d) ORDER BY step_due_at NULLS LAST, created_at, id LIMIT :n FOR UPDATE SKIP LOCKED"""),
@@ -230,7 +302,9 @@ def run(conn, org):
             if step is None or (step.level == "A" and step.check is not None):
                 continue  # unknown, or a waiting step that moves on data
             agent = agents.get(DEPARTMENT_ROLES.get(row["department"]))
-            if step.level == "person" and template_for(row) and agent:
+            if agent and _is_call(step):
+                calls.append((row, agent))
+            elif step.level == "person" and template_for(row) and agent:
                 _give(conn, org, row, "agent", agent, HANDOVER)
                 counts["to_agent"] += 1
             elif owner is not None:
@@ -245,38 +319,30 @@ def run(conn, org):
         step = _step(row)
         if step is None or (step.level == "A" and step.check is not None):
             continue  # waits on data with the agent; the next step decides
-        found = template_for(row)
-        if found is None or row["assignee_id"] not in active:
+        if row["assignee_id"] not in active:
             if owner is not None:
-                _give(conn, org, row, "user", owner, "AI không làm được bước này, giao chủ")
+                _give(conn, org, row, "user", owner, "Agent đã tạm dừng, giao chủ")
                 counts["to_owner"] += 1
+        elif _is_call(step):
+            calls.append((row, row["assignee_id"]))
+        else:
+            _draft(conn, org, row, owner, counts)
+    # ONE-140: the biggest calls go to the owner, up to CALLS_PER_DAY a day; the rest stay with the agent, which
+    # writes one more message where a template exists (debt), else waits for tomorrow's slots.
+    calls.sort(key=lambda item: (-_value(conn, item[0]), item[0]["step_started_at"], str(item[0]["id"])))
+    slots = max(0, CALLS_PER_DAY - calls_today(conn)) if owner is not None else 0
+    for row, agent in calls:
+        if slots > 0:
+            _give(conn, org, row, "user", owner, CALL_NOTE)
+            slots -= 1
+            counts["calls"] += 1
             continue
-        key, render = found
-        exists = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_drafts WHERE case_id=:c AND step_key=:s
-          AND step_started_at=:t)"""), {"c": row["id"], "s": row["step_key"], "t": row["step_started_at"]})
-        if exists:
-            continue
-        body = None
-        try:
-            with conn.begin_nested():
-                body = render(conn, row)
-        except Exception:  # noqa: BLE001 - one bad case must not stop the pass
-            LOGGER.error("draft failed process=%s step=%s", row["process_key"], row["step_key"])
-            continue
-        if not body:  # no data to write it from (e.g. the customer is gone): a person looks
-            if owner is not None:
-                _give(conn, org, row, "user", owner, "AI không đủ dữ liệu để soạn tin, giao chủ")
-                counts["to_owner"] += 1
-            continue
-        conn.execute(text("""INSERT INTO case_drafts(id, organization_id, case_id, step_key, step_started_at,
-            template_key, body, agent_id) VALUES (:id, :org, :c, :s, :t, :k, :b, :a)"""),
-                     {"id": uuid4(), "org": org, "c": row["id"], "s": row["step_key"], "t": row["step_started_at"],
-                      "k": key, "b": body[:MAX_BODY], "a": row["assignee_id"]})
-        cases.event(conn, org, row["id"], "note", actor_type="agent", actor_id=row["assignee_id"],
-                    from_step=row["step_key"], note="AI đã soạn tin, chờ chủ gửi (trang Tin AI soạn)")
-        audit.record(conn, org, "agent_staff.draft", actor_type="agent", actor_id=row["assignee_id"],
-                     target_type="case", target_id=row["id"], metadata={"template": key})
-        counts["drafted"] += 1
+        if row["assignee_type"] is None:
+            _give(conn, org, row, "agent", agent, HANDOVER)  # waits for a call slot; a message where a template exists
+            counts["to_agent"] += 1
+            row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": row["id"]}).mappings().one()
+        if template_for(row):
+            _draft(conn, org, row, owner, counts)
     counts["stale"] = mark_stale(conn)
     counts["purged"] = conn.execute(text("""DELETE FROM case_drafts WHERE status <> 'pending'
       AND decided_at < now() - make_interval(days => :d)"""), {"d": KEEP_DAYS}).rowcount
@@ -313,6 +379,23 @@ def pending(conn, limit=200):
                     "department": r["department"],
                     "department_name": processes.DEPARTMENT_NAMES.get(r["department"], r["department"]),
                     "step_title": step.title if step else r["step_key"],
+                    "step_due_at": r["step_due_at"].isoformat() if r["step_due_at"] else None,
+                    "overdue": r["escalation"] > 0})
+    return out
+
+
+def call_list(conn, user_id, limit=50):
+    """Open call steps on this person: "Anh gọi hôm nay" (ONE-140)."""
+    rows = conn.execute(text("""SELECT id, title, process_key, step_key, step_due_at, escalation FROM cases
+      WHERE status='open' AND assignee_type='user' AND assignee_id=:u AND step_key = ANY(:steps)
+      ORDER BY escalation DESC, step_due_at NULLS LAST, id LIMIT :n"""),
+      {"u": user_id, "steps": list(CALL_STEPS), "n": limit}).mappings().all()
+    out = []
+    for r in rows:
+        step = _step(r)
+        if step is None or not _is_call(step):
+            continue
+        out.append({"case_id": str(r["id"]), "case_title": r["title"], "step_title": step.title,
                     "step_due_at": r["step_due_at"].isoformat() if r["step_due_at"] else None,
                     "overdue": r["escalation"] > 0})
     return out

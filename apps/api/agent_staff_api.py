@@ -1,7 +1,7 @@
 """HTTP routes of "AI làm thay" (ONE-139, DATA-CONTRACT §98). Owner only: the drafts name customers and amounts.
 
-- GET /org/agent-staff: departments that can be handed to AI (on/off, cases on the agent, cases with nobody) and
-  the messages the agents prepared, waiting for the owner to send.
+- GET /org/agent-staff: departments that can be handed to AI (on/off, cases on the agent, cases with nobody), the
+  messages the agents prepared, waiting for the owner to send, and the owner's calls ("Anh gọi hôm nay", ONE-140).
 - POST /org/agent-staff/departments: turn "AI làm thay" on or off for a department; on runs one pass at once.
 - POST /org/agent-staff/drafts/decide: the owner sent these messages (the cases move to their next step), or does
   those steps himself (the cases go to him). At most 50 at a time.
@@ -50,7 +50,9 @@ class Decide(BaseModel):
 @access("owner")
 def overview(request: Request):
     with _tx(request.state.session["organization_id"]) as c:
-        return {"departments": agent_staff.overview(c), "drafts": agent_staff.pending(c)}
+        return {"departments": agent_staff.overview(c), "drafts": agent_staff.pending(c),
+                "calls": agent_staff.call_list(c, request.state.session["user_id"]),
+                "calls_per_day": agent_staff.CALLS_PER_DAY, "calls_today": agent_staff.calls_today(c)}
 
 
 @router.post("/org/agent-staff/departments")

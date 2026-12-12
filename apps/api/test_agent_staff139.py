@@ -131,6 +131,7 @@ def test_nc_139_03_sent_moves_the_case_like_done(actx):
     shift(actx, row["id"], step_started_at=past, next_check_at=past)
     cases.run_due(engine(), actx["a"])
     assert case_for(actx, debt)["step_key"] == "remind2"
+    age(actx, d["id"], 72)  # in real life the wait took 3 days (ONE-140: no two messages within 48 hours)
     run(actx)
     second = drafts(actx, row["id"])[-1]
     assert second["template_key"] == "collect.remind2" and "quá hạn 6 ngày" in second["body"]
@@ -145,7 +146,7 @@ def test_nc_139_04_steps_needing_a_person_go_to_the_owner(actx):
     # The case reaches the call step: the agent cannot call, the owner gets it and the old draft goes stale.
     shift(actx, row["id"], step_key="call", step_started_at=datetime.now(UTC))
     counts = run(actx)
-    assert counts["to_owner"] == 1 and counts["stale"] == 1
+    assert counts["calls"] == 1 and counts["stale"] == 1
     moved = case_for(actx, debt)
     assert (moved["assignee_type"], moved["assignee_id"]) == ("user", actx["owner"])
     assert owner.get("/org/agent-staff").json()["drafts"] == []
