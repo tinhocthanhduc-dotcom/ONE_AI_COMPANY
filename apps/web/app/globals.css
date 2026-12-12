@@ -364,3 +364,38 @@ form.filter-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center
 form.filter-form label { display: flex; align-items: center; gap: 8px; margin: 0; }
 form.filter-form input { width: 11em; }
 @media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+
+/* ---------- ONE-141: action rows (Việc của tôi, Đánh giá, Tìm khách, Khách hỏi) ---------- */
+/* A fold-out button in an action row is just a button: no box around it until it opens. */
+.my-actions details { background: none; border: 0; padding: 0; margin: 0; }
+.my-actions details > summary { list-style: none; }
+.my-actions details > summary::-webkit-details-marker { display: none; }
+/* An opened form takes the whole row under the buttons, in one framed box. */
+.my-actions > details[open]:not(.more), .more-list > details[open] { flex: 1 1 100%; order: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.my-actions > details[open]:not(.more) > summary, .more-list > details[open] > summary { margin-bottom: 6px; }
+/* "Khác": the less common choices, listed one per line when opened. */
+details.more > summary::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+details.more[open] { flex: 1 1 100%; order: 2; }
+.more-list { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 10px 12px; background: var(--bg); border-radius: 10px; }
+.more-list .my-act { margin: 0; }
+/* Agents: one row each, controls together on the right. */
+.agent-row .badge { flex: none; }
+.agent-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.agent-actions form { display: flex; gap: 8px; align-items: center; margin: 0; }
+.agent-actions select { width: auto; min-width: 12em; }
+details.agent-edit { background: none; border: 0; padding: 0; margin: 0; }
+details.agent-edit > summary { list-style: none; }
+details.agent-edit > summary::-webkit-details-marker { display: none; }
+details.agent-edit > summary::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+.agent-row:has(details.agent-edit[open]) .agent-actions { flex: 1 1 100%; justify-content: flex-end; }
+.agent-edit-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 8px; padding: 10px 12px; background: var(--bg); border-radius: 10px; }
+form.review-link input { width: 26em; max-width: 100%; }
+form.review-link label { flex-wrap: wrap; max-width: 100%; }
+/* An opened short form (SĐT/MST, lý do, hẹn ngày): fields on one line, button at its own width. */
+.my-actions details[open] > form.my-act { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.my-actions details[open] > form.my-act label { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+.my-actions details[open] > form.my-act input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) { width: 12em; max-width: 100%; }
+.my-actions details[open] > form.my-act textarea { width: 100%; }
+@media (max-width: 640px) { .my-actions > details:not([open]), .my-actions .my-act .btn { width: auto; } }
+@media (max-width: 640px) { details.agent-edit[open] { width: 100%; } .agent-edit-body form, .agent-edit-body select { width: 100%; } .agent-edit-body form { flex-wrap: wrap; } }
+@media (max-width: 640px) { .rows.my-cards { margin-left: -16px; margin-right: -16px; } .rows.my-cards > .row { padding-left: 16px; padding-right: 16px; } }

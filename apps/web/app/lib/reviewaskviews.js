@@ -1,10 +1,13 @@
 import { RESULTS } from "./reviewasks.mjs";
 
 // ONE-101: result forms of one review/referral ask.
-export function AskForms({ id, back }) {
+// ONE-141: part="main" gives the main result only, part="more" the others (for the "Khác" menu).
+export function AskForms({ id, back, part }) {
+  // ONE-141: without a part, the main button first and the rest under "Khác" (same pattern as Việc của tôi).
+  if (!part) return <MoreRow main={<AskForms id={id} back={back} part="main" />} more={<AskForms id={id} back={back} part="more" />} />;
   return (
-    <div className="my-actions">
-      <details>
+    <>
+      {part !== "more" ? <details>
         <summary className="btn">Đã hỏi khách</summary>
         <form method="post" action="/actions/reviews" className="my-act">
           <input type="hidden" name="op" value="result" />
@@ -22,8 +25,8 @@ export function AskForms({ id, back }) {
           </fieldset>
           <button type="submit" className="btn">Ghi</button>
         </form>
-      </details>
-      {["declined", "unreachable"].map((k) => (
+      </details> : null}
+      {part === "main" ? null : ["declined", "unreachable"].map((k) => (
         <details key={k}>
           <summary className="btn btn-quiet">{RESULTS[k]}</summary>
           <form method="post" action="/actions/reviews" className="my-act">
@@ -36,6 +39,18 @@ export function AskForms({ id, back }) {
           </form>
         </details>
       ))}
+    </>
+  );
+}
+
+function MoreRow({ main, more }) {
+  return (
+    <div className="my-actions">
+      {main}
+      <details className="more">
+        <summary className="btn btn-quiet">Khác</summary>
+        <div className="more-list">{more}</div>
+      </details>
     </div>
   );
 }

@@ -23,9 +23,10 @@ export function InquiryForm({ back }) {
 }
 
 // ONE-126: fill in the phone / tax code (open by default when the inquiry has neither, e.g. from Messenger).
-export function ContactForm({ id, missing, back }) {
+export function ContactForm({ id, missing, back, open }) {
+  // ONE-141: Việc của tôi passes open={false} (the button already sits in the main row).
   return (
-    <details open={missing}>
+    <details open={open ?? missing}>
       <summary className="btn btn-quiet">{missing ? "Thêm SĐT/MST" : "Sửa SĐT/MST"}</summary>
       <form method="post" action="/actions/inquiries" className="my-act">
         <input type="hidden" name="op" value="contact" />
@@ -40,12 +41,18 @@ export function ContactForm({ id, missing, back }) {
 }
 
 // Forward stage buttons of one inquiry ("lost" asks for a reason).
-export function StageForms({ id, stage, back }) {
+// ONE-141: part="main" gives only the forward steps, part="more" only "Không mua" (for the "Khác" menu).
+export function StageForms({ id, stage, back, part }) {
+  if (!nextStages(stage).length) return null;
+  // ONE-141: without a part, the main button first and the rest under "Khác" (same pattern as Việc của tôi).
+  if (!part) return <MoreRow main={<StageForms id={id} stage={stage} back={back} part="main" />} more={<StageForms id={id} stage={stage} back={back} part="more" />} />;
   const next = nextStages(stage);
   if (!next.length) return null;
+  const main = part !== "more";
+  const more = part !== "main" && next.includes("lost");
   return (
-    <div className="my-actions">
-      {next.filter((s) => s !== "lost").map((s) => (
+    <>
+      {main ? next.filter((s) => s !== "lost").map((s) => (
         <form key={s} method="post" action="/actions/inquiries" className="my-act">
           <input type="hidden" name="op" value="stage" />
           <input type="hidden" name="inquiry_id" value={id} />
@@ -53,8 +60,8 @@ export function StageForms({ id, stage, back }) {
           <input type="hidden" name="stage" value={s} />
           <button type="submit" className={s === "won" ? "btn" : "btn btn-quiet"}>{STAGES[s]}</button>
         </form>
-      ))}
-      <details>
+      )) : null}
+      {more ? <details>
         <summary className="btn btn-quiet">Không mua</summary>
         <form method="post" action="/actions/inquiries" className="my-act">
           <input type="hidden" name="op" value="stage" />
@@ -64,6 +71,18 @@ export function StageForms({ id, stage, back }) {
           <label>Lý do (bắt buộc) <input name="lost_reason" required maxLength={300} /></label>
           <button type="submit" className="btn btn-quiet">Ghi không mua</button>
         </form>
+      </details> : null}
+    </>
+  );
+}
+
+function MoreRow({ main, more }) {
+  return (
+    <div className="my-actions">
+      {main}
+      <details className="more">
+        <summary className="btn btn-quiet">Khác</summary>
+        <div className="more-list">{more}</div>
       </details>
     </div>
   );

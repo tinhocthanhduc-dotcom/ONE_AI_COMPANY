@@ -38,9 +38,9 @@ export default async function Reviews({ searchParams }) {
             <div className="fact"><span className="fact-label">Người được giới thiệu</span><span className="fact-value">{n(s.referrals)}</span><span className="fact-note">Thành khách mới có đơn: {n(s.referral_new_customers)}</span></div>
           </div>
           <p><small>Sau mỗi đơn 2–14 ngày, hệ thống giao Việc cho nhân viên bán hàng hỏi khách có hài lòng không, xin đánh giá trên Google và xin giới thiệu người quen. Mỗi ngày tối đa <strong>{n(body.per_day) || 10}</strong> Việc, khách mua lần đầu được hỏi trước. Mỗi khách chỉ được hỏi một lần trong {n(body.cool_down_days) || 180} ngày. Người được giới thiệu thành khách hỏi nguồn Giới thiệu.</small></p>
-          <form method="post" action="/actions/reviews" className="my-act">
+          <form method="post" action="/actions/reviews" className="inline filter-form review-link">
             <input type="hidden" name="op" value="settings" />
-            <label>Link đánh giá Google của cửa hàng (nhân viên gửi cho khách) <input name="review_url" type="url" maxLength={300} defaultValue={typeof body.review_url === "string" ? body.review_url : ""} placeholder="https://g.page/r/.../review" size={50} /></label>
+            <label>Link đánh giá Google (nhân viên gửi cho khách) <input name="review_url" type="url" maxLength={300} defaultValue={typeof body.review_url === "string" ? body.review_url : ""} placeholder="https://g.page/r/.../review" size={50} /></label>
             <button type="submit" className="btn btn-quiet">Lưu link</button>
           </form>
           <Panel title="Danh sách">

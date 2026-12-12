@@ -30,7 +30,7 @@ test("NC-084-W1 promise to pay: checked day and amount, own case or admin path",
 test("NC-084-W2 the promise form shows only on a step that takes one", () => {
   for (const page of ["app/my/page.js", "app/cases/[id]/page.js"]) {
     const src = readFileSync(page, "utf8");
-    assert.match(src, /\{c\.promise \? \(/, page);
+    assert.match(src, /\{c\.promise \? \(|if \(c\.promise\) main\.push\(/, page); // ONE-141: /my builds its action row in CaseActions
     assert.match(src, /type="date" name="promised_on" required/, page);
   }
 });

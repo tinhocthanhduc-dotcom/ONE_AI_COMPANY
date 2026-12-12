@@ -40,7 +40,7 @@ test("NC-086-W2 staff open a quote case and enter the quote; owner enters one on
 test("NC-086-W3 staff page never shows cost or margin; owner page does", () => {
   const my = readFileSync("app/my/page.js", "utf8");
   assert.doesNotMatch(my, /cost_minor|margin_bp/);
-  assert.match(my, /c\.form === "quote" \? <QuoteForm/);
+  assert.match(my, /c\.form === "quote"\) main\.push\(<QuoteForm/); // ONE-141: CaseActions
   const owner = readFileSync("app/cases/[id]/page.js", "utf8");
   assert.match(owner, /margin_bp/);
 });
