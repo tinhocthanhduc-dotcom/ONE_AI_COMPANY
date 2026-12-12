@@ -5,20 +5,23 @@
 export function navGroups(role, ledger = false) {
   const admin = role === "admin" || role === "owner";
   const canGive = admin || role === "operator"; // POST /org/tasks is operator+ (ONE-077: hidden for viewers)
+  // ONE-135: groups follow the owner's day: run the company → work and approvals → the money path
+  // (Kinh doanh) → won customers → finding customers → the agent/app workforce → ONE's own books → settings.
+  // `icon` names a glyph in NavLinks; `open` groups start expanded (the group of the current page always does).
   const groups = [
-    { title: "Tổng quan", items: [["/", "Trang chủ"], canGive && ["/my", "Việc của tôi"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/cases", "Việc"], admin && ["/goals", "Mục tiêu & KPI"]] },
-    { title: "Cần duyệt", items: [["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
-    { title: "Agent", items: [canGive && ["/tasks/new", "Giao việc"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"]] },
+    { title: "Điều hành", icon: "home", open: true, items: [["/", "Hôm nay"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/goals", "Mục tiêu & KPI"], admin && ["/metrics", "Số liệu bán hàng"]] },
+    { title: "Việc & duyệt", icon: "check", open: true, items: [canGive && ["/my", "Việc của tôi"], admin && ["/cases", "Tất cả việc"], ["/approvals", "Chờ duyệt"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     // ONE-116: Kinh doanh = the path from a question to money (inquiry → quote → order → contract → revenue);
     // Khách hàng = customers already won; finding new customers is Marketing. Shared by every client of ONE.
-    { title: "Kinh doanh", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/metrics", "Số liệu bán hàng"]] },
-    { title: "Khách hàng", items: [admin && ["/repurchase", "Khách cũ mua lại"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/support", "Chăm sóc khách"], admin && ["/reviews", "Đánh giá & giới thiệu"]] },
-    { title: "Marketing", items: [admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/app-work", "Giao việc cho app"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
-    { title: "Công ty ONE", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
-    { title: "Thiết lập", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/staff", "Nhân viên"], admin && ["/costs", "Chi phí AI"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Thiết lập"]] },
+    { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/revenue", "Doanh thu tháng"]] },
+    { title: "Khách hàng", icon: "people", items: [admin && ["/repurchase", "Khách cũ mua lại"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/support", "Chăm sóc khách"], admin && ["/reviews", "Đánh giá & giới thiệu"]] },
+    { title: "Marketing", icon: "megaphone", items: [admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
+    { title: "Agent & app", icon: "bot", items: [canGive && ["/tasks/new", "Giao việc cho agent"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"], admin && ["/app-work", "Giao việc cho app"], admin && ["/costs", "Chi phí AI"]] },
+    { title: "Công ty ONE", icon: "book", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
+    { title: "Thiết lập", icon: "gear", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/staff", "Nhân viên"], admin && ["/sources", "Nguồn dữ liệu"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Chính sách & ngân sách"]] },
   ];
   return groups
-    .map((g) => ({ title: g.title, items: g.items.filter(Boolean).map(([href, label]) => ({ href, label })) }))
+    .map((g) => ({ title: g.title, icon: g.icon, open: Boolean(g.open), items: g.items.filter(Boolean).map(([href, label]) => ({ href, label })) }))
     .filter((g) => g.items.length > 0);
 }
 

@@ -59,8 +59,25 @@ test("NC-094-01 sales menu is generic: no recurring ink page, consents under Mar
   const of = (title) => (groups.find((g) => g.title === title)?.items || []).map((i) => i.href);
   assert.ok(!groups.flatMap((g) => g.items).some((i) => i.href === "/plans"));
   // ONE-116: Kinh doanh = question → quote → order → contract → revenue; won customers under Khách hàng.
-  assert.deepEqual(of("Kinh doanh"), ["/inquiries", "/quotes", "/orders", "/contracts", "/revenue", "/metrics"]);
+  assert.deepEqual(of("Kinh doanh"), ["/inquiries", "/quotes", "/orders", "/contracts", "/revenue"]);
   assert.deepEqual(of("Khách hàng"), ["/repurchase", "/new-customers", "/support", "/reviews"]);
   assert.deepEqual(of("Marketing").slice(0, 2), ["/prospects", "/ads"]);
   assert.ok(of("Marketing").includes("/consents"));
+});
+
+test("NC-135-01 menu groups in working order; each page in exactly one group; groups fold, daily ones open", () => {
+  const groups = navGroups("owner", true);
+  assert.deepEqual(groups.map((g) => g.title), ["Điều hành", "Việc & duyệt", "Kinh doanh", "Khách hàng", "Marketing", "Agent & app", "Công ty ONE", "Thiết lập"]);
+  const of = (title) => groups.find((g) => g.title === title).items.map((i) => i.href);
+  assert.deepEqual(of("Điều hành"), ["/", "/brief", "/board", "/goals", "/metrics"]);
+  assert.deepEqual(of("Việc & duyệt"), ["/my", "/cases", "/approvals", "/outbound"]);
+  assert.deepEqual(of("Agent & app"), ["/tasks/new", "/tasks", "/agents", "/schedules", "/app-work", "/costs"]);
+  assert.deepEqual(of("Thiết lập"), ["/profile", "/staff", "/sources", "/apps", "/setup"]);
+  const all = groups.flatMap((g) => g.items.map((i) => i.href));
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual(groups.filter((g) => g.open).map((g) => g.title), ["Điều hành", "Việc & duyệt"]);
+  for (const g of groups) assert.ok(g.icon, g.title);
+  const links = readFileSync("app/lib/NavLinks.js", "utf8");
+  assert.match(links, /<details className="nav-group"[^>]*open=\{g\.open \|\| here\}/); // current page's group always open
+  assert.match(links, /aria-hidden="true"/); // icons are decoration only
 });
