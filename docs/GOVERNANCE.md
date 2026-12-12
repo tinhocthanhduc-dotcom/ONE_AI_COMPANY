@@ -1,11 +1,30 @@
-# Governance v0.4
+# Governance v0.5
 - Founder quyết định ngân sách, policy và production; AI không được tự nâng quyền. Merge thường được ủy quyền theo mục "Ủy quyền merge" bên dưới.
 - Một ticket, một writer, một branch; reviewer độc lập kiểm tra đúng head SHA. Commit mới làm review cũ hết hiệu lực. CI xanh và review PASS đúng head SHA là điều kiện để merge; PR sửa luật (mục E1) vẫn cần Founder duyệt, PR ngoại lệ khác được kiểm thêm theo mục E–F.
 - GitHub Issues là backlog; PR gắn ticket; nhãn executor:claude (executor:codex nếu Codex tham gia lại); state:ready / running / review / changes / blocked / done. Một lần claim phải nguyên tử; không lấy issue bất kỳ chưa duyệt.
 - MVP chạy thủ công trước. Khi xây dispatcher: allowlist ticket và tools, timeout 30 phút/run, tối đa 2 lần sửa lại, concurrency 1, idempotency, khóa claim có lease, heartbeat, cancel, log đã che secret. Ngân sách thử nghiệm dự kiến 100.000đ/ngày cho AI dev, chưa duyệt; phải reserve chi phí trước call, stop khi không đo được; gói thuê bao theo dõi quota riêng. Giới hạn ngoài model, không dựa vào prompt.
 - Worker biệt lập; không production credentials, không Docker socket đặc quyền, không dữ liệu thật. Tách runner review không có secret; không thực thi mã PR không tin cậy trong môi trường có token đặc quyền. Secrets ở kho bí mật ngoài repo, quyền tối thiểu.
-- Không auto-merge bởi công cụ/bot, không gửi email thật, không chi tiền, không thay đổi quyền, không deploy production nếu chưa được Founder duyệt (merge theo mục "Ủy quyền merge" không tính là auto-merge). Mọi action ngoài hệ thống cần policy check và audit.
+- Không auto-merge bởi công cụ/bot, không gửi email thật, không chi tiền, không thay đổi quyền, không deploy production nếu chưa được Founder duyệt (merge theo mục "Ủy quyền merge" không tính là auto-merge). Mọi action ngoài hệ thống cần policy check và audit. Gửi ra ngoài được Founder duyệt **từng việc**, trừ ngoại lệ duy nhất ở mục "Gửi theo quy tắc tự quyền (A+)" bên dưới, nơi Founder duyệt **quy tắc trước**.
 - Báo cáo: ticket, branch, head SHA, phạm vi, test/lệnh/kết quả, chi phí/quota nếu đo được, rủi ro, rollback, trạng thái. Không ghi token, PII vào log.
+
+## Gửi theo quy tắc tự quyền (A+) (ONE-147, sửa luật E1; có hiệu lực khi PR này được Founder duyệt đúng head SHA và merge)
+Căn cứ: ADR-0007 D5 (Founder đồng ý làm C11 ngày 09/12/2026), Founder chọn thẻ "Làm theo đề xuất" ngày 12/12/2026 17:15 (giờ VN) cho hướng "AI làm thay nhân viên". Chi tiết kỹ thuật ở ADR-0005 D9.
+
+**Được phép:** hệ thống tự gửi một tin ra ngoài **không cần Founder duyệt tin đó** khi và chỉ khi tin thuộc một **quy tắc tự quyền** Founder (vai trò owner) đã duyệt, và đủ mọi điều kiện:
+1. **Nội dung là mẫu** Founder đã duyệt (hash mẫu nằm trong quy tắc), chỉ điền bằng code từ dữ liệu trong DB (tên khách, số tiền, ngày, mã). Không câu chữ nào do model viết; không có ô cho người hay model sửa chữ khi gửi tự động.
+2. **Người nhận** là khách **đã từng giao dịch** (có đơn hoặc công nợ trong dữ liệu nguồn); kênh gửi hợp lệ với người đó (đã đồng ý nhận, hoặc đang trong cửa sổ trả lời của kênh, hoặc là tin giao dịch/CSKH như ZNS nhắc nợ); tin tiếp thị chỉ cho người đã đồng ý (ADR-0006 D6).
+3. **Trong giới hạn của quy tắc:** loại việc (ví dụ nhắc nợ, mời mua lại), phân khúc khách, kênh, số tin tối đa mỗi ngày, trần số tiền mỗi tin (mặc định nhắc nợ ≤ 5.000.000 đ), khung giờ gửi (mặc định 08:00–20:00 giờ VN), cách nhau tối thiểu 48 giờ với cùng một Việc.
+4. **Hiệu lực tối đa 30 ngày**; hết hạn hoặc đổi bất kỳ điều gì trong quy tắc (kể cả mẫu) là một lần duyệt mới. Duyệt quy tắc là một approval của owner có hash toàn bộ quy tắc.
+5. **Mỗi lần gửi** vẫn có approval kỹ thuật do quy tắc cấp (ghi id quy tắc), hash nội dung, audit, chống trùng, và luật lỗi mơ hồ không gửi lại (ADR-0005 D6).
+6. **Cầu dao:** quy tắc tự tạm dừng khi khách phản hồi tiêu cực/khiếu nại/xin ngừng nhận, tin bị trả về hoặc báo spam vượt ngưỡng, Auditor gắn cờ, chạm hạn mức, hoặc Founder bấm "Dừng tất cả tự quyền". Tạm dừng → mọi việc quay về Founder duyệt từng tin. Bật lại là một lần duyệt mới.
+
+**Ngoại lệ duy nhất cho khách chưa từng giao dịch: câu xác nhận khách hỏi mới** (Founder chọn thẻ "Cho, chỉ 1 câu cố định" ngày 12/12/2026 19:17 giờ VN). Một quy tắc tự quyền loại "xác nhận khách hỏi" được gửi cho người chưa từng giao dịch khi đủ điều kiện 1, 3, 4, 5, 6 ở trên **và**: nội dung là một câu xác nhận cố định, không có giá ("Đã nhận yêu cầu, bên em báo giá trong X phút"; X nằm trong quy tắc và trong hash); gửi đúng kênh khách vừa nhắn, trong cửa sổ trả lời của kênh đó (kênh không cho trả lời, ví dụ form web không có kênh nhắn lại, thì không gửi); tối đa một lần cho mỗi lượt khách hỏi. Mọi tin khác cho khách chưa từng giao dịch vẫn Founder duyệt từng tin.
+
+**Không bao giờ tự gửi (luôn Founder duyệt hoặc tự làm):** chi tiền, hợp đồng, hóa đơn, hoàn tiền/đền bù, giá đặc biệt hoặc báo giá có giá, khiếu nại, mọi tin cho khách chưa từng giao dịch (ngoài câu xác nhận khách hỏi mới ở trên), tiếp thị cho người chưa đồng ý, nội dung tự do của model.
+
+**Mặc định tắt.** Luật này chỉ cho phép; không tự bật gì. Muốn có tin tự gửi phải có: code A+ (ADR-0007 C12) đã merge theo quy chế, kênh gửi thật Founder tự bật (ví dụ Zalo ZNS với mẫu đã được Zalo duyệt), và từng quy tắc được Founder duyệt trên web. Trang "Đã tự làm hôm nay" cho Founder xem lại mọi tin đã tự gửi, kèm nút dừng quy tắc.
+
+**Thu hồi:** Founder thu hồi bằng nút "Dừng tất cả tự quyền" hoặc một câu trong kênh dự án. Khi Founder thu hồi bằng câu, Claude phải ngay lập tức bấm (hoặc gọi API) "Dừng tất cả tự quyền" và báo lại đã dừng; không tin nào được tự gửi từ lúc nhận câu đó.
 
 ## Ủy quyền merge (Founder duyệt nội dung ngày 06/12/2026; bản v0.4 có hiệu lực khi PR #47 được Founder duyệt đúng head SHA và merge)
 **Phạm vi.** Claude Code được merge PR vào `main` theo mục A–D và F, kể cả PR ngoại lệ nhóm E2 (mục E), không cần tin "Duyệt merge PR #<số> tại <SHA>"; review độc lập PASS đúng head SHA và CI xanh vẫn bắt buộc. Căn cứ: Founder nhắn trong kênh dự án ngày 07/12/2026 lúc 19:28 (giờ VN) "sau này tự duyệt và merge", và cùng ngày chọn trên thẻ quyết định "Không, sửa luật cần anh duyệt". **PR nhóm E1 (sửa luật) vẫn cần Founder duyệt đúng PR + full head SHA.**

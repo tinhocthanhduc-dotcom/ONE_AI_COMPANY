@@ -62,18 +62,18 @@ Giữ 3 mức của ADR-0006 D1, thêm một mức giữa:
 | --- | --- | --- | --- |
 | **A** | Tự làm nội bộ | Agent/code | Chỉ ghi dữ liệu nội bộ của tổ chức; giao việc cho nhân viên nội bộ cũng là A |
 | **A+** | Tự làm trong **quy tắc chủ đã duyệt trước** | Code kiểm quy tắc | Chỉ nội dung là **mẫu chủ đã duyệt, điền bằng code từ dữ liệu DB** (không câu chữ do model viết); người nhận đã đồng ý/đang trong cửa sổ trả lời; trong hạn mức số lượng và số tiền; mỗi lần thực thi vẫn có approval kỹ thuật do **quy tắc** cấp, hash nội dung, audit; tự dừng khi có tín hiệu xấu |
-| **B** | Chủ duyệt từng việc | Owner | Mọi nội dung do model viết, khách mới, số tiền vượt hạn mức, khiếu nại, giá đặc biệt, mọi việc **ngoài quy tắc** |
+| **B** | Chủ duyệt từng việc | Owner | Mọi nội dung do model viết, khách mới (trừ câu xác nhận khách hỏi mới theo GOVERNANCE), số tiền vượt hạn mức, khiếu nại, giá đặc biệt, mọi việc **ngoài quy tắc** |
 | **C** | Chủ/người thật làm | Người | Chi tiền, ký hợp đồng, phát hành hóa đơn điện tử, hoàn tiền, tuyển/cho nghỉ |
 
 **Quy tắc tự quyền** (`autonomy_rules`): owner tạo và duyệt một quy tắc gồm: loại hành động, mẫu nội dung (hash), đối tượng (phân khúc khách), kênh, hạn mức/ngày, trần số tiền (ví dụ nhắc nợ ≤ 5 triệu), khung giờ gửi, hiệu lực tối đa 30 ngày (hết hạn phải duyệt lại). Duyệt quy tắc là **một approval của owner** có hash toàn bộ quy tắc.
 
 **Tự dừng (cầu dao):** quy tắc tự tạm dừng khi: một khách phản hồi tiêu cực/khiếu nại, thư bị trả về hoặc báo spam vượt ngưỡng, Auditor gắn cờ, chạm hạn mức, hoặc owner bấm "Dừng tất cả tự quyền". Tạm dừng → mọi việc quay về mức B.
 
-**Không bao giờ là A+:** chi tiền, hợp đồng, hóa đơn, hoàn tiền/đền bù, giá đặc biệt, khiếu nại, khách chưa từng giao dịch, tiếp thị cho người chưa đồng ý (ADR-0006 D6), nội dung tự do của model.
+**Không bao giờ là A+:** chi tiền, hợp đồng, hóa đơn, hoàn tiền/đền bù, giá đặc biệt, khiếu nại, khách chưa từng giao dịch (trừ đúng một ngoại lệ do ONE-147 thêm: một câu xác nhận cố định, không giá, cho khách hỏi mới, đúng kênh khách nhắn, một lần mỗi lượt hỏi — GOVERNANCE mục "Gửi theo quy tắc tự quyền (A+)"), tiếp thị cho người chưa đồng ý (ADR-0006 D6), nội dung tự do của model.
 
 **Chủ duyệt ngoại lệ:** trang Chờ duyệt mặc định chỉ hiện **ngoại lệ** (việc ngoài quy tắc, quá hạn, rủi ro) xếp theo mức tiền/rủi ro; việc A+ hiện ở "Đã tự làm hôm nay" để chủ xem lại, kèm nút dừng quy tắc.
 
-A+ thay đổi điều luật "gửi ra ngoài cần chủ duyệt" (GOVERNANCE phần đầu, ADR-0005 D1, #107 M4) từ "duyệt từng việc" thành "duyệt quy tắc trước". Vì vậy **trước khi code A+** phải có một PR sửa luật nhóm E1 (GOVERNANCE + ADR-0005) được Founder duyệt kèm SHA. ADR này chỉ đề xuất.
+A+ thay đổi điều luật "gửi ra ngoài cần chủ duyệt" (GOVERNANCE phần đầu, ADR-0005 D1, #107 M4) từ "duyệt từng việc" thành "duyệt quy tắc trước". Vì vậy **trước khi code A+** phải có một PR sửa luật nhóm E1 (GOVERNANCE + ADR-0005) được Founder duyệt kèm SHA. ADR này chỉ đề xuất. C11 = ONE-147 (GOVERNANCE mục "Gửi theo quy tắc tự quyền (A+)", ADR-0005 D9).
 
 ### D6. Trí nhớ và học từ phản hồi của chủ (có kiểm soát)
 - **Trí nhớ khách** (`customer_memory`): sự kiện ngắn về khách (máy đang dùng, chu kỳ mực, người liên hệ ưa kênh nào, lần khiếu nại gần nhất, ghi chú nhân viên). Nguồn: dữ liệu đồng bộ (code tính) + ghi chú người (có tên người ghi). Không lưu suy đoán của model như sự thật. Phân loại R, chỉ đưa vào prompt các trường policy cho phép (`model_allowed_r_fields`), không tên/SĐT. Có hạn lưu và xóa theo yêu cầu (ADR-0006 D6).
