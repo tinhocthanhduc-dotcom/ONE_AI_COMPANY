@@ -85,7 +85,7 @@ def test_nc_140_03_calls_today_counts_only_this_organization(actx):  # noqa: F81
         assert agent_staff.call_list(c, actx["owner"]) == []
 
 
-def test_nc_141_01_no_running_agent_still_five_calls_a_day(actx):  # noqa: F811
+def test_nc_142_01_no_running_agent_still_five_calls_a_day(actx):  # noqa: F811
     ids = seed_many(actx)
     open_due(actx)
     with actx["admin"].begin() as c:
@@ -103,7 +103,7 @@ def test_nc_141_01_no_running_agent_still_five_calls_a_day(actx):  # noqa: F811
     assert run(actx)["calls"] == 0
 
 
-def test_nc_141_02_calls_today_starts_at_midnight(actx):  # noqa: F811
+def test_nc_142_02_calls_today_starts_at_midnight(actx):  # noqa: F811
     seed_many(actx, 3)
     open_due(actx)
     enable(actx["client"])
@@ -116,7 +116,7 @@ def test_nc_141_02_calls_today_starts_at_midnight(actx):  # noqa: F811
         assert agent_staff.calls_today(c) == 0
 
 
-def test_nc_141_03_call_list_shows_only_my_calls(actx):  # noqa: F811
+def test_nc_142_03_call_list_shows_only_my_calls(actx):  # noqa: F811
     seed_many(actx, 3)
     open_due(actx)
     enable(actx["client"])
