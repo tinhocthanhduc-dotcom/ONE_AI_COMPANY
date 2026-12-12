@@ -22,6 +22,7 @@ export default async function AiStaff({ searchParams }) {
   const data = await load("/org/agent-staff");
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const departments = Array.isArray(body?.departments) ? body.departments.filter((d) => DEPARTMENTS.includes(d?.department)) : [];
+  const calls = Array.isArray(body?.calls) ? body.calls.filter((c) => isUuid(c?.case_id)) : [];
   const drafts = Array.isArray(body?.drafts) ? body.drafts.filter((d) => isUuid(d?.id) && isUuid(d?.case_id)) : [];
   return (
     <main>
@@ -31,6 +32,20 @@ export default async function AiStaff({ searchParams }) {
       <LoadError status={data.status} forbidden="Chỉ chủ doanh nghiệp xem được trang này." />
       {body ? (
         <>
+          <Panel title={`Anh gọi hôm nay (${calls.length})`}>
+            <p><small>Mỗi ngày tối đa {n(body.calls_per_day) || 5} cuộc gọi mới được giao cho anh/chị, khoản tiền lớn nhất trước (hôm nay đã giao {n(body.calls_today)}). Cuộc gọi còn lại chờ ngày sau; riêng nhắc nợ thì AI soạn thêm một tin thay cuộc gọi.</small></p>
+            {calls.length === 0 ? <p className="empty">Hôm nay chưa có cuộc gọi nào.</p> : (
+              <ul className="draft-list">
+                {calls.map((c) => (
+                  <li key={c.case_id} className="draft-item">
+                    <strong><Link href={`/cases/${c.case_id}`}>{text(c.case_title)}</Link></strong>
+                    <p><small>{text(c.step_title)}{c.overdue ? " · quá hạn" : ""}{c.step_due_at ? ` · hạn ${vnDateTime(c.step_due_at)}` : ""}</small></p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p><small>Gọi xong, ghi kết quả ở Việc (lời hứa trả, khách không mua...) như trước.</small></p>
+          </Panel>
           <Panel title={`Tin AI soạn chờ gửi (${drafts.length})`}>
             {drafts.length === 0 ? <p className="empty">Chưa có tin nào chờ gửi. Bật AI làm thay cho một phòng ở bên dưới; tin mới xuất hiện ở đây sau vài phút.</p> : (
               <form method="post" action="/actions/ai-staff" className="ai-drafts">

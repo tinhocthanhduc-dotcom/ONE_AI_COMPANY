@@ -979,3 +979,13 @@ Founder 12/12/2026: công ty chỉ có 1 người, cần AI nhận phần việc
 - **API (owner)**: `GET /org/agent-staff` (các phòng: bật/tắt, có agent, số Việc ở agent, số Việc chưa ai nhận; tin chờ gửi tối đa 200, quá hạn trước). `POST /org/agent-staff/departments` `{department, enabled}`. `POST /org/agent-staff/drafts/decide` `{ids (1–50, không trùng), decision: sent|skip}` → `sent`: Việc sang bước kế như khi người bấm "Xong" (người làm = chủ); `skip`: chủ tự làm bước này, Việc giao chủ. Bản đã quyết/không có → `failed`, Việc đã rời bước → `stale` (không chuyển). Trả `{sent, skip, stale, failed}`; audit `agent_staff.sent|skip`.
 - Web `/ai-staff` "AI làm thay" (menu cùng tên): bật/tắt theo phòng, danh sách tin AI soạn (sao chép, chọn nhiều, "Đã gửi", "Tôi tự làm").
 - Rollback: chủ tắt phòng (Việc đã giao giữ nguyên, có thể giao lại ở trang Việc) hoặc `AGENT_STAFF_ENABLED=0`; migration 075 xuống được khi chưa có `agent_departments`/`case_drafts`.
+
+## 99. "Anh gọi hôm nay" và tin thay cuộc gọi (ONE-140, issue #297, ticket 3 sau §98) — E2 (đổi cách agent giao Việc; không migration, không gửi ra ngoài)
+
+Founder 12/12/2026 (thẻ "Làm theo đề xuất", ticket 3): giới hạn cuộc gọi chủ phải làm mỗi ngày; cuộc gọi còn lại thay bằng tin nhắn khi có mẫu.
+
+- **Bước gọi** = bước người làm có khóa `call`, `call_again`, `offer` (thu nợ, mời mua lại, báo giá, gọi lại khách cũ, chào khách lớn) của Việc chưa ai nhận ở phòng đã bật, hoặc Việc đang ở agent.
+- **Giao chủ tối đa 5 cuộc/ngày** (`CALLS_PER_DAY`, ngày theo múi giờ tổ chức; đếm sự kiện `assign` của hệ thống ghi "Anh gọi hôm nay"), khoản tiền lớn nhất trước (thu nợ: số còn nợ; khác: 0), rồi theo lúc vào bước. Vượt suất: Việc ở lại agent chờ ngày sau; riêng thu nợ, agent soạn thêm một tin `collect.call_msg` (hỏi ngày khách thanh toán) — "Đã gửi" chuyển Việc sang `remind3` như khi gọi mà khách không hứa.
+- **Không hai tin trong 48 giờ** cho cùng một Việc: agent không soạn tin mới khi tin trước của Việc được đánh dấu đã gửi dưới 48 giờ.
+- `GET /org/agent-staff` thêm `calls` (Việc ở bước gọi đang giao cho chính chủ, quá hạn trước, tối đa 50), `calls_per_day`, `calls_today`. Web `/ai-staff` thêm khối "Anh gọi hôm nay"; kết quả cuộc gọi vẫn ghi ở trang Việc.
+- Rollback: như §98 (tắt phòng hoặc `AGENT_STAFF_ENABLED=0`).
