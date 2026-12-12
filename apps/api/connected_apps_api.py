@@ -5,6 +5,7 @@
 - POST /org/apps/{id}/revoke: owner; final. The Việc of the app's open items are cancelled.
 - POST /org/apps/{id}/scopes: owner (ONE-121); change an active app's scopes, the key stays.
 - /org/app-briefs (ONE-121, admin+): work handed to an app (app_briefs): list with results, suggest, create, send, cancel.
+  Only the owner sends a brief that carries a budget (ONE-125); an admin may draft one.
 - GET /ext/v1/briefs, POST /ext/v1/briefs/{id}/accept: key with scope briefs.read; the app's sent briefs.
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
@@ -236,6 +237,9 @@ def create_brief(data: BriefCreate, request: Request):
 def change_brief(brief_id: UUID, op: Literal["send", "cancel"], request: Request):
     s = request.state.session
     with _tx(s["organization_id"]) as c:
+        if op == "send" and s["role"] != "owner" and c.scalar(
+                text("SELECT budget_minor > 0 FROM app_briefs WHERE id=:id AND status='draft'"), {"id": brief_id}):
+            raise HTTPException(403, "owner")  # ONE-125: money goes out only when the owner says so
         brief = (app_briefs.send if op == "send" else app_briefs.cancel)(c, s["organization_id"], brief_id,
                                                                           user_id=s["user_id"])
         if brief is None:
