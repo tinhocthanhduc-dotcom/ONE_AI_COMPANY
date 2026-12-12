@@ -39,7 +39,7 @@ test("NC-121-W2 bad brief input refused before the API", () => {
 });
 
 test("NC-121-W3 owner changes an app's scopes", () => {
-  assert.deepEqual(Object.keys(SCOPES), ["tasks.write", "inquiries.read", "results.write", "briefs.read"]);
+  assert.deepEqual(Object.keys(SCOPES), ["tasks.write", "inquiries.read", "results.write", "briefs.read", "inquiries.write"]);
   assert.deepEqual(appAction(form({ op: "scopes", app_id: ID, scopes: ["briefs.read", "root", "briefs.read"] })),
     [`/org/apps/${ID}/scopes`, { scopes: ["briefs.read"] }, "app_scopes"]);
   assert.equal(appAction(form({ op: "scopes", app_id: ID, scopes: ["root"] })), null);

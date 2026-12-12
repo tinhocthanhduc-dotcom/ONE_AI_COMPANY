@@ -943,3 +943,15 @@ Founder 12/12/2026: người lần đầu nhắn Fanpage phải vào Việc tr�
 - **Điền SĐT/MST sau** (`POST /org/inquiries/{id}/contact`, admin+ hoặc người được giao Việc; khác → 404): `phone` và/hoặc `tax_code` (chuẩn hóa như khi ghi, thiếu cả hai → 422), trường bỏ trống giữ nguyên. Đã ghép đơn đầu → 409 (trigger `inquiry_contact_guard` chặn cả ở CSDL). Audit `inquiry.contact` chỉ ghi cờ có/không, không ghi số. Web: ô "Thêm SĐT/MST" ở /inquiries và /my.
 - Khách hỏi từ Messenger được phép thiếu SĐT/MST (form ghi tay vẫn bắt buộc một trong hai); chưa có số thì không ghép đơn đầu theo mã băm, vẫn ghép được theo mã khách hỏi (ONE-119).
 - Rollback: `MESSENGER_INTAKE_ENABLED=0`; migration 073 xuống được (giữ khách hỏi đã tạo, bỏ bảng theo dõi).
+
+## 96. App phòng ban gửi khách hỏi mới của kênh nó nối (ONE-127, issue #271) — E2 (migration 074, quyền app mới, luồng dữ liệu vào qua khóa)
+
+Founder 12/12/2026: app marketing nối nhiều kênh hơn ONE (bình luận bài Facebook, sau này Zalo OA, sàn). Người hỏi ở các kênh đó phải vào Việc trả lời 5 phút và KPI như mọi khách hỏi khác, không ai ghi hai lần.
+
+- **Quyền app mới** `inquiries.write` (owner bật ở App kết nối › Đổi quyền, khóa giữ nguyên).
+- **`POST /ext/v1/inquiries`** (khóa app có quyền này, kiểm khóa trước khi đọc thân; 30 lần/phút/địa chỉ): `{"items": [...]}` tối đa 100, mỗi item `id` (mã của app, `[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}`, không trùng trong lượt), `source`, `detail` (≤100), `received_at` (có múi giờ), `campaign_code`, `need` (≤2000), `replied_at` (tùy chọn). Thừa trường → 422. App gửi lại các item gần đây mỗi lượt.
+- **Item mới** (chưa có trong `app_inquiries` của app): nguồn thuộc `phone_call, zalo, facebook, google_maps, google_ads, referral, other` (khác → bỏ qua `source`; **`website` bị từ chối** vì form web đã vào thẳng qua §89), hỏi trong 48 giờ (cũ hơn → `old`, tương lai quá 5 phút → `future`) → 1 khách hỏi: tên theo nguồn ("Khách Facebook"...), không SĐT/MST (điền sau, §95), `need`/`detail` che SĐT/email, mã chiến dịch chuẩn hóa (sai → bỏ), `received_at` = lúc khách hỏi, `ext_ref` = `app:` + 40 hex SHA-256(app_id:id) (mã của app không vào khách hỏi), người tạo = người đã nối app. Hạn 5 phút tính từ lúc ONE nhận (giờ làm việc), giao NV Sales ít việc nhất. Tối đa 30 khách hỏi/giờ/app, phần dư `hourly_cap` chờ lượt sau.
+- **Item đã có** + `replied_at` (≥ lúc hỏi − 5 phút, khách hỏi trong 7 ngày): khách hỏi `new` → `replied`, `first_reply_at` = lúc trả lời (không sau bây giờ), Việc sang bước báo giá; audit `inquiry.stage` (`via: connected_app`). Giai đoạn khác giữ nguyên.
+- Trả về `{created, replied, known, skipped: {lý do: số}}`. Audit `inquiry.create` (cờ, mã chiến dịch, số chỗ che; không nội dung) và `app_inquiries.sync` (số đếm).
+- **`app_inquiries`** (tổ chức, app, mã của app, khách hỏi, lúc tạo): chỉ thêm (trigger cấm sửa/xóa), RLS theo tổ chức. Khách hỏi này cũng ra ở `/feeds/inquiries` như mọi khách hỏi (app đọc về một lần, không ghi tay lại).
+- Rollback: owner bỏ quyền `inquiries.write`; migration 074 xuống được khi chưa có `app_inquiries` và không app nào giữ quyền mới.

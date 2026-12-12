@@ -26,7 +26,7 @@ from processes import DONE, Process, Step
 from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
-SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read")
+SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write")
 MAX_ITEMS = 300
 MAX_TITLE = 160
 DEFAULT_DUE = timedelta(hours=24)
