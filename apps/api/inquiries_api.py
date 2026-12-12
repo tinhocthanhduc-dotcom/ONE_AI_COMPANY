@@ -6,6 +6,8 @@
 - GET /org/my/inquiries: operator+ sees the inquiries whose case is assigned to them (with the phone to call back).
 - POST /org/inquiries/{id}/stage: admin+, or the person the case is assigned to, moves the stage forward
   (replied, quoted, won, lost with a reason); the case follows at once.
+- POST /org/inquiries/{id}/contact (ONE-126): the same people fill in or correct the phone and/or tax code (a
+  Messenger customer often leaves none), until the first order is matched.
 Audit holds ids, source and stage only: never the name, phone, tax code or need. Nothing here sends anything.
 """
 import re
@@ -62,6 +64,12 @@ class InquiryCreate(BaseModel):
     source_detail: str = Field(default="", max_length=100)
     need: str = Field(default="", max_length=1000)
     campaign_code: str | None = Field(default=None, max_length=40)
+
+
+class ContactChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phone: str | None = Field(default=None, max_length=20)
+    tax_code: str | None = Field(default=None, max_length=20)
 
 
 class StageChange(BaseModel):
@@ -206,3 +214,34 @@ def change_stage(inquiry_id: UUID, data: StageChange, request: Request):
         audit.record(c, org, "inquiry.stage", actor_id=user, target_type="inquiry", target_id=inquiry_id,
                      metadata={"from": row["stage"], "to": data.stage, "first_reply": row["first_reply_at"] is None})
     return {"id": str(inquiry_id), "stage": data.stage}
+
+
+@router.post("/org/inquiries/{inquiry_id}/contact")
+@access("operator")
+def change_contact(inquiry_id: UUID, data: ContactChange, request: Request):
+    """ONE-126: fill in the phone and/or tax code (a field left out keeps its value)."""
+    s = request.state.session
+    org, user = s["organization_id"], s["user_id"]
+    try:
+        number = inquiries.phone(data.phone)
+        code = inquiries.tax_code(data.tax_code)
+    except inquiries.Invalid as error:
+        raise HTTPException(422, str(error)) from None
+    if number is None and code is None:
+        raise HTTPException(422, "contact")
+    with _tx(org) as c:
+        row = c.execute(text("SELECT id, stage, phone, tax_code, matched_at FROM inquiries WHERE id=:id FOR UPDATE"),
+                        {"id": inquiry_id}).mappings().first()
+        admin = _main().ROLES[s["role"]] >= _main().ROLES["admin"]
+        if row is None or (not admin and not inquiries.assigned_to(c, inquiry_id, user)):
+            raise HTTPException(404, "Not found")
+        if row["matched_at"] is not None:
+            raise HTTPException(409, "matched")
+        c.execute(text("""UPDATE inquiries SET phone = COALESCE(:phone, phone), tax_code = COALESCE(:code, tax_code),
+            updated_by = :user, updated_at = now(), version = version + 1 WHERE id = :id"""),
+                  {"phone": number, "code": code, "user": user, "id": inquiry_id})
+        audit.record(c, org, "inquiry.contact", actor_id=user, target_type="inquiry", target_id=inquiry_id,
+                     metadata={"phone_set": number is not None, "tax_code_set": code is not None,
+                               "had_phone": row["phone"] is not None, "had_tax_code": row["tax_code"] is not None})
+    return {"id": str(inquiry_id), "has_phone": (number or row["phone"]) is not None,
+            "has_tax_code": (code or row["tax_code"]) is not None}

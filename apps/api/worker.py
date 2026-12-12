@@ -22,6 +22,7 @@ import finance_agent
 import inquiries
 import ledger
 import marketing_agent
+import messenger_intake
 import model_catalog
 import model_input
 import one_billing
@@ -369,6 +370,9 @@ def main():
     # ONE-118: read each connected website's inquiry feed (needs the channel private key); WEB_FORM_ENABLED=0 stops it.
     web_form_key = outbound_wordpress.private_key() if cases_enabled and web_form.enabled() else None
     next_web_form = 0.0
+    # ONE-126: new Messenger conversations become inquiries; internal only, MESSENGER_INTAKE_ENABLED=0 turns it off.
+    messenger_intake_enabled = cases_enabled and messenger_intake.enabled()
+    next_messenger_intake = 0.0
     # ONE-100: open "Gọi/ghé doanh nghiệp" cases from the pasted list; internal only, PROSPECTS_ENABLED=0 turns it off.
     prospects_enabled = cases_enabled and os.environ.get("PROSPECTS_ENABLED", "1") == "1"
     next_prospects = 0.0
@@ -442,6 +446,18 @@ def main():
                     web_form.pull(engine, org, web_form_key)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("web form pass failed for organization %s", org)
+        if messenger_intake_enabled and time.monotonic() >= next_messenger_intake:
+            next_messenger_intake = time.monotonic() + messenger_intake.PASS_EVERY
+            try:
+                chat_orgs = messenger_intake.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("messenger intake discovery failed")
+                chat_orgs = []
+            for org in chat_orgs:
+                try:
+                    messenger_intake.run(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("messenger intake pass failed for organization %s", org)
         if inquiry_match_enabled and time.monotonic() >= next_inquiry_match:
             # ONE-099: first order of each inquiry, from the synced orders (hash of phone/tax code).
             next_inquiry_match = time.monotonic() + INQUIRY_MATCH_EVERY

@@ -73,6 +73,7 @@ const OKS = {
   my_to_quote: "Đã mở Việc báo giá. Nhập dòng hàng ở thẻ Việc báo giá; giá dưới niêm yết hoặc lãi thấp sẽ chờ chủ quyết.",
   inquiry_added: "Đã ghi khách hỏi. Việc trả lời trong 5 phút đã giao cho nhân viên bán hàng.",
   inquiry_stage: "Đã cập nhật khách hỏi.",
+  inquiry_contact: "Đã lưu số điện thoại/MST của khách hỏi.",
   prospects_imported: "Đã thêm danh sách. Dòng trùng SĐT/MST hoặc thiếu thông tin liên hệ bị bỏ qua.",
   prospect_result: "Đã ghi kết quả.",
   review_settings: "Đã lưu link đánh giá.",

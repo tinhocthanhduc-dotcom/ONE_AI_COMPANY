@@ -1,6 +1,6 @@
 import { isUuid } from "../lib/api.mjs";
-import { SOURCES, STAGES, quoteLink, quoteSummary } from "../lib/inquiries.mjs";
-import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
+import { SOURCES, STAGES, fromMessenger, quoteLink, quoteSummary } from "../lib/inquiries.mjs";
+import { ContactForm, InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { text } from "../lib/report.mjs";
 import { money } from "../lib/quote.mjs";
@@ -41,7 +41,7 @@ export default async function Inquiries({ searchParams }) {
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {body ? (
         <>
-          <p>Mỗi người hỏi (gọi, Zalo, Facebook, đến cửa hàng...) ghi vào đây kèm nguồn. Hệ thống mở ngay Việc <strong>trả lời trong 5 phút</strong> (giờ làm việc thứ 2–thứ 7, 7:30–18:00) cho nhân viên bán hàng; quá hạn thì nhắc, 10 phút sau báo CEO, rồi chờ chủ.</p>
+          <p>Mỗi người hỏi (gọi, Zalo, Facebook, đến cửa hàng...) ghi vào đây kèm nguồn; người lần đầu nhắn Fanpage qua Messenger được ghi tự động (chưa có SĐT thì nhân viên điền thêm). Hệ thống mở ngay Việc <strong>trả lời trong 5 phút</strong> (giờ làm việc thứ 2–thứ 7, 7:30–18:00) cho nhân viên bán hàng; quá hạn thì nhắc, 10 phút sau báo CEO, rồi chờ chủ.</p>
           <InquiryForm back="/inquiries" />
           <h2>{n(summary.days) || 30} ngày qua theo nguồn</h2>
           {sources.length === 0 ? <p className="empty">Chưa có khách hỏi.</p> : (
@@ -83,11 +83,11 @@ export default async function Inquiries({ searchParams }) {
                 {rows.map((i) => (
                   <tr key={i.id}>
                     <td>{vn(i.received_at)}{i.stage === "new" ? <><br /><small>Hạn trả lời {vn(i.reply_due_at)}</small></> : null}</td>
-                    <td>{text(i.name)}{i.ref ? <> · <code>{text(i.ref)}</code></> : null}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}</small></td>
+                    <td>{text(i.name)}{i.ref ? <> · <code>{text(i.ref)}</code></> : null}<br /><small>{text(i.phone)}{i.tax_code ? ` · MST ${text(i.tax_code)}` : ""}{fromMessenger(i) ? <>{i.phone || i.tax_code ? " · " : ""}<a href="/support">trả lời trên Messenger</a></> : null}</small></td>
                     <td>{SOURCES[i.source] || text(i.source)}{i.source_detail ? ` (${text(i.source_detail)})` : ""}{i.campaign_code ? ` · mã ${text(i.campaign_code)}` : ""}<br /><small>{text(i.need)}</small></td>
                     <td>{STAGES[i.stage] || text(i.stage)}{i.matched_at ? <><br /><small>Đơn đầu {vn(i.first_order_at)}: {money(i.first_order_minor)}{i.counted_new ? " (khách mới)" : i.customer_was_new ? " (khách mới, đã tính ở lần hỏi trước)" : " (khách cũ)"}{i.customer_name ? ` · ${text(i.customer_name)}` : ""}</small></> : null}{i.first_reply_at ? <><br /><small>Trả lời lúc {vn(i.first_reply_at)}</small></> : null}{quoteSummary(i.quote) ? <><br /><small>Báo giá: {text(quoteSummary(i.quote))}</small></> : null}{i.lost_reason ? <><br /><small>{text(i.lost_reason)}</small></> : null}</td>
                     <td>{text(i.assignee_label) || "—"}</td>
-                    <td>{quoteLink(i.quote_link) ? <p><a className="btn" href={quoteLink(i.quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a></p> : null}<StageForms id={i.id} stage={i.stage} back="/inquiries" /></td>
+                    <td>{quoteLink(i.quote_link) ? <p><a className="btn" href={quoteLink(i.quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a></p> : null}<StageForms id={i.id} stage={i.stage} back="/inquiries" />{i.matched_at ? null : <ContactForm id={i.id} missing={!i.phone && !i.tax_code} back="/inquiries" />}</td>
                   </tr>
                 ))}
               </tbody>
