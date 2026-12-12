@@ -40,3 +40,11 @@ test("NC-141-04 CSS: fold-outs have no box until opened; review link field fits 
   assert.match(css, /details\.more\[open\] \{ flex: 1 1 100%;/);
   assert.match(css, /form\.review-link input \{ width: 26em; max-width: 100%; \}/);
 });
+
+test("NC-144-01 Đánh giá: the list becomes cards on a phone so the Khác menu is not cut off", () => {
+  const reviews = read("./app/reviews/page.js");
+  const cards = read("./app/lib/TableCards.js");
+  assert.match(reviews, /<table data-cards="">/);
+  assert.match(cards, /head\.cells\.length < 5 && !table\.hasAttribute\("data-cards"\)/);
+  assert.match(css, /td \.my-actions, td \.more-list, td \.more-list > details \{ max-width: 100%; min-width: 0; \}/);
+});

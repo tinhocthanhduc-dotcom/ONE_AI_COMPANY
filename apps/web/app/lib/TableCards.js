@@ -9,8 +9,9 @@ import { useEffect } from "react";
 function label() {
   for (const table of document.querySelectorAll("main table")) {
     const head = table.tHead?.rows[0];
-    // Narrow tables (up to 4 columns) still fit a phone as a table; only wider ones become cards.
-    if (!head || head.cells.length < 5) continue;
+    // Narrow tables (up to 4 columns) still fit a phone as a table; only wider ones become cards,
+    // unless the table asks for cards (data-cards: rows with action buttons, ONE-144).
+    if (!head || (head.cells.length < 5 && !table.hasAttribute("data-cards"))) continue;
     const labels = [...head.cells].map((c) => c.textContent.trim());
     table.classList.add("cards");
     table.setAttribute("role", "table");

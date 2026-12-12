@@ -45,7 +45,7 @@ export default async function Reviews({ searchParams }) {
           </form>
           <Panel title="Danh sách">
           {rows.length === 0 ? <p className="empty">Chưa có lượt hỏi nào. Việc hỏi khách tự mở 2–14 ngày sau mỗi đơn.</p> : (
-            <table>
+            <table data-cards="">
               <thead><tr><th>Khách</th><th>Đơn</th><th>Kết quả</th><th></th></tr></thead>
               <tbody>
                 {rows.map((a) => (
