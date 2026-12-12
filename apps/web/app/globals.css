@@ -404,3 +404,45 @@ td .my-actions, td .more-list, td .more-list > details { max-width: 100%; min-wi
 td .my-actions details[open] > form.my-act { flex-direction: column; align-items: stretch; }
 td .my-actions details[open] > form.my-act label { flex-direction: column; align-items: stretch; }
 td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) { width: 100%; }
+
+/* ---------- ONE-145: Việc của tôi theo mẫu 12/12 ---------- */
+.my-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.my-tab { display: flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; }
+.my-tab strong { font-size: 26px; line-height: 1.1; }
+.my-tab span { font-weight: 500; font-size: 14px; }
+.my-tab small { font-size: 12px; color: var(--muted); }
+.my-tab.warn { border-color: #f1c9a0; color: #8a3a06; }
+.my-tab[aria-current="page"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.my-tab[aria-current="page"] small { color: #d7ebe5; }
+.my-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.my-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.my-side { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.my-group h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0 0 10px; }
+.my-group .muted, .my-side .muted { color: var(--muted); font-weight: 400; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #8a9a95; }
+.dot-over { background: #a8261b; } .dot-today { background: #b54708; } .dot-new { background: var(--brand); }
+.my-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.my-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
+.my-card.late { border-color: #f0c4bf; }
+.my-card-top { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+.kind-pill { display: inline-block; background: #eaf2ef; color: var(--brand-ink); font-weight: 600; padding: 1px 10px; border-radius: 999px; margin-right: 4px; }
+.my-card-title { margin: 0; font-size: 17px; line-height: 1.35; }
+.due { margin-left: auto; font-size: 13px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; color: var(--muted); }
+.due-over { color: #a8261b; background: #fdecea; font-weight: 600; }
+.due-today { color: #8a3a06; background: #fff1e0; font-weight: 600; }
+.due-new { color: var(--brand-ink); background: #eaf2ef; }
+.my-card .my-actions { margin-top: 4px; }
+.my-side-panel { padding: 16px 18px; margin: 0; }
+.my-side-panel h2 { font-size: 15px; margin: 0 0 12px; }
+.target-list, .done-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.target-row, .done-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.target-row strong { white-space: nowrap; }
+.target-row { flex-wrap: wrap; }
+.done-list { gap: 8px; }
+.done-list small { color: var(--muted); white-space: nowrap; }
+.target-bar { height: 8px; background: #e6ecea; border-radius: 999px; overflow: hidden; margin: 6px 0 4px; }
+.target-bar span { display: block; height: 100%; background: var(--brand); border-radius: 999px; }
+.target-bar span.behind { background: #b54708; }
+.target-note { color: var(--muted); }
+.target-note.behind { color: #8a3a06; }
+@media (max-width: 640px) { .my-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .my-tab strong { font-size: 22px; } .my-card { padding: 14px; } }
