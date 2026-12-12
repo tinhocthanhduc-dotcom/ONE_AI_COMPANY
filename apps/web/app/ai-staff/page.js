@@ -3,10 +3,12 @@ import { isUuid } from "../lib/api.mjs";
 import { AUTO, DEPARTMENTS, MAX_BODY } from "../lib/aistaff.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { Nav, Notice } from "../lib/messages.js";
-import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
+import { LoadError, PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { vnDateTime } from "../lib/datetime.mjs";
+import { PARTS, draftKind, draftKindLabel, partHref, pickKind, pickPart } from "../lib/aistaffview.mjs";
+import { dueText, groupOf, pageTime } from "../lib/mycases.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +24,23 @@ const money = (v) => `${n(v).toLocaleString("vi-VN")} đ`;
 
 // ONE-139: departments the owner hands to AI, and the messages AI prepared for him to send (phone/Zalo).
 // ONE sends nothing: "Đã gửi" records that the owner sent it, and the case moves to its next step.
+// ONE-151: four parts behind tabs (?xem=), messages filtered by kind (?loai=), each message short until opened.
+const one = (v) => (typeof v === "string" ? v : "");
+const TONE = { over: "due due-over", today: "due due-today" };
+
+function Hidden({ id, op, children }) {
+  return (
+    <form id={id} method="post" action="/actions/ai-staff">
+      <input type="hidden" name="op" value={op} />
+      {children}
+    </form>
+  );
+}
+
 export default async function AiStaff({ searchParams }) {
-  const { ok, error } = await searchParams;
+  const params = await searchParams;
+  const { ok, error } = params;
+  const now = pageTime();
   const me = await load("/me");
   const data = await load("/org/agent-staff");
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
@@ -35,156 +52,224 @@ export default async function AiStaff({ searchParams }) {
   const rules = Array.isArray(ab?.rules) ? ab.rules.filter((r) => isUuid(r?.id)) : [];
   const done = Array.isArray(ab?.today) ? ab.today.filter((t) => isUuid(t?.id) && isUuid(t?.case_id)) : [];
   const running = rules.some((r) => r.status === "active");
+  const enabled = departments.filter((d) => d.enabled).length;
+  const counts = { drafts: drafts.length, calls: calls.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
+  const part = pickPart(one(params?.xem), counts);
+  const { kinds, kind, shown } = pickKind(drafts, one(params?.loai));
+  const hints = {
+    drafts: drafts.length ? "AI soạn sẵn, anh gửi" : "Chưa có tin",
+    calls: `Đã giao hôm nay ${n(body?.calls_today)} / ${n(body?.calls_per_day) || 5}`,
+    auto: `${rules.length} quy tắc · làm hôm nay ${done.length}`,
+    depts: `${enabled} / ${departments.length} phòng đang bật`,
+  };
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title="AI làm thay" intro="Phòng nào chưa có nhân viên, anh/chị bật AI làm thay. AI soạn sẵn tin nhắc nợ, mời mua lại, nhắc báo giá; anh/chị sao chép, gửi qua Zalo hoặc điện thoại rồi bấm Đã gửi. Việc cần người thật (gọi, giao hàng, quyết định) tự về Việc của tôi." />
+      <PageHead title="AI làm thay" intro="AI soạn sẵn tin cho phòng chưa có người. Anh/chị sao chép, gửi qua Zalo hoặc điện thoại, rồi bấm Đã gửi. ONE không tự gửi tin nào." />
       <Notice ok={ok} error={error} />
       <LoadError status={data.status} forbidden="Chỉ chủ doanh nghiệp xem được trang này." />
       {body ? (
         <>
-          <Panel title={`Anh gọi hôm nay (${calls.length})`}>
-            <p><small>Mỗi ngày tối đa {n(body.calls_per_day) || 5} cuộc gọi mới được giao cho anh/chị, khoản tiền lớn nhất trước (hôm nay đã giao {n(body.calls_today)}). Cuộc gọi còn lại chờ ngày sau; riêng nhắc nợ thì AI soạn thêm một tin thay cuộc gọi.</small></p>
-            {calls.length === 0 ? <p className="empty">Hôm nay chưa có cuộc gọi nào.</p> : (
-              <ul className="draft-list">
-                {calls.map((c) => (
-                  <li key={c.case_id} className="draft-item">
-                    <strong><Link href={`/cases/${c.case_id}`}>{text(c.case_title)}</Link></strong>
-                    <p><small>{text(c.step_title)}{c.overdue ? " · quá hạn" : ""}{c.step_due_at ? ` · hạn ${vnDateTime(c.step_due_at)}` : ""}</small></p>
+          <nav className="my-tabs" aria-label="Phần của trang">
+            {PARTS.map((p) => (
+              <a key={p.key} href={partHref(p.key, "")} className="my-tab" aria-current={part === p.key ? "page" : undefined}>
+                <strong>{counts[p.key]}</strong><span>{p.label}</span><small>{hints[p.key]}</small>
+              </a>
+            ))}
+          </nav>
+
+          {part === "drafts" ? (
+            <section aria-label="Tin AI soạn chờ gửi">
+              {kinds.length > 1 ? (
+                <nav className="chips filter" aria-label="Loại tin">
+                  <a className="chip" href={partHref("drafts", "")} aria-current={kind === "" ? "true" : undefined}>Tất cả {drafts.length}</a>
+                  {kinds.map((k) => (
+                    <a key={k.key} className="chip" href={partHref("drafts", k.key)} aria-current={kind === k.key ? "true" : undefined}>{k.label} {k.count}</a>
+                  ))}
+                </nav>
+              ) : null}
+              {shown.length === 0 ? <p className="empty">Chưa có tin nào chờ gửi. Bật AI làm thay cho một phòng ở ô Phòng giao AI; tin mới xuất hiện ở đây sau vài phút.</p> : (
+                <form method="post" action="/actions/ai-staff" className="ai-drafts">
+                  <input type="hidden" name="op" value="decide" />
+                  <div className="bulk-bar">
+                    <span>Đánh dấu nhiều tin cùng lúc (tối đa 50), rồi bấm:</span>
+                    <div className="bulk-actions">
+                      <button type="submit" name="decision" value="sent" className="btn">Đã gửi các tin đã chọn</button>
+                      <button type="submit" name="decision" value="skip" className="btn btn-quiet">Tôi tự làm các Việc đã chọn</button>
+                    </div>
+                  </div>
+                  <ul className="my-cards">
+                    {shown.map((d) => {
+                      const g = groupOf(d, now);
+                      const text0 = typeof d.body === "string" ? d.body : "";
+                      return (
+                        <li key={d.id} className="my-card draft-card">
+                          <input type="checkbox" name="id" value={d.id} className="draft-check" aria-label={`Chọn tin: ${text(d.case_title)}`} />
+                          <div className="draft-main">
+                            <div className="my-card-top">
+                              <span className="row-meta"><span className="kind-pill">{draftKindLabel(draftKind(d))}</span> {text(d.department_name)} · {text(d.step_title)}{d.edited ? " · anh/chị đã sửa" : ""}</span>
+                              <span className={TONE[g] || "due"}>{dueText(d, now)}</span>
+                            </div>
+                            <h3 className="my-card-title">{text(d.case_title)}</h3>
+                            <p className="draft-preview">{text0}</p>
+                            <div className="my-actions">
+                              <CopyButton value={text0} sourceId={`body-${d.id}`} className="btn" />
+                              <button type="submit" form={`sent-${d.id}`} className="btn btn-quiet">Đã gửi</button>
+                              <details>
+                                <summary className="btn btn-quiet">Xem, sửa tin</summary>
+                                <textarea id={`body-${d.id}`} form={`edit-${d.id}`} name="body" className="draft-body" rows={5} maxLength={MAX_BODY} defaultValue={text0} aria-label="Nội dung tin" />
+                                <div className="draft-edit-actions">
+                                  <button type="submit" form={`edit-${d.id}`} className="btn">Lưu bản sửa</button>
+                                  <small>Sao chép lấy đúng chữ đang có trong ô. Sửa chữ thì bấm Lưu bản sửa để ONE ghi đúng tin đã gửi.</small>
+                                </div>
+                              </details>
+                              <details className="more">
+                                <summary className="btn btn-quiet">Khác</summary>
+                                <div className="more-list">
+                                  <button type="submit" form={`redraft-${d.id}`} className="btn btn-quiet">Soạn lại theo số mới nhất</button>
+                                  <button type="submit" form={`skip-${d.id}`} className="btn btn-quiet">Tôi tự làm Việc này</button>
+                                  <Link href={`/cases/${d.case_id}`}>Xem Việc</Link>
+                                </div>
+                              </details>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </form>
+              )}
+              {shown.map((d) => (
+                <span key={d.id} hidden>
+                  <Hidden id={`edit-${d.id}`} op="edit"><input type="hidden" name="draft" value={d.id} /></Hidden>
+                  <Hidden id={`redraft-${d.id}`} op="redraft"><input type="hidden" name="draft" value={d.id} /></Hidden>
+                  <Hidden id={`sent-${d.id}`} op="decide"><input type="hidden" name="decision" value="sent" /><input type="hidden" name="id" value={d.id} /></Hidden>
+                  <Hidden id={`skip-${d.id}`} op="decide"><input type="hidden" name="decision" value="skip" /><input type="hidden" name="id" value={d.id} /></Hidden>
+                </span>
+              ))}
+              {shown.length ? <p><small>Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay. Tôi tự làm: Việc về Việc của tôi, tin này bỏ.</small></p> : null}
+            </section>
+          ) : null}
+
+          {part === "calls" ? (
+            <section aria-label="Anh gọi hôm nay">
+              <p><small>Mỗi ngày tối đa {n(body.calls_per_day) || 5} cuộc gọi mới được giao cho anh/chị, khoản tiền lớn nhất trước. Cuộc gọi còn lại chờ ngày sau; riêng nhắc nợ thì AI soạn thêm một tin thay cuộc gọi. Gọi xong, ghi kết quả ở Việc.</small></p>
+              {calls.length === 0 ? <p className="empty">Hôm nay chưa có cuộc gọi nào.</p> : (
+                <ul className="my-cards">
+                  {calls.map((c) => {
+                    const g = groupOf(c, now);
+                    return (
+                      <li key={c.case_id} className="my-card call-card">
+                        <div className="call-text">
+                          <span className="row-meta">{text(c.step_title)}</span>
+                          <h3 className="my-card-title">{text(c.case_title)}</h3>
+                        </div>
+                        <div className="call-side">
+                          <span className={TONE[g] || "due"}>{dueText(c, now)}</span>
+                          <Link className="btn" href={`/cases/${c.case_id}`}>Ghi kết quả</Link>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {part === "auto" && ab ? (
+            <div className="my-layout">
+              <section className="my-main" aria-label="Tự quyền (A+): AI tự làm theo quy tắc anh/chị duyệt">
+                <p className="note-warn">Bản này là <strong>chạy thử</strong>: ONE chỉ ghi lại tin nào quy tắc sẽ tự gửi, anh/chị vẫn tự gửi như ở Tin chờ gửi. Khi có Zalo OA + ZNS, quy tắc mới mới được gửi thật. Chỉ nhắc nợ khách đã mua hàng, khoản đến {money(AUTO.maxAmount)}, {AUTO.firstHour}h–{AUTO.lastHour}h, tối đa {AUTO.maxDays} ngày mỗi lần duyệt.</p>
+                {rules.length === 0 ? <p className="empty">Chưa có quy tắc nào.</p> : (
+                  <ul className="my-cards">
+                    {rules.map((r) => (
+                      <li key={r.id} className="my-card">
+                        <div className="my-card-top">
+                          <h3 className="my-card-title">{text(r.title)}</h3>
+                          <span className={r.status === "active" ? "due due-new" : r.status === "pending" ? "due due-today" : "due"}>{RULE_STATUS[r.status] || text(r.status)}</span>
+                        </div>
+                        <span className="row-meta">{r.channel === "dry_run" ? "Chạy thử" : text(r.channel)} · {n(r.daily_limit)} tin/ngày · nợ đến {money(r.max_amount_minor)} · {n(r.send_from_hour)}h–{n(r.send_to_hour)}h{r.status === "active" && vnDateTime(r.valid_until) ? ` · đến ${vnDateTime(r.valid_until)}` : ""}{r.stopped_reason && r.status !== "active" ? ` · ${STOP_REASON[r.stopped_reason] || text(r.stopped_reason)}` : ""}</span>
+                        <div className="rule-foot">
+                          <span>Hôm nay: <strong>{n(r.today)}</strong></span>
+                          {r.status === "active" ? (
+                            <form method="post" action="/actions/ai-staff">
+                              <input type="hidden" name="op" value="pause" />
+                              <input type="hidden" name="rule" value={r.id} />
+                              <button type="submit" className="btn btn-quiet">Dừng</button>
+                            </form>
+                          ) : null}
+                          {r.status === "pending" ? <Link className="btn" href="/approvals">Mở Chờ duyệt</Link> : null}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="quick-actions">
+                  <details className="quick">
+                    <summary className="btn btn-quiet">Tạo quy tắc nhắc nợ</summary>
+                    <form method="post" action="/actions/ai-staff" className="auto-rule">
+                      <input type="hidden" name="op" value="rule" />
+                      <input type="hidden" name="kind" value="collect_remind" />
+                      <label>Tối đa tin/ngày <input type="number" name="daily_limit" min={1} max={AUTO.maxDaily} defaultValue={10} required /></label>
+                      <label>Khoản nợ tối đa (đ) <input type="number" name="max_amount_minor" min={1} max={AUTO.maxAmount} step={1000} defaultValue={AUTO.maxAmount} required /></label>
+                      <label>Từ giờ <input type="number" name="send_from_hour" min={AUTO.firstHour} max={AUTO.lastHour - 1} defaultValue={AUTO.firstHour} required /></label>
+                      <label>Đến giờ <input type="number" name="send_to_hour" min={AUTO.firstHour + 1} max={AUTO.lastHour} defaultValue={AUTO.lastHour} required /></label>
+                      <label>Hiệu lực (ngày) <input type="number" name="valid_days" min={1} max={AUTO.maxDays} defaultValue={AUTO.maxDays} required /></label>
+                      <button type="submit" className="btn">Gửi quy tắc sang Chờ duyệt</button>
+                      <p><small>Agent phòng Tài chính đề xuất quy tắc; anh/chị duyệt ở Chờ duyệt thì mới chạy. Chạm hạn mức ngày, đổi mẫu tin hoặc hết hạn thì quy tắc tự dừng.</small></p>
+                    </form>
+                  </details>
+                  {running ? (
+                    <form method="post" action="/actions/ai-staff">
+                      <input type="hidden" name="op" value="stop_all" />
+                      <button type="submit" className="btn-danger">Dừng tất cả tự quyền</button>
+                    </form>
+                  ) : null}
+                </div>
+              </section>
+              <aside className="my-side">
+                <section className="panel my-side-panel" aria-labelledby="auto-today">
+                  <h2 id="auto-today">Đã tự làm hôm nay <span className="muted">{done.length}</span></h2>
+                  {done.length === 0 ? <p className="empty">Hôm nay chưa có tin nào thuộc quy tắc.</p> : (
+                    <ul className="done-list">
+                      {done.map((t) => (
+                        <li key={t.id}>
+                          <details>
+                            <summary><Link href={`/cases/${t.case_id}`}>{text(t.case_title)}</Link></summary>
+                            <small>{t.mode === "dry_run" ? "Chạy thử (chưa gửi)" : "Đã gửi"} · {money(t.amount_minor)}{vnDateTime(t.created_at) ? ` · ${vnDateTime(t.created_at)}` : ""}{t.draft_status === "pending" ? " · tin vẫn chờ anh/chị gửi" : ""}</small>
+                            {typeof t.body === "string" ? <pre className="content-box">{text(t.body)}</pre> : null}
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </aside>
+            </div>
+          ) : null}
+
+          {part === "depts" ? (
+            <section aria-label="Phòng giao cho AI">
+              <ul className="my-cards">
+                {departments.map((d) => (
+                  <li key={d.department} className="my-card call-card">
+                    <div className="call-text">
+                      <h3 className="my-card-title">{text(d.name)}</h3>
+                      <span className="row-meta">{d.has_agent ? `${n(d.agent_cases)} Việc AI đang giữ · ${n(d.unassigned)} Việc chưa ai nhận` : "Chưa có agent phòng này: chỉ giao việc cần người cho anh/chị."}</span>
+                    </div>
+                    <form method="post" action="/actions/ai-staff" className="call-side">
+                      <input type="hidden" name="op" value="department" />
+                      <input type="hidden" name="department" value={d.department} />
+                      <input type="hidden" name="enabled" value={d.enabled ? "0" : "1"} />
+                      {d.enabled ? <span className="due due-new">Đang bật</span> : null}
+                      <button type="submit" className={d.enabled ? "btn btn-quiet" : "btn"}>{d.enabled ? "Tắt AI làm thay" : "Bật AI làm thay"}</button>
+                    </form>
                   </li>
                 ))}
               </ul>
-            )}
-            <p><small>Gọi xong, ghi kết quả ở Việc (lời hứa trả, khách không mua...) như trước.</small></p>
-          </Panel>
-          <Panel title={`Tin AI soạn chờ gửi (${drafts.length})`}>
-            {drafts.length === 0 ? <p className="empty">Chưa có tin nào chờ gửi. Bật AI làm thay cho một phòng ở bên dưới; tin mới xuất hiện ở đây sau vài phút.</p> : (
-              <form method="post" action="/actions/ai-staff" className="ai-drafts">
-                <input type="hidden" name="op" value="decide" />
-                <p><small>Chọn các tin đã gửi (tối đa 50 một lần). ONE không tự gửi tin nào.</small></p>
-                <ul className="draft-list">
-                  {drafts.map((d) => (
-                    <li key={d.id} className="draft-item">
-                      <label className="draft-pick">
-                        <input type="checkbox" name="id" value={d.id} />{" "}
-                        <strong>{text(d.case_title)}</strong>
-                      </label>
-                      <p><small>{text(d.department_name)} · {text(d.step_title)}{d.overdue ? " · quá hạn" : ""}{d.step_due_at ? ` · hạn ${vnDateTime(d.step_due_at)}` : ""} · <Link href={`/cases/${d.case_id}`}>Xem Việc</Link></small></p>
-                      <textarea id={`body-${d.id}`} form={`edit-${d.id}`} name="body" className="draft-body" rows={4} maxLength={MAX_BODY} defaultValue={typeof d.body === "string" ? d.body : ""} aria-label="Nội dung tin" />
-                      <p><small>{d.edited ? "Anh/chị đã sửa tin này. " : ""}Sao chép lấy đúng chữ đang có trong ô. Sửa chữ thì nên bấm Lưu bản sửa để ONE ghi đúng tin đã gửi.</small></p>
-                      <div className="my-act">
-                        <CopyButton value={typeof d.body === "string" ? d.body : ""} sourceId={`body-${d.id}`} />
-                        <button type="submit" form={`edit-${d.id}`} className="btn btn-quiet">Lưu bản sửa</button>
-                        <button type="submit" form={`redraft-${d.id}`} className="btn btn-quiet">Soạn lại</button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <div className="my-act">
-                  <button type="submit" name="decision" value="sent" className="btn">Đã gửi các tin đã chọn</button>
-                  <button type="submit" name="decision" value="skip" className="btn btn-quiet">Tôi tự làm các Việc đã chọn</button>
-                </div>
-              </form>
-            )}
-            {drafts.map((d) => (
-              <span key={d.id} hidden>
-                <form id={`edit-${d.id}`} method="post" action="/actions/ai-staff">
-                  <input type="hidden" name="op" value="edit" />
-                  <input type="hidden" name="draft" value={d.id} />
-                </form>
-                <form id={`redraft-${d.id}`} method="post" action="/actions/ai-staff">
-                  <input type="hidden" name="op" value="redraft" />
-                  <input type="hidden" name="draft" value={d.id} />
-                </form>
-              </span>
-            ))}
-            {drafts.length > 0 ? <p><small>Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay.</small></p> : null}
-          </Panel>
-          {ab ? (
-            <Panel title="Tự quyền (A+): AI tự làm theo quy tắc anh/chị duyệt">
-              <p><small>Bản này là <strong>chạy thử</strong>: ONE chỉ ghi lại tin nào quy tắc sẽ tự gửi, anh/chị vẫn tự gửi như trên. Khi có Zalo OA + ZNS, quy tắc mới mới được gửi thật. Chỉ nhắc nợ khách đã mua hàng, khoản đến {money(AUTO.maxAmount)}, {AUTO.firstHour}h–{AUTO.lastHour}h, tối đa {AUTO.maxDays} ngày mỗi lần duyệt.</small></p>
-              {rules.length === 0 ? <p className="empty">Chưa có quy tắc nào.</p> : (
-                <table>
-                  <thead><tr><th>Quy tắc</th><th>Giới hạn</th><th>Trạng thái</th><th>Hôm nay</th><th></th></tr></thead>
-                  <tbody>
-                    {rules.map((r) => (
-                      <tr key={r.id}>
-                        <td>{text(r.title)}<br /><small>{r.channel === "dry_run" ? "Chạy thử" : text(r.channel)}</small></td>
-                        <td><small>{n(r.daily_limit)} tin/ngày · nợ đến {money(r.max_amount_minor)} · {n(r.send_from_hour)}h–{n(r.send_to_hour)}h</small></td>
-                        <td>{RULE_STATUS[r.status] || text(r.status)}{r.status === "pending" ? <><br /><small><Link href="/approvals">Mở Chờ duyệt</Link></small></> : null}{r.status === "active" && vnDateTime(r.valid_until) ? <><br /><small>đến {vnDateTime(r.valid_until)}</small></> : null}{r.stopped_reason && r.status !== "active" ? <><br /><small>{STOP_REASON[r.stopped_reason] || text(r.stopped_reason)}</small></> : null}</td>
-                        <td>{n(r.today)}</td>
-                        <td>{r.status === "active" ? (
-                          <form method="post" action="/actions/ai-staff">
-                            <input type="hidden" name="op" value="pause" />
-                            <input type="hidden" name="rule" value={r.id} />
-                            <button type="submit" className="btn btn-quiet">Dừng</button>
-                          </form>
-                        ) : null}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              {running ? (
-                <form method="post" action="/actions/ai-staff">
-                  <input type="hidden" name="op" value="stop_all" />
-                  <button type="submit" className="btn-danger">Dừng tất cả tự quyền</button>
-                </form>
-              ) : null}
-              <details className="help">
-                <summary>Tạo quy tắc nhắc nợ mới</summary>
-                <form method="post" action="/actions/ai-staff" className="auto-rule">
-                  <input type="hidden" name="op" value="rule" />
-                  <input type="hidden" name="kind" value="collect_remind" />
-                  <label>Tối đa tin/ngày <input type="number" name="daily_limit" min={1} max={AUTO.maxDaily} defaultValue={10} required /></label>
-                  <label>Khoản nợ tối đa (đ) <input type="number" name="max_amount_minor" min={1} max={AUTO.maxAmount} step={1000} defaultValue={AUTO.maxAmount} required /></label>
-                  <label>Từ giờ <input type="number" name="send_from_hour" min={AUTO.firstHour} max={AUTO.lastHour - 1} defaultValue={AUTO.firstHour} required /></label>
-                  <label>Đến giờ <input type="number" name="send_to_hour" min={AUTO.firstHour + 1} max={AUTO.lastHour} defaultValue={AUTO.lastHour} required /></label>
-                  <label>Hiệu lực (ngày) <input type="number" name="valid_days" min={1} max={AUTO.maxDays} defaultValue={AUTO.maxDays} required /></label>
-                  <button type="submit" className="btn">Gửi quy tắc sang Chờ duyệt</button>
-                </form>
-                <p><small>Agent phòng Tài chính đề xuất quy tắc; anh/chị duyệt ở Chờ duyệt thì mới chạy. Chạm hạn mức ngày, đổi mẫu tin hoặc hết hạn thì quy tắc tự dừng.</small></p>
-              </details>
-            </Panel>
+              <p><small>Bật: Việc chưa ai nhận của phòng sẽ được giao ngay. Bước nhắn tin có mẫu thì AI soạn tin; bước gọi điện, giao hàng hay quyết định thì giao anh/chị. Tắt: Việc đã giao giữ nguyên, có thể giao lại ở trang Việc.</small></p>
+            </section>
           ) : null}
-          {ab ? (
-            <Panel title={`Đã tự làm hôm nay (${done.length})`}>
-              {done.length === 0 ? <p className="empty">Hôm nay chưa có tin nào thuộc quy tắc.</p> : (
-                <ul className="draft-list">
-                  {done.map((t) => (
-                    <li key={t.id} className="draft-item">
-                      <strong><Link href={`/cases/${t.case_id}`}>{text(t.case_title)}</Link></strong>
-                      <p><small>{t.mode === "dry_run" ? "Chạy thử (chưa gửi)" : "Đã gửi"} · {money(t.amount_minor)}{vnDateTime(t.created_at) ? ` · ${vnDateTime(t.created_at)}` : ""}{t.draft_status === "pending" ? " · tin vẫn chờ anh/chị gửi ở trên" : ""}</small></p>
-                      {typeof t.body === "string" ? <pre className="content-box">{text(t.body)}</pre> : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-          ) : null}
-          <Panel title="Phòng giao cho AI">
-            <table>
-              <thead><tr><th>Phòng</th><th>Việc AI đang giữ</th><th>Việc chưa ai nhận</th><th></th></tr></thead>
-              <tbody>
-                {departments.map((d) => (
-                  <tr key={d.department}>
-                    <td>{text(d.name)}{d.has_agent ? null : <><br /><small>Chưa có agent phòng này: chỉ giao việc cần người cho anh/chị.</small></>}</td>
-                    <td>{n(d.agent_cases)}</td>
-                    <td>{n(d.unassigned)}</td>
-                    <td>
-                      <form method="post" action="/actions/ai-staff">
-                        <input type="hidden" name="op" value="department" />
-                        <input type="hidden" name="department" value={d.department} />
-                        <input type="hidden" name="enabled" value={d.enabled ? "0" : "1"} />
-                        <button type="submit" className={d.enabled ? "btn btn-quiet" : "btn"}>{d.enabled ? "Tắt AI làm thay" : "Bật AI làm thay"}</button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p><small>Bật: Việc chưa ai nhận của phòng sẽ được giao ngay. Bước nhắn tin có mẫu thì AI soạn tin; bước gọi điện, giao hàng hay quyết định thì giao anh/chị. Tắt: Việc đã giao giữ nguyên, có thể giao lại ở trang Việc.</small></p>
-          </Panel>
         </>
       ) : null}
     </main>
