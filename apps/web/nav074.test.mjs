@@ -24,8 +24,8 @@ test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag",
   }
   same("admin", false, OLD_ADMIN);
   same("admin", true, [...OLD_ADMIN, ...OLD_LEDGER]);
-  same("owner", false, [...OLD_ADMIN, "/apps", "/setup"]); // ONE-114: App kết nối, owner only
-  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/apps", "/setup"]);
+  same("owner", false, [...OLD_ADMIN, "/apps", "/setup", "/ai-staff"]); // ONE-114: App kết nối; ONE-139: AI làm thay (both owner only)
+  same("owner", true, [...OLD_ADMIN, ...OLD_LEDGER, "/apps", "/setup", "/ai-staff"]);
   // No empty group headings for a viewer.
   for (const g of navGroups("viewer")) assert.ok(g.items.length > 0, g.title);
 });
@@ -70,7 +70,7 @@ test("NC-135-01 menu groups in working order; each page in exactly one group; gr
   assert.deepEqual(groups.map((g) => g.title), ["Điều hành", "Việc & duyệt", "Kinh doanh", "Khách hàng", "Marketing", "Agent & app", "Công ty ONE", "Thiết lập"]);
   const of = (title) => groups.find((g) => g.title === title).items.map((i) => i.href);
   assert.deepEqual(of("Điều hành"), ["/", "/brief", "/board", "/goals", "/metrics"]);
-  assert.deepEqual(of("Việc & duyệt"), ["/my", "/cases", "/approvals", "/outbound"]);
+  assert.deepEqual(of("Việc & duyệt"), ["/my", "/cases", "/approvals", "/ai-staff", "/outbound"]);
   assert.deepEqual(of("Agent & app"), ["/tasks/new", "/tasks", "/agents", "/schedules", "/app-work", "/costs"]);
   assert.deepEqual(of("Thiết lập"), ["/profile", "/staff", "/sources", "/apps", "/setup"]);
   const all = groups.flatMap((g) => g.items.map((i) => i.href));
