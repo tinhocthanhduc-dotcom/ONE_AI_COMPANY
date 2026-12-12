@@ -9,7 +9,7 @@ export const MODEL_KEYS = ["fake", "anthropic:claude-haiku-5-5", "anthropic:clau
 // ONE-042: the web shows every field of an e-mail (recipient, subject, body), so an owner can decide it here.
 // ONE-046: a WordPress post (title, text, publish time) or its withdrawal is shown whole too.
 export const WEB_DECIDABLE = ["ceo.subtask", "outbound.email", "outbound.wordpress", "outbound.facebook_page", "outbound.email_bulk",
-  "outbound.facebook_message"];
+  "outbound.facebook_message", "autonomy.rule"];
 
 // ONE-138: Vietnamese names everywhere the owner sees an agent (role keys stay English in the API).
 export const ROLE_LABELS = { research: "Nghiên cứu", ceo: "CEO", finance: "Tài chính", auditor: "Kiểm soát", sales: "Bán hàng", marketing: "Marketing", operations: "Kho",

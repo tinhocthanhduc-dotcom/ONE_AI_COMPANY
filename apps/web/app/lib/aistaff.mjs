@@ -6,6 +6,15 @@ import { field, oneOf, uuid } from "./forms.mjs";
 export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations"];
 export const MAX_DECIDE = 50;
 export const MAX_BODY = 1500;
+// ONE-149: A+ rules (GOVERNANCE v0.5). Limits mirror the API (autonomy.py); the API is the authority.
+export const AUTO = { maxAmount: 5_000_000, maxDaily: 200, maxDays: 30, firstHour: 8, lastHour: 20 };
+
+function int(f, name, lo, hi) {
+  const v = f.get(name);
+  if (typeof v !== "string" || !/^\d{1,9}$/.test(v.trim())) return null;
+  const n = Number(v.trim());
+  return n >= lo && n <= hi ? n : null;
+}
 
 export const OPS = {
   department: (f) => {
@@ -30,4 +39,21 @@ export const OPS = {
     const id = uuid(f, "draft");
     return id ? [`/org/agent-staff/drafts/${id}/redraft`, {}, "ai_redrafted"] : null;
   },
+  // ONE-149: propose a rule (it goes to Chờ duyệt), pause one rule, or stop every rule at once.
+  rule: (f) => {
+    const kind = oneOf(f, "kind", ["collect_remind"]);
+    const daily = int(f, "daily_limit", 1, AUTO.maxDaily);
+    const cap = int(f, "max_amount_minor", 1, AUTO.maxAmount);
+    const from = int(f, "send_from_hour", AUTO.firstHour, AUTO.lastHour - 1);
+    const to = int(f, "send_to_hour", AUTO.firstHour + 1, AUTO.lastHour);
+    const days = int(f, "valid_days", 1, AUTO.maxDays);
+    if (!kind || daily === null || cap === null || from === null || to === null || days === null || from >= to) return null;
+    return ["/org/autonomy/rules", { kind, channel: "dry_run", daily_limit: daily, max_amount_minor: cap,
+      send_from_hour: from, send_to_hour: to, valid_days: days }, "auto_proposed"];
+  },
+  pause: (f) => {
+    const id = uuid(f, "rule");
+    return id ? [`/org/autonomy/rules/${id}/pause`, {}, "auto_paused"] : null;
+  },
+  stop_all: () => ["/org/autonomy/stop-all", {}, "auto_stopped"],
 };
