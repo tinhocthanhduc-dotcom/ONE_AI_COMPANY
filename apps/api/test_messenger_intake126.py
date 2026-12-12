@@ -57,10 +57,15 @@ def chat(ctx, src, minutes_ago=2, page_minutes_ago=None, message="Shop còn mự
     return external
 
 
-def answer(ctx, external, minutes_ago=0):
+def answer(ctx, external, minutes_ago=0, after_customer=None):
+    """The Page's last message: `minutes_ago`, or `after_customer` (timedelta) after the customer's."""
     with ctx["admin"].begin() as c:
-        c.execute(text("UPDATE biz_conversations SET last_page_at = now() - make_interval(mins => :m) WHERE external_id=:x"),
-                  {"m": minutes_ago, "x": external})
+        if after_customer is not None:
+            c.execute(text("UPDATE biz_conversations SET last_page_at = last_customer_at + :d WHERE external_id=:x"),
+                      {"d": after_customer, "x": external})
+        else:
+            c.execute(text("""UPDATE biz_conversations SET last_page_at = now() - make_interval(mins => :m)
+              WHERE external_id=:x"""), {"m": minutes_ago, "x": external})
 
 
 def baseline(ctx, minutes_ago=30):
@@ -219,3 +224,26 @@ def test_nc_126_08_discovery_and_isolation(ctx):
         assert c.scalar(text("SELECT count(*) FROM messenger_intake_status")) == 1
         with pytest.raises(DBAPIError), c.begin_nested():
             c.execute(text("DELETE FROM messenger_seen"))
+
+
+def test_nc_126_09_only_customers_of_the_last_48_hours(ctx):
+    """Review #270 L1: after the worker was stopped for days, old conversations are only recorded as seen."""
+    src = source(ctx)
+    baseline(ctx, minutes_ago=4 * 24 * 60)
+    chat(ctx, src, minutes_ago=50 * 60)  # after the start, but more than 48 hours ago
+    chat(ctx, src, minutes_ago=47 * 60)
+    assert mi.run(engine(), ctx["a"]) == (1, 0)
+    assert len(rows(ctx)) == 1 and len(seen(ctx)) == 2
+
+
+def test_nc_126_10_automatic_reply_is_not_an_answer(ctx):
+    """Review #270 L2: the Page's Instant Reply (seconds after the customer) does not close the five minutes."""
+    src = source(ctx)
+    baseline(ctx)
+    external = chat(ctx, src, minutes_ago=3)
+    answer(ctx, external, after_customer=timedelta(seconds=5))
+    assert mi.run(engine(), ctx["a"]) == (1, 0)
+    assert rows(ctx)[0]["stage"] == "new"
+    answer(ctx, external, after_customer=timedelta(minutes=2))  # a person answered
+    assert mi.run(engine(), ctx["a"]) == (0, 1)
+    assert rows(ctx)[0]["stage"] == "replied"

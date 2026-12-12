@@ -11,8 +11,9 @@ PASS_EVERY seconds the worker looks at them, per organization with a live Messen
   customer wrote;
 - the first pass of an organization records the conversations already there without opening anything (baseline),
   so switching it on never floods the sales team; at most MAX_PER_HOUR inquiries per hour, the rest wait;
-- when the Page answers on Messenger (synced last_page_at after the customer wrote), a "new" inquiry moves to
-  "replied" with that time as its first answer, and its case moves on to the quote step.
+- when the Page answers on Messenger (synced last_page_at more than AUTO_REPLY after the customer wrote: an
+  automatic reply is not an answer), a "new" inquiry moves to "replied" with that time as its first answer, and its
+  case moves on to the quote step.
 
 Staff fill in the phone or tax code later (POST /org/inquiries/{id}/contact) so the first order can be matched.
 Facebook's ids (conversation, PSID) never reach the inquiry. Nothing is sent anywhere.
@@ -31,6 +32,9 @@ PASS_EVERY = 60  # seconds
 LOOKBACK = timedelta(hours=48)  # an unseen conversation whose customer wrote earlier is only recorded as seen
 REPLY_DAYS = 7  # "new" inquiries from Messenger checked for the Page's answer
 MAX_PER_HOUR = 30
+# Review #270 L2: a Page message this soon after the customer's is the Page's automatic reply (Instant Reply,
+# away message), not a person answering.
+AUTO_REPLY = timedelta(seconds=60)
 MAX_CONVERSATIONS = 1000
 NAME = "Khách Messenger"
 DETAIL = "Messenger"
@@ -126,7 +130,7 @@ def record_replies(conn, org, now):
     moved = 0
     for r in _conversations(conn, now - timedelta(days=REPLY_DAYS)):
         w = by_ref.get(ref(r["source_id"], r["external_id"]))
-        if w is None or r["last_page_at"] is None or r["last_page_at"] < w["received_at"]:
+        if w is None or r["last_page_at"] is None or r["last_page_at"] < w["received_at"] + AUTO_REPLY:
             continue
         answered = min(r["last_page_at"], now)
         conn.execute(text("""UPDATE inquiries SET stage = 'replied', stage_at = now(), first_reply_at = :at,
