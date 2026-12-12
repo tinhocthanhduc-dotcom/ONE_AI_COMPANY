@@ -447,3 +447,20 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .target-note { color: var(--muted); }
 .target-note.behind { color: #8a3a06; }
 @media (max-width: 640px) { .my-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .my-tab strong { font-size: 22px; } .my-card { padding: 14px; } }
+
+/* ---------- ONE-151: AI làm thay theo mẫu 12/12 ---------- */
+.bulk-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+.bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.draft-card { flex-direction: row; align-items: flex-start; gap: 12px; }
+.draft-check { width: 22px; height: 22px; margin-top: 3px; flex: none; }
+.draft-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.draft-preview { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2); max-width: 80ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.draft-card .my-actions details[open] .draft-body { width: 100%; }
+.draft-edit-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; }
+.call-card { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.call-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.call-side { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.rule-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 14px; }
+.rule-foot form { margin: 0; }
+.done-list details { background: none; border: 0; padding: 0; margin: 0; }
+.done-list details > summary { font-weight: 400; }

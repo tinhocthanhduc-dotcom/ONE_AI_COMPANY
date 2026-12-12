@@ -3,7 +3,7 @@ import { useState } from "react";
 
 // ONE-139: copy a message the owner sends himself (Zalo, SMS). Plain text only; nothing leaves the page.
 // ONE-148: with sourceId, copies what is in that box now (the owner may have edited it without saving).
-export function CopyButton({ value, sourceId, label = "Sao chép" }) {
+export function CopyButton({ value, sourceId, label = "Sao chép", className = "btn btn-quiet" }) {
   const [done, setDone] = useState(false);
   async function copy() {
     try {
@@ -16,5 +16,5 @@ export function CopyButton({ value, sourceId, label = "Sao chép" }) {
       setDone(false);
     }
   }
-  return <button type="button" className="btn btn-quiet" onClick={copy} aria-live="polite">{done ? "Đã chép" : label}</button>;
+  return <button type="button" className={className} onClick={copy} aria-live="polite">{done ? "Đã chép" : label}</button>;
 }

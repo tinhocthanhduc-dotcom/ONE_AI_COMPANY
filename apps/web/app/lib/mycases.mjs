@@ -64,7 +64,9 @@ export function dueText(c, now) {
     return `Còn ${Math.max(1, Math.floor(diff / 60000))} phút`;
   }
   const d = new Date(due + VN);
-  return `Hạn ${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const at = `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  // Already late once (reminded), with a new deadline later: say both (ONE-151).
+  return c?.overdue === true ? `Quá hạn · hạn mới ${at}` : `Hạn ${at}`;
 }
 
 // Which tab and kind to show. An unknown ?xem= falls back to "now" when it has work, else "all";
