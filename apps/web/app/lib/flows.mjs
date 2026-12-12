@@ -24,3 +24,12 @@ export function flowFor(pathname, visible) {
   }
   return null;
 }
+
+// Horizontal scroll that centres the current step in an overflowing step list, or null when the list fits
+// (nothing to move). Pure so it can be tested; the page itself is never scrolled.
+export function centerScroll(viewWidth, contentWidth, itemLeft, itemWidth) {
+  const nums = [viewWidth, contentWidth, itemLeft, itemWidth];
+  if (!nums.every(Number.isFinite) || contentWidth <= viewWidth) return null;
+  const want = itemLeft + itemWidth / 2 - viewWidth / 2;
+  return Math.round(Math.min(Math.max(0, want), contentWidth - viewWidth));
+}
