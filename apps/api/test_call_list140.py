@@ -125,3 +125,23 @@ def test_nc_142_03_call_list_shows_only_my_calls(actx):  # noqa: F811
     with tenant_transaction(engine(), TenantContext(actx["a"])) as c:
         assert len(agent_staff.call_list(c, actx["owner"])) == 3
         assert agent_staff.call_list(c, uuid4()) == []
+
+
+def test_nc_143_01_calls_held_by_a_stopped_agent_stay_within_the_cap(actx):  # noqa: F811
+    ids = seed_many(actx)
+    open_due(actx)
+    enable(actx["client"])
+    to_call(actx)
+    assert run(actx)["calls"] == 5
+    with actx["admin"].begin() as c:
+        c.execute(text("UPDATE agents SET status='suspended' WHERE organization_id=:a"), actx)
+    counts = run(actx)
+    assert counts["calls"] == 0 and counts["to_owner"] == 0 and counts["drafted"] == 0
+    for small in ids[:2]:
+        assert held(actx)[str(small)] == ("agent", "call")
+    with actx["admin"].begin() as c:  # a new day: the two waiting calls get slots
+        c.execute(text("""UPDATE case_events SET created_at = now() - interval '1 day'
+          WHERE organization_id=:a AND note LIKE :n"""), {**actx, "n": agent_staff.CALL_NOTE + "%"})
+    assert run(actx)["calls"] == 2
+    for small in ids[:2]:
+        assert held(actx)[str(small)] == ("user", "call")

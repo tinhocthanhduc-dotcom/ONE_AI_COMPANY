@@ -989,4 +989,5 @@ Founder 12/12/2026 (thẻ "Làm theo đề xuất", ticket 3): giới hạn cu�
 - **Không hai tin trong 48 giờ** cho cùng một Việc: agent không soạn tin mới khi tin trước của Việc được đánh dấu đã gửi dưới 48 giờ.
 - `GET /org/agent-staff` thêm `calls` (Việc ở bước gọi đang giao cho chính chủ, quá hạn trước, tối đa 50), `calls_per_day`, `calls_today`. Web `/ai-staff` thêm khối "Anh gọi hôm nay"; kết quả cuộc gọi vẫn ghi ở trang Việc.
 - ONE-142 (review #298 L1): phòng đã bật nhưng không có agent đang chạy thì bước gọi vẫn chỉ giao chủ trong trần 5 cuộc/ngày; phần dư để trống chờ suất hôm sau (không giao chủ ngoài trần). Có test cho mốc đầu ngày của `calls_today` và lọc người nhận của danh sách gọi.
+- ONE-143 (review #300 L1): Việc ở bước gọi do agent đã tạm dừng giữ cũng đi qua trần 5 cuộc/ngày; phần dư nằm yên chờ suất hôm sau, agent đã dừng không soạn tin.
 - Rollback: như §98 (tắt phòng hoặc `AGENT_STAFF_ENABLED=0`).

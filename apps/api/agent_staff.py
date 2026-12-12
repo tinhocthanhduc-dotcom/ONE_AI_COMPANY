@@ -320,7 +320,9 @@ def run(conn, org):
         if step is None or (step.level == "A" and step.check is not None):
             continue  # waits on data with the agent; the next step decides
         if row["assignee_id"] not in active:
-            if owner is not None:
+            if _is_call(step):
+                calls.append((row, None))  # a call goes through the daily cap even when its agent stopped
+            elif owner is not None:
                 _give(conn, org, row, "user", owner, "Agent đã tạm dừng, giao chủ")
                 counts["to_owner"] += 1
         elif _is_call(step):
@@ -337,6 +339,8 @@ def run(conn, org):
             slots -= 1
             counts["calls"] += 1
             continue
+        if row["assignee_type"] == "agent" and row["assignee_id"] not in active:
+            continue  # its agent stopped: waits for tomorrow's call slots, no message from a stopped agent
         if row["assignee_type"] is None:
             if agent is None:
                 continue  # no agent to hold it: stays unassigned until a call slot frees up tomorrow
