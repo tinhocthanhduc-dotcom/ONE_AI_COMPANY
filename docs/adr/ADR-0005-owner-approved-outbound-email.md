@@ -1,6 +1,6 @@
 # ADR-0005 — Gửi email ra ngoài có chủ duyệt
 
-- Trạng thái: Đề xuất (có hiệu lực khi PR ONE-042 được review PASS và merge). Founder đã chốt các điểm D2, D4, D5, D7 ngày 08/12/2026 22:26 (giờ VN) qua kênh dự án.
+- Trạng thái: Có hiệu lực (ONE-042). D9 thêm bởi ONE-147 (sửa luật E1), có hiệu lực khi Founder duyệt PR đó đúng head SHA và merge. Founder đã chốt các điểm D2, D4, D5, D7 ngày 08/12/2026 22:26 (giờ VN) qua kênh dự án.
 - Ngày: 08/12/2026 · Ticket: ONE-042
 - Liên quan: ADR-0001 (cách ly tenant), ADR-0003 điểm 1 (không lưu email/điện thoại khách trong dữ liệu kinh doanh v1), ONE-005/007 (approvals, outbound_actions, worker gửi), `docs/GOVERNANCE.md` (gửi thật và secret cần Founder duyệt), `docs/DATA-CONTRACT.md` §43
 
@@ -46,6 +46,15 @@ Tin tư vấn Zalo OA chỉ gửi được cho người đã quan tâm OA và t�
 ### D8. Dữ liệu và quyền xem
 - Email người nhận chỉ nằm trong payload approval (RLS theo tổ chức). Payload `outbound.*` chỉ admin+ đọc; viewer/operator thấy `{"hidden": true}`. ADR-0003 điểm 1 giữ nguyên: dữ liệu kinh doanh vẫn không lưu email/điện thoại khách.
 - Audit `outbound.prepare` (id báo cáo, số thứ tự bản nháp, có sửa không, độ dài), `approval.decide`, `outbound.claim/result`, `outbound.reconcile`: **không** có địa chỉ hay nội dung thư.
+
+### D9. Ngoại lệ: gửi theo quy tắc tự quyền A+ (ONE-147, sửa luật E1)
+D1 "mỗi approval là một thư, chủ duyệt từng thư" giữ nguyên cho mọi tin, **trừ** tin thuộc một quy tắc tự quyền theo GOVERNANCE mục "Gửi theo quy tắc tự quyền (A+)" và ADR-0007 D5. Với tin đó:
+- Owner duyệt **quy tắc** (approval loại `autonomy.rule`, hash toàn bộ quy tắc gồm hash mẫu, phân khúc, kênh, hạn mức, khung giờ, hạn hiệu lực ≤ 30 ngày) thay cho duyệt từng thư.
+- Mỗi tin vẫn đi qua `outbound_actions` với approval kỹ thuật do quy tắc cấp (`requested_by_type=agent`, `decided_by_type=rule`, ghi id quy tắc), hash nội dung, kiểm payload D3 ở ba chỗ, hạn mức D4 (hạn mức của quy tắc nằm **trong** hạn mức ngày của tổ chức, không cộng thêm), chống trùng, D6 không gửi lại khi lỗi mơ hồ.
+- Nội dung chỉ là mẫu điền bằng code; payload có `template_hash` và các giá trị điền, worker dựng lại tin từ mẫu và so hash trước khi gửi.
+- Cầu dao, danh sách "không bao giờ tự gửi" và ngoại lệ khách hỏi mới theo GOVERNANCE.
+- D7 (Zalo) cập nhật: Founder chọn ngày 12/12/2026 17:36 (giờ VN) Zalo OA + ZNS là kênh tự gửi; code kênh ZNS làm khi có OA đã xác thực và mẫu được Zalo duyệt.
+- Chưa có code: phần này là luật cho phép. Code (ADR-0007 C12) phải qua review độc lập như mọi thay đổi gửi ra ngoài, mặc định tắt.
 
 ## Phương án đã cân nhắc
 - **Nhà cung cấp có API + idempotency (Brevo API, Resend):** an toàn hơn khi lỗi mơ hồ (gửi lại an toàn), nhưng thêm phụ thuộc và tài khoản mới. Để sau; khung `delivery_mode=idempotent` đã sẵn.

@@ -73,7 +73,7 @@ Giữ 3 mức của ADR-0006 D1, thêm một mức giữa:
 
 **Chủ duyệt ngoại lệ:** trang Chờ duyệt mặc định chỉ hiện **ngoại lệ** (việc ngoài quy tắc, quá hạn, rủi ro) xếp theo mức tiền/rủi ro; việc A+ hiện ở "Đã tự làm hôm nay" để chủ xem lại, kèm nút dừng quy tắc.
 
-A+ thay đổi điều luật "gửi ra ngoài cần chủ duyệt" (GOVERNANCE phần đầu, ADR-0005 D1, #107 M4) từ "duyệt từng việc" thành "duyệt quy tắc trước". Vì vậy **trước khi code A+** phải có một PR sửa luật nhóm E1 (GOVERNANCE + ADR-0005) được Founder duyệt kèm SHA. ADR này chỉ đề xuất.
+A+ thay đổi điều luật "gửi ra ngoài cần chủ duyệt" (GOVERNANCE phần đầu, ADR-0005 D1, #107 M4) từ "duyệt từng việc" thành "duyệt quy tắc trước". Vì vậy **trước khi code A+** phải có một PR sửa luật nhóm E1 (GOVERNANCE + ADR-0005) được Founder duyệt kèm SHA. ADR này chỉ đề xuất. C11 = ONE-147 (GOVERNANCE mục "Gửi theo quy tắc tự quyền (A+)", ADR-0005 D9).
 
 ### D6. Trí nhớ và học từ phản hồi của chủ (có kiểm soát)
 - **Trí nhớ khách** (`customer_memory`): sự kiện ngắn về khách (máy đang dùng, chu kỳ mực, người liên hệ ưa kênh nào, lần khiếu nại gần nhất, ghi chú nhân viên). Nguồn: dữ liệu đồng bộ (code tính) + ghi chú người (có tên người ghi). Không lưu suy đoán của model như sự thật. Phân loại R, chỉ đưa vào prompt các trường policy cho phép (`model_allowed_r_fields`), không tên/SĐT. Có hạn lưu và xóa theo yêu cầu (ADR-0006 D6).
