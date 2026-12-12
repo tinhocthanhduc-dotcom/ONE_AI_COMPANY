@@ -961,7 +961,7 @@ Founder 12/12/2026: app marketing nối nhiều kênh hơn ONE (bình luận bà
 Founder 12/12/2026: báo giá làm trong app bán hàng (BG-…) đã về ONE (`biz_quotes`, nguồn Báo giá §90/§92) nhưng trang Báo giá chỉ hiện Việc báo giá của ONE nên trống.
 
 - **`GET /org/synced-quotes?month=YYYY-MM`** (admin/owner; tháng mặc định là tháng hiện tại theo múi giờ tổ chức, tháng sau hoặc sai → 422): báo giá có `quoted_at` trong tháng của nguồn còn sống, mới nhất trước, tối đa 300 (`truncated`). Mỗi dòng: số báo giá (không có thì mã ngoài, cắt 40), ngày, trạng thái (`draft/sent/accepted/rejected/cancelled`, khác → null), tiền trước VAT, khách (mã + tên đã làm sạch), `one_ref` và id khách hỏi cùng mã, đơn theo sau.
-- **Đơn theo sau**: đơn đầu tiên của nguồn còn sống, không hủy, đặt từ lúc báo giá đến 90 ngày sau, ưu tiên đơn mang cùng mã ONE (`extra.one_ref`, `matched_by=ref`), không có thì đơn của cùng khách (`matched_by=customer`). Chỉ để xem; không đổi Việc hay khách hỏi.
+- **Đơn theo sau**: đơn đầu tiên của nguồn còn sống, không hủy, đặt từ lúc báo giá đến 90 ngày sau, ưu tiên đơn mang cùng mã ONE (`extra.one_ref`, `matched_by=ref`), không có thì đơn của cùng khách (`matched_by=customer`). ONE-132 (issue #281, vá review #274 L2/I1): mỗi đơn chỉ thuộc một báo giá — báo giá mang cùng mã ONE, không có thì báo giá gần nhất trước đơn; số "đã thành đơn" đếm trên cả tháng, không chỉ 300 dòng hiện. Chỉ để xem; không đổi Việc hay khách hỏi.
 - Tổng tháng: số báo giá, tiền báo giá đã gửi/khách đồng ý, số có mã ONE, số đã thành đơn, số theo trạng thái.
 - Web `/quotes`: bảng "Báo giá từ app bán hàng" trên phần Việc báo giá, lọc tháng; mã ONE dẫn tới dòng khách hỏi (`/inquiries#kh-ONE-…`). Tạo/sửa báo giá vẫn trong app.
 - Rollback: gỡ đường API và bảng web; dữ liệu không đổi.

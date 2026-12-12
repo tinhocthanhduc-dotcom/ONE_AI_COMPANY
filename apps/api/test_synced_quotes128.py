@@ -98,3 +98,26 @@ def test_nc_128_02_month_checks_roles_and_empty(qctx):
 
 def test_nc_128_03_order_window_is_bounded():
     assert sales_pages.ORDER_AFTER_QUOTE_DAYS == 90 and sales_pages.MAX_QUOTES == 300
+
+
+def test_nc_132_01_one_order_counts_for_one_quote_and_window(qctx, monkeypatch):
+    start, month = last_month()
+    s = seed(qctx)
+    a = put(qctx, s, "biz_customers", code="KH-A", display_name="Khách A")
+    b = put(qctx, s, "biz_customers", code="KH-B", display_name="Khách B")
+    at = start + timedelta(days=2)
+    put(qctx, s, "biz_quotes", external_id="q1", number="BG-1", customer_id=a, quoted_at=at, status="sent", total_minor=1)
+    put(qctx, s, "biz_quotes", external_id="q2", number="BG-2", customer_id=a, quoted_at=at + timedelta(days=1),
+        status="sent", total_minor=2)
+    put(qctx, s, "biz_orders", external_id="DH-A", customer_id=a, ordered_at=at + timedelta(days=2), total_minor=2)
+    # B: the only order comes 91 days after the quote → outside the window.
+    put(qctx, s, "biz_quotes", external_id="q3", number="BG-3", customer_id=b, quoted_at=at, status="sent", total_minor=3)
+    put(qctx, s, "biz_orders", external_id="DH-B", customer_id=b, ordered_at=at + timedelta(days=91), total_minor=3)
+    body = get(qctx["client"], month=month)
+    orders = {q["number"]: (q["order"] or {}).get("code") for q in body["quotes"]}
+    assert orders == {"BG-1": None, "BG-2": "DH-A", "BG-3": None}  # the latest quote before the order takes it
+    assert body["ordered"] == 1
+    monkeypatch.setattr(sales_pages, "MAX_QUOTES", 1)
+    short = get(qctx["client"], month=month)
+    assert len(short["quotes"]) == 1 and short["truncated"] is True
+    assert (short["count"], short["ordered"]) == (3, 1)  # counted over the whole month, not the rows shown
