@@ -100,7 +100,7 @@ class Reader:
         raise AppApiError("provider_unavailable")
 
     def all(self, path, params=None):
-        items, cursor = [], None
+        items, cursor, seen = [], None, set()
         while True:
             page, cursor = self.page(path, {**(params or {}), "limit": PAGE} | ({"cursor": cursor} if cursor else {}))
             items.extend(page)
@@ -108,6 +108,10 @@ class Reader:
                 raise AppApiError("too_many_rows")
             if cursor is None:
                 return items
+            # Review #264 L1: an empty page that still points on, or a cursor seen before, would never end.
+            if not page or cursor in seen:
+                raise AppApiError("provider_error")
+            seen.add(cursor)
 
 
 def _retry_after(value):

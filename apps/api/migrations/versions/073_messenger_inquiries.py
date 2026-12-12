@@ -14,8 +14,8 @@ synced (biz_conversations, 043) and records each conversation it never saw befor
 """
 from alembic import op
 
-revision = "071_messenger_inquiries"
-down_revision = "070_app_results_briefs"
+revision = "073_messenger_inquiries"
+down_revision = "072_promote_app_source"
 branch_labels = None
 depends_on = None
 
