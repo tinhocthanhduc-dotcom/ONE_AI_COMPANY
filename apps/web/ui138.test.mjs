@@ -14,7 +14,7 @@ test("NC-138-01 approvals: empty detail lines hidden, 'Duyệt =' help folded", 
   assert.match(src, /<Item label="Đường dẫn" value=\{p\.slug\} \/>/);
   assert.doesNotMatch(src, /<li>(Giao cho|Mô tả|Ưu tiên|Đường dẫn): \{text/);
   assert.doesNotMatch(src, /<p><small>Duyệt = /);
-  assert.equal((src.match(/<Help>Duyệt = /g) || []).length, 5);
+  assert.equal((src.match(/<Help>Duyệt = /g) || []).length, 6); // ONE-149: + autonomy.rule
   assert.match(src, /<summary>Duyệt nghĩa là gì\?<\/summary>/);
   assert.doesNotMatch(src, /<pre className="content-box">\{text\(p\.(body|message)\)\}<\/pre>/);
 });

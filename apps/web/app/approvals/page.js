@@ -10,7 +10,7 @@ import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)", "outbound.facebook_message": "Trả lời tin nhắn Messenger" };
+const ACTIONS = { "ceo.subtask": "CEO đề xuất task con", "outbound.email": "Gửi email ra ngoài", "outbound.wordpress": "Đăng/gỡ bài WordPress", "outbound.facebook_page": "Đăng/xóa bài Facebook Page", "outbound.email_bulk": "Gửi email hàng loạt (Brevo)", "outbound.facebook_message": "Trả lời tin nhắn Messenger", "autonomy.rule": "Quy tắc tự quyền (A+)" };
 
 // ONE-046: publish time as Vietnam time for the owner.
 const SOURCES = { sales: "Bán hàng", marketing: "Marketing", customer_care: "Chăm sóc khách" };
@@ -42,6 +42,7 @@ function cardTitle(type, p) {
   if (type === "outbound.wordpress" && p.op === "withdraw") return `Gỡ bài WordPress #${Number(p.post_id)}`;
   if (type === "outbound.facebook_page" && p.op === "withdraw") return "Xóa bài Facebook";
   if (type === "outbound.facebook_message") return "Trả lời khách trên Messenger";
+  if (type === "autonomy.rule") return "Cho AI tự làm theo quy tắc: nhắc nợ khách cũ";
   const t = text(p.title || p.subject || "").replace(/\s+/g, " ").trim();
   return t ? (t.length > 140 ? `${t.slice(0, 139)}…` : t) : ACTIONS[type] || "Yêu cầu duyệt";
 }
@@ -177,9 +178,20 @@ export default async function Approvals({ searchParams }) {
                   <Help>Duyệt = cho phép gửi đúng thư trên, mỗi người một thư, qua tài khoản Brevo của cửa hàng. Nếu báo xung đột: chưa kết nối Brevo, kết nối đã đổi, hoặc vượt hạn mức số người nhận/ngày.</Help>
                 </>
               )
+            ) : r.action_type === "autonomy.rule" ? (
+              <>
+                <ul>
+                  <li>Loại: <strong>Nhắc nợ khách cũ</strong> (mẫu tin AI soạn ở trang <Link href="/ai-staff">AI làm thay</Link>)</li>
+                  <li>Kênh: <strong>{p.channel === "dry_run" ? "Chạy thử (ONE chỉ ghi lại, anh/chị vẫn tự gửi)" : text(p.channel)}</strong></li>
+                  <li>Tối đa <strong>{Number(p.daily_limit) || 0}</strong> tin/ngày, khoản nợ đến <strong>{(Number(p.max_amount_minor) || 0).toLocaleString("vi-VN")} đ</strong></li>
+                  <li>Giờ gửi: {Number(p.send_from_hour) || 0}h–{Number(p.send_to_hour) || 0}h (giờ Việt Nam), hiệu lực {Number(p.valid_days) || 0} ngày từ lúc duyệt</li>
+                  <li>Mẫu tin: {p.templates && typeof p.templates === "object" ? Object.keys(p.templates).length : 0} mẫu, khóa theo nội dung hiện tại (đổi mẫu là quy tắc tự dừng)</li>
+                </ul>
+                <Help>Duyệt = cho AI tự làm các tin nhắc nợ trong giới hạn trên mà không hỏi từng tin. Chạm hạn mức ngày, hết hạn hay đổi mẫu thì quy tắc tự dừng; muốn chạy lại phải duyệt quy tắc mới. Dừng bất cứ lúc nào ở trang AI làm thay.</Help>
+              </>
             ) : <p>{text(JSON.stringify(p)).slice(0, 2000)}</p>}
             <p className="card-foot"><small>{vnDateTime(r.expires_at) ? `Hết hạn: ${vnDateTime(r.expires_at)}` : null}{vnDateTime(r.expires_at) && isUuid(r.task_id) ? " · " : null}{isUuid(r.task_id) ? <><Link href={`/tasks/${r.task_id}`}>Xem báo cáo gốc</Link> (muốn sửa: từ chối rồi soạn lại từ báo cáo)</> : null}</small></p>
-            {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : admin ? ["approved", "rejected"].map((d) => (
+            {!WEB_DECIDABLE.includes(r.action_type) ? <p>Loại này chỉ xem trên web; duyệt bằng quy trình riêng sau khi xem đủ nội dung.</p> : r.action_type.startsWith("outbound.") && !owner ? <p>Chỉ chủ (owner) duyệt được việc gửi ra ngoài.</p> : r.action_type.startsWith("autonomy.") && !owner ? <p>Chỉ chủ (owner) duyệt được quy tắc tự quyền.</p> : admin ? ["approved", "rejected"].map((d) => (
               <form key={d} method="post" action="/actions/approval-decide" className="decide">
                 <input type="hidden" name="approval_id" value={r.id} />
                 <input type="hidden" name="decision" value={d} />

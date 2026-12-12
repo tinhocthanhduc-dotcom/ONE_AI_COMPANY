@@ -15,6 +15,8 @@ from uuid import UUID, uuid4
 import ads_api
 import agent_staff_api
 import audit
+import autonomy
+import autonomy_api
 import bank_feed_api
 import biz_metrics
 import briefs_api
@@ -699,7 +701,7 @@ class PolicyCreate(BaseModel):
 # Every outbound.* type is reserved too (ONE-061, ADR-0005 D1): an outbound approval starts only from an
 # agent draft via POST /org/outbound/prepare (admin+) or the model gateway, never from POST /org/approvals.
 SYSTEM_ACTION_TYPES = frozenset({ceo_agent.ACTION_TYPE, dev_dispatch.ACTION_TYPE, *OUTBOUND_CHANNELS})
-SYSTEM_ACTION_PREFIXES = ("outbound.",)
+SYSTEM_ACTION_PREFIXES = ("outbound.", "autonomy.")
 
 
 def is_system_action_type(action_type: str) -> bool:
@@ -1101,6 +1103,9 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
         # ONE-042 (ADR-0005): anything that leaves the system is decided by an owner.
         if row["action_type"] in OUTBOUND_CHANNELS and s["role"] != "owner":
             raise HTTPException(403, "Only an owner may decide outbound actions")
+        # ONE-149 (GOVERNANCE v0.5): a rule that lets messages go out without per-message approval is the owner's.
+        if row["action_type"] == autonomy.ACTION_TYPE and s["role"] != "owner":
+            raise HTTPException(403, "Only an owner may decide autonomy rules")
         if row["status"] != "pending":
             raise HTTPException(409, "Already decided")
         policy = current_policy(c)
@@ -1109,6 +1114,11 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
             raise HTTPException(409, "Approval is stale")
         if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
             outbound_api.check_decision(c, s["organization_id"], row)
+        if data.decision == "approved" and row["action_type"] == autonomy.ACTION_TYPE:
+            try:
+                autonomy.check_decision(c, row)
+            except autonomy.RuleError as e:
+                raise HTTPException(409, f"Autonomy rule {e.code}") from None
         row = c.execute(text("UPDATE approvals SET status=:d,decision=:d,decided_by=:user,decided_at=now() WHERE id=:id RETURNING *"),
                         {"d": data.decision, "user": s["user_id"], "id": approval_id}).mappings().one()
         if data.decision == "approved" and row["action_type"] == ceo_agent.ACTION_TYPE:
@@ -1120,6 +1130,11 @@ def decide_approval(approval_id: UUID, data: ApprovalDecision, request: Request)
                 raise HTTPException(409, "No active agent for this role") from None
             except ValueError:
                 raise HTTPException(409, "Invalid approval payload") from None
+        if row["action_type"] == autonomy.ACTION_TYPE:
+            try:
+                autonomy.on_decision(c, s["organization_id"], row, data.decision, user_id=s["user_id"])
+            except autonomy.RuleError as e:
+                raise HTTPException(409, f"Autonomy rule {e.code}") from None
         if data.decision == "approved" and row["action_type"] in OUTBOUND_CHANNELS:
             c.execute(text("INSERT INTO outbound_actions(id,organization_id,approval_id,execution_key,channel) VALUES (:id,:org,:approval,:key,:channel)"),
                       {"id": uuid4(), "org": s["organization_id"], "approval": approval_id, "key": uuid4(), "channel": OUTBOUND_CHANNELS[row["action_type"]]})
@@ -1409,6 +1424,7 @@ app.router.routes.extend(ads_api.router.routes)
 app.router.routes.extend(new_customer_fee_api.router.routes)
 # ONE-139: AI does the staff work of a department; the owner sends what it prepared.
 app.router.routes.extend(agent_staff_api.router.routes)
+app.router.routes.extend(autonomy_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)

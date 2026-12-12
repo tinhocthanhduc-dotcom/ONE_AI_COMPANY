@@ -350,6 +350,8 @@ def run(conn, org):
         if template_for(row):
             _draft(conn, org, row, owner, counts)
     counts["stale"] = mark_stale(conn)
+    import autonomy  # ONE-149: rules the owner approved take drafts in them (dry run); imported late (cycle)
+    counts["auto"] = autonomy.run(conn, org)["taken"]
     counts["purged"] = conn.execute(text("""DELETE FROM case_drafts WHERE status <> 'pending'
       AND decided_at < now() - make_interval(days => :d)"""), {"d": KEEP_DAYS}).rowcount
     return counts
