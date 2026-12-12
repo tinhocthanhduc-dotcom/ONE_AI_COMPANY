@@ -63,7 +63,7 @@ const OKS = {
   app_scopes: "Đã đổi quyền của app. Khóa giữ nguyên.",
   brief_created: "Đã tạo yêu cầu nháp. Bấm Gửi để app nhận.",
   brief_sent: "Đã gửi. App nhận ở lần đồng bộ kế tiếp.",
-  brief_cancelled: "Đã hủy yêu cầu. App không còn thấy yêu cầu này.",
+  brief_cancelled: "Đã hủy yêu cầu. Lần đồng bộ kế tiếp app sẽ dừng chiến dịch đã tạo cho yêu cầu này (nếu có).",
   app_revoked: "Đã ngắt app. Khóa hết hiệu lực, Việc đang mở của app đã hủy.",
   my_quote_opened: "Đã mở Việc báo giá. Nhập dòng hàng ở thẻ Việc bên dưới.",
   my_quote: "Đã gửi báo giá cho chủ duyệt. Khi chủ duyệt, Việc quay lại bạn để gửi khách.",

@@ -37,7 +37,8 @@ MAX_METRICS = 20
 MAX_VALUE = 10**15
 READ_BACK_MONTHS = 24
 SUGGESTIONS = 3
-APP_LIST_DAYS = 30  # the app keeps seeing a brief this many days after its due day
+APP_LIST_DAYS = 30  # the app keeps seeing a brief this many days after its due day (or its cancel)
+MAX_PRODUCT_NAMES = 2000
 METRIC_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 RESULT_KIND_RE = re.compile(r"[a-z][a-z0-9_]{0,29}")
 MONTH_RE = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
@@ -148,6 +149,13 @@ def _totals(conn, ids):
     return out
 
 
+def product_names(conn):
+    """Names of the organisation's products (live sources), for the product hint on the brief form (ONE-134)."""
+    return list(conn.scalars(text("""SELECT DISTINCT left(btrim(p.name), 200) AS name FROM biz_products p
+      WHERE p.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL) AND btrim(p.name) <> ''
+      ORDER BY 1 LIMIT :n"""), {"n": MAX_PRODUCT_NAMES}))
+
+
 def list_briefs(conn, month):
     """Briefs whose dates touch `month` (or still in draft), newest first, with their results so far."""
     rows = conn.execute(text(f"""SELECT {BRIEF_COLUMNS}, a.name AS app_name FROM app_briefs b
@@ -198,9 +206,11 @@ def suggestions(keywords, products, first, today, inquiries_target):
 # ---- the app's side (key with briefs.read / results.write) -------------------------------------------------------
 
 def for_app(conn, app):
-    """Sent and accepted briefs of this app, until APP_LIST_DAYS after their due day."""
+    """Sent and accepted briefs of this app, until APP_LIST_DAYS after their due day, and (ONE-134) the ones cancelled
+    after they were sent, for APP_LIST_DAYS after the cancel, so the app can stop what it made for them."""
     rows = conn.execute(text(f"""SELECT {BRIEF_COLUMNS} FROM app_briefs b
-      WHERE b.app_id = :app AND b.status IN ('sent', 'accepted') AND b.due_on >= current_date - :days
+      WHERE b.app_id = :app AND ((b.status IN ('sent', 'accepted') AND b.due_on >= current_date - :days)
+        OR (b.status = 'cancelled' AND b.sent_at IS NOT NULL AND b.cancelled_at >= now() - make_interval(days => :days)))
       ORDER BY b.sent_at, b.id LIMIT 200"""), {"app": app["app_id"], "days": APP_LIST_DAYS}).mappings().all()
     connected_apps.touch(conn, app["app_id"])
     keep = ("id", "kind", "title", "products", "note", "goal_inquiries", "goal_orders", "budget_minor", "start_on",

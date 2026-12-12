@@ -51,3 +51,11 @@ test("NC-121-W4 menu: admin sees Giao việc cho app", () => {
   assert.ok(hrefs("admin").includes("/app-work"));
   assert.ok(!hrefs("viewer").includes("/app-work"));
 });
+
+test("NC-134-W1 product box suggests the organisation's product names", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("./app/app-work/page.js", import.meta.url), "utf8");
+  assert.match(page, /<datalist id=\{PRODUCT_LIST\}>/);
+  assert.match(page, /name="products"[^>]*list=\{PRODUCT_LIST\}/);
+  assert.match(page, /products=\{products\}/);
+});
