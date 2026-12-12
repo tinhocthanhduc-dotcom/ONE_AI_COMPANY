@@ -8,6 +8,8 @@
   Only the owner sends a brief that carries a budget (ONE-125); an admin may draft one.
 - GET /ext/v1/briefs, POST /ext/v1/briefs/{id}/accept: key with scope briefs.read; the app's sent briefs.
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
+- POST /ext/v1/inquiries: key with scope inquiries.write (ONE-127); new inquiries of the app's channels
+  (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
@@ -18,6 +20,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import app_briefs
+import app_inquiries
 import biz_metrics
 import connected_apps
 import content_plan
@@ -82,6 +85,22 @@ class TaskSync(BaseModel):
     # ONE-115 (review DICH-VU-SEO #184 L2): false when the app had more waiting items than it could send; ONE then
     # opens and keeps but closes nothing, so a cut-off item is never closed by mistake.
     complete: bool = True
+
+
+class AppInquiry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=80, pattern=f"^{connected_apps.EXT_ID_RE.pattern}$")
+    source: str = Field(min_length=1, max_length=20)
+    detail: str = Field(default="", max_length=100)
+    received_at: AwareDatetime
+    campaign_code: str | None = Field(default=None, max_length=40)
+    need: str = Field(default="", max_length=2000)
+    replied_at: AwareDatetime | None = None
+
+
+class InquirySync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[AppInquiry] = Field(max_length=app_inquiries.MAX_ITEMS)
 
 
 class ScopesSet(BaseModel):
@@ -340,3 +359,25 @@ def app_sync_results(app: Annotated[dict, Depends(_results_app)], data: Annotate
             return app_briefs.sync_results(c, org, app, data.months, [i.model_dump() for i in data.items], today)
         except app_briefs.Invalid as error:
             raise HTTPException(422, str(error)) from None
+
+
+def _inquiries_app(request: Request):
+    return authenticate(request, "inquiries.write", "app-inquiries-ip")
+
+
+async def _inquiry_body(request: Request, app: Annotated[dict, Depends(_inquiries_app)]):
+    return await _body(request, InquirySync)
+
+
+@router.post("/ext/v1/inquiries")
+@access("public")
+def app_send_inquiries(app: Annotated[dict, Depends(_inquiries_app)],
+                       data: Annotated[InquirySync, Depends(_inquiry_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            counts = app_inquiries.record(c, org, app, [i.model_dump() for i in data.items])
+        except app_inquiries.Invalid as error:
+            raise HTTPException(422, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+    return counts
