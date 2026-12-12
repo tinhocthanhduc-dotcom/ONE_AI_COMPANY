@@ -260,7 +260,7 @@ def test_nc_121_13_kpi_catalog_has_marketing():
             "marketing.campaign_revenue"} <= keys
 
 
-def test_nc_124_01_only_the_owner_sends_a_brief_with_a_budget(ctx):
+def test_nc_125_01_only_the_owner_sends_a_brief_with_a_budget(ctx):
     made = connect(ctx)
     with ctx["admin"].begin() as c:
         c.execute(text("UPDATE memberships SET role='admin' WHERE organization_id=:a AND user_id<>:owner"), ctx)
@@ -279,7 +279,7 @@ def test_nc_124_01_only_the_owner_sends_a_brief_with_a_budget(ctx):
     assert sign_in(ctx).post(f"/org/app-briefs/{drafted.json()['id']}/send").json()["status"] == "sent"
 
 
-def test_nc_124_02_an_app_replaces_only_its_own_results(ctx):
+def test_nc_125_02_an_app_replaces_only_its_own_results(ctx):
     first, second = connect(ctx), connect(ctx, name="App kho")
     assert results(ctx, first["key"], [row(1), row(2)]).status_code == 200
     assert results(ctx, second["key"], [row(1)]).status_code == 200  # same id, same month, other app
@@ -291,7 +291,7 @@ def test_nc_124_02_an_app_replaces_only_its_own_results(ctx):
                                           ("App marketing", "C-2612-2")]
 
 
-def test_nc_124_03_a_draft_can_be_cancelled_and_downgrade_keeps_it(ctx):
+def test_nc_125_03_a_draft_can_be_cancelled_and_downgrade_keeps_it(ctx):
     made = connect(ctx)
     brief = make_brief(ctx, made["id"], budget_minor=0)
     assert sign_in(ctx).post(f"/org/app-briefs/{brief['id']}/cancel").json()["status"] == "cancelled"

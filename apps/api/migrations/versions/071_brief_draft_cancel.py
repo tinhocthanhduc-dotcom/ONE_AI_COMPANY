@@ -1,4 +1,4 @@
-"""ONE-124: a draft brief can be cancelled (DATA-CONTRACT §93).
+"""ONE-125: a draft brief can be cancelled (DATA-CONTRACT §93).
 
 070 asked every brief that is not a draft to carry `sent_at`, so cancelling a draft that was never sent broke the
 check and the request failed. A cancelled brief may now have no `sent_at`.
