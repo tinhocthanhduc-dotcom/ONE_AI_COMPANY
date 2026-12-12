@@ -16,6 +16,7 @@ from test_agent_staff139 import (
     open_due,
     run,
     seed,
+    shift,
 )
 from test_auth import context, sign_in  # noqa: F401  (fixture)
 from test_biz_metrics import VN, Seed, mctx  # noqa: F401  (fixture)
@@ -105,8 +106,9 @@ def test_nc_149_02_amount_cap_and_hours(auto):
     seed(auto)  # 1,000,000 đ open
     open_due(auto)
     enable(auto["client"])
-    active_rule(auto, max_amount_minor=999_999)
+    capped = active_rule(auto, max_amount_minor=999_999)
     assert run(auto)["auto"] == 0  # above the cap: stays with the owner
+    assert auto["client"].post(f"/org/autonomy/rules/{capped}/pause").status_code == 200
     active_rule(auto, send_from_hour=9, send_to_hour=17)
     auto["hour"] = 17
     assert run(auto)["auto"] == 0
@@ -132,8 +134,8 @@ def test_nc_149_04_template_change_stops_and_blocks_approval(auto, monkeypatch):
     open_due(auto)
     owner = auto["client"]
     enable(owner)
-    rule = active_rule(auto)
     pending = propose(owner).json()
+    rule = active_rule(auto)
     real = autonomy.current_hashes
     monkeypatch.setattr(autonomy, "current_hashes", lambda kind: real(kind) | {"collect.remind1": "0" * 64})
     assert run(auto)["auto"] == 0
@@ -148,16 +150,18 @@ def test_nc_149_05_expiry_pause_stop_all_reject(auto):
     open_due(auto)
     owner = auto["client"]
     enable(owner)
-    first, second, third = active_rule(auto), active_rule(auto), active_rule(auto)
+    first = active_rule(auto)
     with auto["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("""UPDATE autonomy_rules SET approved_at = now() - interval '31 days',
           valid_until = now() - interval '1 day' WHERE id=:id"""), {"id": first})
     run(auto)
     assert rule_row(auto, first)["status"] == "expired"
+    second = active_rule(auto)
     assert owner.post(f"/org/autonomy/rules/{second}/pause").status_code == 200
     assert owner.post(f"/org/autonomy/rules/{second}/pause").status_code == 409
     assert owner.post(f"/org/autonomy/rules/{uuid4()}/pause").status_code == 404
+    third = active_rule(auto)
     assert owner.post("/org/autonomy/stop-all").json() == {"paused": 1}
     assert rule_row(auto, third)["stopped_reason"] == "stop_all"
     assert run(auto)["auto"] == 0
@@ -216,3 +220,70 @@ def test_nc_149_08_database_keeps_rules_and_sends(auto):
             c.execute(text("UPDATE autonomy_rules SET daily_limit = 200 WHERE id=:id"), {"id": rule})
         with pytest.raises(DBAPIError, match="permission denied"), c.begin_nested():
             c.execute(text("UPDATE autonomy_sends SET mode='dry_run'"))
+
+
+def autonomy_pass(ctx):
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        return autonomy.run(c, ctx["a"])["taken"]
+
+
+def test_nc_149_09_edited_or_outdated_text_is_never_taken(auto):
+    """Review #316 M1: only what the approved template writes now, word for word (GOVERNANCE A+ điều 1)."""
+    edited, outdated, fine = seed(auto), seed(auto), seed(auto)
+    open_due(auto)
+    owner = auto["client"]
+    enable(owner)
+    run(auto)
+    [e] = drafts(auto, case_for(auto, edited)["id"])
+    assert owner.post(f"/org/agent-staff/drafts/{e['id']}/edit", json={"body": "Chữ tự do anh gõ"}).status_code == 200
+    with auto["admin"].begin() as c:
+        c.execute(text("UPDATE biz_receivables SET paid_minor = 700000 WHERE id=:id"), {"id": outdated})
+    active_rule(auto)
+    assert autonomy_pass(auto) == 1
+    [s] = sends(auto)
+    assert s["case_id"] == case_for(auto, fine)["id"]
+    # Edited back to the exact template text: still the owner's text (original_body kept), not taken.
+    assert owner.post(f"/org/agent-staff/drafts/{e['id']}/redraft").status_code == 200
+    assert autonomy_pass(auto) == 0
+
+
+def test_nc_149_10_only_cases_the_agent_holds(auto):
+    """Review #316 L2: a case given to a person is the person's, even with a pending draft."""
+    debt = seed(auto)
+    open_due(auto)
+    enable(auto["client"])
+    run(auto)
+    case = case_for(auto, debt)
+    assert drafts(auto, case["id"])[0]["status"] == "pending"
+    shift(auto, case["id"], assignee_type="user", assignee_id=auto["owner"])
+    active_rule(auto)
+    assert autonomy_pass(auto) == 0
+    shift(auto, case["id"], assignee_type="agent", assignee_id=case["assignee_id"])
+    assert autonomy_pass(auto) == 1
+
+
+def test_nc_149_11_helpers_are_part_of_the_template_hash(monkeypatch):
+    """Review #316 L3: changing _vnd / _business / _customer changes the hash, so a running rule stops."""
+    import agent_staff
+    before = autonomy.current_hashes("collect_remind")
+    for name in ("_vnd", "_business", "_customer", "_clean"):
+        monkeypatch.setattr(agent_staff, name, lambda *a, **k: "khác")
+        after = autonomy.current_hashes("collect_remind")
+        assert all(after[k] != before[k] for k in before), name
+        monkeypatch.undo()
+        assert autonomy.current_hashes("collect_remind") == before
+
+
+def test_nc_149_12_one_running_rule_per_kind_and_only_through_the_owner(auto):
+    """Review #316 I3 (limits never add up) and I2 (one_app cannot switch a rule on by itself)."""
+    owner = auto["client"]
+    second = propose(owner).json()
+    active_rule(auto)
+    assert propose(owner).status_code == 409
+    assert decide(owner, second["approval_id"]).status_code == 409
+    assert rule_row(auto, second["id"])["status"] == "pending"
+    with tenant_transaction(engine(), TenantContext(auto["a"])) as c, \
+            pytest.raises(DBAPIError, match="needs the owner approval"):
+        c.execute(text("""UPDATE autonomy_rules SET status='active', approved_by=:u, approved_at=now(),
+          valid_until=now() + interval '1 day' WHERE id=:id"""), {"u": auto["owner"], "id": second["id"]})
+

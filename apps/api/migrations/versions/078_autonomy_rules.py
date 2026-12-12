@@ -57,7 +57,8 @@ def upgrade():
       CHECK (valid_until IS NULL OR valid_until <= approved_at + make_interval(days => valid_days)),
       CHECK ((status IN ('paused', 'expired', 'rejected')) = (stopped_at IS NOT NULL))
     );
-    CREATE INDEX autonomy_rules_active ON autonomy_rules (organization_id, kind) WHERE status = 'active';
+    -- One running rule per kind (review #316 I3): limits never add up across rules.
+    CREATE UNIQUE INDEX autonomy_rules_active ON autonomy_rules (organization_id, kind) WHERE status = 'active';
     REVOKE ALL ON autonomy_rules FROM PUBLIC, one_app;
     GRANT SELECT ON autonomy_rules TO one_app;
     GRANT INSERT (id, organization_id, kind, template_hashes, channel, daily_limit, max_amount_minor, send_from_hour,
@@ -84,6 +85,16 @@ def upgrade():
       IF NOT ((OLD.status = 'pending' AND NEW.status IN ('active', 'rejected'))
               OR (OLD.status = 'active' AND NEW.status IN ('paused', 'expired'))) THEN
         RAISE EXCEPTION 'autonomy rule cannot go from % to %', OLD.status, NEW.status;
+      END IF;
+      -- Review #316 I2: a rule runs only behind the owner's own approved decision on its exact hash.
+      IF NEW.status = 'active' AND NOT EXISTS (
+          SELECT 1 FROM approvals a JOIN memberships m
+            ON m.organization_id = a.organization_id AND m.user_id = a.decided_by
+          WHERE a.id = NEW.approval_id AND a.organization_id = NEW.organization_id
+            AND a.action_type = 'autonomy.rule' AND a.status = 'approved' AND a.action_hash = NEW.rule_hash
+            AND a.decided_by = NEW.approved_by AND m.role = 'owner'
+            AND NEW.valid_until <= now() + make_interval(days => NEW.valid_days)) THEN
+        RAISE EXCEPTION 'autonomy rule needs the owner approval';
       END IF;
       IF OLD.status = 'active' AND (NEW.approved_by IS DISTINCT FROM OLD.approved_by
           OR NEW.approved_at IS DISTINCT FROM OLD.approved_at OR NEW.valid_until IS DISTINCT FROM OLD.valid_until) THEN

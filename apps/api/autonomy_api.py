@@ -16,7 +16,7 @@ from tenant import TenantContext, tenant_transaction
 
 router = APIRouter()
 
-ERRORS = {"not_found": 404, "not_active": 409, "no_agent": 409, "no_policy": 409, "template": 409, "rule": 409,
+ERRORS = {"not_found": 404, "not_active": 409, "no_agent": 409, "no_policy": 409, "template": 409, "rule": 409, "running": 409,
           "hash": 409}
 
 

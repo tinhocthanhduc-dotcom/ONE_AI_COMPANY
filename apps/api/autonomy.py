@@ -54,14 +54,32 @@ def _render_for(key):
     return None
 
 
+def _code_parts(fn, seen):
+    """Source of fn, its closure values and every agent_staff helper it reaches (review #316 L3: _vnd, _business…)."""
+    if fn in seen:
+        return []
+    seen.add(fn)
+    parts = [inspect.getsource(fn)]
+    for cell in fn.__closure__ or ():
+        value = cell.cell_contents
+        parts += _code_parts(value, seen) if inspect.isfunction(value) else [repr(value)]
+    codes = [fn.__code__]
+    while codes:
+        code = codes.pop()
+        codes += [c for c in code.co_consts if inspect.iscode(c)]
+        for name in code.co_names:
+            value = fn.__globals__.get(name)
+            if inspect.isfunction(value) and value.__module__ == agent_staff.__name__:
+                parts += _code_parts(value, seen)
+    return parts
+
+
 def template_hash(key):
-    """Hash of the code that writes the template: any change to its wording changes the hash."""
+    """Hash of the code that writes the template: any change to its wording, or to a helper it uses, changes it."""
     render = _render_for(key)
     if render is None:
         return None
-    cells = [repr(c.cell_contents) for c in (render.__closure__ or ())]
-    source = inspect.getsource(render)
-    return hashlib.sha256(json.dumps([key, source, cells], ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([key, _code_parts(render, set())], ensure_ascii=False).encode()).hexdigest()
 
 
 def current_hashes(kind):
@@ -105,6 +123,7 @@ def propose(conn, org, *, user_id, kind, channel="dry_run", daily_limit, max_amo
     agent = agents.get(KINDS[kind]["role"])
     if agent is None:
         raise RuleError("no_agent")
+    _one_running(conn, kind)
     payload = _payload(kind, hashes, channel, daily_limit, max_amount_minor, send_from_hour, send_to_hour, valid_days)
     rule_id, task_id = uuid4(), uuid4()
     key = f"autonomy:{rule_id}"
@@ -145,7 +164,14 @@ def check_decision(conn, approval):
         raise RuleError("hash")
     if rule["template_hashes"] != current_hashes(rule["kind"]):
         raise RuleError("template")
+    _one_running(conn, rule["kind"])
     return rule
+
+
+def _one_running(conn, kind):
+    """Review #316 I3: one running rule per kind, so daily limits never add up (also a unique index)."""
+    if conn.scalar(text("SELECT 1 FROM autonomy_rules WHERE kind=:k AND status='active' LIMIT 1"), {"k": kind}):
+        raise RuleError("running")
 
 
 def on_decision(conn, org, approval, decision, *, user_id):
@@ -201,6 +227,20 @@ def _now_hour(conn):
     return _day_start(conn)["hour"]
 
 
+def _unchanged(conn, draft):
+    """Review #316 M1 (GOVERNANCE A+ điều 1): only text the approved template writes now, word for word."""
+    found = agent_staff.TEMPLATES.get((draft["process_key"], draft["step_key"]))
+    if found is None or found[0] != draft["template_key"]:
+        return False
+    try:
+        with conn.begin_nested():
+            body = found[1](conn, draft)
+    except Exception:  # noqa: BLE001 - a failed render means the rule does not take this message
+        LOGGER.error("autonomy render failed template=%s", draft["template_key"])
+        return False
+    return bool(body) and body[:agent_staff.MAX_BODY] == draft["body"]
+
+
 def run(conn, org):
     """One pass (tenant transaction): expire rules, stop rules whose templates changed, take pending drafts in rules."""
     counts = {"expired": 0, "paused": 0, "taken": 0}
@@ -224,7 +264,8 @@ def run(conn, org):
         process = KINDS[rule["kind"]]["process"]
         drafts = conn.execute(text("""SELECT d.id AS draft_id, d.body, d.template_key, c.*
           FROM case_drafts d JOIN cases c ON c.id = d.case_id
-          WHERE d.status='pending' AND c.status='open' AND c.step_key = d.step_key
+          WHERE d.status='pending' AND d.edited_at IS NULL AND d.original_body IS NULL
+            AND c.status='open' AND c.step_key = d.step_key
             AND c.step_started_at = d.step_started_at AND c.assignee_type = 'agent' AND c.process_key = :p
             AND d.template_key = ANY(:keys)
             AND NOT EXISTS (SELECT 1 FROM autonomy_sends s WHERE s.draft_id = d.id)
@@ -234,6 +275,8 @@ def run(conn, org):
             debt = agent_staff._receivable(conn, draft)
             if debt is None or int(debt["open"]) > rule["max_amount_minor"]:
                 continue  # stays with the owner, per message
+            if not _unchanged(conn, draft):
+                continue  # edited, or no longer what the approved template writes today: the owner sends it
             if used >= rule["daily_limit"]:
                 counts["paused"] += _stop(conn, org, rule["id"], "paused", "limit")
                 break

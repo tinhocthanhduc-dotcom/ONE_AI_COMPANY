@@ -184,7 +184,7 @@ export default async function Approvals({ searchParams }) {
                   <li>Loại: <strong>Nhắc nợ khách cũ</strong> (mẫu tin AI soạn ở trang <Link href="/ai-staff">AI làm thay</Link>)</li>
                   <li>Kênh: <strong>{p.channel === "dry_run" ? "Chạy thử (ONE chỉ ghi lại, anh/chị vẫn tự gửi)" : text(p.channel)}</strong></li>
                   <li>Tối đa <strong>{Number(p.daily_limit) || 0}</strong> tin/ngày, khoản nợ đến <strong>{(Number(p.max_amount_minor) || 0).toLocaleString("vi-VN")} đ</strong></li>
-                  <li>Giờ gửi: {Number(p.send_from_hour) || 0}h–{Number(p.send_to_hour) || 0}h (giờ Việt Nam), hiệu lực {Number(p.valid_days) || 0} ngày từ lúc duyệt</li>
+                  <li>Giờ gửi: {Number(p.send_from_hour) || 0}h–{Number(p.send_to_hour) || 0}h (theo múi giờ của doanh nghiệp), hiệu lực {Number(p.valid_days) || 0} ngày từ lúc duyệt</li>
                   <li>Mẫu tin: {p.templates && typeof p.templates === "object" ? Object.keys(p.templates).length : 0} mẫu, khóa theo nội dung hiện tại (đổi mẫu là quy tắc tự dừng)</li>
                 </ul>
                 <Help>Duyệt = cho AI tự làm các tin nhắc nợ trong giới hạn trên mà không hỏi từng tin. Chạm hạn mức ngày, hết hạn hay đổi mẫu thì quy tắc tự dừng; muốn chạy lại phải duyệt quy tắc mới. Dừng bất cứ lúc nào ở trang AI làm thay.</Help>
