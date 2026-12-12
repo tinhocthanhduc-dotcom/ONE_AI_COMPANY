@@ -1,4 +1,5 @@
 """ONE-146 (DATA-CONTRACT §100): the owner edits an AI-written message or has AI write it again from today's data."""
+from datetime import timedelta
 from uuid import uuid4
 
 import agent_staff
@@ -107,3 +108,38 @@ def test_nc_146_04_database_keeps_identity_and_decided_text(actx):  # noqa: F811
                   {"id": d["id"], "u": actx["owner"]})
     with actx["admin"].begin() as c, pytest.raises(DBAPIError, match="already decided"):
         c.execute(text("UPDATE case_drafts SET body='khác' WHERE id=:id"), {"id": d["id"]})
+
+
+def test_nc_148_01_original_text_is_written_once(actx):  # noqa: F811
+    _debt, _row, d = ready(actx)
+    with actx["admin"].begin() as c, pytest.raises(DBAPIError, match="original text"):
+        c.execute(text("UPDATE case_drafts SET original_body='giả' WHERE id=:id"), {"id": d["id"]})
+    assert edit(actx["client"], d["id"], "Bản anh sửa").json()["result"] == "edited"
+    with actx["admin"].begin() as c, pytest.raises(DBAPIError, match="original text"):
+        c.execute(text("UPDATE case_drafts SET original_body='giả' WHERE id=:id"), {"id": d["id"]})
+    with actx["admin"].begin() as c, pytest.raises(DBAPIError, match="original text"):
+        c.execute(text("UPDATE case_drafts SET original_body=NULL WHERE id=:id"), {"id": d["id"]})
+    assert edit(actx["client"], d["id"], "Bản hai").json()["result"] == "edited"
+    assert drafts(actx, d["case_id"])[0]["original_body"] == d["body"]
+
+
+def test_nc_148_02_stale_when_the_step_is_entered_again_or_the_case_changes_hands(actx):  # noqa: F811
+    _debt, row, d = ready(actx)
+    owner = actx["client"]
+    shift(actx, row["id"], step_started_at=row["step_started_at"] + timedelta(seconds=1))
+    assert edit(owner, d["id"], "Chào").status_code == 409
+    assert redraft(owner, d["id"]).status_code == 409
+    shift(actx, row["id"], step_started_at=row["step_started_at"], assignee_type="user", assignee_id=actx["owner"])
+    assert edit(owner, d["id"], "Chào").status_code == 409
+    assert redraft(owner, d["id"]).status_code == 409
+    shift(actx, row["id"], assignee_type="agent", assignee_id=actx["finance_agent"])
+    assert edit(owner, d["id"], "Chào").status_code == 200
+
+
+def test_nc_148_03_redraft_refuses_a_changed_template(actx, monkeypatch):  # noqa: F811
+    _debt, _row, d = ready(actx)
+    key = ("collect", "remind1")
+    monkeypatch.setitem(agent_staff.TEMPLATES, key, ("collect.remind_new", agent_staff.TEMPLATES[key][1]))
+    r = redraft(actx["client"], d["id"])
+    assert r.status_code == 409 and r.json()["detail"] == "step"
+    assert drafts(actx, d["case_id"])[0]["body"] == d["body"]

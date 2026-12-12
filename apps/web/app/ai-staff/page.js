@@ -59,10 +59,10 @@ export default async function AiStaff({ searchParams }) {
                         <strong>{text(d.case_title)}</strong>
                       </label>
                       <p><small>{text(d.department_name)} · {text(d.step_title)}{d.overdue ? " · quá hạn" : ""}{d.step_due_at ? ` · hạn ${vnDateTime(d.step_due_at)}` : ""} · <Link href={`/cases/${d.case_id}`}>Xem Việc</Link></small></p>
-                      <textarea form={`edit-${d.id}`} name="body" className="draft-body" rows={4} maxLength={MAX_BODY} defaultValue={typeof d.body === "string" ? d.body : ""} aria-label="Nội dung tin" />
-                      <p><small>{d.edited ? "Anh/chị đã sửa tin này. " : ""}Sửa chữ thì bấm Lưu bản sửa trước khi sao chép.</small></p>
+                      <textarea id={`body-${d.id}`} form={`edit-${d.id}`} name="body" className="draft-body" rows={4} maxLength={MAX_BODY} defaultValue={typeof d.body === "string" ? d.body : ""} aria-label="Nội dung tin" />
+                      <p><small>{d.edited ? "Anh/chị đã sửa tin này. " : ""}Sao chép lấy đúng chữ đang có trong ô. Sửa chữ thì nên bấm Lưu bản sửa để ONE ghi đúng tin đã gửi.</small></p>
                       <div className="my-act">
-                        <CopyButton value={typeof d.body === "string" ? d.body : ""} />
+                        <CopyButton value={typeof d.body === "string" ? d.body : ""} sourceId={`body-${d.id}`} />
                         <button type="submit" form={`edit-${d.id}`} className="btn btn-quiet">Lưu bản sửa</button>
                         <button type="submit" form={`redraft-${d.id}`} className="btn btn-quiet">Soạn lại</button>
                       </div>

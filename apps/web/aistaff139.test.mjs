@@ -63,3 +63,10 @@ test("NC-146-W1 edit and redraft: one draft id, text 1-1500", () => {
   assert.match(page, /Soạn lại/);
   assert.match(page, /Lưu bản sửa/);
 });
+
+test("NC-148-W1 copy takes the text in the box, saved or not", () => {
+  const page = readFileSync("app/ai-staff/page.js", "utf8");
+  assert.match(page, /id=\{`body-\$\{d\.id\}`\}/);
+  assert.match(page, /sourceId=\{`body-\$\{d\.id\}`\}/);
+  assert.match(readFileSync("app/lib/CopyButton.js", "utf8"), /getElementById\(sourceId\)/);
+});
