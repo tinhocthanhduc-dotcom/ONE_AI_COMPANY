@@ -19,9 +19,9 @@ export default async function Setup({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <PageHead title="Thiết lập" intro="Cài đặt của chủ: ngân sách, model và các tùy chọn của công ty." />
+      <PageHead title="Thiết lập" intro="Chính sách và ngân sách tháng của công ty: agent chỉ chạy khi có cả hai. Chỉ owner thao tác được." />
       <Notice ok={ok} error={error} />
-      <p>Chỉ owner thao tác được. Agent chỉ chạy khi có chính sách và ngân sách tháng này cho cả tổ chức lẫn agent đó.</p>
+      <p><small>Ngân sách cần có cho cả tổ chức lẫn từng agent.</small></p>
 
       <h2>1. Chính sách</h2>
       {policy.status === 200 ? <p>Đã có chính sách phiên bản {text(policy.body?.version)}.</p> : (
