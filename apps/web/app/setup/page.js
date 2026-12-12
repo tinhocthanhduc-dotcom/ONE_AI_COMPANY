@@ -1,5 +1,6 @@
 import { formatVnd, text } from "../lib/report.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS, vnMonthStart } from "../lib/forms.mjs";
 import { load } from "../lib/session.js";
 
@@ -18,7 +19,7 @@ export default async function Setup({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Thiết lập</h1>
+      <PageHead title="Thiết lập" intro="Cài đặt của chủ: ngân sách, model và các tùy chọn của công ty." />
       <Notice ok={ok} error={error} />
       <p>Chỉ owner thao tác được. Agent chỉ chạy khi có chính sách và ngân sách tháng này cho cả tổ chức lẫn agent đó.</p>
 

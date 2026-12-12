@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { ROLE_LABELS } from "../lib/forms.mjs";
@@ -33,7 +34,7 @@ export default async function Schedules({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Lịch chạy agent</h1>
+      <PageHead title="Lịch chạy tự động" intro="Agent tự chạy theo lịch ngày, tuần, tháng; báo cáo vào Việc đã giao." />
       <Notice ok={ok} error={error} />
       {!admin ? <p role="alert">Chỉ admin và chủ xem được lịch chạy.</p> : null}
       {admin && schedules.status !== 200 ? <p role="alert">Không tải được lịch (mã {schedules.status}).</p> : null}

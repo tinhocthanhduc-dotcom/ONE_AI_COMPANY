@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SOURCE, STATUS, figure, month as pickMonth, shiftMonth, vnd } from "../lib/goals.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -31,7 +32,7 @@ export default async function Goals({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Mục tiêu & KPI</h1>
+      <PageHead title="Mục tiêu & KPI" intro="Mục tiêu tháng của công ty, chia cho từng phòng và từng người, so với số thực tế." />
       <Notice ok={ok} error={error} />
       <p><Link href={`/goals?month=${shiftMonth(m, -1)}`}>‹ Tháng trước</Link> · <strong>Tháng {m.slice(5)}/{m.slice(0, 4)}</strong>{body.period ? ` (${PERIOD[body.period] || ""})` : ""} · <Link href={`/goals?month=${shiftMonth(m, 1)}`}>Tháng sau ›</Link></p>
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

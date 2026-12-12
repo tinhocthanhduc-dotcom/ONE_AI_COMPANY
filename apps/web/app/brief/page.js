@@ -3,6 +3,7 @@ import { isUuid } from "../lib/api.mjs";
 import { ESCALATION } from "../lib/cases.mjs";
 import { figure } from "../lib/goals.mjs";
 import { Nav } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { oneRows } from "../lib/onebrief.mjs";
 import { load } from "../lib/session.js";
@@ -67,7 +68,7 @@ export default async function Brief({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>{KINDS[kind]}</h1>
+      <PageHead title={KINDS[kind]} />
       <p>{Object.entries(KINDS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === kind && !live ? <strong>{v}</strong> : <Link href={`/brief?kind=${k}`}>{v}</Link>}</span>)}
         {" · "}{live ? <strong>Số liệu lúc này</strong> : <Link href={`/brief?kind=${kind}&live=1`}>Số liệu lúc này</Link>}</p>
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

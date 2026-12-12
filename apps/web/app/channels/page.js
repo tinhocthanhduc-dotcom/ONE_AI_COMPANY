@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { webFormStatus } from "../lib/outbound.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -20,7 +21,7 @@ export default async function Channels({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Kênh đăng</h1>
+      <PageHead title="Kênh đăng bài" intro="Nơi ONE đăng bài sau khi chủ duyệt: website, Facebook, email hàng loạt." />
       <Notice ok={ok} error={error} />
       {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {list.status !== 200 && list.status !== 403 ? <p role="alert">Không tải được (mã {list.status}).</p> : null}

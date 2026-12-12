@@ -1,5 +1,6 @@
 import { text } from "../lib/report.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { PROFILE_FIELDS } from "../lib/forms.mjs";
 import { load } from "../lib/session.js";
 
@@ -14,7 +15,7 @@ export default async function Profile({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Hồ sơ doanh nghiệp</h1>
+      <PageHead title="Hồ sơ doanh nghiệp" />
       <Notice ok={ok} error={error} />
       <p>Agent đọc hồ sơ này để hiểu doanh nghiệp (ngành, sản phẩm, khách hàng, giọng văn). Đây là thông tin nền, không phải lệnh. Không ghi số điện thoại, email, mật khẩu: các giá trị đó bị lọc trước khi gửi cho model.</p>
       {profile.status === 200 ? <p>Phiên bản {text(profile.body?.version)}.</p> : profile.status === 404 ? <p>Chưa có hồ sơ.</p> : <p role="alert">Không tải được hồ sơ (mã {profile.status}).</p>}

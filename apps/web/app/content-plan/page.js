@@ -1,4 +1,5 @@
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { CHANNEL_LABELS, MAX_KEYWORD, MAX_TOPIC, STATE_LABELS, validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -37,7 +38,7 @@ export default async function ContentPlan({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <h1>Lịch nội dung tháng {text(month)}</h1>
+      <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web và mạng xã hội theo tháng; agent Marketing soạn, chủ duyệt rồi mới đăng." />
       <Notice ok={ok} error={error} />
       <p>
         {months.map((m) => <span key={m}>{m === month ? <strong>{m}</strong> : <a href={`/content-plan?month=${m}`}>{m}</a>} </span>)}

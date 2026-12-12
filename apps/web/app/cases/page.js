@@ -3,6 +3,7 @@ import { isUuid } from "../lib/api.mjs";
 import { AssigneeOptions } from "../lib/caseviews.js";
 import { ESCALATION, LEVELS, VIEWS, view as pickView } from "../lib/cases.mjs";
 import { Nav, Notice } from "../lib/messages.js";
+import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS } from "../lib/forms.mjs";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
@@ -30,14 +31,13 @@ export default async function Cases({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
-      <h1>Việc</h1>
+      <PageHead title="Việc" intro="Mỗi Việc đi theo quy trình từng bước, có người phụ trách và hạn; quá hạn thì nhắc, báo CEO rồi chuyển chủ." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {data.status === 200 ? (
         <>
           <p>Đang mở <strong>{Number(counts.open) || 0}</strong> · quá hạn {Number(counts.overdue) || 0} · đã báo CEO {Number(counts.escalated) || 0} · <strong>chờ chủ {Number(counts.exceptions) || 0}</strong> · xong 7 ngày qua {Number(counts.done_7d) || 0}</p>
-          <p><small>Mỗi Việc đi theo quy trình từng bước, có người phụ trách và hạn. Quá hạn lần 1 hệ thống nhắc, lần 2 báo CEO, lần 3 chuyển chủ xử lý. Không có gì tự gửi ra ngoài.</small></p>
           <p>{Object.entries(VIEWS).map(([k, v], i) => <span key={k}>{i ? " · " : ""}{k === current ? <strong>{v}</strong> : <Link href={`/cases?view=${k}`}>{v}</Link>}</span>)}</p>
           {rows.length === 0 ? <p>Không có Việc nào.</p> : (
             <table>
