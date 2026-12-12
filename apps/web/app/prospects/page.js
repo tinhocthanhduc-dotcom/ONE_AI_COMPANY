@@ -41,25 +41,27 @@ export default async function Prospects({ searchParams }) {
               <button type="submit" className="btn">Thêm vào danh sách</button>
             </form>
           </details>
-          <h2>Danh sách</h2>
-          {rows.length === 0 ? <p className="empty">Chưa có doanh nghiệp nào.</p> : (
-            <table>
-              <thead><tr><th>Doanh nghiệp</th><th>Liên hệ</th><th>Khu vực</th><th>Nguồn</th><th>Trạng thái</th><th></th></tr></thead>
-              <tbody>
-                {rows.map((p) => (
-                  <tr key={p.id}>
-                    <td>{text(p.name)}{p.industry ? <><br /><small>{text(p.industry)}</small></> : null}</td>
-                    <td>{text(p.phone) || "—"}{p.tax_code ? <><br /><small>MST {text(p.tax_code)}</small></> : null}</td>
-                    <td>{text(p.district)}<br /><small>{text(p.address)}</small></td>
-                    <td>{LIST_KINDS[p.list_kind] || ""}{p.list_name ? <><br /><small>{text(p.list_name)}</small></> : null}{p.registered_on ? <><br /><small>Thành lập {text(p.registered_on)}</small></> : null}</td>
-                    <td>{STATUSES[p.status] || text(p.status)}{p.status_note ? <><br /><small>{text(p.status_note)}</small></> : null}</td>
-                    <td>{["new", "contacting", "unreachable"].includes(p.status) ? <ResultForms id={p.id} back="/prospects" /> : null}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <p><small>SĐT, MST chỉ admin/owner và người được giao Việc thấy, không gửi cho AI. ONE không tự gọi hay nhắn cho doanh nghiệp nào.</small></p>
+          <section>
+            <h2>Danh sách</h2>
+            {rows.length === 0 ? <p className="empty">Chưa có doanh nghiệp nào.</p> : (
+              <table>
+                <thead><tr><th>Doanh nghiệp</th><th>Liên hệ</th><th>Khu vực</th><th>Nguồn</th><th>Trạng thái</th><th></th></tr></thead>
+                <tbody>
+                  {rows.map((p) => (
+                    <tr key={p.id}>
+                      <td>{text(p.name)}{p.industry ? <><br /><small>{text(p.industry)}</small></> : null}</td>
+                      <td>{text(p.phone) || "—"}{p.tax_code ? <><br /><small>MST {text(p.tax_code)}</small></> : null}</td>
+                      <td>{text(p.district)}<br /><small>{text(p.address)}</small></td>
+                      <td>{LIST_KINDS[p.list_kind] || ""}{p.list_name ? <><br /><small>{text(p.list_name)}</small></> : null}{p.registered_on ? <><br /><small>Thành lập {text(p.registered_on)}</small></> : null}</td>
+                      <td>{STATUSES[p.status] || text(p.status)}{p.status_note ? <><br /><small>{text(p.status_note)}</small></> : null}</td>
+                      <td>{["new", "contacting", "unreachable"].includes(p.status) ? <ResultForms id={p.id} back="/prospects" /> : null}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p><small>SĐT, MST chỉ admin/owner và người được giao Việc thấy, không gửi cho AI. ONE không tự gọi hay nhắn cho doanh nghiệp nào.</small></p>
+          </section>
         </>
       ) : null}
     </main>

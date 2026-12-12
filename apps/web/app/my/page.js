@@ -73,21 +73,23 @@ function MyTargets({ plan }) {
   const m = typeof plan.body.month === "string" ? plan.body.month : "";
   return (
     <section>
-      <h2>Chỉ tiêu tháng {m.slice(5)}/{m.slice(0, 4)} của tôi</h2>
-      <table>
-        <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Đã làm</th><th className="num">Dự phóng cả tháng</th><th>Trạng thái</th></tr></thead>
-        <tbody>
-          {items.map((i) => (
-            <tr key={i.key}>
-              <td>{text(i.title)}<br /><small>{TARGET_SOURCE[i.source] || ""}</small></td>
-              <td className="num">{figure(i.unit, i.target)}</td>
-              <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
-              <td className="num">{figure(i.unit, i.projected)}</td>
-              <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <section>
+        <h2>Chỉ tiêu tháng {m.slice(5)}/{m.slice(0, 4)} của tôi</h2>
+        <table>
+          <thead><tr><th>Chỉ tiêu</th><th className="num">Mức</th><th className="num">Đã làm</th><th className="num">Dự phóng cả tháng</th><th>Trạng thái</th></tr></thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.key}>
+                <td>{text(i.title)}<br /><small>{TARGET_SOURCE[i.source] || ""}</small></td>
+                <td className="num">{figure(i.unit, i.target)}</td>
+                <td className="num">{i.reason ? <small>{NOT_MEASURED[i.reason] || ""}</small> : figure(i.unit, i.actual)}</td>
+                <td className="num">{figure(i.unit, i.projected)}</td>
+                <td>{i.status === "behind" ? <strong>{STATUS.behind}</strong> : STATUS[i.status] || ""}{Number.isInteger(i.percent) ? ` (${i.percent}%)` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </section>
   );
 }
@@ -224,8 +226,10 @@ export default async function MyCases({ searchParams }) {
           )}
           {closed.length ? (
             <>
-              <h2>Đã xong 7 ngày qua</h2>
-              <ul>{closed.map((c) => <li key={c.id}>{text(c.title)} · {vn(c.closed_at)}</li>)}</ul>
+              <section>
+                <h2>Đã xong 7 ngày qua</h2>
+                <ul>{closed.map((c) => <li key={c.id}>{text(c.title)} · {vn(c.closed_at)}</li>)}</ul>
+              </section>
             </>
           ) : null}
           <p><small>Email và số điện thoại trong ghi chú được che trước khi lưu. Không có gì gửi ra ngoài.</small></p>

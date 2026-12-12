@@ -335,3 +335,6 @@ def test_nc_134_02_brief_form_lists_product_names(ctx):
     assert "Mực HP 12A" in names and "Máy in cũ" in names
     assert "Hàng của B" not in names  # another organisation's products
     assert names == sorted(set(names))
+    with ctx["admin"].begin() as c:  # a deleted source's products are not offered
+        c.execute(text("UPDATE data_sources SET status = 'deleted', deleted_at = now() WHERE organization_id = :a"), ctx)
+    assert sign_in(ctx).get("/org/app-briefs").json()["products"] == []

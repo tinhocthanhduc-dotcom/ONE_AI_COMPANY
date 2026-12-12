@@ -56,17 +56,19 @@ export default async function Cases({ searchParams }) {
               </tbody>
             </table>
           )}
-          <h2>Giao một Việc</h2>
-          <form method="post" action="/actions/cases">
-            <input type="hidden" name="op" value="create" />
-            <p><label>Việc cần làm <input name="title" required maxLength={200} size={60} /></label></p>
-            <p><label>Phòng <select name="department" defaultValue="owner">{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label>{" "}
-              <label>Giao cho <select name="assignee" defaultValue=""><AssigneeOptions people={people} agents={agents} /></select></label>{" "}
-              <label>Hạn (giờ VN, không bắt buộc) <input type="datetime-local" name="due_at" /></label></p>
-            <p><label>Ghi chú<br /><textarea name="note" maxLength={1000} rows={3} cols={70} /></label></p>
-            <p><small>Quy trình «Việc giao tay»: người phụ trách làm (hạn 24 giờ hoặc hạn anh/chị đặt), rồi người giao nghiệm thu. Email và số điện thoại trong ghi chú được che trước khi lưu.</small></p>
-            <button type="submit">Tạo Việc</button>
-          </form>
+          <section>
+            <h2>Giao một Việc</h2>
+            <form method="post" action="/actions/cases">
+              <input type="hidden" name="op" value="create" />
+              <p><label>Việc cần làm <input name="title" required maxLength={200} size={60} /></label></p>
+              <p><label>Phòng <select name="department" defaultValue="owner">{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label>{" "}
+                <label>Giao cho <select name="assignee" defaultValue=""><AssigneeOptions people={people} agents={agents} /></select></label>{" "}
+                <label>Hạn (giờ VN, không bắt buộc) <input type="datetime-local" name="due_at" /></label></p>
+              <p><label>Ghi chú<br /><textarea name="note" maxLength={1000} rows={3} cols={70} /></label></p>
+              <p><small>Quy trình «Việc giao tay»: người phụ trách làm (hạn 24 giờ hoặc hạn anh/chị đặt), rồi người giao nghiệm thu. Email và số điện thoại trong ghi chú được che trước khi lưu.</small></p>
+              <button type="submit">Tạo Việc</button>
+            </form>
+          </section>
         </>
       ) : null}
     </main>
