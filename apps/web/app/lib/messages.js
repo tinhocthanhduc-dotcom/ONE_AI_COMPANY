@@ -83,6 +83,8 @@ const OKS = {
   ai_off: "Đã tắt AI làm thay cho phòng này. Việc đã giao giữ nguyên.",
   ai_sent: "Đã ghi các tin đã gửi. Việc tự sang bước kế.",
   ai_skip: "Đã chuyển các Việc này cho anh/chị tự làm.",
+  ai_edited: "Đã lưu tin anh/chị sửa. Sao chép tin mới rồi gửi.",
+  ai_redrafted: "AI đã soạn lại tin theo số liệu mới nhất.",
   ad_plan_created: "Đã gửi kế hoạch quảng cáo cho chủ duyệt chi.",
   ad_plan_decided: "Đã ghi quyết định của chủ.",
   ad_plan_status: "Đã cập nhật trạng thái quảng cáo.",

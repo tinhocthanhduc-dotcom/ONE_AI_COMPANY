@@ -49,3 +49,17 @@ test("NC-140-W1 the page lists the owner's calls for today", () => {
   assert.match(page, /Anh gọi hôm nay/);
   assert.match(page, /isUuid\(c\?\.case_id\)/);
 });
+
+test("NC-146-W1 edit and redraft: one draft id, text 1-1500", () => {
+  assert.deepEqual(OPS.edit(form({ draft: ID, body: "  Chào anh  " })), [`/org/agent-staff/drafts/${ID}/edit`, { body: "Chào anh" }, "ai_edited"]);
+  assert.equal(OPS.edit(form({ draft: ID, body: "   " })), null);
+  assert.equal(OPS.edit(form({ draft: ID, body: "x".repeat(1501) })), null);
+  assert.equal(OPS.edit(form({ draft: "x", body: "Chào" })), null);
+  assert.deepEqual(OPS.redraft(form({ draft: ID })), [`/org/agent-staff/drafts/${ID}/redraft`, {}, "ai_redrafted"]);
+  assert.equal(OPS.redraft(form({ draft: "../x" })), null);
+  assert.ok(allowedPost(`/org/agent-staff/drafts/${ID}/edit`) && allowedPost(`/org/agent-staff/drafts/${ID}/redraft`));
+  assert.ok(!allowedPost(`/org/agent-staff/drafts/${ID}/send`));
+  const page = readFileSync("app/ai-staff/page.js", "utf8");
+  assert.match(page, /Soạn lại/);
+  assert.match(page, /Lưu bản sửa/);
+});
