@@ -22,6 +22,23 @@ export function InquiryForm({ back }) {
   );
 }
 
+// ONE-124: fill in the phone / tax code (open by default when the inquiry has neither, e.g. from Messenger).
+export function ContactForm({ id, missing, back }) {
+  return (
+    <details open={missing}>
+      <summary className="btn btn-quiet">{missing ? "Thêm SĐT/MST" : "Sửa SĐT/MST"}</summary>
+      <form method="post" action="/actions/inquiries" className="my-act">
+        <input type="hidden" name="op" value="contact" />
+        <input type="hidden" name="inquiry_id" value={id} />
+        <input type="hidden" name="back" value={back} />
+        <label>Số điện thoại <input name="phone" inputMode="tel" maxLength={20} /></label>
+        <label>MST <input name="tax_code" inputMode="numeric" maxLength={14} /></label>
+        <button type="submit" className="btn btn-quiet">Lưu</button>
+      </form>
+    </details>
+  );
+}
+
 // Forward stage buttons of one inquiry ("lost" asks for a reason).
 export function StageForms({ id, stage, back }) {
   const next = nextStages(stage);

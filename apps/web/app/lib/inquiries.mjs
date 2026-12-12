@@ -77,7 +77,25 @@ export const OPS = {
     }
     return [`/org/inquiries/${id}/stage`, body, "inquiry_stage"];
   },
+  // ONE-124: fill in the phone and/or tax code later (a Messenger customer often leaves none).
+  contact: (f) => {
+    const id = uuid(f, "inquiry_id");
+    const phone = optional(f, "phone", 20);
+    const taxCode = optional(f, "tax_code", 20);
+    if (!id || phone === null || taxCode === null || (!phone && !taxCode)) return null;
+    if (phone && !/^[+0-9 .()-]{9,20}$/.test(phone)) return null;
+    if (taxCode && !/^\d{10}(-\d{3})?$/.test(taxCode.replace(/\s/g, ""))) return null;
+    const body = {};
+    if (phone) body.phone = phone;
+    if (taxCode) body.tax_code = taxCode.replace(/\s/g, "");
+    return [`/org/inquiries/${id}/contact`, body, "inquiry_contact"];
+  },
 };
+
+// ONE-124: an inquiry recorded from a Facebook Page conversation (answered on Messenger).
+export function fromMessenger(i) {
+  return i?.source === "facebook" && i?.source_detail === "Messenger";
+}
 
 // Where to go back after a form: only the two pages that post here.
 export function backTo(raw) {

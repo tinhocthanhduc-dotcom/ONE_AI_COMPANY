@@ -2,8 +2,8 @@ import { isUuid } from "../lib/api.mjs";
 import { appLink } from "../lib/apps.mjs";
 import { ESCALATION, OUTCOMES } from "../lib/cases.mjs";
 import { FLAGS, QUOTE_ROWS, money } from "../lib/quote.mjs";
-import { STAGES, quoteLink, quoteSummary } from "../lib/inquiries.mjs";
-import { InquiryForm, StageForms } from "../lib/inquiryviews.js";
+import { STAGES, fromMessenger, quoteLink, quoteSummary } from "../lib/inquiries.mjs";
+import { ContactForm, InquiryForm, StageForms } from "../lib/inquiryviews.js";
 import { ResultForms } from "../lib/prospectviews.js";
 import { AskForms } from "../lib/reviewaskviews.js";
 import { Nav, Notice } from "../lib/messages.js";
@@ -161,7 +161,7 @@ export default async function MyCases({ searchParams }) {
                       <span className="row-meta">Khách {text(askOf.get(c.id).customer_code) || ""} · {askOf.get(c.id).phone ? <>Gọi: <strong>{text(askOf.get(c.id).phone)}</strong></> : "tra SĐT theo mã khách trong phần mềm bán hàng"}{askOf.get(c.id).first_order ? " · đơn đầu tiên" : ""}{reviewLink ? <> · Link đánh giá: <code>{reviewLink}</code></> : null}</span>
                     ) : null}
                     {inquiryOf.has(c.id) ? (
-                      <span className="row-meta">Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong>{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}{inquiryOf.get(c.id).ref ? ` · mã ${text(inquiryOf.get(c.id).ref)}` : ""}{quoteSummary(inquiryOf.get(c.id).quote) ? ` · báo giá ${text(quoteSummary(inquiryOf.get(c.id).quote))}` : ""}</span>
+                      <span className="row-meta">{fromMessenger(inquiryOf.get(c.id)) && !inquiryOf.get(c.id).phone ? <>Khách nhắn Fanpage: trả lời trên Messenger, xin SĐT rồi điền vào đây</> : <>Gọi: <strong>{text(inquiryOf.get(c.id).phone) || "—"}</strong></>}{inquiryOf.get(c.id).tax_code ? ` · MST ${text(inquiryOf.get(c.id).tax_code)}` : ""} · {STAGES[inquiryOf.get(c.id).stage] || ""} · cần: {text(inquiryOf.get(c.id).need) || "—"}{inquiryOf.get(c.id).ref ? ` · mã ${text(inquiryOf.get(c.id).ref)}` : ""}{quoteSummary(inquiryOf.get(c.id).quote) ? ` · báo giá ${text(quoteSummary(inquiryOf.get(c.id).quote))}` : ""}</span>
                     ) : null}
                   </div>
                   <div className="my-actions">
@@ -201,7 +201,7 @@ export default async function MyCases({ searchParams }) {
                           <label>Lý do (bắt buộc) <input name="note" required maxLength={1000} /></label>
                         </Act>
                       </details>
-                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <>{quoteLink(inquiryOf.get(c.id).quote_link) ? <a className="btn" href={quoteLink(inquiryOf.get(c.id).quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a> : null}<StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" /></> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.form === "ad_plan" ? <a className="btn" href="/ads">Mở trang Quảng cáo Google</a> : c.form === "app" ? <>{appLink(c.app_link) ? <a className="btn" href={appLink(c.app_link)} target="_blank" rel="noopener noreferrer">Mở trong app</a> : null} <span className="row-meta">Làm xong trong app thì Việc tự đóng</span></> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
+                    ) : c.form === "quote" ? <QuoteForm id={c.id} /> : c.form === "inquiry" ? (inquiryOf.has(c.id) ? <>{quoteLink(inquiryOf.get(c.id).quote_link) ? <a className="btn" href={quoteLink(inquiryOf.get(c.id).quote_link)} target="_blank" rel="noopener noreferrer">Tạo báo giá</a> : null}<StageForms id={inquiryOf.get(c.id).id} stage={inquiryOf.get(c.id).stage} back="/my" />{inquiryOf.get(c.id).matched_at ? null : <ContactForm id={inquiryOf.get(c.id).id} missing={!inquiryOf.get(c.id).phone && !inquiryOf.get(c.id).tax_code} back="/my" />}</> : null) : c.form === "prospect" ? (prospectOf.has(c.id) ? <ResultForms id={prospectOf.get(c.id).id} back="/my" /> : null) : c.form === "review_ask" ? (askOf.has(c.id) ? <AskForms id={askOf.get(c.id).id} back="/my" /> : null) : c.form === "ad_plan" ? <a className="btn" href="/ads">Mở trang Quảng cáo Google</a> : c.form === "app" ? <>{appLink(c.app_link) ? <a className="btn" href={appLink(c.app_link)} target="_blank" rel="noopener noreferrer">Mở trong app</a> : null} <span className="row-meta">Làm xong trong app thì Việc tự đóng</span></> : c.level === "A" ? <span className="row-meta">Đang chờ, hệ thống tự chuyển bước</span> : (
                       <details>
                         <summary className="btn btn-quiet">Báo xong</summary>
                         <Act id={c.id} action="done" label="Xác nhận xong">
