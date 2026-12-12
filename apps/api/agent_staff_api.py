@@ -5,6 +5,8 @@
 - POST /org/agent-staff/departments: turn "AI làm thay" on or off for a department; on runs one pass at once.
 - POST /org/agent-staff/drafts/decide: the owner sent these messages (the cases move to their next step), or does
   those steps himself (the cases go to him). At most 50 at a time.
+- POST /org/agent-staff/drafts/{id}/edit: the owner rewrites a message before sending it (ONE-145).
+- POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-145).
 Nothing here sends anything outside ONE.
 """
 from typing import Literal
@@ -38,6 +40,23 @@ class Department(BaseModel):
     model_config = ConfigDict(extra="forbid")
     department: Literal[tuple(agent_staff.DEPARTMENT_ROLES)]
     enabled: bool
+
+
+class Edit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=agent_staff.MAX_BODY)
+
+
+ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422}
+
+
+def _draft_op(fn, request, draft_id, *args):
+    s = request.state.session
+    try:
+        with _tx(s["organization_id"]) as c:
+            return {"result": fn(c, s["organization_id"], draft_id, *args, user_id=s["user_id"], request=request)}
+    except agent_staff.DraftError as e:
+        raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
 
 
 class Decide(BaseModel):
@@ -77,3 +96,15 @@ def decide(body: Decide, request: Request):
     with _tx(s["organization_id"]) as c:
         return agent_staff.decide_many(c, s["organization_id"], body.ids, body.decision, user_id=s["user_id"],
                                        request=request)
+
+
+@router.post("/org/agent-staff/drafts/{draft_id}/edit")
+@access("owner")
+def edit(draft_id: UUID, body: Edit, request: Request):
+    return _draft_op(agent_staff.edit, request, draft_id, body.body)
+
+
+@router.post("/org/agent-staff/drafts/{draft_id}/redraft")
+@access("owner")
+def redraft(draft_id: UUID, request: Request):
+    return _draft_op(agent_staff.redraft, request, draft_id)

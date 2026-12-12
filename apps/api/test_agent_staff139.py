@@ -232,7 +232,7 @@ def test_nc_139_10_drafts_are_decided_once_and_kept_90_days(actx):
         with pytest.raises(Exception, match="pending case draft"), c.begin_nested():
             c.execute(text("DELETE FROM case_drafts WHERE id=:id"), {"id": d["id"]})
         with pytest.raises(Exception, match="permission denied"), c.begin_nested():
-            c.execute(text("UPDATE case_drafts SET body='x' WHERE id=:id"), {"id": d["id"]})
+            c.execute(text("UPDATE case_drafts SET case_id=gen_random_uuid() WHERE id=:id"), {"id": d["id"]})
     actx["client"].post("/org/agent-staff/drafts/decide", json={"ids": [str(d["id"])], "decision": "sent"})
     with tenant_transaction(engine(), TenantContext(actx["a"])) as c, \
             pytest.raises(Exception, match="already decided"), c.begin_nested():
