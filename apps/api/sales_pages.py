@@ -7,6 +7,9 @@ Read-only views over data ONE already has:
   typed when closing by hand are kept apart (review #239 I1).
 - `orders(conn, days, customer_code, tz)`: the latest synced orders of live sources with their customer, and the
   count and total of the window (cancelled orders listed, not counted).
+- `synced_quotes(conn, month, tz)` (ONE-128): the quotes the sales software made in the month (biz_quotes of live
+  sources) with their customer, ONE inquiry code and the first later order that followed (same ONE code first, else
+  the same customer within ORDER_AFTER_QUOTE_DAYS), plus the month's counts by status. Editing stays in the software.
 
 Admin+ only (customer names and amounts). Nothing here writes.
 """
@@ -24,6 +27,9 @@ PROCESSES = {"quote": quote_p2.PROCESS_KEY, "repurchase": repurchase_p1.PROCESS_
 MAX_OPEN = 200
 ORDER_DAYS = (7, 30, 90)
 MAX_ORDERS = 200
+MAX_QUOTES = 300
+ORDER_AFTER_QUOTE_DAYS = 90
+QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
 
 
 def month_range(month, tz):
@@ -113,4 +119,57 @@ def orders(conn, days, customer_code, tz):
             "customer": sales_agent._display(r["customer"]) if r["customer"] else "",
         } for r in rows],
         "truncated": len(rows) == MAX_ORDERS,
+    }
+
+
+def synced_quotes(conn, month, tz):
+    """ONE-128: quotes synced from the sales software in a month and whether an order followed; read-only."""
+    start, stop = month_range(month, tz)
+    params = {"start": start, "stop": stop, "cancelled": list(biz_metrics.CANCELLED), "limit": MAX_QUOTES,
+              "days": ORDER_AFTER_QUOTE_DAYS}
+    live_q = biz_metrics._LIVE.format(t="q")
+    cancelled = biz_metrics._CANCELLED_SQL.format(col="o.status")
+    rows = conn.execute(text(f"""SELECT q.id, q.number, q.external_id, q.quoted_at, q.status, q.total_minor, q.one_ref,
+        c.code AS customer_code, c.display_name AS customer,
+        (SELECT i.id FROM inquiries i WHERE q.one_ref IS NOT NULL AND i.ref = q.one_ref LIMIT 1) AS inquiry_id,
+        o.external_id AS order_code, o.ordered_at, o.total_minor AS order_minor, o.by_ref
+      FROM biz_quotes q
+      LEFT JOIN biz_customers c ON c.organization_id = q.organization_id AND c.id = q.customer_id
+      LEFT JOIN LATERAL (
+        SELECT o.external_id, o.ordered_at, o.total_minor,
+          coalesce(o.extra->>'one_ref' = q.one_ref, false) AS by_ref
+        FROM biz_orders o
+        WHERE o.organization_id = q.organization_id AND {biz_metrics._LIVE.format(t="o")} AND NOT {cancelled}
+          AND o.ordered_at >= q.quoted_at AND o.ordered_at < q.quoted_at + make_interval(days => :days)
+          AND ((q.one_ref IS NOT NULL AND o.extra->>'one_ref' = q.one_ref)
+            OR (q.customer_id IS NOT NULL AND o.customer_id = q.customer_id))
+        ORDER BY coalesce(o.extra->>'one_ref' = q.one_ref, false) DESC, o.ordered_at, o.id LIMIT 1) o ON true
+      WHERE q.quoted_at >= :start AND q.quoted_at < :stop AND {live_q}
+      ORDER BY q.quoted_at DESC, q.id LIMIT :limit"""), params).mappings().all()
+    groups = conn.execute(text(f"""SELECT q.status, count(*) AS n, coalesce(sum(q.total_minor), 0) AS total_minor,
+        count(*) FILTER (WHERE q.one_ref IS NOT NULL) AS with_ref
+      FROM biz_quotes q WHERE q.quoted_at >= :start AND q.quoted_at < :stop AND {live_q} GROUP BY q.status"""),
+                          params).mappings().all()
+    by_status = {(g["status"] if g["status"] in QUOTE_STATUSES else "unknown"): 0 for g in groups}
+    for g in groups:
+        by_status[g["status"] if g["status"] in QUOTE_STATUSES else "unknown"] += int(g["n"])
+    totals = {"n": sum(int(g["n"]) for g in groups), "with_ref": sum(int(g["with_ref"]) for g in groups),
+              "sent_minor": sum(int(g["total_minor"]) for g in groups if g["status"] in ("sent", "accepted"))}
+    listed = [{
+        "id": str(r["id"]),
+        "number": sales_agent._display(r["number"] or r["external_id"], 40),
+        "quoted_at": r["quoted_at"], "status": r["status"] if r["status"] in QUOTE_STATUSES else None,
+        "total_minor": int(r["total_minor"]),
+        "customer_code": sales_agent._display(r["customer_code"], 60) if r["customer_code"] else "",
+        "customer": sales_agent._display(r["customer"]) if r["customer"] else "",
+        "one_ref": r["one_ref"] or None, "inquiry_id": str(r["inquiry_id"]) if r["inquiry_id"] else None,
+        "order": None if r["order_code"] is None else {
+            "code": sales_agent._display(r["order_code"], 60), "ordered_at": r["ordered_at"],
+            "total_minor": int(r["order_minor"]), "matched_by": "ref" if r["by_ref"] else "customer"},
+    } for r in rows]
+    return {
+        "month": month.strftime("%Y-%m"), "count": int(totals["n"]), "sent_minor": int(totals["sent_minor"]),
+        "with_ref": int(totals["with_ref"]), "by_status": by_status,
+        "ordered": sum(1 for r in listed if r["order"]), "quotes": listed, "truncated": len(rows) == MAX_QUOTES,
+        "order_after_days": ORDER_AFTER_QUOTE_DAYS,
     }

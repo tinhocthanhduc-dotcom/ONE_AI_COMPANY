@@ -1283,6 +1283,24 @@ def get_sales_cases(request: Request, process: Annotated[str, Query()], month: A
         return sales_pages.funnel(c, sales_pages.PROCESSES[process], m, tz)
 
 
+@app.get("/org/synced-quotes")
+@access("admin")
+def get_synced_quotes(request: Request, month: Annotated[str | None, Query()] = None):
+    """ONE-128: quotes synced from the sales software in a month and whether an order followed; read-only."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        tz = biz_metrics._timezone(c)
+        today = kpis.today_in(tz)
+        try:
+            m = kpis.parse_month(month) if month is not None else today.replace(day=1)
+            kpis.check_month(m, today, write=False)
+            if m > today.replace(day=1):
+                raise kpis.KpiError("month")
+        except kpis.KpiError:
+            raise HTTPException(422, "Invalid month") from None
+        return sales_pages.synced_quotes(c, m, tz)
+
+
 @app.get("/org/orders")
 @access("admin")
 def get_orders(request: Request, days: Annotated[int, Query()] = 30,

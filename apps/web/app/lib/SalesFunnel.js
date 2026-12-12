@@ -5,7 +5,7 @@ import { Nav } from "./messages.js";
 import { ROLE_LABELS, vnToday } from "./forms.mjs";
 import { text } from "./report.mjs";
 import { int, monthLabel, vnd } from "./revenue.mjs";
-import { FUNNELS, lostRows, rate } from "./salespages.mjs";
+import { FUNNELS, lostRows, quoteStatusSummary, rate, syncedQuoteRows } from "./salespages.mjs";
 import { load } from "./session.js";
 
 function vn(value) {
@@ -26,11 +26,17 @@ export async function SalesFunnel({ kind, searchParams }) {
   }
   const current = vnToday().slice(0, 7);
   const m = pickMonth(raw) || current;
-  const data = await load(`/org/sales-cases?process=${f.process}&month=${m}`);
+  const quote = kind === "quote";
+  const [data, synced] = await Promise.all([
+    load(`/org/sales-cases?process=${f.process}&month=${m}`),
+    quote ? load(`/org/synced-quotes?month=${m}`) : null,
+  ]);
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const rows = Array.isArray(body?.open) ? body.open.filter((r) => isUuid(r?.id)) : [];
   const lost = lostRows(body?.lost);
-  const quote = kind === "quote";
+  // ONE-128: quotes the sales software made this month (read-only).
+  const sq = synced?.status === 200 && synced.body && typeof synced.body === "object" ? synced.body : null;
+  const sqRows = syncedQuoteRows(sq?.quotes);
   return (
     <main>
       {nav}
@@ -39,6 +45,40 @@ export async function SalesFunnel({ kind, searchParams }) {
         <Link href="/cases" className="btn btn-quiet">Tất cả Việc</Link>
       </div>
       <p><small>{f.intro} ONE không gửi gì cho khách.</small></p>
+      {quote ? (
+        <section className="panel rev-block" aria-label="Báo giá từ app bán hàng">
+          <div className="panel-head"><h2>Báo giá từ app bán hàng · tháng {monthLabel(m)}</h2></div>
+          <p><Link href={`${f.path}?month=${shiftMonth(m, -1)}`}>‹ Tháng trước</Link>{m < current ? <> · <Link href={`${f.path}?month=${shiftMonth(m, 1)}`}>Tháng sau ›</Link></> : null}</p>
+          {synced && synced.status !== 200 ? <p role="alert">Không tải được báo giá từ app (mã {synced.status}).</p> : null}
+          {sq ? (
+            <>
+              <p>{int(sq.count).toLocaleString("vi-VN")} báo giá · đã gửi/khách đồng ý {vnd(sq.sent_minor)} · có mã ONE {int(sq.with_ref)} · đã thành đơn {int(sq.ordered)}{quoteStatusSummary(sq.by_status) ? <><br /><small>{quoteStatusSummary(sq.by_status)}</small></> : null}</p>
+              {sqRows.length === 0 ? <p className="empty">Tháng này app bán hàng chưa có báo giá nào (hoặc chưa nối nguồn Báo giá ở trang Nguồn dữ liệu).</p> : (
+                <table>
+                  <thead><tr><th scope="col">Số báo giá</th><th scope="col">Ngày</th><th scope="col">Khách</th><th scope="col">Tiền (trước VAT)</th><th scope="col">Trạng thái</th><th scope="col">Mã ONE</th><th scope="col">Thành đơn</th></tr></thead>
+                  <tbody>
+                    {sqRows.map((q) => (
+                      <tr key={q.id}>
+                        <td>{text(q.number) || "—"}</td>
+                        <td>{vn(q.quoted_at)}</td>
+                        <td>{text(q.customer) || "—"}{q.customer_code ? <><br /><small>{text(q.customer_code)}</small></> : null}</td>
+                        <td>{vnd(q.total_minor)}</td>
+                        <td>{q.status}</td>
+                        <td>{q.one_ref ? <Link href={`/inquiries#kh-${q.one_ref}`}><code>{q.one_ref}</code></Link> : "—"}</td>
+                        <td>{q.order ? <>{text(q.order.code)} · {vnd(q.order.total_minor)}<br /><small>{vn(q.order.ordered_at)}{q.order.by_ref ? " · cùng mã ONE" : " · đơn sau của cùng khách"}</small></> : "Chưa"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {sq.truncated ? <p><small>Chỉ hiện 300 báo giá mới nhất của tháng.</small></p> : null}
+              <p><small>Đọc từ app bán hàng theo lịch đồng bộ; tạo và sửa báo giá vẫn làm trong app. “Thành đơn” = đơn đầu tiên trong {int(sq.order_after_days)} ngày sau báo giá, ưu tiên đơn mang cùng mã ONE, không có thì đơn sau của cùng khách (đơn hủy không tính).</small></p>
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {quote ? <h2>Việc báo giá trong ONE</h2> : null}
       {data.status !== 200 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}
       {body ? (
         <>
