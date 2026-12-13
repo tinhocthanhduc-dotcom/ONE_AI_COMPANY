@@ -9,6 +9,12 @@
   page (WordPress, by slug) 7 and 30 days after it went out, Facebook engagement of the post (PR2, from
   the facebook_page read source) and orders carrying the item's code.
 
+ONE-156 (DATA-CONTRACT §106): the plan may also hold short videos (`video_per_week`). A video item has a product, key
+message, call to action and platforms, and a script brief (Markdown, computed here) the owner pastes into the video
+script skill. The video is made outside ONE and posted by the marketing app: the app reads the month's videos with a
+key that has `content.read` (for_app), says which of its records took each one (accept), and reports `posts_video`
+and `video_views` for that record through /ext/v1/results; the item shows those figures.
+
 "Orders with the code" is a sure match. Search clicks are the post's own page. Nothing here says a
 post caused a sale; the web page states that.
 """
@@ -23,27 +29,37 @@ import audit
 import biz_metrics
 import campaign
 import model_input
+import support
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
 router = APIRouter(prefix="/org/content-plan")
-CHANNELS = ("wordpress", "facebook_page")
+CHANNELS = ("wordpress", "facebook_page", "video")
+PLATFORMS = ("tiktok", "reels", "shorts", "facebook")
+DEFAULT_PLATFORMS = ["tiktok", "reels", "shorts"]
 ACTION_TYPES = {"wordpress": "outbound.wordpress", "facebook_page": "outbound.facebook_page"}
 MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 MAX_MONTHS_AHEAD = 2
 MAX_WEB_PER_WEEK = 7
 MAX_FB_PER_WEEK = 14
+MAX_VIDEO_PER_WEEK = 7
+PRODUCT_CHARS = 200
+MESSAGE_CHARS = 500
+CTA_CHARS = 200
+DEFAULT_CTA = "Nhắn tin cho cửa hàng để được tư vấn và báo giá"
 TOPIC_CHARS = 300
 KEYWORD_CHARS = 200
 PRODUCT_DAYS = 90
 TOPIC_SOURCES = 10
 MEASURE_DAYS = (7, 30)
-COLUMNS = "id, month, planned_on, channel, topic, keyword, campaign, status, created_at, updated_at"
+COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, product, key_message, cta, platforms, "
+           "app_id, app_ref, accepted_at, created_at, updated_at")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
-GENERIC = {"wordpress": "Bài giới thiệu cửa hàng và dịch vụ", "facebook_page": "Tin ngắn về cửa hàng và dịch vụ"}
+GENERIC = {"wordpress": "Bài giới thiệu cửa hàng và dịch vụ", "facebook_page": "Tin ngắn về cửa hàng và dịch vụ",
+           "video": "Video giới thiệu cửa hàng và dịch vụ"}
 
 
 def access(role):
@@ -74,6 +90,12 @@ def parse_month(value):
 def add_months(first, n):
     month = first.month - 1 + n
     return date(first.year + month // 12, month % 12 + 1, 1)
+
+
+def video_text(value, limit):
+    """Owner text of a video item, which the marketing app reads: phone numbers and e-mail addresses masked."""
+    masked, _ = support.mask(value if isinstance(value, str) else "")
+    return clean_label(masked, limit)
 
 
 def clean_label(value, limit):
@@ -136,28 +158,68 @@ def topic_sources(engine, org):
     return keywords[:TOPIC_SOURCES], products[:TOPIC_SOURCES], today
 
 
-def build_items(first, today, web_per_week, fb_per_week, keywords, products):
-    """The plan as dicts (planned_on, channel, topic, keyword). Website posts lead with keywords
-    (search traffic), Facebook posts with products; both fall back to the other list, then a generic topic."""
+def build_items(first, today, web_per_week, fb_per_week, keywords, products, video_per_week=0):
+    """The plan as dicts (planned_on, channel, topic, keyword, and for videos product, key_message, cta, platforms).
+    Website posts lead with keywords (search traffic), Facebook posts and videos with products; each falls back to
+    the other list, then a generic topic. The video texts are a starting point the owner edits."""
     def topics(channel):
         ordered = ([("kw", k) for k in keywords] + [("p", p) for p in products]) if channel == "wordpress" \
             else ([("p", p) for p in products] + [("kw", k) for k in keywords])
         return ordered or [("g", GENERIC[channel])]
 
     items = []
-    for channel, per_week in (("wordpress", web_per_week), ("facebook_page", fb_per_week)):
+    for channel, per_week in (("wordpress", web_per_week), ("facebook_page", fb_per_week), ("video", video_per_week)):
         pool = topics(channel)
         for n, day in enumerate(plan_days(first, today, per_week)):
             kind, label = pool[n % len(pool)]
-            if kind == "kw":
-                topic, keyword = f"Bài về từ khóa: {label}", label
+            item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
+            if channel == "video":
+                item |= _video_texts(kind, label)
+            elif kind == "kw":
+                item["topic"] = f"Bài về từ khóa: {label}"
             elif kind == "p":
-                topic, keyword = f"Giới thiệu sản phẩm: {label}", None
+                item["topic"] = f"Giới thiệu sản phẩm: {label}"
             else:
-                topic, keyword = label, None
-            items.append({"planned_on": day, "channel": channel, "topic": topic[:TOPIC_CHARS], "keyword": keyword})
+                item["topic"] = label
+            item["topic"] = item["topic"][:TOPIC_CHARS]
+            items.append(item)
     items.sort(key=lambda i: (i["planned_on"], i["channel"]))
     return items
+
+
+def _video_texts(kind, label):
+    """Topic, product, key message, call to action and platforms of a planned video (no figures, no prices)."""
+    if kind == "p":
+        topic, product = f"Video giới thiệu: {label}", label[:PRODUCT_CHARS]
+        message = f"{label}: dùng cho ai, lợi ích chính, vì sao nên mua ở cửa hàng"
+    elif kind == "kw":
+        topic, product = f"Video trả lời khách tìm: {label}", None
+        message = f"Trả lời ngắn, dễ hiểu câu khách hay tìm \"{label}\" và cách cửa hàng giúp"
+    else:
+        topic, product, message = label, None, "Cửa hàng làm gì, cho ai, vì sao nên chọn"
+    return {"topic": topic, "product": product, "key_message": message[:MESSAGE_CHARS], "cta": DEFAULT_CTA,
+            "platforms": list(DEFAULT_PLATFORMS)}
+
+
+def script_brief(item):
+    """Markdown the owner pastes into the video script skill: what the video is about, nothing about customers."""
+    names = {"tiktok": "TikTok", "reels": "Facebook/Instagram Reels", "shorts": "YouTube Shorts", "facebook": "Facebook"}
+    lines = [f"# Bản giao kịch bản video {item['campaign']}", "",
+             f"- Ngày đăng dự kiến: {item['planned_on']}",
+             f"- Chủ đề: {item['topic']}"]
+    if item.get("product"):
+        lines.append(f"- Sản phẩm/dịch vụ: {item['product']}")
+    if item.get("keyword"):
+        lines.append(f"- Từ khóa khách tìm: {item['keyword']}")
+    if item.get("key_message"):
+        lines.append(f"- Ý chính cần nói: {item['key_message']}")
+    if item.get("cta"):
+        lines.append(f"- Câu kêu gọi cuối video: {item['cta']}")
+    lines += [f"- Kênh đăng: {', '.join(names.get(p, p) for p in item.get('platforms') or [])}",
+              "- Khuôn hình: dọc 9:16, dài 30–60 giây, 3 giây đầu nói ngay vấn đề của khách",
+              f"- Mã nội dung: {item['campaign']} (khách đọc mã này khi đặt hàng để đo đơn từ video)",
+              "", "Không ghi giá nếu chủ chưa đưa giá; không dùng tên, số điện thoại của khách."]
+    return "\n".join(lines)
 
 
 class PlanCreate(BaseModel):
@@ -165,6 +227,7 @@ class PlanCreate(BaseModel):
     month: str = Field(min_length=7, max_length=7)
     web_per_week: int = Field(ge=0, le=MAX_WEB_PER_WEEK)
     facebook_per_week: int = Field(ge=0, le=MAX_FB_PER_WEEK)
+    video_per_week: int = Field(default=0, ge=0, le=MAX_VIDEO_PER_WEEK)
 
 
 class ItemChange(BaseModel):
@@ -173,6 +236,12 @@ class ItemChange(BaseModel):
     topic: str | None = Field(default=None, max_length=TOPIC_CHARS)
     keyword: str | None = Field(default=None, max_length=KEYWORD_CHARS)
     status: Literal["planned", "skipped"] | None = None
+    # Videos only (ONE-156). An empty product or call to action clears it; the key message is required.
+    product: str | None = Field(default=None, max_length=PRODUCT_CHARS)
+    key_message: str | None = Field(default=None, max_length=MESSAGE_CHARS)
+    cta: str | None = Field(default=None, max_length=CTA_CHARS)
+    platforms: list[Literal["tiktok", "reels", "shorts", "facebook"]] | None = Field(default=None, min_length=1,
+                                                                                       max_length=4)
 
 
 @router.post("", status_code=201)
@@ -184,13 +253,14 @@ def create_plan(data: PlanCreate, request: Request):
         first = parse_month(data.month)
     except ValueError:
         raise HTTPException(422, "Invalid month") from None
-    if data.web_per_week + data.facebook_per_week == 0:
+    if data.web_per_week + data.facebook_per_week + data.video_per_week == 0:
         raise HTTPException(422, "Nothing to plan")
     keywords, products, today = topic_sources(_engine(), org)
     this_month = today.replace(day=1)
     if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
         raise HTTPException(422, "Month out of range")
-    items = build_items(first, today, data.web_per_week, data.facebook_per_week, keywords, products)
+    items = build_items(first, today, data.web_per_week, data.facebook_per_week, keywords, products,
+                        data.video_per_week)
     if not items:
         raise HTTPException(422, "No days left in this month")
     with _tx(org) as c:
@@ -199,13 +269,17 @@ def create_plan(data: PlanCreate, request: Request):
             raise HTTPException(409, "Plan exists")
         for item in items:
             c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
-              campaign,created_by) VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:by)"""),
+              campaign,product,key_message,cta,platforms,created_by)
+              VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,:by)"""),
               {"id": uuid4(), "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
-               "t": item["topic"], "k": item["keyword"], "code": campaign.new_code(), "by": s["user_id"]})
+               "t": item["topic"], "k": item["keyword"], "code": campaign.new_code(), "by": s["user_id"],
+               "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
+               "platforms": item.get("platforms")})
         audit.record(c, org, "content_plan.create", actor_id=s["user_id"], target_type="content_plan", target_id=None,
                      request=request, metadata={"month": data.month, "items": len(items),
                                                 "web_per_week": data.web_per_week,
                                                 "facebook_per_week": data.facebook_per_week,
+                                                "video_per_week": data.video_per_week,
                                                 "keywords": len(keywords), "products": len(products)})
         return {"month": data.month, "items": _items(c, first)}
 
@@ -220,7 +294,11 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
                         {"id": item_id}).mappings().first()
         if row is None:
             raise HTTPException(404, "Not found")
-        values = {"planned_on": row["planned_on"], "topic": row["topic"], "keyword": row["keyword"], "status": row["status"]}
+        values = {k: row[k] for k in ("planned_on", "topic", "keyword", "status", "product", "key_message", "cta",
+                                      "platforms")}
+        video_fields = [data.product, data.key_message, data.cta, data.platforms]
+        if row["channel"] != "video" and any(v is not None for v in video_fields):
+            raise HTTPException(422, "Video fields on a post")
         if data.planned_on is not None:
             if data.planned_on.replace(day=1) != row["month"]:
                 raise HTTPException(422, "Day must stay in the plan's month")
@@ -233,8 +311,19 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
             values["keyword"] = clean_label(data.keyword, KEYWORD_CHARS) or None
         if data.status is not None:
             values["status"] = data.status
+        if data.product is not None:
+            values["product"] = video_text(data.product, PRODUCT_CHARS) or None
+        if data.key_message is not None:
+            values["key_message"] = video_text(data.key_message, MESSAGE_CHARS)
+            if not values["key_message"]:
+                raise HTTPException(422, "Key message is required")
+        if data.cta is not None:
+            values["cta"] = video_text(data.cta, CTA_CHARS) or None
+        if data.platforms is not None:
+            values["platforms"] = [p for p in PLATFORMS if p in data.platforms]
         c.execute(text("""UPDATE content_plan_items SET planned_on=:planned_on, topic=:topic, keyword=:keyword,
-          status=:status, updated_at=now() WHERE id=:id"""), values | {"id": item_id})
+          status=:status, product=:product, key_message=:key_message, cta=:cta, platforms=:platforms, updated_at=now()
+          WHERE id=:id"""), values | {"id": item_id})
         audit.record(c, org, "content_plan.change", actor_id=s["user_id"], target_type="content_plan_item",
                      target_id=item_id, request=request,
                      metadata={"fields": sorted(k for k, v in data.model_dump().items() if v is not None)})
@@ -283,6 +372,7 @@ def _items(c, first):
       FROM biz_post_metrics m WHERE m.external_id = ANY(:ids)
         AND m.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)
       ORDER BY m.external_id, m.synced_at DESC"""), {"ids": post_ids}).mappings()} if post_ids else {}
+    videos = _video_results(c, [r for r in rows if r["channel"] == "video" and r["app_id"] is not None])
     last_day = c.scalar(text("""SELECT max(day) FROM biz_search_terms t
       WHERE t.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"""))
     out = []
@@ -291,15 +381,84 @@ def _items(c, first):
         state, went_out = _state(r, post)
         sold = orders.get(r["campaign"])
         item = {k: (str(v) if isinstance(v, UUID) else v) for k, v in r.items()}
+        if r["channel"] == "video":
+            # ONE-156: a video is made and posted in the marketing app; its state here is whether an app took it.
+            state = "skipped" if r["status"] == "skipped" else ("in_app" if r["app_id"] else "planned")
+            item["script_brief"] = script_brief(item)
         item |= {"state": state, "went_out_on": went_out,
                  "approval_id": str(post["approval_id"]) if post else None,
                  "orders_with_code": int(sold["orders"]) if sold else 0,
                  "revenue_with_code_minor": int(sold["revenue_minor"]) if sold else 0,
                  "search": _search(c, post["slug"], went_out, last_day) if post and went_out and SLUG.fullmatch(post["slug"] or "") else None,
                  "facebook": _engagement(engagement.get(post["post_id"])) if post and r["channel"] == "facebook_page" and went_out
-                 else None}
+                 else None,
+                 "video": videos.get(r["id"]) if r["channel"] == "video" else None}
         out.append(item)
     return out
+
+
+def _video_results(c, rows):
+    """{item id: {app_name, posts, views, months}} from the figures the app that took each video reported for the
+    record it named (app_results kind any, ext_id = app_ref): posts_video and video_views summed over the months."""
+    if not rows:
+        return {}
+    found = c.execute(text("""SELECT i.id, a.name AS app_name,
+        coalesce(sum((r.metrics->>'posts_video')::bigint), 0) AS posts,
+        coalesce(sum((r.metrics->>'video_views')::bigint), 0) AS views, count(r.id) AS months
+      FROM content_plan_items i JOIN connected_apps a ON a.id = i.app_id
+      LEFT JOIN app_results r ON r.app_id = i.app_id AND r.ext_id = i.app_ref
+      WHERE i.id = ANY(:ids) GROUP BY i.id, a.name"""), {"ids": [r["id"] for r in rows]}).mappings()
+    return {f["id"]: {"app_name": f["app_name"], "posts": int(f["posts"]), "views": int(f["views"]),
+                      "reported": f["months"] > 0} for f in found}
+
+
+# ---- the marketing app's side (key with content.read, ONE-156) --------------------------------------------------
+
+APP_KEYS = ("id", "planned_on", "topic", "product", "keyword", "key_message", "cta", "platforms", "campaign",
+            "status", "app_ref", "script_brief")
+
+
+def for_app(c, app, first):
+    """Video items of one month for the app: every item, skipped ones too (so the app can stop what it made), with
+    `app_ref` only when this app took it. Code computes the script brief; nothing about customers."""
+    rows = c.execute(text(f"""SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND channel='video'
+      ORDER BY planned_on, id"""), {"m": first}).mappings().all()
+    out = []
+    for r in rows:
+        item = {k: (str(v) if isinstance(v, UUID) else v) for k, v in r.items()}
+        item["script_brief"] = script_brief(item)
+        if r["app_id"] != app["app_id"]:
+            item["app_ref"] = None
+        out.append({k: item[k] for k in APP_KEYS} | {"taken_by_other_app": r["app_id"] not in (None, app["app_id"])})
+    return out
+
+
+class Refused(Exception):
+    """'not_found' (no video item with this id in the app's organization), 'skipped', 'conflict', 'app_ref'."""
+
+
+def accept(c, org, app, item_id, app_ref, ext_id_re):
+    """The app records which of its records took a planned video. Same reference again is a no-op."""
+    if not isinstance(app_ref, str) or not ext_id_re.fullmatch(app_ref):
+        raise Refused("app_ref")
+    row = c.execute(text("""SELECT channel, status, app_id, app_ref FROM content_plan_items WHERE id=:id FOR UPDATE"""),
+                    {"id": item_id}).mappings().first()
+    if row is None or row["channel"] != "video":
+        raise Refused("not_found")
+    if row["app_id"] == app["app_id"] and row["app_ref"] == app_ref:
+        return "accepted"
+    if row["app_id"] is not None:
+        raise Refused("conflict")
+    if row["status"] == "skipped":
+        raise Refused("skipped")
+    if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE app_id=:app AND app_ref=:ref)"),
+                {"app": app["app_id"], "ref": app_ref}):
+        raise Refused("conflict")
+    c.execute(text("""UPDATE content_plan_items SET app_id=:app, app_ref=:ref, accepted_at=now(), updated_at=now()
+      WHERE id=:id"""), {"app": app["app_id"], "ref": app_ref, "id": item_id})
+    audit.record(c, org, "content_plan.app_accept", actor_type="system", target_type="content_plan_item",
+                 target_id=item_id, metadata={"app_id": str(app["app_id"])})
+    return "accepted"
 
 
 def _state(item, post):

@@ -4,11 +4,15 @@ import { isUuid } from "./api.mjs";
 
 export const MAX_TOPIC = 300;
 export const MAX_KEYWORD = 200;
+export const MAX_PRODUCT = 200;
+export const MAX_MESSAGE = 500;
+export const MAX_CTA = 200;
+export const PLATFORMS = { tiktok: "TikTok", reels: "Reels", shorts: "Shorts", facebook: "Facebook" };
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
-export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook" };
+export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn" };
 export const STATE_LABELS = {
   planned: "chưa soạn",
   skipped: "bỏ qua",
@@ -19,6 +23,7 @@ export const STATE_LABELS = {
   needs_reconciliation: "cần đối soát",
   rejected: "chủ từ chối",
   expired: "hết hạn duyệt",
+  in_app: "app Marketing đã nhận",
 };
 
 export function validMonth(value) {
@@ -43,8 +48,10 @@ export function planBody(form) {
   const month = form.get("month");
   const web = count(form, "web_per_week", 7);
   const fb = count(form, "facebook_per_week", 14);
-  if (!validMonth(month) || web === null || fb === null || web + fb === 0) return null;
-  return { month, web_per_week: web, facebook_per_week: fb };
+  // ONE-156: videos per week; an old form without the field plans none.
+  const video = form.get("video_per_week") === null ? 0 : count(form, "video_per_week", 7);
+  if (!validMonth(month) || web === null || fb === null || video === null || web + fb + video === 0) return null;
+  return { month, web_per_week: web, facebook_per_week: fb, video_per_week: video };
 }
 
 // One item change: any of day, topic, keyword, status. Empty keyword clears it.
@@ -66,6 +73,18 @@ export function itemBody(form) {
   if (typeof keyword === "string") {
     if (keyword.length > MAX_KEYWORD || CONTROLS.test(keyword)) return null;
     body.keyword = keyword.trim();
+  }
+  // ONE-156: video fields, sent only by a video row's form (marked with video=1).
+  if (form.get("video") === "1") {
+    for (const [key, max, required] of [["product", MAX_PRODUCT, false], ["key_message", MAX_MESSAGE, true], ["cta", MAX_CTA, false]]) {
+      const value = form.get(key);
+      if (typeof value !== "string") continue;
+      if (value.length > max || CONTROLS.test(value) || (required && !value.trim())) return null;
+      body[key] = value.trim();
+    }
+    const platforms = [...new Set(form.getAll("platforms"))];
+    if (!platforms.length || platforms.some((p) => !Object.hasOwn(PLATFORMS, p))) return null;
+    body.platforms = platforms;
   }
   const status = form.get("status");
   if (typeof status === "string" && status !== "") {

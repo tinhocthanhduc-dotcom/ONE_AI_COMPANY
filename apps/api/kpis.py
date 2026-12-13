@@ -68,6 +68,9 @@ CATALOG = (
         "Đơn có mã chiến dịch hoặc khách hỏi gắn chiến dịch, do app gửi về."),
     Kpi("marketing.campaign_revenue", "Doanh thu từ chiến dịch", "vnd", "higher", "flow",
         "Doanh thu các đơn trên, do app gửi về."),
+    Kpi("marketing.videos", "Video đã đăng", "count", "higher", "flow", "Do app phòng ban gửi về (ONE-156)."),
+    Kpi("marketing.video_views", "Lượt xem video", "count", "higher", "flow",
+        "Tổng lượt xem app đã ghi cho video, do app gửi về."),
     Kpi("customer_care.tickets_overdue", "Tin khách quá hạn trả lời", "count", "lower", "level"),
     Kpi("customer_care.complaints_overdue", "Khiếu nại quá hạn", "count", "lower", "level"),
     Kpi("operations.out_of_stock", "Mặt hàng hết hoặc âm kho", "count", "lower", "level"),
@@ -158,7 +161,9 @@ def _flows(conn, org, start, end, tz):
     if reported is not None:
         marketing |= {"marketing.posts": reported.get("posts", 0),
                       "marketing.campaign_orders": reported.get("orders", 0),
-                      "marketing.campaign_revenue": reported.get("revenue_minor", 0)}
+                      "marketing.campaign_revenue": reported.get("revenue_minor", 0),
+                      "marketing.videos": reported.get("posts_video", 0),
+                      "marketing.video_views": reported.get("video_views", 0)}
     return m, marketing | {
         "sales.revenue": s["revenue_minor"],
         "sales.gross_profit": s["gross_profit_minor"],

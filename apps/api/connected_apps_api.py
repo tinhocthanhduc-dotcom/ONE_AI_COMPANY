@@ -10,6 +10,8 @@
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/inquiries: key with scope inquiries.write (ONE-127); new inquiries of the app's channels
   (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
+- GET /ext/v1/content-plan?month=YYYY-MM&channel=video, POST /ext/v1/content-plan/{id}/accept: key with scope
+  content.read (ONE-156); the month's planned videos and which record of the app took each (content_plan.for_app).
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
@@ -385,6 +387,49 @@ def app_sync_results(app: Annotated[dict, Depends(_results_app)], data: Annotate
             return app_briefs.sync_results(c, org, app, data.months, [i.model_dump() for i in data.items], today)
         except app_briefs.Invalid as error:
             raise HTTPException(422, str(error)) from None
+
+
+def _content_app(request: Request):
+    return authenticate(request, "content.read", "app-content-ip")
+
+
+async def _content_accept_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
+    return await _body(request, BriefAccept)
+
+
+@router.get("/ext/v1/content-plan")
+@access("public")
+def app_read_content_plan(app: Annotated[dict, Depends(_content_app)],
+                          month: str = Query(min_length=7, max_length=7),
+                          channel: Literal["video"] = Query()):
+    org = app["organization_id"]
+    this_month = _org_today(org).replace(day=1)
+    try:
+        first = content_plan.parse_month(month)
+    except ValueError:
+        raise HTTPException(422, "month") from None
+    if not content_plan.add_months(this_month, -1) <= first <= content_plan.add_months(this_month,
+                                                                                         content_plan.MAX_MONTHS_AHEAD):
+        raise HTTPException(422, "month")
+    with _tx(org) as c:
+        items = content_plan.for_app(c, app, first)
+        connected_apps.touch(c, app["app_id"])
+        return {"month": month, "channel": channel, "items": items}
+
+
+@router.post("/ext/v1/content-plan/{item_id}/accept")
+@access("public")
+def app_accept_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)],
+                       data: Annotated[BriefAccept, Depends(_content_accept_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            status = content_plan.accept(c, org, app, item_id, data.app_ref, connected_apps.EXT_ID_RE)
+        except content_plan.Refused as error:
+            code = {"not_found": 404, "conflict": 409, "skipped": 409}.get(str(error), 422)
+            raise HTTPException(code, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+        return {"id": str(item_id), "status": status}
 
 
 def _inquiries_app(request: Request):
