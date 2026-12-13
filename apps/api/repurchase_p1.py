@@ -145,8 +145,8 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
             OR (k.result = 'chuyen_noi_khac' AND k.called_at >= now() - make_interval(days => :elsewhere_days))))
         AND NOT EXISTS (SELECT 1 FROM biz_contracts t WHERE t.customer_id = o.customer_id AND {biz_metrics._LIVE.format(t="t")}
           AND t.status = 'active' AND (t.apply_until IS NULL OR t.apply_until >= CAST(:today AS date)))
-        -- ONE-155: a control customer of this process is not looked at again until the cool-down passes.
-        AND {effect.cooling_sql("o", "p", "cool")}
+        -- ONE-155 (review #328 M1): a control customer (of any of the three processes) is skipped until the cool-down passes.
+        AND {effect.cooling_sql("o", "cool")}
       GROUP BY o.customer_id, c.display_name"""),
       {"tz": tz, "start": today - timedelta(days=LOOKBACK_DAYS), "p": PROCESS_KEY, "s": SUBJECT, "cool": COOL_DOWN,
        "busy": list(OTHER_SALES), "called": list(CALLED_RESULTS), "called_days": CALLED_DAYS,

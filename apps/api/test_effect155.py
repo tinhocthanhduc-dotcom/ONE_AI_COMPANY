@@ -175,3 +175,41 @@ def test_nc_155_06_downgrade_refuses_with_data(pctx):  # noqa: F811
     assert result.returncode != 0 and "control group data would be lost" in result.stderr
     with pctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "082_effect_holdout"
+
+
+def control_row(ctx, customer, process, at=None):
+    with ctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO effect_assignments(id, organization_id, process_key, customer_id, arm, holdout_pct,
+            eligible_at) VALUES (:id, :a, :p, :c, 'control', 10, :at)"""),
+                  {"id": uuid4(), "a": ctx["a"], "p": process, "c": customer, "at": at or datetime.now(UTC)})
+
+
+def test_nc_155_07_control_in_one_process_is_busy_for_the_others(pctx, monkeypatch):  # noqa: F811
+    """Review #328 M1: like an open case, a control row of upsell keeps the customer out of P1 and win-back."""
+    ids, _s = seed(pctx)
+    monkeypatch.setattr(effect, "is_control", lambda *a: False)
+    control_row(pctx, ids["due"], "upsell")
+    control_row(pctx, ids["lapsed"], "repurchase")
+    assert p1(pctx) == 0
+    assert open_due(pctx)["winback"] == 1  # once only; lapsed is a control customer of P1
+    with pctx["admin"].connect() as c:
+        subjects = set(c.execute(text("SELECT subject_ref FROM cases WHERE organization_id=:a"), {"a": pctx["a"]}).scalars())
+    assert str(ids["due"]) not in subjects and str(ids["lapsed"]) not in subjects
+    assert len(rows(pctx, arm="control")) == 2  # nobody recorded twice
+
+
+def test_nc_155_08_total_counts_each_customer_once_and_min_control(pctx, monkeypatch):  # noqa: F811
+    old = datetime.now(VN) - timedelta(days=45)
+    add_rows(pctx, "repurchase", "one", 5, old, money=1_000_000)
+    add_rows(pctx, "repurchase", "control", 19, old)
+    same = uuid4()
+    control_row(pctx, same, "winback", old + timedelta(days=1))
+    control_row(pctx, same, "upsell", old + timedelta(days=2))
+    owner = sign_in(pctx)
+    allt = owner.get("/org/effect").json()["since_start"]["old_customers"]
+    assert allt["total"]["control"]["matured"] == 20  # 19 + one customer seen in two processes
+    assert allt["total"]["enough"] and allt["total"]["extra_minor"] == 1_000_000 * 5
+    rep = allt["processes"]["repurchase"]
+    assert rep["control"]["matured"] == 19 and not rep["enough"] and rep["extra_minor"] is None  # 19 < 20
+    monkeypatch.setattr(effect, "MIN_CONTROL", 19)
+    assert owner.get("/org/effect").json()["since_start"]["old_customers"]["processes"]["repurchase"]["enough"]

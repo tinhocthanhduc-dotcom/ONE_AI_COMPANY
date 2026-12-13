@@ -190,7 +190,7 @@ def _history(conn, tz, start, process_key, cool_down):
           AND k.status = 'open' AND k.process_key = ANY(:busy))
         AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.subject_type = :s AND k.subject_ref = o.customer_id::text
           AND k.process_key = :p AND k.created_at >= now() - make_interval(days => :cool))
-        AND {effect.cooling_sql("o", "p", "cool")}
+        AND {effect.cooling_sql("o", "cool")}
       GROUP BY o.customer_id, c.code, c.display_name"""),
                         {"tz": tz, "start": start, "s": SUBJECT, "busy": list(BUSY_PROCESSES), "p": process_key,
                          "cool": cool_down, "cancelled": list(biz_metrics.CANCELLED)}).mappings().all(), \

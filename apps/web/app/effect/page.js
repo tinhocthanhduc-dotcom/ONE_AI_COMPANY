@@ -41,7 +41,7 @@ function Block({ title, data, body }) {
   return (
     <Panel title={title}>
       <div className="facts">
-        <div className="fact"><span className="fact-label">Tiền thêm nhờ ONE (ước tính)</span><span className="fact-value">{money(data.extra_minor)}</span><span className="fact-note">Khách cũ so với đối chứng + đơn đầu của khách mới</span></div>
+        <div className="fact"><span className="fact-label">Tiền thêm nhờ ONE (ước tính)</span><span className="fact-value">{money(data.extra_minor)}</span><span className="fact-note">Ước tính thô: khách cũ so với đối chứng (chưa có khoảng tin cậy) + toàn bộ đơn đầu của khách mới</span></div>
         <div className="fact"><span className="fact-label">Khách cũ: tiền thêm</span><span className="fact-value">{total?.enough ? money(total.extra_minor) : "Chưa đủ mẫu"}</span><span className="fact-note">Mua trong {n(body.window_days)} ngày sau khi đến lượt</span></div>
         <div className="fact"><span className="fact-label">Khách mới có đơn đầu</span><span className="fact-value">{n(nc.customers)}</span><span className="fact-note">{money(nc.first_orders_minor)} đơn đầu</span></div>
         <div className="fact"><span className="fact-label">Nợ thu xong qua Việc thu nợ</span><span className="fact-value">{money(data.collections?.money_minor)}</span><span className="fact-note">{n(data.collections?.cases)} khoản, không có đối chứng</span></div>
@@ -76,7 +76,7 @@ export default async function Effect({ searchParams }) {
       <LoadError status={r.status} forbidden="Chỉ admin/owner xem được." />
       {body ? (
         <>
-          <p><small>Mỗi lần khách cũ đến lượt mua lại, gọi lại hoặc chào khách lớn, ONE giữ <strong>{n(body.holdout_pct)}%</strong> khách (chọn ngẫu nhiên theo khách, đổi mỗi quý) <strong>không mở Việc</strong> làm nhóm đối chứng. Sau {n(body.window_days)} ngày ONE so số khách mua và tiền mua của hai nhóm. Nợ vẫn đòi đủ, khách hỏi vẫn trả lời đủ.{body.started_at ? ` Bắt đầu đo từ ${vnDate(body.started_at)}.` : " Chưa có khách nào đến lượt."}</small></p>
+          <p><small>Mỗi lần khách cũ đến lượt mua lại, gọi lại hoặc chào khách lớn, ONE giữ <strong>{n(body.holdout_pct)}%</strong> khách (chọn ngẫu nhiên theo khách, đổi mỗi quý) <strong>không mở Việc</strong> làm nhóm đối chứng. Sau {n(body.window_days)} ngày ONE so số khách mua và tiền mua của hai nhóm. Khách đối chứng cũng không được Agent Bán hàng soạn tin. Nợ vẫn đòi đủ, khách hỏi vẫn trả lời đủ. Mẫu nhỏ thì một đơn lớn có thể đổi kết quả: xem cả tỷ lệ mua.{body.started_at ? ` Bắt đầu đo từ ${vnDate(body.started_at)}.` : " Chưa có khách nào đến lượt."}</small></p>
           <Block title="Từ khi bắt đầu đo" data={body.since_start} body={body} />
           <Block title={`Tháng ${text(body.month)}`} data={body.month_data} body={body} />
           <form method="get" action="/effect"><label>Xem tháng <input name="month" type="month" defaultValue={text(body.month)} /></label> <button type="submit">Xem</button></form>

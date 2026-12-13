@@ -76,20 +76,35 @@ class Splitter:
         self._add(customer_id, "one", case_id)
 
 
-def cooling_sql(alias, process_param, cool_param):
-    """SQL: no control row of this process for the customer (`alias`.customer_id) within the cool-down."""
-    return f"""NOT EXISTS (SELECT 1 FROM effect_assignments h WHERE h.process_key = :{process_param}
-          AND h.customer_id = {alias}.customer_id AND h.arm = 'control'
+def cooling_sql(alias, cool_param):
+    """SQL: no control row for the customer (`alias`.customer_id) within the cool-down, in ANY of the processes.
+    Review #328 M1: a customer with an open case in one process is skipped by the others ("busy"); a control customer
+    must be skipped the same way, or the control group of one process collects customers the ONE arm never has."""
+    return f"""NOT EXISTS (SELECT 1 FROM effect_assignments h
+          WHERE h.customer_id = {alias}.customer_id AND h.arm = 'control'
           AND h.eligible_at >= now() - make_interval(days => :{cool_param}))"""
 
 
-def _arms(conn, start, stop, cutoff):
-    """Per process and arm: customers eligible in [start, stop), how many have WINDOW_DAYS behind them (matured),
-    how many of those bought and the money they spent in the window."""
+CONTROL_RECENT_DAYS = 90  # the sales agent leaves out control customers recorded within this many days
+
+
+def recent_control(conn):
+    """Customer ids recorded as control within CONTROL_RECENT_DAYS (review #328 L2: the sales agent skips them)."""
+    return {str(c) for c in conn.execute(text("""SELECT DISTINCT customer_id FROM effect_assignments
+      WHERE arm = 'control' AND eligible_at >= now() - make_interval(days => :d)"""),
+                                          {"d": CONTROL_RECENT_DAYS}).scalars()}
+
+
+def _arms(conn, start, stop, cutoff, per_process=True):
+    """Per process (or, per_process=False, once per customer: the first time in the period, review #328 M1) and arm:
+    customers eligible in [start, stop), how many have WINDOW_DAYS behind them (matured), how many of those bought
+    and the money they spent in the window."""
+    key = "process_key, customer_id" if per_process else "customer_id"
     rows = conn.execute(text(f"""WITH a AS (
-        SELECT DISTINCT ON (process_key, customer_id) process_key, customer_id, arm, eligible_at FROM effect_assignments
+        SELECT DISTINCT ON ({key}) {"process_key" if per_process else "'all'"} AS process_key, customer_id, arm,
+          eligible_at FROM effect_assignments
         WHERE eligible_at >= :start AND eligible_at < :stop
-        ORDER BY process_key, customer_id, eligible_at)
+        ORDER BY {key}, eligible_at)
       SELECT a.process_key, a.arm, count(*) AS customers,
         count(*) FILTER (WHERE a.eligible_at <= :cutoff) AS matured,
         count(*) FILTER (WHERE a.eligible_at <= :cutoff AND s.money IS NOT NULL) AS buyers,
@@ -102,7 +117,7 @@ def _arms(conn, start, stop, cutoff):
                         {"start": start, "stop": stop, "cutoff": cutoff, "window": WINDOW_DAYS,
                          "cancelled": list(biz_metrics.CANCELLED)}).mappings().all()
     out = {p: {arm: {"customers": 0, "matured": 0, "buyers": 0, "money_minor": 0} for arm in ("one", "control")}
-           for p in PROCESSES}
+           for p in (PROCESSES if per_process else ("all",))}
     for r in rows:
         out[r["process_key"]][r["arm"]] = {"customers": int(r["customers"]), "matured": int(r["matured"]),
                                            "buyers": int(r["buyers"]), "money_minor": int(r["money_minor"])}
@@ -122,13 +137,6 @@ def compare(one, control):
     return {"one": one | {"buy_rate": rate(one), "money_per_customer_minor": per(one)},
             "control": control | {"buy_rate": rate(control), "money_per_customer_minor": per(control)},
             "enough": enough, "extra_minor": extra}
-
-
-def _total(arms):
-    out = {}
-    for arm in ("one", "control"):
-        out[arm] = {k: sum(arms[p][arm][k] for p in PROCESSES) for k in ("customers", "matured", "buyers", "money_minor")}
-    return out
 
 
 def _new_customers(conn, start, stop):
@@ -173,7 +181,7 @@ def report(conn, month, now=None):
     def block(a, b):
         arms = _arms(conn, a, b, cutoff)
         old = {p: compare(arms[p]["one"], arms[p]["control"]) | {"title": TITLES[p]} for p in PROCESSES}
-        total = _total(arms)
+        total = _arms(conn, a, b, cutoff, per_process=False)["all"]  # each customer once
         old_total = compare(total["one"], total["control"])
         new = _new_customers(conn, a, b)
         extra = (old_total["extra_minor"] or 0) + new["first_orders_minor"]
