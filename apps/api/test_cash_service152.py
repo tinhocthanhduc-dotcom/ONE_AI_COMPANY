@@ -3,6 +3,7 @@
 A collection case whose receivable left the source closes on the confirmed receipts (Báo thu) for its document;
 metrics and the weekly board show money in and service tickets.
 """
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -96,7 +97,10 @@ def test_nc_152_02_case_remembers_its_document(cctx):  # noqa: F811
 
 def test_nc_152_03_gone_and_paid_by_receipts_closes_paid(cctx):  # noqa: F811
     rec, receipts, _cust = seed(cctx)
+    # Already confirmed when the case opens: part of what was paid before (in paid_minor), not collected by the case.
+    receipt(cctx, receipts, 200_000, day=datetime.now(VN).date() - timedelta(days=9))
     open_due(cctx)
+    assert subject(cctx, case_for(cctx, rec)["id"])["receipts_at_open_minor"] == 200_000
     row = case_for(cctx, rec)
     receipt(cctx, receipts, 500_000)
     receipt(cctx, receipts, 300_000)
@@ -105,7 +109,6 @@ def test_nc_152_03_gone_and_paid_by_receipts_closes_paid(cctx):  # noqa: F811
     receipt(cctx, receipts, 9_000_000, status="rejected")
     receipt(cctx, receipts, 9_000_000, doc=("order", "43"))
     receipt(cctx, receipts, 9_000_000, doc=("service_ticket", "42"))
-    receipt(cctx, receipts, 9_000_000, day=datetime.now(VN).date() - timedelta(days=2))
     with cctx["admin"].begin() as c:
         gone = Seed(c, cctx["a"], cctx["owner"], entity="receipts", status="deleted")
     receipt(cctx, gone.source, 9_000_000)
@@ -143,18 +146,85 @@ def test_nc_152_05_gone_without_receipt_waits_then_not_needed(cctx):  # noqa: F8
     assert case_for(cctx, rec)["outcome_code"] == "paid"
 
 
+def missing_for(ctx, case_id, hours):
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE collection_subjects SET missing_since = now() - make_interval(hours => :h) WHERE case_id=:id"),
+                  {"h": hours, "id": case_id})
+
+
+def receipts_read(ctx, source, hours_ago):
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET last_synced_at = now() - make_interval(hours => :h) WHERE id=:id"),
+                  {"h": hours_ago, "id": source})
+
+
 def test_nc_152_06_grace_over_closes_not_needed(cctx):  # noqa: F811
-    rec, _receipts, _cust = seed(cctx)
+    rec, receipts, _cust = seed(cctx)
     open_due(cctx)
     row = case_for(cctx, rec)
     vanish(cctx, rec)
     check_now(cctx, row["id"])
-    with cctx["admin"].begin() as c:
-        c.execute(text("UPDATE collection_subjects SET missing_since = now() - interval '4 hours' WHERE case_id=:id"),
-                  {"id": row["id"]})
+    missing_for(cctx, row["id"], 4)
+    receipts_read(cctx, receipts, 5)  # review #322 I2: no receipts read since it went: keep waiting
+    check_now(cctx, row["id"])
+    assert case_for(cctx, rec)["status"] == "open"
+    receipts_read(cctx, receipts, 1)
     check_now(cctx, row["id"])
     done = case_for(cctx, rec)
     assert (done["status"], done["outcome_code"], done["outcome_amount_minor"]) == ("done", "not_needed", None)
+
+
+def test_nc_152_06b_receipts_never_read_closes_after_the_limit(cctx):  # noqa: F811
+    rec, receipts, _cust = seed(cctx)
+    open_due(cctx)
+    row = case_for(cctx, rec)
+    vanish(cctx, rec)
+    check_now(cctx, row["id"])
+    receipts_read(cctx, receipts, 100)
+    missing_for(cctx, row["id"], 47)
+    check_now(cctx, row["id"])
+    assert case_for(cctx, rec)["status"] == "open"
+    missing_for(cctx, row["id"], 49)
+    check_now(cctx, row["id"])
+    assert case_for(cctx, rec)["outcome_code"] == "not_needed"
+
+
+def test_nc_152_06c_paid_before_opening_confirmed_after(cctx):  # noqa: F811
+    """Review #322 M1: money in on D-1, Báo thu still pending when the case opens on D, confirmed after."""
+    rec, receipts, _cust = seed(cctx)
+    early = receipt(cctx, receipts, 800_000, status="pending", day=datetime.now(VN).date() - timedelta(days=1))
+    open_due(cctx)
+    row = case_for(cctx, rec)
+    assert subject(cctx, row["id"])["receipts_at_open_minor"] == 0
+    with cctx["admin"].begin() as c:
+        c.execute(text("UPDATE biz_receipts SET status='confirmed' WHERE id=:id"), {"id": early})
+    vanish(cctx, rec)
+    check_now(cctx, row["id"])
+    done = case_for(cctx, rec)
+    assert (done["status"], done["outcome_code"], done["outcome_amount_minor"]) == ("done", "paid", 800_000)
+
+
+def test_nc_152_06d_receivable_back_restarts_the_wait(cctx):  # noqa: F811
+    """Review #322 L1: a source that missed the receivable once does not shorten the wait of a later real removal."""
+    rec, receipts, _cust = seed(cctx)
+    open_due(cctx)
+    row = case_for(cctx, rec)
+    with cctx["admin"].begin() as c:
+        saved = dict(c.execute(text("SELECT * FROM biz_receivables WHERE id=:id"), {"id": rec}).mappings().one())
+    vanish(cctx, rec)
+    check_now(cctx, row["id"])
+    missing_for(cctx, row["id"], 10)
+    with cctx["admin"].begin() as c:
+        cols = ", ".join(saved)
+        values = ", ".join("CAST(:extra AS jsonb)" if k == "extra" else ":" + k for k in saved)
+        c.execute(text(f"INSERT INTO biz_receivables({cols}) VALUES ({values})"), saved | {"extra": json.dumps(saved["extra"])})
+    check_now(cctx, row["id"])
+    assert subject(cctx, row["id"])["missing_since"] is None and case_for(cctx, rec)["status"] == "open"
+    vanish(cctx, rec)
+    receipts_read(cctx, receipts, 0)
+    check_now(cctx, row["id"])
+    check_now(cctx, row["id"])
+    assert case_for(cctx, rec)["status"] == "open"  # a fresh 3-hour wait
 
 
 @pytest.mark.parametrize("old", [True, False])

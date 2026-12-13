@@ -6,7 +6,9 @@ source and its row is removed: the "Thu nợ" case then closed as not_needed wit
 - `biz_receivables.source_type`, `source_external_id`: the document owed (order, service ticket, opening debt), named
   as receipts (biz_receipts) name it.
 - `collection_subjects`: what a collection case collects, written when the case opens (the receivable may disappear
-  later): receivable external id, document, amount open at opening. `missing_since` is set by the case check the first
+  later): receivable external id, document, amount open at opening, and the confirmed receipts for the document at
+  opening (`receipts_at_open_minor`, review #322 M1: a payment made before the case opened but confirmed after it
+  counts, by difference, whatever its received_on). `missing_since` is set by the case check the first
   time the receivable is gone without a confirmed receipt for the document (receipts sync on their own schedule).
 """
 from alembic import op
@@ -35,6 +37,7 @@ def upgrade():
       source_type varchar(20) CHECK (source_type IS NULL OR source_type IN ({SOURCE_TYPES})),
       source_external_id varchar(200),
       open_minor bigint NOT NULL CHECK (open_minor >= 0),
+      receipts_at_open_minor bigint NOT NULL DEFAULT 0 CHECK (receipts_at_open_minor >= 0),
       missing_since timestamptz,
       created_at timestamptz NOT NULL DEFAULT now(),
       FOREIGN KEY (organization_id, case_id) REFERENCES cases(organization_id, id),
@@ -42,8 +45,8 @@ def upgrade():
     );
     REVOKE ALL ON collection_subjects FROM PUBLIC, one_app;
     GRANT SELECT ON collection_subjects TO one_app;
-    GRANT INSERT (case_id, organization_id, receivable_external_id, source_type, source_external_id, open_minor)
-      ON collection_subjects TO one_app;
+    GRANT INSERT (case_id, organization_id, receivable_external_id, source_type, source_external_id, open_minor,
+      receipts_at_open_minor) ON collection_subjects TO one_app;
     GRANT UPDATE (missing_since) ON collection_subjects TO one_app;
     ALTER TABLE collection_subjects ENABLE ROW LEVEL SECURITY;
     ALTER TABLE collection_subjects FORCE ROW LEVEL SECURITY;
@@ -52,7 +55,14 @@ def upgrade():
 
 
 def downgrade():
+    # Review #322 L2: open collection cases would lose their document and close the old way.
     op.execute("""
+    ALTER TABLE collection_subjects NO FORCE ROW LEVEL SECURITY;
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM collection_subjects) THEN
+        RAISE EXCEPTION 'collection subjects would be lost';
+      END IF;
+    END $$;
     DROP TABLE collection_subjects;
     DROP INDEX biz_receipts_document;
     ALTER TABLE biz_receivables DROP COLUMN source_external_id, DROP COLUMN source_type;
