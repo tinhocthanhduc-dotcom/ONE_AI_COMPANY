@@ -43,7 +43,7 @@ def fctx(lctx, monkeypatch):
     yield ctx
     with ctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("ledger_new_customer_months", "new_customer_reviews", "collection_subjects", "case_events", "cases", "inquiries",
+        for table in ("ledger_new_customer_months", "new_customer_reviews", "app_outbox", "collection_subjects", "case_events", "cases", "inquiries",
                       "audit_events", "ledger_invoices", "ledger_subscriptions", "ledger_customers", "ledger_plans"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), ctx)
         c.execute(text("DELETE FROM memberships WHERE user_id=:u"), {"u": ctx["house_owner"]})

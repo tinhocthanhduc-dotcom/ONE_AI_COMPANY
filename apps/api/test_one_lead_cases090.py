@@ -17,7 +17,7 @@ def kctx(octx):
     yield octx
     with octx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("collection_subjects", "case_events", "cases"):
+        for table in ("app_outbox", "collection_subjects", "case_events", "cases"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), octx)
 
 

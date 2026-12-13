@@ -25,7 +25,7 @@ def apps(mctx):
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("app_inquiries", "app_tasks", "connected_apps", "collection_subjects", "case_events", "cases", "inquiries",
+        for table in ("app_inquiries", "app_tasks", "connected_apps", "app_outbox", "collection_subjects", "case_events", "cases", "inquiries",
                       "staff_profiles"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), mctx)
         c.execute(text("""DELETE FROM audit_events WHERE organization_id IN (:a, :b)
@@ -192,4 +192,4 @@ def test_nc_127_11_scope_offered_and_downgrade_refuses_to_drop(apps):
     message = "app inquiries or scopes would be lost"
     assert raised == [f"sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) {message}"]
     with apps["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "079_collection_receipts"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "080_app_outbox"

@@ -8,6 +8,7 @@ export const SCOPES = {
   "results.write": "Gửi kết quả theo tháng (bài, khách hỏi, đơn, doanh thu)",
   "briefs.read": "Nhận việc ONE giao (chiến dịch)",
   "inquiries.write": "Gửi khách hỏi mới của kênh app nối (không SĐT)",
+  "messages.send": "Gửi Zalo tin anh/chị đã duyệt (nhắc nợ, hỏi thăm)",
 };
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;

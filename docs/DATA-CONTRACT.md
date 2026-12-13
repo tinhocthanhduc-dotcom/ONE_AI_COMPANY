@@ -1035,3 +1035,17 @@ Founder 13/12/2026 12:36 VN ("đồng ý" việc 1 sau khi rà 4 app care/zalo/q
 - Ngoài phạm vi: Việc hỏi thăm/bán thêm sau phiếu xong (chờ chủ chốt chia việc với Zalo OA của app), gửi Zalo, các đường tài chính khác của /one/v1.
 - Ghi chú (review #322 I1): khi khoản nợ còn trong nguồn và đủ tiền, số ghi vẫn là `paid_minor` (tổng đã trả, như ONE-084); hai nhánh tính khác nhau, để thống nhất ở ticket sau.
 - Rollback: downgrade 079 từ chối khi `collection_subjects` có dòng (review #322 L2); revert web.
+
+
+## 103. Gửi tin AI soạn qua Zalo của app bán hàng (ONE-153) — E2 (migration 080, bảng và quyền mới; ONE không tự gửi ra ngoài)
+
+Founder 13/12/2026 13:23 VN ("đồng ý" việc 4 sau khi rà 4 app): nhắc nợ, nhắc mực, hỏi thăm sau sửa do ONE quyết danh sách và giao Việc; app bán hàng chỉ là nơi gửi Zalo. Việc 2 (tin ONE duyệt đi qua Zalo của app) làm cùng.
+
+- **Chủ duyệt từng tin (GOVERNANCE, ADR-0005):** ở `/ai-staff`, mỗi tin `pending` có nút **Gửi qua Zalo** (owner; `POST /org/agent-staff/drafts/{id}/zalo`). Nút chỉ hiện khi tổ chức có đúng một app kết nối còn hiệu lực có quyền `messages.send` (0 → 409 `no_app`, nhiều → 409 `many_apps`). Bấm = duyệt gửi đúng chữ đang có; không có quy tắc A+ nào đi qua đường này.
+- **Khách:** mã khách (`biz_customers.external_id` = mã khách ở app) lấy từ đối tượng của Việc (khoản nợ → khách, hoặc Việc theo khách). Không có → 409 `no_customer`. ONE không gửi SĐT, tên hay chat id; app tự tìm chat Zalo đã gắn với mã khách.
+- **`app_outbox`** (một dòng mỗi lần giao): `draft_id`, `case_id`, `app_id`, `customer_code`, `template_key`, chữ tin (≤ 1500) + sha256, trạng thái `queued → claimed → sent | no_chat | failed`, `queued → cancelled`. Mỗi tin chỉ một dòng đang sống (queued/claimed). Trigger: chữ, khách, app không đổi; dòng đã đóng không sửa. RLS tổ chức; one_app chỉ đổi cột trạng thái. Hạn 100 tin/ngày/tổ chức (429 `limit`).
+- **Trong lúc app giữ tin** (queued/claimed): Đã gửi tay, Tôi tự làm, Sửa, Soạn lại và chạy thử A+ đều không đụng tin đó (409 `queued`). Chủ **Lấy lại** được khi app chưa nhận (`POST …/zalo-cancel` → `cancelled`); app nhận quá 1 giờ chưa báo → Lấy lại đóng dòng `failed` để chủ tự gửi.
+- **App (khóa `one_app_…`, quyền `messages.send`):** `GET /ext/v1/outbox` trả tối đa 20 tin (id, customer_code, kind, text) và đánh dấu `claimed`; tin claimed quá 15 phút chưa báo được trả lại lần sau, nên **app phải chống gửi trùng theo id** (ghi id trước khi gửi). Tin queued mà Việc đã đi bước khác → tự `cancelled`, không trả cho app. `POST /ext/v1/outbox/{id}/result` `{result: sent|no_chat|failed, app_ref?}`: `sent` → ONE ghi tin đã gửi (người duyệt là chủ đã bấm) và Việc sang bước kế như bấm Đã gửi; `no_chat` (khách chưa gắn Zalo) / `failed` → ghi chú vào Việc, tin quay lại chủ (trang hiện trạng thái). Báo lại cùng kết quả → trả như cũ; khác → 409.
+- Web: `/ai-staff` (nút, trạng thái, Lấy lại), `/apps` thêm quyền "Gửi Zalo tin anh/chị đã duyệt" (app mới mặc định không tick). Audit `app_outbox.queue|cancel|sent|no_chat|failed`.
+- Ngoài phạm vi: ZNS theo đợt (Zalo OA của app vẫn giám đốc duyệt trong app), báo cáo sáng, tắt các việc nhắc trùng ở app (làm ở PR app), khách lạ nhắn Zalo Bot thành khách hỏi.
+- Rollback: thu hồi quyền `messages.send` của app; downgrade 080 từ chối khi `app_outbox` có dòng hoặc còn app giữ quyền này.

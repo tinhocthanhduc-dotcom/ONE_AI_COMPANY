@@ -85,6 +85,8 @@ const OKS = {
   ai_skip: "Đã chuyển các Việc này cho anh/chị tự làm.",
   ai_edited: "Đã lưu tin anh/chị sửa. Sao chép tin mới rồi gửi.",
   ai_redrafted: "AI đã soạn lại tin theo số liệu mới nhất.",
+  ai_zalo: "Đã giao tin cho app gửi Zalo. Gửi xong Việc tự sang bước kế.",
+  ai_zalo_back: "Đã lấy lại tin. App sẽ không gửi tin này.",
   auto_proposed: "Đã gửi quy tắc sang Chờ duyệt. Anh/chị duyệt ở đó thì quy tắc mới chạy.",
   auto_paused: "Đã dừng quy tắc này. Muốn chạy lại phải tạo và duyệt quy tắc mới.",
   auto_stopped: "Đã dừng tất cả tự quyền.",

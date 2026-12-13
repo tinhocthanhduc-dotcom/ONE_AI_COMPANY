@@ -21,6 +21,7 @@ from uuid import UUID
 
 import app_briefs
 import app_inquiries
+import app_outbox
 import biz_metrics
 import connected_apps
 import content_plan
@@ -382,3 +383,42 @@ def app_send_inquiries(app: Annotated[dict, Depends(_inquiries_app)],
             raise HTTPException(422, str(error)) from None
         connected_apps.touch(c, app["app_id"])
     return counts
+
+
+# ---- ONE-153: messages the owner approved, sent by the app (scope messages.send) ---------------------------------
+
+class OutboxResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: Literal[app_outbox.RESULTS]
+    app_ref: str | None = Field(default=None, max_length=60)
+
+
+def _sender_app(request: Request):
+    return authenticate(request, "messages.send", "app-outbox-ip")
+
+
+async def _outbox_body(request: Request, app: Annotated[dict, Depends(_sender_app)]):
+    return await _body(request, OutboxResult)
+
+
+@router.get("/ext/v1/outbox")
+@access("public")
+def app_take_outbox(app: Annotated[dict, Depends(_sender_app)]):
+    """Messages to send now. Each item: id, customer_code, kind, text. Send each id at most once."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        items = app_outbox.take(c, app["app_id"])
+        connected_apps.touch(c, app["app_id"])
+    return {"items": items}
+
+
+@router.post("/ext/v1/outbox/{outbox_id}/result")
+@access("public")
+def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)],
+                      data: Annotated[OutboxResult, Depends(_outbox_body)]):
+    org = app["organization_id"]
+    try:
+        with _tx(org) as c:
+            return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref)}
+    except app_outbox.OutboxError as e:
+        raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None

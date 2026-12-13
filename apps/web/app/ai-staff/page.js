@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
-import { AUTO, DEPARTMENTS, MAX_BODY } from "../lib/aistaff.mjs";
+import { AUTO, DEPARTMENTS, MAX_BODY, ZALO_STATE } from "../lib/aistaff.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead } from "../lib/PageParts.js";
@@ -27,6 +27,9 @@ const money = (v) => `${n(v).toLocaleString("vi-VN")} đ`;
 // ONE-151: four parts behind tabs (?xem=), messages filtered by kind (?loai=), each message short until opened.
 const one = (v) => (typeof v === "string" ? v : "");
 const TONE = { over: "due due-over", today: "due due-today" };
+
+const zstate = (d) => (Object.hasOwn(ZALO_STATE, d?.zalo ?? "") ? d.zalo : null);
+const inApp = (d) => zstate(d) === "queued" || zstate(d) === "claimed";
 
 function Hidden({ id, op, children }) {
   return (
@@ -56,6 +59,8 @@ export default async function AiStaff({ searchParams }) {
   const counts = { drafts: drafts.length, calls: calls.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
   const part = pickPart(one(params?.xem), counts);
   const { kinds, kind, shown } = pickKind(drafts, one(params?.loai));
+  // ONE-153: one app holds "Gửi Zalo"; a message it holds (queued/claimed) is not marked sent by hand meanwhile.
+  const zaloApp = typeof body?.zalo_app === "string" && body.zalo_app ? body.zalo_app : null;
   const hints = {
     drafts: drafts.length ? "AI soạn sẵn, anh gửi" : "Chưa có tin",
     calls: `Đã giao hôm nay ${n(body?.calls_today)} / ${n(body?.calls_per_day) || 5}`,
@@ -112,9 +117,12 @@ export default async function AiStaff({ searchParams }) {
                             </div>
                             <h3 className="my-card-title">{text(d.case_title)}</h3>
                             <p className="draft-preview">{text0}</p>
+                            {zstate(d) ? <p className="row-meta" role="status">{ZALO_STATE[zstate(d)]}</p> : null}
                             <div className="my-actions">
+                              {zaloApp && !inApp(d) ? <button type="submit" form={`zalo-${d.id}`} className="btn" title={`App ${zaloApp} gửi qua Zalo Bot cho khách đã gắn Zalo`}>Gửi qua Zalo</button> : null}
+                              {zstate(d) === "queued" ? <button type="submit" form={`zalo-cancel-${d.id}`} className="btn btn-quiet">Lấy lại</button> : null}
                               <CopyButton value={text0} sourceId={`body-${d.id}`} className="btn" />
-                              <button type="submit" form={`sent-${d.id}`} className="btn btn-quiet">Đã gửi</button>
+                              {inApp(d) ? null : <button type="submit" form={`sent-${d.id}`} className="btn btn-quiet">Đã gửi</button>}
                               <details>
                                 <summary className="btn btn-quiet">Xem, sửa tin</summary>
                                 <textarea id={`body-${d.id}`} form={`edit-${d.id}`} name="body" className="draft-body" rows={5} maxLength={MAX_BODY} defaultValue={text0} aria-label="Nội dung tin" />
@@ -143,11 +151,13 @@ export default async function AiStaff({ searchParams }) {
                 <span key={d.id} hidden>
                   <Hidden id={`edit-${d.id}`} op="edit"><input type="hidden" name="draft" value={d.id} /></Hidden>
                   <Hidden id={`redraft-${d.id}`} op="redraft"><input type="hidden" name="draft" value={d.id} /></Hidden>
+                  <Hidden id={`zalo-${d.id}`} op="zalo"><input type="hidden" name="draft" value={d.id} /></Hidden>
+                  <Hidden id={`zalo-cancel-${d.id}`} op="zalo-cancel"><input type="hidden" name="draft" value={d.id} /></Hidden>
                   <Hidden id={`sent-${d.id}`} op="decide"><input type="hidden" name="decision" value="sent" /><input type="hidden" name="id" value={d.id} /></Hidden>
                   <Hidden id={`skip-${d.id}`} op="decide"><input type="hidden" name="decision" value="skip" /><input type="hidden" name="id" value={d.id} /></Hidden>
                 </span>
               ))}
-              {shown.length ? <p><small>Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay. Tôi tự làm: Việc về Việc của tôi, tin này bỏ.</small></p> : null}
+              {shown.length ? <p><small>Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay. Tôi tự làm: Việc về Việc của tôi, tin này bỏ.{zaloApp ? ` Gửi qua Zalo: app ${zaloApp} gửi đúng tin này qua Zalo Bot cho khách đã gắn Zalo; gửi xong Việc tự sang bước kế, khách chưa gắn Zalo thì tin quay lại anh/chị.` : ""}</small></p> : null}
             </section>
           ) : null}
 

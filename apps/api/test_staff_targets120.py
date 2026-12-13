@@ -23,7 +23,7 @@ def tctx(mctx):  # noqa: F811
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("staff_targets", "kpi_targets", "goals", "collection_subjects", "case_events", "cases", "staff_profiles"):
+        for table in ("staff_targets", "kpi_targets", "goals", "app_outbox", "collection_subjects", "case_events", "cases", "staff_profiles"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), mctx)
 
 

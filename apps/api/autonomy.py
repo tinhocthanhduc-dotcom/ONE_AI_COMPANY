@@ -265,6 +265,7 @@ def run(conn, org):
         drafts = conn.execute(text("""SELECT d.id AS draft_id, d.body, d.template_key, c.*
           FROM case_drafts d JOIN cases c ON c.id = d.case_id
           WHERE d.status='pending' AND d.edited_at IS NULL AND d.original_body IS NULL
+            AND NOT EXISTS (SELECT 1 FROM app_outbox o WHERE o.draft_id = d.id AND o.status IN ('queued', 'claimed'))
             AND c.status='open' AND c.step_key = d.step_key
             AND c.step_started_at = d.step_started_at AND c.assignee_type = 'agent' AND c.process_key = :p
             AND d.template_key = ANY(:keys)

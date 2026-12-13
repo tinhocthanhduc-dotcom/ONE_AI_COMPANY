@@ -22,7 +22,7 @@ def pctx(mctx, monkeypatch):
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("collection_subjects", "case_events", "cases", "prospects", "inquiries", "staff_profiles"):
+        for table in ("app_outbox", "collection_subjects", "case_events", "cases", "prospects", "inquiries", "staff_profiles"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), mctx)
 
 

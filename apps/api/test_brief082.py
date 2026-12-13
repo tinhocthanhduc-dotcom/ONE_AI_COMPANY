@@ -17,7 +17,7 @@ def bctx(context):  # noqa: F811
     yield context
     with context["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("daily_briefs", "collection_subjects", "case_events", "cases", "goals", "kpi_targets"):
+        for table in ("daily_briefs", "app_outbox", "collection_subjects", "case_events", "cases", "goals", "kpi_targets"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), context)
 
 
