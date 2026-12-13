@@ -352,8 +352,12 @@ def run(conn, org):
     counts["stale"] = mark_stale(conn)
     import autonomy  # ONE-149: rules the owner approved take drafts in them (dry run); imported late (cycle)
     counts["auto"] = autonomy.run(conn, org)["taken"]
-    counts["purged"] = conn.execute(text("""DELETE FROM case_drafts WHERE status <> 'pending'
-      AND decided_at < now() - make_interval(days => :d)"""), {"d": KEEP_DAYS}).rowcount
+    import app_outbox  # ONE-153: close messages no app will send, then keep drafts an app still holds
+    counts["outbox_closed"] = app_outbox.close_orphans(conn)
+    counts["purged"] = conn.execute(text("""DELETE FROM case_drafts d WHERE d.status <> 'pending'
+      AND d.decided_at < now() - make_interval(days => :d)
+      AND NOT EXISTS (SELECT 1 FROM app_outbox o WHERE o.draft_id = d.id AND o.status IN ('queued', 'claimed'))"""),
+                                     {"d": KEEP_DAYS}).rowcount
     return counts
 
 

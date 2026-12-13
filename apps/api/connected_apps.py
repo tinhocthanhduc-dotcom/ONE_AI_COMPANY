@@ -108,6 +108,8 @@ def revoke(conn, org, app_id, *, user_id):
             cancelled += 1
         conn.execute(text("UPDATE app_tasks SET status='closed', closed_at=now(), version=version+1 WHERE id=:id"),
                      {"id": row["id"]})
+    import app_outbox  # ONE-153: its messages are taken back (queued) or recorded failed (claimed); late import (cycle)
+    app_outbox.close_orphans(conn)
     audit.record(conn, org, "connected_app.revoke", actor_id=user_id, target_type="connected_app", target_id=app_id,
                  metadata={"cancelled_cases": cancelled})
     return True

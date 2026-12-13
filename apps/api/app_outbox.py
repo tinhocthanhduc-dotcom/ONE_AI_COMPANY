@@ -141,6 +141,22 @@ def cancel(conn, org, draft_id, *, user_id, request=None):
     return outcome
 
 
+def close_orphans(conn):
+    """Review #324 @407dbec M1: messages no app will send any more are closed, so nothing stays live for ever (the
+    draft purge would then fail). Queued with a draft no longer pending, or of an app no longer active -> cancelled;
+    claimed by an app no longer active, or claimed for CLAIM_STUCK with a draft no longer pending -> failed (it may
+    have gone out). Returns the number of rows closed."""
+    gone_draft = "o.draft_id IN (SELECT d.id FROM case_drafts d WHERE d.status <> 'pending')"
+    gone_app = "o.app_id IN (SELECT a.id FROM connected_apps a WHERE a.status <> 'active')"
+    n = conn.execute(text(f"""UPDATE app_outbox o SET status='cancelled', done_at=now()
+      WHERE o.status = 'queued' AND ({gone_draft} OR {gone_app})""")).rowcount
+    n += conn.execute(text(f"""UPDATE app_outbox o SET status='failed', done_at=now()
+      WHERE o.status = 'claimed' AND ({gone_app}
+        OR ({gone_draft} AND o.claimed_at < now() - make_interval(mins => :m)))"""),
+                      {"m": int(CLAIM_STUCK.total_seconds() // 60)}).rowcount
+    return n
+
+
 def take(conn, app_id, now=None):
     """Messages for the app: queued ones (now claimed) and claimed ones it has not reported for CLAIM_AGAIN.
     A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead."""

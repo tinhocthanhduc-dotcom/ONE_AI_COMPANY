@@ -263,3 +263,57 @@ def test_nc_153_13_a_live_message_is_never_deleted(octx):
     app_report(octx, app["key"], item["id"], "no_chat")
     with tenant_transaction(engine(), TenantContext(octx["a"])) as c:
         assert c.execute(text("DELETE FROM app_outbox WHERE id=:id"), {"id": item["id"]}).rowcount == 1
+
+
+def test_nc_153_14_purge_never_stops_on_a_message_left_queued(octx):
+    """Review #324 @407dbec M1: a queued message whose draft went stale long ago (no app took it) must not make the
+    draft purge fail, which would stop the organization's AI staff run for good."""
+    from test_agent_staff139 import run
+    connect(octx)
+    _debt, _row, d = ready(octx)
+    zalo(octx, d["id"])
+    with octx["admin"].begin() as c:
+        c.execute(text("""UPDATE case_drafts SET status='stale', decided_at=now() - interval '100 days'
+          WHERE id=:id"""), {"id": d["id"]})
+    out = run(octx)
+    assert out["outbox_closed"] == 1 and out["purged"] >= 1
+    with octx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM case_drafts WHERE id=:id"), {"id": d["id"]}) == 0
+
+
+def test_nc_153_15_claimed_by_a_stale_draft_waits_then_fails_and_purge_keeps_it(octx):
+    from test_agent_staff139 import run
+    app = connect(octx)
+    _debt, _row, d = ready(octx)
+    zalo(octx, d["id"])
+    [item] = app_get(octx, app["key"]).json()["items"]
+    with octx["admin"].begin() as c:
+        c.execute(text("""UPDATE case_drafts SET status='stale', decided_at=now() - interval '100 days'
+          WHERE id=:id"""), {"id": d["id"]})
+    assert run(octx)["outbox_closed"] == 0  # the app may be sending it right now: kept, and so is the draft
+    with octx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM case_drafts WHERE id=:id"), {"id": d["id"]}) == 1
+    with octx["admin"].begin() as c:
+        c.execute(text("UPDATE app_outbox SET claimed_at = now() - interval '61 minutes' WHERE id=:id"), {"id": item["id"]})
+    assert run(octx)["outbox_closed"] == 1
+    with octx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM case_drafts WHERE id=:id"), {"id": d["id"]}) == 0
+
+
+def test_nc_153_16_revoking_the_app_takes_its_messages_back(octx):
+    app = connect(octx)
+    _debt, _row, d = ready(octx)
+    zalo(octx, d["id"])
+    assert sign_in(octx).post(f"/org/apps/{app['id']}/revoke").status_code == 200
+    with octx["admin"].connect() as c:
+        assert c.scalar(text("SELECT status FROM app_outbox WHERE draft_id=:d"), {"d": d["id"]}) == "cancelled"
+    assert sign_in(octx).get("/org/agent-staff").json()["drafts"][0]["zalo"] is None  # the owner may send by hand
+
+
+def test_nc_153_17_only_a_running_source(octx):
+    """Review #324 @407dbec L1: a paused/failed source no longer vouches for its customer codes."""
+    connect(octx)
+    debt, _row, d = ready(octx)
+    with octx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET status='paused' WHERE id=:s"), {"s": customer_source(octx, debt)})
+    assert zalo(octx, d["id"]).json()["detail"] == "no_customer"
