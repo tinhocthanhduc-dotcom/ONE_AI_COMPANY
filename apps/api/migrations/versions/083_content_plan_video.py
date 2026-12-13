@@ -11,7 +11,7 @@ video and uploads it to the marketing app, which posts it and reports the figure
 from alembic import op
 
 revision = "083_content_plan_video"
-down_revision = "081_ink_contracts"
+down_revision = "082_effect_holdout"
 branch_labels = None
 depends_on = None
 

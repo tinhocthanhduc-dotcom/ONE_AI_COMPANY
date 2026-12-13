@@ -356,5 +356,5 @@ def test_runtime_image_contains_every_api_module():
     for line in (here / "Dockerfile").read_text().splitlines():
         if line.startswith("COPY ") and line.rstrip().endswith("./"):
             copied |= set(line.split()[1:-1])
-    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_")}
+    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_") and p.name != "conftest.py"}
     assert modules <= copied, modules - copied

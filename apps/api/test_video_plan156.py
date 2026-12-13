@@ -167,7 +167,7 @@ def test_nc_156_07_kpi_catalog_and_scope():
 
 def test_nc_156_08_downgrade_refuses_to_drop_video_items(vctx):
     make_plan(vctx, video=1)
-    result = subprocess.run(["alembic", "downgrade", "081_ink_contracts"], cwd=os.path.dirname(__file__),
+    result = subprocess.run(["alembic", "downgrade", "082_effect_holdout"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
     assert result.returncode != 0
