@@ -203,6 +203,15 @@ QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
 RECEIPT_STATUSES = ("pending", "confirmed", "rejected", "cancelled")
 RECEIPT_SOURCES = ("order", "service_ticket", "opening_debt")
 TICKET_STATUSES = ("open", "completed", "failed", "cancelled")
+
+
+def _document(v):
+    """ONE-152: the document a receipt pays or a receivable owes; both parts or neither (a type outside the list,
+    or a type without an id, names nothing)."""
+    kind, ref = (v.get("source_type") or "").lower(), v.get("source_external_id")
+    if kind in RECEIPT_SOURCES and ref:
+        return {"source_type": kind, "source_external_id": ref}
+    return {"source_type": None, "source_external_id": None}
 MONEY = {"price", "cost", "total", "discount", "unit_price", "line_total", "amount", "paid", "vat_total", "receivable"}
 COUNTS = {"clicks", "impressions", "reactions", "comments", "shares", "views"}
 
@@ -445,7 +454,7 @@ def write_row(conn, org, source_id, entity, v, cache):
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
                 "amount_minor": v["amount"], "paid_minor": v.get("paid") or 0, "due_date": v.get("due_date"),
-                "status": v.get("status")})
+                "status": v.get("status"), **_document(v)})
     return None
 
 

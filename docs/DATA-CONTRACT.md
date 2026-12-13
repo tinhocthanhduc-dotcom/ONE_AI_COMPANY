@@ -1021,3 +1021,17 @@ Founder 12/12/2026 20:01 VN: "làm c12". Bản 1 chỉ **chạy thử**: không 
 - **Điều kiện chặn của PR kênh thật** (review #316 L1, I1, I4): cầu dao còn thiếu và phải có trước khi bất kỳ kênh nào ngoài `dry_run` được thêm: dừng khi khách phàn nàn, tin bị trả về/đánh dấu spam, Auditor gắn cờ; quy tắc 48 giờ giữa hai tin của một Việc phải tính cả lần tự gửi; lượt quét không được để tin vượt trần nợ chiếm hết 200 chỗ (hiện chỉ ảnh hưởng chạy thử). Giờ gửi tính theo múi giờ của tổ chức.
 - Rollback: Dừng tất cả tự quyền; downgrade 078 từ chối khi đã có quy tắc.
 
+
+## 102. Tiền về và phiếu dịch vụ từ app bán hàng (ONE-152, issue #321) — E2 (migration 079, cột và bảng mới; không gửi ra ngoài, không gọi model)
+
+Founder 13/12/2026 12:36 VN ("đồng ý" việc 1 sau khi rà 4 app care/zalo/quantri/marketing): dùng Báo thu (`biz_receipts`) và phiếu dịch vụ (`biz_service_tickets`) đã đồng bộ từ ONE-123.
+
+- **Lỗi được sửa:** `/one/v1/receivables` chỉ liệt kê chứng từ còn nợ, nên khoản khách trả đủ bị xóa khỏi `biz_receivables` và Việc Thu nợ (P6) đóng `not_needed` không có số tiền.
+- **Công nợ mang chứng từ gốc:** `biz_receivables.source_type` (`order` | `service_ticket` | `opening_debt`) và `source_external_id`, cùng cách Báo thu ghi chứng từ. Nguồn API app tự điền; bảng tính có thể ánh xạ (tùy chọn). Loại ngoài danh sách hoặc thiếu một nửa → cả hai NULL.
+- **`collection_subjects`** (một dòng mỗi Việc Thu nợ, ghi lúc mở): mã khoản nợ, chứng từ, số còn nợ lúc mở, tổng Báo thu đã xác nhận của chứng từ lúc mở (`receipts_at_open_minor`), `missing_since`. RLS tổ chức; one_app chỉ INSERT lúc mở và UPDATE `missing_since`.
+- **Đóng Việc khi khoản nợ biến khỏi nguồn:** số thu nhờ Việc = tổng Báo thu `confirmed` (nguồn còn sống, đúng chứng từ, mọi ngày nhận tiền) bây giờ trừ tổng lúc mở (review #322 M1: khách trả hôm trước, Báo thu xác nhận sau khi mở Việc vẫn được tính). Đủ số còn nợ lúc mở → `paid`; ít hơn → `partly_paid` (phần còn lại nguồn đã tất toán cách khác: trả hàng, giảm giá). Chưa có → ghi `missing_since`, chờ ít nhất 3 giờ **và** một lượt đọc Báo thu sau mốc đó (tối đa 48 giờ; không có nguồn Báo thu thì chỉ chờ 3 giờ), rồi `not_needed`. Khoản nợ hiện lại → `missing_since` về NULL (review #322 L1). Việc mở trước ONE-152 hoặc khoản nợ không có chứng từ: như cũ.
+- **Số liệu** (`GET /org/business-metrics`): `cash_in` = Báo thu đã xác nhận trong kỳ theo `received_on` (số phiếu, tổng, tách thu đơn / phiếu dịch vụ / nợ đầu kỳ) + Báo thu đang chờ xác nhận (hiện tại); `service` = phiếu mở trong kỳ, phiếu xong trong kỳ và doanh thu (trước VAT), hỏng/hủy, phiếu đang mở, mở quá 7 ngày. Agent nhận các số này dưới tên `cash_in.*`, `service.*`. Không có tên khách.
+- **Bảng điều hành tuần:** khối "Tiền về và phiếu dịch vụ" (tuần này / tuần trước / thay đổi) và cờ `service_open_long` (mức 3) khi có phiếu mở quá 7 ngày. Trang Số liệu thêm khối tương ứng.
+- Ngoài phạm vi: Việc hỏi thăm/bán thêm sau phiếu xong (chờ chủ chốt chia việc với Zalo OA của app), gửi Zalo, các đường tài chính khác của /one/v1.
+- Ghi chú (review #322 I1): khi khoản nợ còn trong nguồn và đủ tiền, số ghi vẫn là `paid_minor` (tổng đã trả, như ONE-084); hai nhánh tính khác nhau, để thống nhất ở ticket sau.
+- Rollback: downgrade 079 từ chối khi `collection_subjects` có dòng (review #322 L2); revert web.

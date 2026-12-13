@@ -15,6 +15,10 @@ export default async function Board({ searchParams }) {
   const b = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const s = b?.sales?.this_week || {};
   const p = b?.sales?.previous_week || {};
+  const ci = b?.cash_in?.this_week || {};
+  const cp = b?.cash_in?.previous_week || {};
+  const sv = b?.service?.this_week || {};
+  const sp = b?.service?.previous_week || {};
   const flags = Array.isArray(b?.flags) ? b.flags.slice(0, 20) : [];
   const actions = Array.isArray(b?.next_actions) ? b.next_actions.slice(0, 3) : [];
   const checks = Array.isArray(b?.checks) ? b.checks.slice(0, 10) : [];
@@ -48,6 +52,21 @@ export default async function Board({ searchParams }) {
                 <tr><td>Đơn hủy</td><td>{count(s.cancelled_orders)}</td><td>{count(p.cancelled_orders)}</td><td></td></tr>
               </tbody>
             </table>
+          </section>
+          <section>
+            <h2>Tiền về và phiếu dịch vụ</h2>
+            <table>
+              <thead><tr><th></th><th>Tuần này</th><th>Tuần trước</th><th>Thay đổi</th></tr></thead>
+              <tbody>
+                <tr><td>Tiền về (Báo thu đã xác nhận)</td><td>{formatVnd(ci.received_minor)}</td><td>{formatVnd(cp.received_minor)}</td><td>{change(b.cash_in?.change_percent)}</td></tr>
+                <tr><td>· thu đơn bán</td><td>{formatVnd(ci.order_minor)}</td><td>{formatVnd(cp.order_minor)}</td><td></td></tr>
+                <tr><td>· thu phiếu dịch vụ</td><td>{formatVnd(ci.service_ticket_minor)}</td><td>{formatVnd(cp.service_ticket_minor)}</td><td></td></tr>
+                <tr><td>· thu nợ đầu kỳ</td><td>{formatVnd(ci.opening_debt_minor)}</td><td>{formatVnd(cp.opening_debt_minor)}</td><td></td></tr>
+                <tr><td>Phiếu dịch vụ mở</td><td>{count(sv.opened)}</td><td>{count(sp.opened)}</td><td></td></tr>
+                <tr><td>Phiếu dịch vụ xong</td><td>{count(sv.completed)} ({formatVnd(sv.completed_total_minor)})</td><td>{count(sp.completed)} ({formatVnd(sp.completed_total_minor)})</td><td></td></tr>
+              </tbody>
+            </table>
+            <p>Báo thu chờ xác nhận: {count(ci.pending_items)} ({formatVnd(ci.pending_minor)}). Phiếu đang mở: {count(sv.open_now)}, mở quá 7 ngày {count(sv.open_over_7_days)}.</p>
           </section>
           <section>
             <h2>Các phòng ban</h2>

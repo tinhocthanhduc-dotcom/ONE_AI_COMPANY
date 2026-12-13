@@ -238,7 +238,7 @@ def receivable_rows(items):
     """Documents still owed, as the view listed them (paid ones are left out)."""
     return [{"external_id": i.get("external_id"), "customer_external_id": i.get("customer_external_id"),
              "amount": _money(i.get("amount")), "paid": _money(i.get("paid")), "due_date": i.get("due_date"),
-             "status": i.get("status")}
+             "status": i.get("status"), "source_type": i.get("source_type"), "source_external_id": i.get("source_external_id")}
             for i in items if isinstance(i, dict) and i.get("status") != "paid"]
 
 

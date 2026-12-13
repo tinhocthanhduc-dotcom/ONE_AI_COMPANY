@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const fmt = (v) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(number(v) ?? 0);
 const list = (v) => (Array.isArray(v) ? v.slice(0, 10) : []);
-const ENTITY = { products: "Sản phẩm", customers: "Khách hàng", orders: "Đơn hàng", order_lines: "Dòng đơn", inventory: "Tồn kho", receivables: "Công nợ" };
+const ENTITY = { products: "Sản phẩm", customers: "Khách hàng", orders: "Đơn hàng", order_lines: "Dòng đơn", inventory: "Tồn kho", receivables: "Công nợ", receipts: "Báo thu", service_tickets: "Phiếu dịch vụ" };
 
 function Row({ label, children, alert }) {
   return <tr><th scope="row">{label}</th><td>{alert ? <strong role="alert">{children}</strong> : children}</td></tr>;
@@ -27,12 +27,14 @@ export default async function Metrics({ searchParams }) {
   const s = m?.sales || {};
   const inv = m?.inventory || {};
   const rec = m?.receivables || {};
+  const cash = m?.cash_in || {};
+  const svc = m?.service || {};
   const data = m?.data || {};
   const entities = data.entities && typeof data.entities === "object" ? Object.entries(data.entities).slice(0, 10) : [];
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} />
-      <PageHead title="Số liệu bán hàng" intro="Bán hàng, tồn kho, công nợ do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.">
+      <PageHead title="Số liệu bán hàng" intro="Bán hàng, tồn kho, công nợ, tiền về, phiếu dịch vụ do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.">
         <form method="get" action="/metrics" className="inline filter-form">
           <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit" className="btn btn-quiet">Xem</button>
         </form>
@@ -96,6 +98,19 @@ export default async function Metrics({ searchParams }) {
             <Row label="Một khách nợ nhiều nhất">{formatVnd(rec.largest_customer_open_minor)}</Row>
             <Row label="Không có hạn">{fmt(rec.no_due_date_items)} khoản</Row>
             <Row label="Thu vượt số phải thu" alert={number(rec.overpaid_items) > 0}>{fmt(rec.overpaid_items)} khoản</Row>
+          </tbody></table>
+
+          </Panel>
+          <Panel title={`Tiền về và phiếu dịch vụ tháng ${range.month}`}>
+          <table><tbody>
+            <Row label="Tiền về (Báo thu đã xác nhận)">{formatVnd(cash.received_minor)} ({fmt(cash.receipts)} phiếu thu)</Row>
+            <Row label="Thu đơn bán">{formatVnd(cash.order_minor)}</Row>
+            <Row label="Thu phiếu dịch vụ">{formatVnd(cash.service_ticket_minor)}</Row>
+            <Row label="Thu nợ đầu kỳ">{formatVnd(cash.opening_debt_minor)}</Row>
+            <Row label="Báo thu chờ xác nhận (hiện tại)" alert={number(cash.pending_items) > 0}>{formatVnd(cash.pending_minor)} ({fmt(cash.pending_items)} phiếu)</Row>
+            <Row label="Phiếu dịch vụ mở trong tháng">{fmt(svc.opened)} (hỏng/hủy {fmt(svc.failed_or_cancelled)})</Row>
+            <Row label="Phiếu dịch vụ xong trong tháng">{fmt(svc.completed)} ({formatVnd(svc.completed_total_minor)})</Row>
+            <Row label="Phiếu đang mở (hiện tại)" alert={number(svc.open_over_7_days) > 0}>{fmt(svc.open_now)}, mở quá 7 ngày {fmt(svc.open_over_7_days)}</Row>
           </tbody></table>
 
           </Panel>

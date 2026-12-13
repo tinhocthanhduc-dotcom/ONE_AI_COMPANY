@@ -19,7 +19,7 @@ def actx(context):  # noqa: F811
     yield context
     with context["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("case_events", "cases", "staff_profiles"):
+        for table in ("collection_subjects", "case_events", "cases", "staff_profiles"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), context)
         users = c.execute(text("SELECT id FROM users WHERE email LIKE '%@staff106.invalid'")).scalars().all()
         if users:

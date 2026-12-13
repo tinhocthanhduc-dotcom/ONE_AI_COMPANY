@@ -39,7 +39,9 @@ FIELDS = {
                                                        "one_ref", "seller"}),
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
     "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
-    "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status"}),
+    # ONE-152: source_type/source_external_id name the document owed, as receipts name it.
+    "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status", "source_type",
+                                                "source_external_id"}),
     # ONE-047: filled by the Search Console connector itself (identity mapping), never by a spreadsheet.
     "search_terms": ({"external_id", "date", "query", "page", "clicks", "impressions", "position"}, set()),
     # ONE-050 PR2: filled by the Facebook Page connector itself (identity mapping), never by a spreadsheet.
@@ -92,7 +94,8 @@ THANHDUC_API_FIELDS = {
     "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign",
                "one_ref", "seller"),
     "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
-    "receivables": ("external_id", "amount", "customer_external_id", "paid", "due_date", "status"),
+    "receivables": ("external_id", "amount", "customer_external_id", "paid", "due_date", "status", "source_type",
+                    "source_external_id"),
     "quotes": ("external_id", "quoted_at", "total", "customer_external_id", "number", "status", "one_ref"),
     "receipts": tuple(sorted(FIELDS["receipts"][0] | FIELDS["receipts"][1])),
     "service_tickets": tuple(sorted(FIELDS["service_tickets"][0] | FIELDS["service_tickets"][1])),

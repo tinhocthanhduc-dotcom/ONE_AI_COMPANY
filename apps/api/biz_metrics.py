@@ -1,7 +1,8 @@
 """Read-only business metrics (ONE-036) from the shared biz_* tables. Call with a tenant transaction.
 
 Every figure is computed here, in code, never by a model. Sales use the requested period in the
-business profile's timezone; inventory and receivables are "as of now". Customer names are level R
+business profile's timezone; inventory and receivables are "as of now". ONE-152: money in (receipts) and service
+tickets of the period. Customer names are level R
 and are never returned. Product and channel names come from the customer's data: they are
 untrusted text, to be cleaned (model_input) before they reach a prompt.
 """
@@ -182,6 +183,43 @@ def _receivables(conn, params):
     return {k: _num(v) for k, v in row.items()}
 
 
+def _cash_in(conn, params):
+    """ONE-152: money that came in (Báo thu confirmed in the source) in the period, by received_on (a date in the
+    business's own calendar), split by what it paid; receipts still waiting for confirmation, as of now."""
+    by = ",\n".join(f"""coalesce(sum(amount_minor) FILTER (WHERE confirmed AND inside AND source_type = '{k}'), 0)
+          AS {k}_minor""" for k in ("order", "service_ticket", "opening_debt"))
+    row = conn.execute(text(f"""WITH t AS (
+        SELECT amount_minor, source_type, status = 'confirmed' AS confirmed, status = 'pending' AS pending,
+          received_on >= CAST(:start AS date) AND received_on < CAST(:stop AS date) AS inside
+        FROM biz_receipts r0 WHERE {_LIVE.format(t="r0")})
+      SELECT count(*) FILTER (WHERE confirmed AND inside) AS receipts,
+        coalesce(sum(amount_minor) FILTER (WHERE confirmed AND inside), 0) AS received_minor,
+        {by},
+        count(*) FILTER (WHERE pending) AS pending_items,
+        coalesce(sum(amount_minor) FILTER (WHERE pending), 0) AS pending_minor
+      FROM t"""), params).mappings().one()
+    return {k: _num(v) for k, v in row.items()}
+
+
+def _service(conn, params):
+    """ONE-152: service tickets (repair, ink) opened and completed in the period, and those still open now."""
+    row = conn.execute(text(f"""WITH t AS (
+        SELECT status, total_minor, opened_at, completed_at,
+          opened_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
+            AND opened_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz) AS opened_inside,
+          status = 'completed' AND completed_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
+            AND completed_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz) AS completed_inside
+        FROM biz_service_tickets s0 WHERE {_LIVE.format(t="s0")})
+      SELECT count(*) FILTER (WHERE opened_inside) AS opened,
+        count(*) FILTER (WHERE completed_inside) AS completed,
+        coalesce(sum(total_minor) FILTER (WHERE completed_inside), 0) AS completed_total_minor,
+        count(*) FILTER (WHERE opened_inside AND status IN ('failed', 'cancelled')) AS failed_or_cancelled,
+        count(*) FILTER (WHERE status = 'open') AS open_now,
+        count(*) FILTER (WHERE status = 'open' AND opened_at < now() - interval '7 days') AS open_over_7_days
+      FROM t"""), params).mappings().one()
+    return {k: _num(v) for k, v in row.items()}
+
+
 def _data(conn):
     rows = conn.execute(text("""SELECT entity,
         count(*) FILTER (WHERE status = 'active') AS active,
@@ -223,6 +261,8 @@ def build_metrics(conn, org, start, end):
         "top_channels_truncated": channels_truncated,
         "inventory": _inventory(conn),
         "receivables": _receivables(conn, params),
+        "cash_in": _cash_in(conn, params),
+        "service": _service(conn, params),
         "data": _data(conn),
     }
 
@@ -235,7 +275,7 @@ def agent_facts(metrics):
     numbers or emails) because they reach the model; the prompt marks them as data, not instructions.
     """
     facts, labels = {}, {}
-    for group in ("sales", "inventory", "receivables"):
+    for group in ("sales", "inventory", "receivables", "cash_in", "service"):
         for key, value in metrics[group].items():
             facts[f"{group}.{key}"] = value
     for i, item in enumerate(metrics["top_products"], 1):

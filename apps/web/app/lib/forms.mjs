@@ -311,7 +311,8 @@ export const SOURCE_ENTITIES = {
   inventory: { label: "Tồn kho", fields: [["external_id", "Mã dòng tồn", true], ["quantity", "Số lượng", true], ["product_external_id", "Mã sản phẩm", false],
     ["warehouse", "Kho", false], ["snapshot_at", "Ngày chốt", false]] },
   receivables: { label: "Công nợ", fields: [["external_id", "Mã khoản nợ", true], ["amount", "Số tiền", true], ["customer_external_id", "Mã khách", false],
-    ["paid", "Đã trả", false], ["due_date", "Hạn trả", false], ["status", "Trạng thái", false]] },
+    ["paid", "Đã trả", false], ["due_date", "Hạn trả", false], ["status", "Trạng thái", false],
+    ["source_type", "Nợ của (order/service_ticket/opening_debt)", false], ["source_external_id", "Mã chứng từ nợ", false]] },
   // ONE-119: quotes of the sales software, with the code of the ONE inquiry they answer.
   quotes: { label: "Báo giá", fields: [["external_id", "Mã báo giá", true], ["quoted_at", "Ngày báo giá", true], ["total", "Tổng tiền", true],
     ["customer_external_id", "Mã khách", false], ["number", "Số báo giá", false], ["status", "Trạng thái (draft/sent/accepted/rejected/cancelled)", false],

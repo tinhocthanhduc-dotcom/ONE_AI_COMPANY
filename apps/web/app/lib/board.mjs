@@ -14,6 +14,7 @@ export const FLAG_LABELS = {
   agent_runs_failed: "Agent chạy lỗi",
   approvals_waiting: "Việc chờ duyệt",
   stock_out: "Hết/âm kho",
+  service_open_long: "Phiếu dịch vụ mở quá 7 ngày",
 };
 
 export const CHECK_LABELS = {

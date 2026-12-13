@@ -23,7 +23,7 @@ def ctx(context):
     yield context
     with context["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("messenger_seen", "messenger_intake_status", "case_events", "cases", "inquiries",
+        for table in ("messenger_seen", "messenger_intake_status", "collection_subjects", "case_events", "cases", "inquiries",
                       "staff_profiles", "biz_conversations"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), context)
         c.execute(text("DELETE FROM data_sources WHERE organization_id IN (:a, :b) AND entity='conversations'"), context)

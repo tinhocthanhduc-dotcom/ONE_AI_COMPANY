@@ -21,7 +21,7 @@ def apps(mctx):
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("app_tasks", "connected_apps", "case_events", "cases", "staff_profiles"):
+        for table in ("app_tasks", "connected_apps", "collection_subjects", "case_events", "cases", "staff_profiles"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), mctx)
         c.execute(text("""DELETE FROM audit_events WHERE organization_id IN (:a, :b)
           AND (action LIKE 'connected_app.%' OR action LIKE 'app_tasks.%' OR action LIKE 'case.%'
@@ -230,7 +230,7 @@ def test_nc_114_16_downgrade_refuses_to_drop_apps(apps):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) connected apps would be lost"]
     with apps["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "078_autonomy_rules"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "079_collection_receipts"
 
 
 def test_nc_114_17_audit_has_counts_only(apps):

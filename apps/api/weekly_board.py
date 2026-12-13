@@ -46,6 +46,8 @@ ACTIONS = {
     "agent_runs_failed": (3, "Có lượt chạy agent thất bại: xem trang Task."),
     "approvals_waiting": (4, "Có việc đang chờ anh/chị duyệt: xem trang Duyệt."),
     "stock_out": (4, "Có mặt hàng hết hoặc âm kho: giao Operations kiểm tra tồn kho."),
+    # ONE-152
+    "service_open_long": (3, "Có phiếu dịch vụ mở quá 7 ngày: giao Operations xem phiếu nào đang kẹt."),
 }
 
 
@@ -173,6 +175,7 @@ def raise_flags(board):
         "agent_runs_failed": board["agents"]["failed"] > 0,
         "approvals_waiting": board["approvals"]["pending"] > 0,
         "stock_out": board["inventory"]["out_of_stock"] > 0,
+        "service_open_long": board["service"]["this_week"]["open_over_7_days"] > 0,
     }
     flags = sorted((k for k, on in rules.items() if on), key=lambda k: (ACTIONS[k][0], list(ACTIONS).index(k)))
     return [{"key": k, "severity": ACTIONS[k][0]} for k in flags], [ACTIONS[k][1] for k in flags[:3]]
@@ -213,6 +216,10 @@ def build_board(conn, org, week_end=None, today=None):
                   "change_percent": {"revenue": _change(sales_now["revenue_minor"], previous["sales"]["revenue_minor"]),
                                      "orders": _change(sales_now["orders"], previous["sales"]["orders"])}},
         "receivables": {k: receivables[k] for k in ("open_minor", "overdue_minor", "overdue_items", "customers_open")},
+        # ONE-152: money in (confirmed Báo thu) and service tickets, this week against last week.
+        "cash_in": {"this_week": this_week["cash_in"], "previous_week": previous["cash_in"],
+                    "change_percent": _change(this_week["cash_in"]["received_minor"], previous["cash_in"]["received_minor"])},
+        "service": {"this_week": this_week["service"], "previous_week": previous["service"]},
         "inventory": {k: this_week["inventory"][k] for k in ("items", "out_of_stock", "negative")},
         "data": {"sources_failed": this_week["data"]["sources_failed"], "sources_stale": this_week["data"]["sources_stale"],
                  "has_sources": bool(this_week["data"]["entities"])},
