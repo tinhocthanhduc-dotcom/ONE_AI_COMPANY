@@ -41,15 +41,17 @@ class OutboxError(Exception):
 
 def sending_app(conn):
     """The one active app allowed to send messages; None when there is none, OutboxError when more than one."""
-    rows = conn.execute(text("""SELECT id, name FROM connected_apps WHERE status='active' AND 'messages.send' = ANY(scopes)
+    rows = conn.execute(text("""SELECT id, name, customer_source_id FROM connected_apps
+      WHERE status='active' AND 'messages.send' = ANY(scopes)
       ORDER BY created_at, id""")).mappings().all()
     if len(rows) > 1:
         raise OutboxError("many_apps")
     return rows[0] if rows else None
 
 
-def _customer_code(conn, row):
-    """The customer's code in the business's own software, from the case subject."""
+def _customer_code(conn, row, source_id):
+    """The customer's code in the app's own software, from the case subject. Only a customer synced from the data
+    source tied to the app (source_id) counts (review #324 M1): the same code in another source may be someone else."""
     if row["subject_type"] == "receivable" and row["subject_ref"]:
         customer = conn.scalar(text(f"""SELECT r.customer_id FROM biz_receivables r WHERE r.id = CAST(:id AS uuid)
           AND {biz_metrics._LIVE.format(t="r")}"""), {"id": row["subject_ref"]})
@@ -59,8 +61,9 @@ def _customer_code(conn, row):
         customer = None
     if customer is None:
         return None
-    return conn.scalar(text(f"""SELECT c.external_id FROM biz_customers c WHERE c.id = CAST(:id AS uuid)
-      AND {biz_metrics._LIVE.format(t="c")}"""), {"id": str(customer)})
+    return conn.scalar(text(f"""SELECT c.external_id FROM biz_customers c JOIN data_sources s ON s.id = c.source_id
+      WHERE c.id = CAST(:id AS uuid) AND c.source_id = :src AND s.status = 'active'
+      AND {biz_metrics._LIVE.format(t="c")}"""), {"id": str(customer), "src": source_id})
 
 
 def live(conn, draft_ids):
@@ -81,11 +84,17 @@ def last_result(conn, draft_ids):
     return {str(r.draft_id): r.status for r in rows if r.status in ("no_chat", "failed")}
 
 
-def queue(conn, org, draft_id, *, user_id, request=None):
-    """The owner sends this pending draft through the app. Returns the outbox id."""
+def queue(conn, org, draft_id, *, user_id, body=None, request=None):
+    """The owner sends this pending draft through the app. Returns the outbox id.
+    body: the text in the box the owner sees (review #324 L1); when it differs from the saved draft it is saved first
+    (as "Lưu bản sửa"), so the customer gets exactly what the owner saw."""
     app = sending_app(conn)
     if app is None:
         raise OutboxError("no_app")
+    if app["customer_source_id"] is None:
+        raise OutboxError("no_source")
+    if body is not None:
+        agent_staff.edit(conn, org, draft_id, body, user_id=user_id, request=request)
     draft, row = agent_staff._live_draft(conn, draft_id)
     if live(conn, [draft_id]):
         raise OutboxError("queued")
@@ -93,14 +102,15 @@ def queue(conn, org, draft_id, *, user_id, request=None):
       WHERE queued_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'"""))
     if today >= PER_DAY:
         raise OutboxError("limit")
-    code = _customer_code(conn, row)
+    code = _customer_code(conn, row, app["customer_source_id"])
     if not code:
         raise OutboxError("no_customer")
     outbox_id = uuid4()
     conn.execute(text("""INSERT INTO app_outbox(id, organization_id, draft_id, case_id, app_id, customer_code,
-        template_key, body, body_hash, queued_by)
-      VALUES (:id, :org, :d, :c, :app, :code, :k, :b, :h, :u)"""),
+        source_id, template_key, body, body_hash, queued_by)
+      VALUES (:id, :org, :d, :c, :app, :code, :src, :k, :b, :h, :u)"""),
                  {"id": outbox_id, "org": org, "d": draft_id, "c": row["id"], "app": app["id"], "code": code[:200],
+                  "src": app["customer_source_id"],
                   "k": draft["template_key"], "b": draft["body"],
                   "h": hashlib.sha256(draft["body"].encode()).hexdigest(), "u": user_id})
     cases.event(conn, org, row["id"], "note", actor_type="user", actor_id=user_id, from_step=row["step_key"],

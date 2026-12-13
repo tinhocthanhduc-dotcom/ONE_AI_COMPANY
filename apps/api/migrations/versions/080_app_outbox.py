@@ -27,6 +27,13 @@ def upgrade():
     ALTER TABLE connected_apps ADD CONSTRAINT connected_apps_scopes_check
       CHECK (cardinality(scopes) > 0 AND scopes <@ {SCOPES_NEW});
 
+    -- Review #324 M1: the app sends to the customer with this code in ITS software, so only customers synced from the
+    -- data source the owner ties to the app are ever queued (codes from other sources may name someone else).
+    ALTER TABLE connected_apps ADD COLUMN customer_source_id uuid;
+    ALTER TABLE connected_apps ADD CONSTRAINT connected_apps_customer_source_fk
+      FOREIGN KEY (organization_id, customer_source_id) REFERENCES data_sources(organization_id, id);
+    GRANT UPDATE (customer_source_id) ON connected_apps TO one_app;
+
     CREATE TABLE app_outbox (
       id uuid PRIMARY KEY,
       organization_id uuid NOT NULL REFERENCES organizations(id),
@@ -39,6 +46,7 @@ def upgrade():
       body_hash char(64) NOT NULL CHECK (body_hash ~ '^[0-9a-f]{{64}}$'),
       status text NOT NULL DEFAULT 'queued'
         CHECK (status IN ('queued', 'claimed', 'sent', 'no_chat', 'failed', 'cancelled')),
+      source_id uuid NOT NULL,
       queued_by uuid NOT NULL,
       queued_at timestamptz NOT NULL DEFAULT now(),
       claimed_at timestamptz,
@@ -48,6 +56,7 @@ def upgrade():
       FOREIGN KEY (organization_id, draft_id) REFERENCES case_drafts(organization_id, id) ON DELETE CASCADE,
       FOREIGN KEY (organization_id, case_id) REFERENCES cases(organization_id, id),
       FOREIGN KEY (organization_id, app_id) REFERENCES connected_apps(organization_id, id),
+      FOREIGN KEY (organization_id, source_id) REFERENCES data_sources(organization_id, id),
       FOREIGN KEY (organization_id, queued_by) REFERENCES memberships(organization_id, user_id),
       CHECK ((status = 'queued') = (claimed_at IS NULL AND done_at IS NULL) OR status = 'cancelled'),
       CHECK ((status IN ('queued', 'claimed')) = (done_at IS NULL))
@@ -56,7 +65,8 @@ def upgrade():
     CREATE INDEX app_outbox_app ON app_outbox (organization_id, app_id, status, queued_at);
     REVOKE ALL ON app_outbox FROM PUBLIC, one_app;
     GRANT SELECT, DELETE ON app_outbox TO one_app;
-    GRANT INSERT (id, organization_id, draft_id, case_id, app_id, customer_code, template_key, body, body_hash, queued_by)
+    GRANT INSERT (id, organization_id, draft_id, case_id, app_id, customer_code, source_id, template_key, body, body_hash,
+      queued_by)
       ON app_outbox TO one_app;
     GRANT UPDATE (status, claimed_at, done_at, app_ref) ON app_outbox TO one_app;
     ALTER TABLE app_outbox ENABLE ROW LEVEL SECURITY;
@@ -66,10 +76,10 @@ def upgrade():
     -- Status moves one way only; the message itself never changes.
     CREATE FUNCTION app_outbox_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
     BEGIN
-      IF (NEW.id, NEW.organization_id, NEW.draft_id, NEW.case_id, NEW.app_id, NEW.customer_code, NEW.template_key,
-          NEW.body, NEW.body_hash, NEW.queued_by, NEW.queued_at)
+      IF (NEW.id, NEW.organization_id, NEW.draft_id, NEW.case_id, NEW.app_id, NEW.customer_code, NEW.source_id,
+          NEW.template_key, NEW.body, NEW.body_hash, NEW.queued_by, NEW.queued_at)
          IS DISTINCT FROM (OLD.id, OLD.organization_id, OLD.draft_id, OLD.case_id, OLD.app_id, OLD.customer_code,
-          OLD.template_key, OLD.body, OLD.body_hash, OLD.queued_by, OLD.queued_at) THEN
+          OLD.source_id, OLD.template_key, OLD.body, OLD.body_hash, OLD.queued_by, OLD.queued_at) THEN
         RAISE EXCEPTION 'app_outbox message is fixed';
       END IF;
       IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
@@ -83,6 +93,15 @@ def upgrade():
       RETURN NEW;
     END $$;
     CREATE TRIGGER app_outbox_guard BEFORE UPDATE ON app_outbox FOR EACH ROW EXECUTE FUNCTION app_outbox_guard();
+    -- Review #324 I6: a message the app may be sending is never deleted (only closed rows go with their draft).
+    CREATE FUNCTION app_outbox_keep_live() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+    BEGIN
+      IF OLD.status IN ('queued', 'claimed') THEN
+        RAISE EXCEPTION 'app_outbox message is still with the app';
+      END IF;
+      RETURN OLD;
+    END $$;
+    CREATE TRIGGER app_outbox_keep_live BEFORE DELETE ON app_outbox FOR EACH ROW EXECUTE FUNCTION app_outbox_keep_live();
     """)
 
 
@@ -98,6 +117,8 @@ def downgrade():
     ALTER TABLE connected_apps FORCE ROW LEVEL SECURITY;
     DROP TABLE app_outbox;
     DROP FUNCTION app_outbox_guard();
+    DROP FUNCTION app_outbox_keep_live();
+    ALTER TABLE connected_apps DROP COLUMN customer_source_id;
     ALTER TABLE connected_apps DROP CONSTRAINT connected_apps_scopes_check;
     ALTER TABLE connected_apps ADD CONSTRAINT connected_apps_scopes_check
       CHECK (cardinality(scopes) > 0 AND scopes <@ {SCOPES_OLD});

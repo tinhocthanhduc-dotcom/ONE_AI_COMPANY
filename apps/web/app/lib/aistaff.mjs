@@ -48,9 +48,11 @@ export const OPS = {
   },
   // ONE-153: the owner approves this one message to go out through the sending app's Zalo (the app sends it, ONE
   // records the result), or takes it back before the app took it.
+  // Review #324 L1: the text in the box goes along; a changed text is saved first, so the customer gets what the owner saw.
   zalo: (f) => {
     const id = uuid(f, "draft");
-    return id ? [`/org/agent-staff/drafts/${id}/zalo`, {}, "ai_zalo"] : null;
+    const body = field(f, "body", MAX_BODY);
+    return id && body ? [`/org/agent-staff/drafts/${id}/zalo`, { body }, "ai_zalo"] : null;
   },
   "zalo-cancel": (f) => {
     const id = uuid(f, "draft");

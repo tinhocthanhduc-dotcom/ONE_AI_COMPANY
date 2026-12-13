@@ -119,7 +119,7 @@ export default async function AiStaff({ searchParams }) {
                             <p className="draft-preview">{text0}</p>
                             {zstate(d) ? <p className="row-meta" role="status">{ZALO_STATE[zstate(d)]}</p> : null}
                             <div className="my-actions">
-                              {zaloApp && !inApp(d) ? <button type="submit" form={`zalo-${d.id}`} className="btn" title={`App ${zaloApp} gửi qua Zalo Bot cho khách đã gắn Zalo`}>Gửi qua Zalo</button> : null}
+                              {zaloApp && !inApp(d) ? <button type="submit" form={`edit-${d.id}`} name="op" value="zalo" className="btn" title={`App ${zaloApp} gửi qua Zalo Bot cho khách đã gắn Zalo`}>Gửi qua Zalo</button> : null}
                               {zstate(d) === "queued" ? <button type="submit" form={`zalo-cancel-${d.id}`} className="btn btn-quiet">Lấy lại</button> : null}
                               <CopyButton value={text0} sourceId={`body-${d.id}`} className="btn" />
                               {inApp(d) ? null : <button type="submit" form={`sent-${d.id}`} className="btn btn-quiet">Đã gửi</button>}
@@ -127,8 +127,8 @@ export default async function AiStaff({ searchParams }) {
                                 <summary className="btn btn-quiet">Xem, sửa tin</summary>
                                 <textarea id={`body-${d.id}`} form={`edit-${d.id}`} name="body" className="draft-body" rows={5} maxLength={MAX_BODY} defaultValue={text0} aria-label="Nội dung tin" />
                                 <div className="draft-edit-actions">
-                                  <button type="submit" form={`edit-${d.id}`} className="btn">Lưu bản sửa</button>
-                                  <small>Sao chép lấy đúng chữ đang có trong ô. Sửa chữ thì bấm Lưu bản sửa để ONE ghi đúng tin đã gửi.</small>
+                                  <button type="submit" form={`edit-${d.id}`} name="op" value="edit" className="btn">Lưu bản sửa</button>
+                                  <small>Sao chép lấy đúng chữ đang có trong ô. Sửa chữ thì bấm Lưu bản sửa để ONE ghi đúng tin đã gửi.{zaloApp ? " Gửi qua Zalo gửi đúng chữ trong ô (tự lưu bản sửa)." : ""}</small>
                                 </div>
                               </details>
                               <details className="more">
@@ -149,9 +149,9 @@ export default async function AiStaff({ searchParams }) {
               )}
               {shown.map((d) => (
                 <span key={d.id} hidden>
-                  <Hidden id={`edit-${d.id}`} op="edit"><input type="hidden" name="draft" value={d.id} /></Hidden>
+                  {/* No hidden op: "Lưu bản sửa" and "Gửi qua Zalo" both send the text in the box, each with its own op. */}
+                  <form id={`edit-${d.id}`} method="post" action="/actions/ai-staff"><input type="hidden" name="draft" value={d.id} /></form>
                   <Hidden id={`redraft-${d.id}`} op="redraft"><input type="hidden" name="draft" value={d.id} /></Hidden>
-                  <Hidden id={`zalo-${d.id}`} op="zalo"><input type="hidden" name="draft" value={d.id} /></Hidden>
                   <Hidden id={`zalo-cancel-${d.id}`} op="zalo-cancel"><input type="hidden" name="draft" value={d.id} /></Hidden>
                   <Hidden id={`sent-${d.id}`} op="decide"><input type="hidden" name="decision" value="sent" /><input type="hidden" name="id" value={d.id} /></Hidden>
                   <Hidden id={`skip-${d.id}`} op="decide"><input type="hidden" name="decision" value="skip" /><input type="hidden" name="id" value={d.id} /></Hidden>

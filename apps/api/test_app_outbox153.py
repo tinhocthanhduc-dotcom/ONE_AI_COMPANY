@@ -40,13 +40,34 @@ def ready(ctx):
     enable(sign_in(ctx))
     row = case_for(ctx, debt)
     [d] = drafts(ctx, row["id"])
+    for app_id in sending_apps(ctx):
+        tie(ctx, app_id, customer_source(ctx, debt))
     return debt, row, d
+
+
+def customer_source(ctx, debt):
+    with ctx["admin"].connect() as c:
+        return str(c.scalar(text("""SELECT c.source_id FROM biz_customers c JOIN biz_receivables r ON r.customer_id = c.id
+          WHERE r.id = :d"""), {"d": debt}))
+
+
+def sending_apps(ctx):
+    with ctx["admin"].connect() as c:
+        return [str(i) for i in c.scalars(text("""SELECT id FROM connected_apps WHERE organization_id = :a
+          AND status = 'active' AND 'messages.send' = ANY(scopes)"""), ctx)]
+
+
+def tie(ctx, app_id, source_id):
+    main._buckets.clear()  # test only: the many owner sign-ins here would hit the sign-in limit
+    r = sign_in(ctx).post(f"/org/apps/{app_id}/customer-source", json={"source_id": source_id})
+    assert r.status_code == 200, r.text
+    return r
 
 
 def app_get(ctx, key):
     client = ctx["client"]
     client.cookies.clear()
-    return client.get("/ext/v1/outbox", headers={"Authorization": f"Bearer {key}"})
+    return client.post("/ext/v1/outbox/take", headers={"Authorization": f"Bearer {key}"})
 
 
 def app_report(ctx, key, outbox_id, result, ref=None):
@@ -56,8 +77,8 @@ def app_report(ctx, key, outbox_id, result, ref=None):
     return client.post(f"/ext/v1/outbox/{outbox_id}/result", json=body, headers={"Authorization": f"Bearer {key}"})
 
 
-def zalo(ctx, draft_id, op="zalo"):
-    return sign_in(ctx).post(f"/org/agent-staff/drafts/{draft_id}/{op}")
+def zalo(ctx, draft_id, op="zalo", body=None):
+    return sign_in(ctx).post(f"/org/agent-staff/drafts/{draft_id}/{op}", json=body)
 
 
 def test_nc_153_01_owner_queues_app_takes_exact_text_sent_moves_case(octx):
@@ -139,9 +160,14 @@ def test_nc_153_06_needs_one_sending_app_and_a_customer_code(octx):
     assert zalo(octx, d["id"]).json()["detail"] == "no_app"
     connect(octx, scopes=("tasks.write",), name="App marketing")
     assert zalo(octx, d["id"]).json()["detail"] == "no_app"  # no messages.send scope
-    connect(octx)
-    connect(octx, name="App thứ hai")
+    app = connect(octx)
+    assert zalo(octx, d["id"]).json()["detail"] == "no_source"  # not tied to the data source of its customer codes
+    second = connect(octx, name="App thứ hai")
     assert zalo(octx, d["id"]).json()["detail"] == "many_apps"
+    owner = sign_in(octx)
+    assert owner.post(f"/org/apps/{second['id']}/customer-source",
+                      json={"source_id": "00000000-0000-0000-0000-000000000000"}).status_code == 422
+    tie(octx, app["id"], customer_source(octx, row["subject_ref"]))
     with octx["admin"].begin() as c:
         c.execute(text("UPDATE connected_apps SET status='revoked', revoked_at=now(), version=version+1 WHERE name='App thứ hai'"))
         c.execute(text("""UPDATE biz_receivables SET customer_id=NULL WHERE id=:r"""), {"r": row["subject_ref"]})
@@ -157,7 +183,8 @@ def test_nc_153_07_keys_scopes_and_tenants(octx):
     assert app_get(octx, "one_app_" + "x" * 43).status_code == 401
     client = octx["client"]
     client.cookies.clear()
-    assert client.get("/ext/v1/outbox").status_code == 401
+    assert client.post("/ext/v1/outbox/take").status_code == 401
+    assert client.get("/ext/v1/outbox/take").status_code in (403, 405)  # taking is POST only
     [item] = app_get(octx, app["key"]).json()["items"]
     assert app_report(octx, other["key"], item["id"], "sent").status_code == 401
     # Org B's app never sees org A's messages, nor reports them.
@@ -194,3 +221,45 @@ def test_nc_153_10_daily_limit(octx, monkeypatch):
     _debt, _row, d = ready(octx)
     monkeypatch.setattr(app_outbox, "PER_DAY", 0)
     assert zalo(octx, d["id"]).status_code == 429
+
+
+def test_nc_153_11_only_customers_of_the_apps_own_source(octx, mctx):  # noqa: F811
+    """Review #324 M1: a customer from another source may carry the same code as someone else in the app."""
+    app = connect(octx)
+    debt, _row, d = ready(octx)
+    own = customer_source(octx, debt)
+    with octx["admin"].begin() as c:  # the app is tied to another (customers) source of the same organization
+        other = c.scalar(text("""INSERT INTO data_sources(id, organization_id, kind, entity, name, mapping, schedule_minutes, status, verify_code, created_by, verified_at)
+          SELECT gen_random_uuid(), organization_id, kind, entity, 'Excel khách khác', '{}'::jsonb, 60, 'active',
+            'ONE-' || md5(random()::text), created_by, now()
+          FROM data_sources WHERE id = :s RETURNING id"""), {"s": own})
+    tie(octx, app["id"], str(other))
+    assert zalo(octx, d["id"]).json()["detail"] == "no_customer"
+    tie(octx, app["id"], own)
+    assert zalo(octx, d["id"]).status_code == 200
+    with octx["admin"].connect() as c:
+        assert str(c.scalar(text("SELECT source_id FROM app_outbox WHERE draft_id=:d"), {"d": d["id"]})) == own
+    assert sign_in(octx).get("/org/apps").json()["apps"][0]["customer_source_id"] == own
+
+
+def test_nc_153_12_sends_the_text_in_the_box(octx):
+    """Review #324 L1: an edit not yet saved is saved first, so the customer gets exactly what the owner saw."""
+    app = connect(octx)
+    _debt, _row, d = ready(octx)
+    assert zalo(octx, d["id"], body={"body": "  Tin chủ vừa sửa  "}).status_code == 200
+    [item] = app_get(octx, app["key"]).json()["items"]
+    assert item["text"] == "Tin chủ vừa sửa"
+    with octx["admin"].connect() as c:
+        assert c.scalar(text("SELECT body FROM case_drafts WHERE id=:d"), {"d": d["id"]}) == "Tin chủ vừa sửa"
+
+
+def test_nc_153_13_a_live_message_is_never_deleted(octx):
+    app = connect(octx)
+    _debt, _row, d = ready(octx)
+    zalo(octx, d["id"])
+    with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(octx["a"])) as c:
+        c.execute(text("DELETE FROM app_outbox"))
+    [item] = app_get(octx, app["key"]).json()["items"]
+    app_report(octx, app["key"], item["id"], "no_chat")
+    with tenant_transaction(engine(), TenantContext(octx["a"])) as c:
+        assert c.execute(text("DELETE FROM app_outbox WHERE id=:id"), {"id": item["id"]}).rowcount == 1

@@ -35,6 +35,15 @@ export function appAction(f) {
     const scopes = f.getAll("scopes").filter((s) => typeof s === "string" && Object.hasOwn(SCOPES, s));
     return id && scopes.length ? [`/org/apps/${id}/scopes`, { scopes: [...new Set(scopes)] }, "app_scopes"] : null;
   }
+  // ONE-153 (review #324 M1): the data source whose customer codes are the app's own; "" unties.
+  if (op === "customer_source") {
+    const id = uuid(f, "app_id");
+    const raw = f.get("source_id");
+    if (!id || typeof raw !== "string") return null;
+    if (raw === "") return [`/org/apps/${id}/customer-source`, { source_id: null }, "app_source"];
+    const source = uuid(f, "source_id");
+    return source ? [`/org/apps/${id}/customer-source`, { source_id: source }, "app_source"] : null;
+  }
   if (op === "revoke") {
     const id = uuid(f, "app_id");
     return id ? [`/org/apps/${id}/revoke`, {}, "app_revoked"] : null;

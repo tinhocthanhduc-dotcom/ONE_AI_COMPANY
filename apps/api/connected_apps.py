@@ -129,6 +129,24 @@ def set_scopes(conn, org, app_id, scopes, *, user_id):
     return True
 
 
+def set_customer_source(conn, org, app_id, source_id, *, user_id):
+    """ONE-153: tie an active app to the data source its customer codes come from (None unties). False when no active
+    app has this id; Invalid when the source is not an active source of this organization."""
+    if source_id is not None and conn.scalar(text("SELECT 1 FROM data_sources WHERE id=:id AND status='active'"),
+                                             {"id": source_id}) is None:
+        raise Invalid("source")
+    before = conn.execute(text("SELECT customer_source_id FROM connected_apps WHERE id=:id AND status='active' FOR UPDATE"),
+                          {"id": app_id}).first()
+    if before is None:
+        return False
+    conn.execute(text("""UPDATE connected_apps SET customer_source_id=:s, updated_at=now(), version=version+1
+      WHERE id=:id"""), {"s": source_id, "id": app_id})
+    audit.record(conn, org, "connected_app.customer_source", actor_id=user_id, target_type="connected_app",
+                 target_id=app_id, metadata={"before": str(before[0]) if before[0] else None,
+                                             "after": str(source_id) if source_id else None})
+    return True
+
+
 def lookup(conn, header):
     """The active app for an "Authorization: Bearer <key>" header, or None. Constant work per request: one hash and
     one indexed lookup; the stored value is a hash, so timing does not reveal the key."""

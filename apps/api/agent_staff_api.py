@@ -9,7 +9,7 @@
 - POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-146).
 - POST /org/agent-staff/drafts/{id}/zalo: the owner sends this message through the sending app's Zalo (ONE-153);
   POST /org/agent-staff/drafts/{id}/zalo-cancel takes it back before the app took it.
-Nothing here sends anything outside ONE itself: the connected app takes queued messages (/ext/v1/outbox).
+Nothing here sends anything outside ONE itself: the connected app takes queued messages (POST /ext/v1/outbox/take).
 """
 from typing import Literal
 from uuid import UUID
@@ -51,7 +51,7 @@ class Edit(BaseModel):
 
 
 ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422, "queued": 409,
-          "no_app": 409, "many_apps": 409, "no_customer": 409, "limit": 429, "not_queued": 409}
+          "no_app": 409, "many_apps": 409, "no_source": 409, "no_customer": 409, "limit": 429, "not_queued": 409}
 
 
 def _draft_op(fn, request, draft_id, *args):
@@ -61,6 +61,11 @@ def _draft_op(fn, request, draft_id, *args):
             return {"result": fn(c, s["organization_id"], draft_id, *args, user_id=s["user_id"], request=request)}
     except (agent_staff.DraftError, app_outbox.OutboxError) as e:
         raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
+
+
+class ZaloSend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str | None = Field(default=None, min_length=1, max_length=agent_staff.MAX_BODY)
 
 
 class Decide(BaseModel):
@@ -121,12 +126,14 @@ def redraft(draft_id: UUID, request: Request):
 
 @router.post("/org/agent-staff/drafts/{draft_id}/zalo")
 @access("owner")
-def send_zalo(draft_id: UUID, request: Request):
-    """ONE-153: the owner approves this message to go out through the sending app's Zalo."""
+def send_zalo(draft_id: UUID, request: Request, body: ZaloSend | None = None):
+    """ONE-153: the owner approves this message to go out through the sending app's Zalo. body: the text in the box
+    he sees; a changed text is saved first (review #324 L1)."""
     s = request.state.session
     try:
         with _tx(s["organization_id"]) as c:
-            outbox_id = app_outbox.queue(c, s["organization_id"], draft_id, user_id=s["user_id"], request=request)
+            outbox_id = app_outbox.queue(c, s["organization_id"], draft_id, user_id=s["user_id"],
+                                         body=body.body if body else None, request=request)
     except (agent_staff.DraftError, app_outbox.OutboxError) as e:
         raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
     return {"result": "queued", "id": str(outbox_id)}
