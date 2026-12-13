@@ -8,7 +8,11 @@ open and not cancelled, gets one "Thu nợ" case. A case moves on data, not on w
   promised: day passed and still owed -> remind3 (person, Finance) -> owner (the owner decides) -> call | done
 
 At every step a check reads the receivable: paid in full -> the case closes ("paid"); cancelled or gone from the
-source -> closes ("not_needed"). Reminders are sent by people (phone, Zalo) outside ONE for now: nothing here
+source -> closes ("not_needed"). ONE-152: a source that lists only documents still owed (the app API) drops a
+receivable once paid; the case remembers its document (collection_subjects), so when the receivable is gone the
+confirmed receipts (Báo thu) for that document since the case opened decide: paid in full -> "paid", less ->
+"partly_paid" (the rest was settled another way: return, discount), none -> wait MISSING_GRACE for receipts to sync,
+then "not_needed". Reminders are sent by people (phone, Zalo) outside ONE for now: nothing here
 sends anything, calls a model or writes back to the customer's software. A receivable gets one collection case
 ever (not reopened after an owner's decision); further rounds are a new receivable in the source.
 """
@@ -26,6 +30,9 @@ SUBJECT = "receivable"
 WAIT1 = timedelta(days=3)
 WAIT2 = timedelta(days=4)
 OPEN_PER_PASS = 50
+# ONE-152: receipts sync on their own schedule (60 minutes for the app API); wait this long after a receivable is
+# gone before deciding nobody paid it.
+MISSING_GRACE = timedelta(hours=3)
 OUTCOMES = ("paid", "partly_paid", "stop_credit", "write_off", "legal", "not_needed")
 
 
@@ -36,10 +43,39 @@ def _receivable(conn, row):
       {"id": row["subject_ref"], "cancelled": list(biz_metrics.CANCELLED)}).mappings().first()
 
 
+def _gone(conn, row):
+    """The receivable left the source. Receipts for its document decide paid / partly paid; without one yet, wait
+    MISSING_GRACE (receipts may not have synced), then not needed. Cases opened before ONE-152 have no subject."""
+    subject = conn.execute(text("""SELECT source_type, source_external_id, open_minor, missing_since
+      FROM collection_subjects WHERE case_id = :id"""), {"id": row["id"]}).mappings().first()
+    if subject is not None and subject["source_external_id"] is not None:
+        tz = biz_metrics._timezone(conn)
+        received = conn.scalar(text(f"""SELECT coalesce(sum(t.amount_minor), 0) FROM biz_receipts t
+          WHERE {biz_metrics._LIVE.format(t="t")} AND t.status = 'confirmed'
+            AND t.source_type = :kind AND t.source_external_id = :ref
+            AND t.received_on >= (CAST(:opened AS timestamptz) AT TIME ZONE :tz)::date"""),
+          {"kind": subject["source_type"], "ref": subject["source_external_id"], "opened": row["created_at"], "tz": tz})
+        if received > 0:
+            if received >= subject["open_minor"]:
+                return CheckResult(DONE, "Dữ liệu nguồn ghi đã thu đủ (Báo thu đã xác nhận).", "paid", int(received))
+            return CheckResult(DONE, "Đã thu một phần (Báo thu đã xác nhận); phần còn lại nguồn đã tất toán cách khác.",
+                               "partly_paid", int(received))
+        now = conn.scalar(text("SELECT clock_timestamp()"))
+        if subject["missing_since"] is None:
+            conn.execute(text("UPDATE collection_subjects SET missing_since = :now WHERE case_id = :id"),
+                         {"now": now, "id": row["id"]})
+            return None
+        if now < subject["missing_since"] + MISSING_GRACE:
+            return None
+    return CheckResult(DONE, "Khoản nợ không còn trong dữ liệu nguồn (đã hủy hoặc xóa).", "not_needed")
+
+
 def settled(conn, row):
     """Close when the data says the debt is over: paid in full, cancelled, or no longer in a live source."""
     r = _receivable(conn, row)
-    if r is None or r["cancelled"]:
+    if r is None:
+        return _gone(conn, row)
+    if r["cancelled"]:
         return CheckResult(DONE, "Khoản nợ không còn trong dữ liệu nguồn (đã hủy hoặc xóa).", "not_needed")
     if r["paid_minor"] >= r["amount_minor"]:
         return CheckResult(DONE, "Dữ liệu nguồn ghi đã thu đủ.", "paid", int(r["paid_minor"]))
@@ -102,7 +138,8 @@ def open_due(conn, org, limit=OPEN_PER_PASS):
     """Open a case for each live receivable due by today (Vietnam date, the organization's zone) that never had
     one. Returns the number opened. Call in a tenant transaction."""
     tz = biz_metrics._timezone(conn)
-    rows = conn.execute(text(f"""SELECT r.id, r.amount_minor - r.paid_minor AS open, r.due_date, c.display_name
+    rows = conn.execute(text(f"""SELECT r.id, r.amount_minor - r.paid_minor AS open, r.due_date, c.display_name,
+        r.external_id, r.source_type, r.source_external_id
       FROM biz_receivables r
       LEFT JOIN biz_customers c ON c.organization_id = r.organization_id AND c.id = r.customer_id
       WHERE {biz_metrics._LIVE.format(t="r")} AND r.amount_minor > r.paid_minor AND r.due_date IS NOT NULL
@@ -119,6 +156,13 @@ def open_due(conn, org, limit=OPEN_PER_PASS):
         who = cases.suggest_assignee(conn, org, "finance")
         _id, created = cases.open_case(conn, org, COLLECT, title=title[:200], assignee_type="user" if who else None,
                                        assignee_id=who, subject_type=SUBJECT, subject_ref=str(r["id"]))
+        if created:
+            conn.execute(text("""INSERT INTO collection_subjects(case_id, organization_id, receivable_external_id,
+                source_type, source_external_id, open_minor)
+              VALUES (:case, :org, :ext, :kind, :ref, :open)"""),
+                         {"case": _id, "org": org, "ext": r["external_id"], "open": r["open"],
+                          "kind": r["source_type"] if r["source_external_id"] else None,
+                          "ref": r["source_external_id"] if r["source_type"] else None})
         opened += int(created)
     return opened
 

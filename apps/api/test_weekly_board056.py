@@ -118,6 +118,7 @@ def test_nc_065_03_at_most_three_actions():
         "approvals": {"pending_expired": 1, "pending": 1}, "outbound": {"failed": 1, "needs_reconciliation": 0},
         "receivables": {"overdue_minor": 1}, "costs": {"month_used_percent": 100},
         "data": {"sources_failed": 1, "sources_stale": 0}, "agents": {"failed": 1}, "inventory": {"out_of_stock": 1},
+        "service": {"this_week": {"open_over_7_days": 1}},
     }
     flags, actions = wb.raise_flags(fake)
     assert len(flags) == len(every) and len(actions) == 3
