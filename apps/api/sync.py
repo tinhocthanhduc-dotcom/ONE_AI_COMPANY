@@ -195,7 +195,9 @@ TEXT_LIMITS = {"external_id": 200, "code": 100, "name": 300, "display_name": 300
                # ONE-120: code of the person who sold (matched to staff_profiles.seller_code)
                "seller": 100,
                # ONE-123: Báo thu and service tickets of the app API source.
-               "method": 50, "source_type": 50, "source_external_id": 200, "kind": 50}
+               "method": 50, "source_type": 50, "source_external_id": 200, "kind": 50,
+               # ONE-154: ink calls, contracts, equipment of the app API source.
+               "result": 50, "model_name": 200}
 # ONE-119: the code of a ONE inquiry carried by a quote or an order; anything else is dropped, not an error.
 ONE_REF = re.compile(r"ONE-[0-9A-F]{8}")
 QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
@@ -203,6 +205,16 @@ QUOTE_STATUSES = ("draft", "sent", "accepted", "rejected", "cancelled")
 RECEIPT_STATUSES = ("pending", "confirmed", "rejected", "cancelled")
 RECEIPT_SOURCES = ("order", "service_ticket", "opening_debt")
 TICKET_STATUSES = ("open", "completed", "failed", "cancelled")
+# ONE-154: as the app API names them; anything else is stored as NULL.
+INK_RESULTS = ("dat_muc", "hen_lai", "khong_nghe", "con_muc", "chuyen_noi_khac")
+CONTRACT_STATUSES = ("sent", "active", "stopped")
+
+
+def _flag(value):
+    """ONE-154: a yes/no the app sends as JSON true/false (None stays None)."""
+    if value is None or type(value) is bool:
+        return value
+    raise ValueError("bad_value")
 
 
 def _document(v):
@@ -309,12 +321,14 @@ def map_row(entity, mapping, row, org=None):
             except ValueError:
                 out[canonical] = None
         elif canonical in ("ordered_at", "snapshot_at", "posted_at", "quoted_at", "opened_at", "priced_at", "completed_at",
-                           "decided_at"):
+                           "decided_at", "called_at", "stopped_at"):
             out[canonical] = parse_timestamp(value)
-        elif canonical in ("due_date", "date"):
+        elif canonical in ("due_date", "date", "signed_on", "apply_until", "valid_until", "warranty_until", "support_until"):
             out[canonical] = parse_date(value)
         elif canonical in COUNTS:
             out[canonical] = parse_minor(value)
+        elif canonical == "active":
+            out[canonical] = _flag(value)
         elif canonical == "position":
             out[canonical] = parse_quantity(value)
         elif canonical in ("phone", "tax_code"):
@@ -450,6 +464,24 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "status": status if status in TICKET_STATUSES else None, "priced_at": v.get("priced_at"),
                 "completed_at": v.get("completed_at"), "total_minor": v.get("total"), "vat_minor": v.get("vat_total"),
                 "receivable_minor": v.get("receivable")})
+    elif entity == "ink_calls":
+        result = (v.get("result") or "").lower()
+        _upsert(conn, "biz_ink_calls", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "called_at": v["called_at"], "result": result if result in INK_RESULTS else None})
+    elif entity == "contracts":
+        status = (v.get("status") or "").lower()
+        _upsert(conn, "biz_contracts", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "number": (v.get("number") or "")[:40] or None,
+                "status": status if status in CONTRACT_STATUSES else None, "signed_on": v.get("signed_on"),
+                "apply_until": v.get("apply_until"), "valid_until": v.get("valid_until"), "stopped_at": v.get("stopped_at")})
+    elif entity == "equipment":
+        _upsert(conn, "biz_equipment", org, source_id, {"external_id": v["external_id"],
+                "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
+                "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
+                "model_name": v.get("model_name"), "warranty_until": v.get("warranty_until"),
+                "support_until": v.get("support_until"), "active": v.get("active") is not False})
     elif entity == "receivables":
         _upsert(conn, "biz_receivables", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -800,11 +832,13 @@ ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orde
                  "order_lines": "biz_order_lines", "inventory": "biz_inventory", "receivables": "biz_receivables",
                  "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics",
                  "reviews": "biz_reviews", "conversations": "biz_conversations", "quotes": "biz_quotes",
-                 "receipts": "biz_receipts", "service_tickets": "biz_service_tickets"}
+                 "receipts": "biz_receipts", "service_tickets": "biz_service_tickets",
+                 "ink_calls": "biz_ink_calls", "contracts": "biz_contracts", "equipment": "biz_equipment"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
-REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id")),
+REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id"), ("biz_equipment", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"),
-                                ("biz_receipts", "customer_id"), ("biz_service_tickets", "customer_id"))}
+                                ("biz_receipts", "customer_id"), ("biz_service_tickets", "customer_id"),
+                                ("biz_ink_calls", "customer_id"), ("biz_contracts", "customer_id"), ("biz_equipment", "customer_id"))}
 
 
 def remove_missing(conn, entity, source_id, seen):
@@ -830,13 +864,17 @@ def purge(engine, org):
                                       ("biz_orders", "customer_id", "biz_customers"), ("biz_receivables", "customer_id", "biz_customers"),
                                       ("biz_quotes", "customer_id", "biz_customers"),
                                       ("biz_receipts", "customer_id", "biz_customers"),
-                                      ("biz_service_tickets", "customer_id", "biz_customers")):
+                                      ("biz_service_tickets", "customer_id", "biz_customers"),
+                                      ("biz_ink_calls", "customer_id", "biz_customers"),
+                                      ("biz_contracts", "customer_id", "biz_customers"),
+                                      ("biz_equipment", "customer_id", "biz_customers"),
+                                      ("biz_equipment", "product_id", "biz_products")):
             c.execute(text(f"""UPDATE {table} SET {column}=NULL WHERE source_id <> ALL(:ids)
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
         c.execute(text("DELETE FROM source_comparisons WHERE source_id = ANY(:ids)"), p)
-        for table in ("biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        for table in ("biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:

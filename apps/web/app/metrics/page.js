@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const fmt = (v) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(number(v) ?? 0);
 const list = (v) => (Array.isArray(v) ? v.slice(0, 10) : []);
-const ENTITY = { products: "Sản phẩm", customers: "Khách hàng", orders: "Đơn hàng", order_lines: "Dòng đơn", inventory: "Tồn kho", receivables: "Công nợ", receipts: "Báo thu", service_tickets: "Phiếu dịch vụ" };
+const ENTITY = { products: "Sản phẩm", customers: "Khách hàng", orders: "Đơn hàng", order_lines: "Dòng đơn", inventory: "Tồn kho", receivables: "Công nợ", receipts: "Báo thu", service_tickets: "Phiếu dịch vụ", ink_calls: "Cuộc gọi mực", contracts: "Hợp đồng mực", equipment: "Máy tại khách" };
 
 function Row({ label, children, alert }) {
   return <tr><th scope="row">{label}</th><td>{alert ? <strong role="alert">{children}</strong> : children}</td></tr>;

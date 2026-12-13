@@ -22,7 +22,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "thanhduc_api", "fake")
 ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations", "quotes",
-            "receipts", "service_tickets")
+            "receipts", "service_tickets", "ink_calls", "contracts", "equipment")
+# ONE-154: filled only by the app API source (mode primary: no older source to compare with).
+APP_ONLY_ENTITIES = ("ink_calls", "contracts", "equipment")
 # ONE-123: 30 (was 20) so a business can run its API sources next to the database sources they replace.
 MAX_SOURCES_PER_ORG = 30
 MANUAL_SYNCS_PER_HOUR = 6
@@ -58,6 +60,12 @@ FIELDS = {
     # ONE-123: repair/service tickets that carry money (priced or owed).
     "service_tickets": ({"external_id", "opened_at"}, {"number", "customer_external_id", "kind", "status", "priced_at",
                                                        "completed_at", "total", "vat_total", "receivable"}),
+    # ONE-154: ink calls staff recorded, periodic ink contracts and printers at customers (app API only).
+    "ink_calls": ({"external_id", "called_at"}, {"customer_external_id", "result"}),
+    "contracts": ({"external_id"}, {"number", "customer_external_id", "status", "signed_on", "apply_until", "valid_until",
+                                    "stopped_at"}),
+    "equipment": ({"external_id"}, {"customer_external_id", "product_external_id", "model_name", "warranty_until",
+                                    "support_until", "active"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
@@ -99,6 +107,7 @@ THANHDUC_API_FIELDS = {
     "quotes": ("external_id", "quoted_at", "total", "customer_external_id", "number", "status", "one_ref"),
     "receipts": tuple(sorted(FIELDS["receipts"][0] | FIELDS["receipts"][1])),
     "service_tickets": tuple(sorted(FIELDS["service_tickets"][0] | FIELDS["service_tickets"][1])),
+    **{entity: tuple(sorted(FIELDS[entity][0] | FIELDS[entity][1])) for entity in APP_ONLY_ENTITIES},
 }
 THANHDUC_API_MAPPING = {entity: {name: name for name in names} for entity, names in THANHDUC_API_FIELDS.items()}
 
@@ -161,6 +170,8 @@ class SourceCreate(BaseModel):
     @model_validator(mode="after")
     def check_kind(self):
         # ONE-047: Search Console fills search terms only, and search terms come only from it (or fake).
+        if self.entity in APP_ONLY_ENTITIES and self.kind not in ("thanhduc_api", "fake"):
+            raise ValueError("ink_calls, contracts and equipment come only from the app API (thanhduc_api)")
         if (self.kind == "gsc") != (self.entity == "search_terms") and self.kind != "fake":
             raise ValueError("gsc sources fill search_terms, and only gsc does")
         if self.kind == "gsc":
@@ -259,6 +270,8 @@ class SourceCreate(BaseModel):
                 raise ValueError("thanhduc_api takes no source_ref or mapping")
             if self.secret is None or not thanhduc_api.KEY.fullmatch(self.secret):
                 raise ValueError("thanhduc_api needs the app key tdai_... as secret")
+            if self.entity in APP_ONLY_ENTITIES and mode != "primary":
+                raise ValueError("ink_calls, contracts and equipment have no older source to compare: use mode primary")
             self.config = {"host": host, "port": port, "mode": mode}
             self.mapping = dict(THANHDUC_API_MAPPING[self.entity])
             return self

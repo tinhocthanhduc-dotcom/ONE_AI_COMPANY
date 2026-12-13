@@ -27,10 +27,12 @@ import httpx
 import match_keys
 import pg_source
 
-ENTITIES = ("products", "customers", "orders", "inventory", "receivables", "quotes", "receipts", "service_tickets")
+ENTITIES = ("products", "customers", "orders", "inventory", "receivables", "quotes", "receipts", "service_tickets",
+            "ink_calls", "contracts", "equipment")
 PATHS = {"products": "/one/v1/products", "customers": "/one/v1/customers", "orders": "/one/v1/orders",
          "inventory": "/one/v1/inventory", "receivables": "/one/v1/receivables", "quotes": "/one/v1/quotes",
-         "receipts": "/one/v1/receipts", "service_tickets": "/one/v1/service-tickets"}
+         "receipts": "/one/v1/receipts", "service_tickets": "/one/v1/service-tickets",
+         "ink_calls": "/one/v1/ink-calls", "contracts": "/one/v1/contracts", "equipment": "/one/v1/equipment"}
 COSTS_PATH = "/one/v1/product-costs"
 # tdai_ + the app's token_urlsafe body.
 KEY = re.compile(r"^tdai_[A-Za-z0-9_-]{20,200}$")
@@ -259,6 +261,34 @@ def ticket_rows(items):
             for i in items if isinstance(i, dict)]
 
 
+def ink_call_rows(items):
+    """ONE-154: who called which customer about ink, when, and the result (no note, no staff name)."""
+    return [{"external_id": i.get("external_id"), "customer_external_id": i.get("customer_external_id"),
+             "called_at": _moment(i.get("called_at")), "result": _text(i.get("result"))}
+            for i in items if isinstance(i, dict)]
+
+
+def contract_rows(items):
+    """ONE-154: periodic ink contracts (no contact person, content or link token)."""
+    return [{"external_id": i.get("external_id"), "number": i.get("number"),
+             "customer_external_id": i.get("customer_external_id"), "status": _text(i.get("status")),
+             "signed_on": i.get("signed_on"), "apply_until": i.get("apply_until"), "valid_until": i.get("valid_until"),
+             "stopped_at": _moment(i.get("stopped_at"))}
+            for i in items if isinstance(i, dict)]
+
+
+def equipment_rows(items):
+    """ONE-154: printers at customers (serial as id; no note, place or keeper)."""
+    return [{"external_id": i.get("external_id"), "customer_external_id": i.get("customer_external_id"),
+             "product_external_id": i.get("product_external_id"), "model_name": _text(i.get("model_name")),
+             "warranty_until": i.get("warranty_until"), "support_until": i.get("support_until"),
+             "active": i.get("active") if isinstance(i.get("active"), bool) else None}
+            for i in items if isinstance(i, dict)]
+
+
+ROWS = {"ink_calls": ink_call_rows, "contracts": contract_rows, "equipment": equipment_rows}
+
+
 def read_entity(reader, entity, now=None):
     """Canonical rows of one entity. Raises AppApiError."""
     now = now or datetime.now(UTC)
@@ -286,6 +316,8 @@ def read_entity(reader, entity, now=None):
         return receivable_rows(reader.all(PATHS["receivables"]))
     if entity == "receipts":
         return receipt_rows(reader.all(PATHS["receipts"]))
+    if entity in ROWS:
+        return ROWS[entity](reader.all(PATHS[entity]))
     return ticket_rows(reader.all(PATHS["service_tickets"]))
 
 

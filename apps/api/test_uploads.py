@@ -287,6 +287,7 @@ def test_web_source_fields_match_the_api():
     for entity, body in re.findall(r"(\w+): \{ label: \"[^\"]+\", fields: \[(.*?)\] \}", block, re.DOTALL):
         fields = re.findall(r"\[\"(\w+)\", \"[^\"]+\", (true|false)\]", body)
         web[entity] = ({k for k, r in fields if r == "true"}, {k for k, r in fields if r == "false"})
-    # ONE-047 / ONE-050 PR2 / ONE-055: search terms, post metrics, reviews and (ONE-066) conversations come only from their connectors.
+    # ONE-047 / ONE-050 PR2 / ONE-055: search terms, post metrics, reviews and (ONE-066) conversations come only from their
+    # connectors; (ONE-154) ink calls, contracts and equipment only from the app API.
     assert web == {e: (set(req), set(opt)) for e, (req, opt) in data_sources.FIELDS.items()
-                   if e not in ("search_terms", "post_metrics", "reviews", "conversations")}
+                   if e not in ("search_terms", "post_metrics", "reviews", "conversations", *data_sources.APP_ONLY_ENTITIES)}
