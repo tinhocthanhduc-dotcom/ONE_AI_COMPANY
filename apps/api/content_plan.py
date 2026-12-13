@@ -304,11 +304,13 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
                 raise HTTPException(422, "Day must stay in the plan's month")
             values["planned_on"] = data.planned_on
         if data.topic is not None:
-            values["topic"] = clean_label(data.topic, TOPIC_CHARS)
+            # Review #330 L1: the marketing app reads a video's topic and keyword too, so they are masked like the rest.
+            values["topic"] = (video_text if row["channel"] == "video" else clean_label)(data.topic, TOPIC_CHARS)
             if not values["topic"]:
                 raise HTTPException(422, "Topic is required")
         if data.keyword is not None:
-            values["keyword"] = clean_label(data.keyword, KEYWORD_CHARS) or None
+            values["keyword"] = (video_text if row["channel"] == "video" else clean_label)(data.keyword,
+                                                                                         KEYWORD_CHARS) or None
         if data.status is not None:
             values["status"] = data.status
         if data.product is not None:
