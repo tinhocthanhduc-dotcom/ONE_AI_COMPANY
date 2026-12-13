@@ -1,0 +1,97 @@
+import { Nav, Notice } from "../lib/messages.js";
+import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
+import { MAX_PCT, monthRef, percent } from "../lib/effect.mjs";
+import { SOURCES } from "../lib/inquiries.mjs";
+import { money } from "../lib/quote.mjs";
+import { text } from "../lib/report.mjs";
+import { load } from "../lib/session.js";
+import { vnDate } from "../lib/datetime.mjs";
+
+export const dynamic = "force-dynamic";
+
+const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const PROCESSES = ["repurchase", "winback", "upsell"];
+
+function OldCustomers({ data, minControl }) {
+  const old = data?.old_customers;
+  if (!old) return null;
+  const rows = [...PROCESSES.map((p) => [old.processes?.[p]?.title ?? p, old.processes?.[p]]), ["Cộng", old.total]];
+  return (
+    <table>
+      <thead><tr><th>Việc</th><th>Có Việc ONE (khách / mua / tiền mỗi khách)</th><th>Đối chứng, không làm gì</th><th>Tiền thêm nhờ ONE</th></tr></thead>
+      <tbody>
+        {rows.map(([title, r]) => (r ? (
+          <tr key={title}>
+            <td>{text(title)}</td>
+            <td>{n(r.one?.matured)} / {percent(r.one?.buy_rate)} / {r.one?.money_per_customer_minor == null ? "–" : money(r.one.money_per_customer_minor)}{n(r.one?.customers) > n(r.one?.matured) ? ` (+${n(r.one.customers) - n(r.one.matured)} đang theo dõi)` : ""}</td>
+            <td>{n(r.control?.matured)} / {percent(r.control?.buy_rate)} / {r.control?.money_per_customer_minor == null ? "–" : money(r.control.money_per_customer_minor)}{n(r.control?.customers) > n(r.control?.matured) ? ` (+${n(r.control.customers) - n(r.control.matured)} đang theo dõi)` : ""}</td>
+            <td>{r.enough ? money(r.extra_minor) : `Chưa đủ mẫu (cần ≥ ${n(minControl)} khách đối chứng)`}</td>
+          </tr>
+        ) : null))}
+      </tbody>
+    </table>
+  );
+}
+
+function Block({ title, data, body }) {
+  if (!data) return null;
+  const nc = data.new_customers ?? {};
+  const sources = Array.isArray(nc.by_source) ? nc.by_source.slice(0, 20) : [];
+  const total = data.old_customers?.total;
+  return (
+    <Panel title={title}>
+      <div className="facts">
+        <div className="fact"><span className="fact-label">Tiền thêm nhờ ONE (ước tính)</span><span className="fact-value">{money(data.extra_minor)}</span><span className="fact-note">Khách cũ so với đối chứng + đơn đầu của khách mới</span></div>
+        <div className="fact"><span className="fact-label">Khách cũ: tiền thêm</span><span className="fact-value">{total?.enough ? money(total.extra_minor) : "Chưa đủ mẫu"}</span><span className="fact-note">Mua trong {n(body.window_days)} ngày sau khi đến lượt</span></div>
+        <div className="fact"><span className="fact-label">Khách mới có đơn đầu</span><span className="fact-value">{n(nc.customers)}</span><span className="fact-note">{money(nc.first_orders_minor)} đơn đầu</span></div>
+        <div className="fact"><span className="fact-label">Nợ thu xong qua Việc thu nợ</span><span className="fact-value">{money(data.collections?.money_minor)}</span><span className="fact-note">{n(data.collections?.cases)} khoản, không có đối chứng</span></div>
+      </div>
+      <h3>Khách cũ: có Việc ONE so với nhóm đối chứng</h3>
+      <OldCustomers data={data} minControl={body.min_control} />
+      <h3>Khách mới theo nguồn</h3>
+      {sources.length === 0 ? <p className="empty">Chưa có khách mới nào có đơn đầu.</p> : (
+        <table>
+          <thead><tr><th>Nguồn</th><th>Khách mới</th><th>Đơn đầu</th></tr></thead>
+          <tbody>{sources.map((s) => <tr key={text(s.source)}><td>{SOURCES[s.source] || text(s.source)}</td><td>{n(s.customers)}</td><td>{money(s.first_orders_minor)}</td></tr>)}</tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+// ONE-155: what ONE brings in money. Old customers: those with a ONE case against a control group that got none
+// (same ranks, chosen by a hash); new customers: first orders after an inquiry; debts: closed by collection cases.
+export default async function Effect({ searchParams }) {
+  const { month, ok, error } = await searchParams;
+  const me = await load("/me");
+  const role = me.body?.role;
+  const ref = monthRef(month);
+  const r = await load(ref ? `/org/effect?month=${ref}` : "/org/effect");
+  const body = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
+  return (
+    <main>
+      <Nav role={role} ledger={me.body?.ledger === true} />
+      <PageHead title="Hiệu quả ONE" intro="ONE mang về bao nhiêu tiền: khách cũ có Việc ONE so với nhóm đối chứng không làm gì, cộng khách mới có đơn đầu." />
+      <Notice ok={ok} error={error} />
+      <LoadError status={r.status} forbidden="Chỉ admin/owner xem được." />
+      {body ? (
+        <>
+          <p><small>Mỗi lần khách cũ đến lượt mua lại, gọi lại hoặc chào khách lớn, ONE giữ <strong>{n(body.holdout_pct)}%</strong> khách (chọn ngẫu nhiên theo khách, đổi mỗi quý) <strong>không mở Việc</strong> làm nhóm đối chứng. Sau {n(body.window_days)} ngày ONE so số khách mua và tiền mua của hai nhóm. Nợ vẫn đòi đủ, khách hỏi vẫn trả lời đủ.{body.started_at ? ` Bắt đầu đo từ ${vnDate(body.started_at)}.` : " Chưa có khách nào đến lượt."}</small></p>
+          <Block title="Từ khi bắt đầu đo" data={body.since_start} body={body} />
+          <Block title={`Tháng ${text(body.month)}`} data={body.month_data} body={body} />
+          <form method="get" action="/effect"><label>Xem tháng <input name="month" type="month" defaultValue={text(body.month)} /></label> <button type="submit">Xem</button></form>
+          {role === "owner" ? (
+            <Panel title="Tỷ lệ nhóm đối chứng">
+              <form method="post" action="/actions/effect">
+                <input type="hidden" name="month" value={text(body.month)} />
+                <label>Giữ lại (%) <input name="holdout_pct" type="number" min={0} max={MAX_PCT} defaultValue={n(body.holdout_pct)} required /></label>{" "}
+                <button type="submit">Lưu</button>
+                <p><small>0 = không đối chứng (mọi khách đủ điều kiện đều có Việc, nhưng không đo được tiền thêm). Tối đa {MAX_PCT}%.</small></p>
+              </form>
+            </Panel>
+          ) : null}
+        </>
+      ) : null}
+    </main>
+  );
+}

@@ -79,6 +79,7 @@ const OKS = {
   prospects_imported: "Đã thêm danh sách. Dòng trùng SĐT/MST hoặc thiếu thông tin liên hệ bị bỏ qua.",
   prospect_result: "Đã ghi kết quả.",
   review_settings: "Đã lưu link đánh giá.",
+  effect_settings: "Đã lưu tỷ lệ nhóm đối chứng.",
   ai_on: "Đã bật AI làm thay. Việc chưa ai nhận của phòng này đã được giao cho AI hoặc cho anh/chị.",
   ai_off: "Đã tắt AI làm thay cho phòng này. Việc đã giao giữ nguyên.",
   ai_sent: "Đã ghi các tin đã gửi. Việc tự sang bước kế.",

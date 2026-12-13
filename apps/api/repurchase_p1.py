@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 import biz_metrics
 import cases
+import effect
 import processes
 import sales_agent
 import support
@@ -144,6 +145,8 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
             OR (k.result = 'chuyen_noi_khac' AND k.called_at >= now() - make_interval(days => :elsewhere_days))))
         AND NOT EXISTS (SELECT 1 FROM biz_contracts t WHERE t.customer_id = o.customer_id AND {biz_metrics._LIVE.format(t="t")}
           AND t.status = 'active' AND (t.apply_until IS NULL OR t.apply_until >= CAST(:today AS date)))
+        -- ONE-155: a control customer of this process is not looked at again until the cool-down passes.
+        AND {effect.cooling_sql("o", "p", "cool")}
       GROUP BY o.customer_id, c.display_name"""),
       {"tz": tz, "start": today - timedelta(days=LOOKBACK_DAYS), "p": PROCESS_KEY, "s": SUBJECT, "cool": COOL_DOWN,
        "busy": list(OTHER_SALES), "called": list(CALLED_RESULTS), "called_days": CALLED_DAYS,
@@ -156,13 +159,22 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
             due.append((-int(r["spend"] or 0), str(r["customer_id"]), r, found))
     due.sort(key=lambda item: item[:2])
     opened = 0
-    for _spend, _key, r, (_kind, cycle, due_date) in due[:min(limit, room)]:
+    split = effect.Splitter(conn, org, PROCESS_KEY)
+    take = min(limit, room)
+    for _spend, _key, r, (_kind, cycle, due_date) in due:
+        if take <= 0:
+            break
+        if split.control(r["customer_id"]):  # ONE-155: control group, no case on purpose
+            continue
+        take -= 1
         name, _hits = support.mask(" ".join(str(r["display_name"] or "").split())[:80])
         title = (f"Mời mua lại: {name} (chu kỳ ~{cycle} ngày, đến hạn {due_date.strftime('%d/%m/%Y')}, "
                  f"đã mua {_vnd(r['spend'] or 0)})")
         who = cases.suggest_assignee(conn, org, "sales")
-        _id, created = cases.open_case(conn, org, REPURCHASE, title=title[:200], assignee_type="user" if who else None,
-                                       assignee_id=who, subject_type=SUBJECT, subject_ref=str(r["customer_id"]))
+        case_id, created = cases.open_case(conn, org, REPURCHASE, title=title[:200], assignee_type="user" if who else None,
+                                           assignee_id=who, subject_type=SUBJECT, subject_ref=str(r["customer_id"]))
+        if created:
+            split.opened(r["customer_id"], case_id)
         opened += int(created)
     return opened
 

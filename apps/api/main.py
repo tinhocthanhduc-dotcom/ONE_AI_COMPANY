@@ -31,6 +31,7 @@ import contracts_api
 import cost_report
 import data_sources
 import dev_dispatch
+import effect
 import einvoice_api
 import facebook_insights
 import facebook_messenger
@@ -1277,6 +1278,41 @@ def get_sales_push(request: Request, month: Annotated[str | None, Query()] = Non
         except kpis.KpiError:
             raise HTTPException(422, "Invalid month") from None
         return sales_push.summary(c, m)
+
+
+class EffectSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    holdout_pct: int = Field(ge=0, le=effect.MAX_PCT)
+
+
+@app.get("/org/effect")
+@access("admin")
+def get_effect(request: Request, month: Annotated[str | None, Query()] = None):
+    """ONE-155: money the ONE cases bring (old customers against the control group, new customers, debts); read-only."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        today = kpis.today_in(biz_metrics._timezone(c))
+        try:
+            m = kpis.parse_month(month) if month is not None else today.replace(day=1)
+            kpis.check_month(m, today, write=False)
+            if m > today.replace(day=1):
+                raise kpis.KpiError("month")
+        except kpis.KpiError:
+            raise HTTPException(422, "Invalid month") from None
+        return effect.report(c, m)
+
+
+@app.post("/org/effect/settings")
+@access("owner")
+def put_effect_settings(data: EffectSettings, request: Request):
+    """ONE-155: the owner sets the share of eligible old customers kept without a case (control group)."""
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        before = effect.set_pct(c, s["organization_id"], data.holdout_pct, s["user_id"])
+        audit.record(c, s["organization_id"], "effect.settings", actor_id=s["user_id"], target_type="organization",
+                     target_id=s["organization_id"], request=request,
+                     metadata={"holdout_pct": data.holdout_pct, "before": before})
+    return {"holdout_pct": data.holdout_pct}
 
 
 @app.get("/org/sales-cases")

@@ -346,7 +346,7 @@ def test_downgrade_refuses_to_drop_registered_tickets(dctx):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "dev ticket bindings would be lost" in result.stderr
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "081_ink_contracts"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "082_effect_holdout"
         assert c.scalar(text("SELECT count(*) FROM dev_tickets WHERE organization_id=:a"), {"a": ctx["a"]}) == 1
 
 
@@ -356,5 +356,5 @@ def test_runtime_image_contains_every_api_module():
     for line in (here / "Dockerfile").read_text().splitlines():
         if line.startswith("COPY ") and line.rstrip().endswith("./"):
             copied |= set(line.split()[1:-1])
-    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_")}
+    modules = {p.name for p in here.glob("*.py") if not p.name.startswith("test_") and p.name != "conftest.py"}
     assert modules <= copied, modules - copied

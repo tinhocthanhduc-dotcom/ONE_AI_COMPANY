@@ -1067,3 +1067,14 @@ Founder 13/12/2026 15:20 VN (thẻ việc 5, chọn "Nhắc mực đúng khách"
 - **P1 đang mở tự đóng** khi app ghi cuộc gọi sau lúc mở Việc: `con_muc` → `not_needed`, `chuyen_noi_khac` → `bought_elsewhere` (ghi chú nói rõ nguồn là app bán hàng). `dat_muc` vẫn chờ đơn như cũ (đóng `ordered` khi đơn về).
 - Web: trang Số liệu hiện tên 3 thực thể. Tạo nguồn: như các nguồn API khác, `config.mode = "primary"`, cùng khóa `tdai_` (quyền `one_read`).
 - Rollback: xóa 3 nguồn; downgrade 081 từ chối khi còn nguồn của 3 thực thể này.
+
+## 105. Hiệu quả ONE: nhóm đối chứng khách cũ và báo cáo tiền mang về (ONE-155) — E2 (migration 082, bảng mới; không gửi ra ngoài, không gọi model)
+
+Founder 13/12/2026 (thẻ quyết định, chọn "10%, chỉ khách cũ, trừ thu nợ"): đo ONE mang về bao nhiêu tiền, so với nhóm đối chứng không làm gì.
+
+- **Nhóm đối chứng (chỉ khách cũ):** khi khách đủ điều kiện cho Việc P1 "Khách đến hạn mua lại", "Gọi lại khách lâu không mua" hoặc "Chào máy in / hợp đồng mực khách lớn", ONE giữ `holdout_pct` % khách (mặc định 10, 0–20) **không mở Việc**. Chọn bằng băm SHA-256 của (tổ chức, khách, quý theo giờ VN): cùng khách cùng nhóm cho cả 3 Việc trong quý, đổi mỗi quý. Lượt mở Việc đi theo thứ tự ứng viên của nó và ghi khách đối chứng ở đúng chỗ gặp (hai nhóm cùng thứ hạng); khách đối chứng không chiếm chỗ trong hạn mức ngày, không bị xét lại cho cùng Việc trong thời gian nghỉ (cool-down) của Việc đó.
+- **Không đối chứng:** thu nợ (mọi khoản nợ vẫn đòi), khách hỏi/khách mới (mọi khách hỏi vẫn trả lời), Việc báo giá, giao mực định kỳ, Agent Sales soạn tin (chủ chạy tay).
+- **Bảng mới:** `effect_settings` (owner đặt %, audit `effect.settings`), `effect_assignments` (mỗi lần khách đến lượt: Việc, khách, nhóm `one`|`control`, % lúc đó, thời điểm, Việc đã mở). Chỉ thêm, không sửa/xóa; RLS theo tổ chức. Downgrade 082 từ chối khi còn dữ liệu.
+- **Báo cáo** `GET /org/effect?month=` (admin+), web "Hiệu quả ONE" (Điều hành): khách đến lượt trong kỳ, đã đủ 30 ngày: tỷ lệ mua và tiền mua trong 30 ngày sau (đơn không hủy, nguồn còn sống) của mỗi nhóm; **tiền thêm nhờ ONE = (tiền mỗi khách có Việc − mỗi khách đối chứng) × số khách có Việc**, chỉ khi nhóm đối chứng ≥ 20 khách đủ 30 ngày (không thì "chưa đủ mẫu"). Cộng thêm đơn đầu của khách mới (`inquiries.counted_new`, theo nguồn). Nợ thu xong qua Việc thu nợ (đóng `paid`/`partly_paid`, tiền tính tối đa bằng số nợ lúc mở Việc) hiện riêng, không cộng vào tiền thêm. Hai khối: tháng chọn và từ khi bắt đầu đo.
+- `POST /org/effect/settings` (owner): `{holdout_pct: 0..20}`. 0 = tắt đối chứng.
+- Rollback: đặt 0% (không mở thêm đối chứng); downgrade chỉ khi đã xuất/xóa dữ liệu.
