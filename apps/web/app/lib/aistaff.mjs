@@ -6,6 +6,13 @@ import { field, oneOf, uuid } from "./forms.mjs";
 export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations"];
 export const MAX_DECIDE = 50;
 export const MAX_BODY = 1500;
+// ONE-153: where a message handed to the app's Zalo stands (from the API).
+export const ZALO_STATE = {
+  queued: "Đang chờ app gửi Zalo",
+  claimed: "App đang gửi Zalo",
+  no_chat: "Khách chưa gắn Zalo ở app: anh/chị tự gửi",
+  failed: "App gửi Zalo lỗi: anh/chị tự gửi hoặc gửi lại",
+};
 // ONE-149: A+ rules (GOVERNANCE v0.5). Limits mirror the API (autonomy.py); the API is the authority.
 export const AUTO = { maxAmount: 5_000_000, maxDaily: 200, maxDays: 30, firstHour: 8, lastHour: 20 };
 
@@ -38,6 +45,18 @@ export const OPS = {
   redraft: (f) => {
     const id = uuid(f, "draft");
     return id ? [`/org/agent-staff/drafts/${id}/redraft`, {}, "ai_redrafted"] : null;
+  },
+  // ONE-153: the owner approves this one message to go out through the sending app's Zalo (the app sends it, ONE
+  // records the result), or takes it back before the app took it.
+  // Review #324 L1: the text in the box goes along; a changed text is saved first, so the customer gets what the owner saw.
+  zalo: (f) => {
+    const id = uuid(f, "draft");
+    const body = field(f, "body", MAX_BODY);
+    return id && body ? [`/org/agent-staff/drafts/${id}/zalo`, { body }, "ai_zalo"] : null;
+  },
+  "zalo-cancel": (f) => {
+    const id = uuid(f, "draft");
+    return id ? [`/org/agent-staff/drafts/${id}/zalo-cancel`, {}, "ai_zalo_back"] : null;
   },
   // ONE-149: propose a rule (it goes to Chờ duyệt), pause one rule, or stop every rule at once.
   rule: (f) => {

@@ -17,6 +17,7 @@ export default async function Apps({ searchParams }) {
   const data = await load("/org/apps");
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const apps = Array.isArray(body?.apps) ? body.apps.filter((a) => isUuid(a?.id)) : [];
+  const sources = Array.isArray(body?.sources) ? body.sources.filter((x) => isUuid(x?.id)) : [];
   const departments = Array.isArray(body?.departments) ? body.departments.filter((d) => typeof d?.key === "string") : [];
   return (
     <main>
@@ -48,6 +49,21 @@ export default async function Apps({ searchParams }) {
                           <button type="submit">Lưu quyền</button> <small>Khóa giữ nguyên.</small>
                         </form>
                       </details>
+                      {Array.isArray(a.scopes) && a.scopes.includes("messages.send") ? (
+                        <details open={!a.customer_source_id}>
+                          <summary>Nguồn khách {a.customer_source_id ? "" : "(chưa chọn: chưa gửi Zalo được)"}</summary>
+                          <form method="post" action="/actions/apps">
+                            <input type="hidden" name="op" value="customer_source" />
+                            <input type="hidden" name="app_id" value={a.id} />
+                            <p><small>Nguồn dữ liệu có mã khách trùng mã trong app này. Tin Gửi qua Zalo chỉ đi tới khách của nguồn này, để không gửi nhầm người trùng mã ở nguồn khác.</small></p>
+                            <select name="source_id" defaultValue={a.customer_source_id || ""} aria-label="Nguồn khách của app">
+                              <option value="">Chưa chọn</option>
+                              {sources.map((x) => <option key={x.id} value={x.id}>{text(x.name)}</option>)}
+                            </select>
+                            <button type="submit">Lưu nguồn khách</button>
+                          </form>
+                        </details>
+                      ) : null}
                       <details>
                         <summary>Ngắt app</summary>
                         <form method="post" action="/actions/apps">
@@ -72,7 +88,7 @@ export default async function Apps({ searchParams }) {
               <p><label>Địa chỉ web của app <input name="base_url" type="url" required maxLength={200} size={40} placeholder="https://marketing.example.com" /></label></p>
               <fieldset>
                 <legend>Quyền</legend>
-                {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked /> {v}</label>)}
+                {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked={k !== "messages.send"} /> {v}</label>)}
               </fieldset>
               <p><button type="submit">Kết nối và tạo khóa</button> <small>Khóa chỉ hiện một lần trên trang kế tiếp. Chép ngay vào cấu hình của app.</small></p>
             </form>

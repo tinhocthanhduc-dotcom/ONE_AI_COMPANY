@@ -21,7 +21,7 @@ def cctx(context):  # noqa: F811
     yield ctx
     with ctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("collection_subjects", "case_events", "cases"):
+        for table in ("app_outbox", "collection_subjects", "case_events", "cases"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), ctx)
 
 
@@ -220,4 +220,4 @@ def test_downgrade_refuses_to_drop_cases(cctx):
                           check=False)
     assert down.returncode != 0 and "cases would be lost" in down.stderr
     with cctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "079_collection_receipts"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "080_app_outbox"

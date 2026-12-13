@@ -7,12 +7,15 @@
   those steps himself (the cases go to him). At most 50 at a time.
 - POST /org/agent-staff/drafts/{id}/edit: the owner rewrites a message before sending it (ONE-146).
 - POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-146).
-Nothing here sends anything outside ONE.
+- POST /org/agent-staff/drafts/{id}/zalo: the owner sends this message through the sending app's Zalo (ONE-153);
+  POST /org/agent-staff/drafts/{id}/zalo-cancel takes it back before the app took it.
+Nothing here sends anything outside ONE itself: the connected app takes queued messages (POST /ext/v1/outbox/take).
 """
 from typing import Literal
 from uuid import UUID
 
 import agent_staff
+import app_outbox
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from tenant import TenantContext, tenant_transaction
@@ -47,7 +50,8 @@ class Edit(BaseModel):
     body: str = Field(min_length=1, max_length=agent_staff.MAX_BODY)
 
 
-ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422}
+ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422, "queued": 409,
+          "no_app": 409, "many_apps": 409, "no_source": 409, "no_customer": 409, "limit": 429, "not_queued": 409}
 
 
 def _draft_op(fn, request, draft_id, *args):
@@ -55,8 +59,13 @@ def _draft_op(fn, request, draft_id, *args):
     try:
         with _tx(s["organization_id"]) as c:
             return {"result": fn(c, s["organization_id"], draft_id, *args, user_id=s["user_id"], request=request)}
-    except agent_staff.DraftError as e:
+    except (agent_staff.DraftError, app_outbox.OutboxError) as e:
         raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
+
+
+class ZaloSend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str | None = Field(default=None, min_length=1, max_length=agent_staff.MAX_BODY)
 
 
 class Decide(BaseModel):
@@ -69,7 +78,12 @@ class Decide(BaseModel):
 @access("owner")
 def overview(request: Request):
     with _tx(request.state.session["organization_id"]) as c:
+        try:
+            sender = app_outbox.sending_app(c)
+        except app_outbox.OutboxError:
+            sender = None
         return {"departments": agent_staff.overview(c), "drafts": agent_staff.pending(c),
+                "zalo_app": sender["name"] if sender else None,
                 "calls": agent_staff.call_list(c, request.state.session["user_id"]),
                 "calls_per_day": agent_staff.CALLS_PER_DAY, "calls_today": agent_staff.calls_today(c)}
 
@@ -108,3 +122,24 @@ def edit(draft_id: UUID, body: Edit, request: Request):
 @access("owner")
 def redraft(draft_id: UUID, request: Request):
     return _draft_op(agent_staff.redraft, request, draft_id)
+
+
+@router.post("/org/agent-staff/drafts/{draft_id}/zalo")
+@access("owner")
+def send_zalo(draft_id: UUID, request: Request, body: ZaloSend | None = None):
+    """ONE-153: the owner approves this message to go out through the sending app's Zalo. body: the text in the box
+    he sees; a changed text is saved first (review #324 L1)."""
+    s = request.state.session
+    try:
+        with _tx(s["organization_id"]) as c:
+            outbox_id = app_outbox.queue(c, s["organization_id"], draft_id, user_id=s["user_id"],
+                                         body=body.body if body else None, request=request)
+    except (agent_staff.DraftError, app_outbox.OutboxError) as e:
+        raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
+    return {"result": "queued", "id": str(outbox_id)}
+
+
+@router.post("/org/agent-staff/drafts/{draft_id}/zalo-cancel")
+@access("owner")
+def cancel_zalo(draft_id: UUID, request: Request):
+    return _draft_op(app_outbox.cancel, request, draft_id)

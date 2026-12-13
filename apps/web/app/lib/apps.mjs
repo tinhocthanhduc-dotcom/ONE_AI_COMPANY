@@ -8,6 +8,7 @@ export const SCOPES = {
   "results.write": "Gửi kết quả theo tháng (bài, khách hỏi, đơn, doanh thu)",
   "briefs.read": "Nhận việc ONE giao (chiến dịch)",
   "inquiries.write": "Gửi khách hỏi mới của kênh app nối (không SĐT)",
+  "messages.send": "Gửi Zalo tin anh/chị đã duyệt (nhắc nợ, hỏi thăm)",
 };
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
@@ -33,6 +34,15 @@ export function appAction(f) {
     const id = uuid(f, "app_id");
     const scopes = f.getAll("scopes").filter((s) => typeof s === "string" && Object.hasOwn(SCOPES, s));
     return id && scopes.length ? [`/org/apps/${id}/scopes`, { scopes: [...new Set(scopes)] }, "app_scopes"] : null;
+  }
+  // ONE-153 (review #324 M1): the data source whose customer codes are the app's own; "" unties.
+  if (op === "customer_source") {
+    const id = uuid(f, "app_id");
+    const raw = f.get("source_id");
+    if (!id || typeof raw !== "string") return null;
+    if (raw === "") return [`/org/apps/${id}/customer-source`, { source_id: null }, "app_source"];
+    const source = uuid(f, "source_id");
+    return source ? [`/org/apps/${id}/customer-source`, { source_id: source }, "app_source"] : null;
   }
   if (op === "revoke") {
     const id = uuid(f, "app_id");

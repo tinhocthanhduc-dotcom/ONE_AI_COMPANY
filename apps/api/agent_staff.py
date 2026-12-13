@@ -352,8 +352,12 @@ def run(conn, org):
     counts["stale"] = mark_stale(conn)
     import autonomy  # ONE-149: rules the owner approved take drafts in them (dry run); imported late (cycle)
     counts["auto"] = autonomy.run(conn, org)["taken"]
-    counts["purged"] = conn.execute(text("""DELETE FROM case_drafts WHERE status <> 'pending'
-      AND decided_at < now() - make_interval(days => :d)"""), {"d": KEEP_DAYS}).rowcount
+    import app_outbox  # ONE-153: close messages no app will send, then keep drafts an app still holds
+    counts["outbox_closed"] = app_outbox.close_orphans(conn)
+    counts["purged"] = conn.execute(text("""DELETE FROM case_drafts d WHERE d.status <> 'pending'
+      AND d.decided_at < now() - make_interval(days => :d)
+      AND NOT EXISTS (SELECT 1 FROM app_outbox o WHERE o.draft_id = d.id AND o.status IN ('queued', 'claimed'))"""),
+                                     {"d": KEEP_DAYS}).rowcount
     return counts
 
 
@@ -380,10 +384,16 @@ def pending(conn, limit=200):
       WHERE d.status='pending' AND c.status='open' AND c.step_key = d.step_key AND c.step_started_at = d.step_started_at
         AND c.assignee_type = 'agent'
       ORDER BY c.step_due_at NULLS LAST, d.created_at, d.id LIMIT :n"""), {"n": limit}).mappings().all()
+    ids = [r["id"] for r in rows]
+    # ONE-153: where the message stands with the sending app (queued, claimed) or why it came back (no_chat, failed).
+    state = {str(d): s for d, s in conn.execute(text("""SELECT DISTINCT ON (draft_id) draft_id, status FROM app_outbox
+      WHERE draft_id = ANY(:ids) ORDER BY draft_id, queued_at DESC, id"""), {"ids": ids}).all()} if ids else {}
     out = []
     for r in rows:
         step = _step(r)
+        zalo = state.get(str(r["id"]))
         out.append({"id": str(r["id"]), "case_id": str(r["case_id"]), "template": r["template_key"],
+                    "zalo": zalo if zalo in ("queued", "claimed", "no_chat", "failed") else None,
                     "body": r["body"], "created_at": r["created_at"].isoformat(), "case_title": r["case_title"],
                     "edited": r["edited_at"] is not None,
                     "department": r["department"],
@@ -427,6 +437,12 @@ def _following(process, step):
     return next((n for n in step.next if n != processes.DONE and not process.step(n).form_only), None)
 
 
+def _queued(conn, draft_id):
+    """ONE-153: the owner sent this draft to the app (Gửi qua Zalo) and the app has not reported yet."""
+    return conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM app_outbox WHERE draft_id=:id
+      AND status IN ('queued', 'claimed'))"""), {"id": draft_id})
+
+
 def decide(conn, org, draft_id, decision, *, user_id, request=None):
     """The owner sent the message (the case moves on) or does the step himself (the case goes to him).
     Returns "sent", "skip" or "stale"."""
@@ -437,6 +453,8 @@ def decide(conn, org, draft_id, decision, *, user_id, request=None):
         raise DraftError("not_found")
     if draft["status"] != "pending":
         raise DraftError("decided")
+    if _queued(conn, draft_id):
+        raise DraftError("queued")
     row = conn.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": draft["case_id"]}).mappings().first()
     if (row is None or row["status"] != "open" or row["step_key"] != draft["step_key"]
             or row["step_started_at"] != draft["step_started_at"] or row["assignee_type"] != "agent"):
@@ -469,6 +487,8 @@ def _live_draft(conn, draft_id):
         raise DraftError("not_found")
     if draft["status"] != "pending":
         raise DraftError("decided")
+    if _queued(conn, draft_id):
+        raise DraftError("queued")
     row = conn.execute(text("SELECT * FROM cases WHERE id=:id FOR UPDATE"), {"id": draft["case_id"]}).mappings().first()
     if (row is None or row["status"] != "open" or row["step_key"] != draft["step_key"]
             or row["step_started_at"] != draft["step_started_at"] or row["assignee_type"] != "agent"):

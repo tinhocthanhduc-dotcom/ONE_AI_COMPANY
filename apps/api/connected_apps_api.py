@@ -21,6 +21,7 @@ from uuid import UUID
 
 import app_briefs
 import app_inquiries
+import app_outbox
 import biz_metrics
 import connected_apps
 import content_plan
@@ -108,6 +109,11 @@ class ScopesSet(BaseModel):
     scopes: list[Literal[connected_apps.SCOPES]] = Field(min_length=1, max_length=len(connected_apps.SCOPES))
 
 
+class CustomerSourceSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: UUID | None
+
+
 class BriefCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_id: UUID
@@ -154,11 +160,14 @@ def _app(r):
 def list_apps(request: Request):
     with _tx(request.state.session["organization_id"]) as c:
         rows = c.execute(text("""SELECT a.id, a.name, a.department, a.base_url, a.key_hint, a.scopes, a.status,
-            a.created_at, a.revoked_at, a.last_used_at,
+            a.created_at, a.revoked_at, a.last_used_at, a.customer_source_id,
             (SELECT count(*) FROM app_tasks t WHERE t.app_id = a.id AND t.status = 'open') AS open_tasks
           FROM connected_apps a ORDER BY (a.status = 'active') DESC, a.created_at DESC, a.id LIMIT 100""")).mappings()
         apps = [_app(r) for r in rows]
-    return {"apps": apps, "scopes": list(connected_apps.SCOPES),
+        sources = [{"id": str(r.id), "name": r.name, "kind": r.kind} for r in c.execute(text(
+            """SELECT id, name, kind FROM data_sources WHERE status = 'active' AND entity = 'customers'
+              ORDER BY name, id LIMIT 100"""))]
+    return {"apps": apps, "scopes": list(connected_apps.SCOPES), "sources": sources,
             "departments": [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items()]}
 
 
@@ -196,6 +205,22 @@ def set_scopes(app_id: UUID, data: ScopesSet, request: Request):
         except connected_apps.Invalid as error:
             raise HTTPException(422, str(error)) from None
     return {"id": str(app_id), "scopes": sorted(set(data.scopes))}
+
+
+@router.post("/org/apps/{app_id}/customer-source")
+@access("owner")
+def set_customer_source(app_id: UUID, data: CustomerSourceSet, request: Request):
+    """ONE-153 (review #324 M1): the data source whose customer codes are the app's own codes. Messages go out only
+    to customers synced from it."""
+    s = request.state.session
+    with _tx(s["organization_id"]) as c:
+        try:
+            if not connected_apps.set_customer_source(c, s["organization_id"], app_id, data.source_id,
+                                                      user_id=s["user_id"]):
+                raise HTTPException(404, "Not found")
+        except connected_apps.Invalid as error:
+            raise HTTPException(422, str(error)) from None
+    return {"id": str(app_id), "customer_source_id": str(data.source_id) if data.source_id else None}
 
 
 def _org_today(org):
@@ -382,3 +407,43 @@ def app_send_inquiries(app: Annotated[dict, Depends(_inquiries_app)],
             raise HTTPException(422, str(error)) from None
         connected_apps.touch(c, app["app_id"])
     return counts
+
+
+# ---- ONE-153: messages the owner approved, sent by the app (scope messages.send) ---------------------------------
+
+class OutboxResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: Literal[app_outbox.RESULTS]
+    app_ref: str | None = Field(default=None, max_length=60)
+
+
+def _sender_app(request: Request):
+    return authenticate(request, "messages.send", "app-outbox-ip")
+
+
+async def _outbox_body(request: Request, app: Annotated[dict, Depends(_sender_app)]):
+    return await _body(request, OutboxResult)
+
+
+@router.post("/ext/v1/outbox/take")
+@access("public")
+def app_take_outbox(app: Annotated[dict, Depends(_sender_app)]):
+    """Messages to send now. Each item: id, customer_code, kind, text. Send each id at most once. POST because taking
+    marks the messages claimed (review #324 I3)."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        items = app_outbox.take(c, app["app_id"])
+        connected_apps.touch(c, app["app_id"])
+    return {"items": items}
+
+
+@router.post("/ext/v1/outbox/{outbox_id}/result")
+@access("public")
+def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)],
+                      data: Annotated[OutboxResult, Depends(_outbox_body)]):
+    org = app["organization_id"]
+    try:
+        with _tx(org) as c:
+            return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref)}
+    except app_outbox.OutboxError as e:
+        raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None

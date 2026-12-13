@@ -26,7 +26,7 @@ from processes import DONE, Process, Step
 from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
-SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write")
+SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write", "messages.send")
 MAX_ITEMS = 300
 MAX_TITLE = 160
 DEFAULT_DUE = timedelta(hours=24)
@@ -108,6 +108,8 @@ def revoke(conn, org, app_id, *, user_id):
             cancelled += 1
         conn.execute(text("UPDATE app_tasks SET status='closed', closed_at=now(), version=version+1 WHERE id=:id"),
                      {"id": row["id"]})
+    import app_outbox  # ONE-153: its messages are taken back (queued) or recorded failed (claimed); late import (cycle)
+    app_outbox.close_orphans(conn)
     audit.record(conn, org, "connected_app.revoke", actor_id=user_id, target_type="connected_app", target_id=app_id,
                  metadata={"cancelled_cases": cancelled})
     return True
@@ -126,6 +128,24 @@ def set_scopes(conn, org, app_id, scopes, *, user_id):
                  {"s": scopes, "id": app_id})
     audit.record(conn, org, "connected_app.scopes", actor_id=user_id, target_type="connected_app", target_id=app_id,
                  metadata={"before": sorted(before), "after": scopes})
+    return True
+
+
+def set_customer_source(conn, org, app_id, source_id, *, user_id):
+    """ONE-153: tie an active app to the data source its customer codes come from (None unties). False when no active
+    app has this id; Invalid when the source is not an active source of this organization."""
+    if source_id is not None and conn.scalar(text("SELECT 1 FROM data_sources WHERE id=:id AND status='active'"),
+                                             {"id": source_id}) is None:
+        raise Invalid("source")
+    before = conn.execute(text("SELECT customer_source_id FROM connected_apps WHERE id=:id AND status='active' FOR UPDATE"),
+                          {"id": app_id}).first()
+    if before is None:
+        return False
+    conn.execute(text("""UPDATE connected_apps SET customer_source_id=:s, updated_at=now(), version=version+1
+      WHERE id=:id"""), {"s": source_id, "id": app_id})
+    audit.record(conn, org, "connected_app.customer_source", actor_id=user_id, target_type="connected_app",
+                 target_id=app_id, metadata={"before": str(before[0]) if before[0] else None,
+                                             "after": str(source_id) if source_id else None})
     return True
 
 
