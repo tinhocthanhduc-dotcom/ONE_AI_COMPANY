@@ -11,6 +11,12 @@ At every step a check reads the orders: a new order of this customer since the c
 ("ordered", with the order total). The Sales agent may still draft messages for the owner to approve (ONE-037);
 nothing here sends anything, calls a model or writes back to the customer's software. A customer gets a new case
 only after COOL_DOWN days since the last one, so a "không mua" answer is not asked again next morning.
+
+ONE-154 (Founder 13/12/2026, "Nhắc mực đúng khách"): staff record ink calls and periodic ink contracts in the sales
+app (synced as biz_ink_calls, biz_contracts). No case opens for a customer who was called within CALLED_DAYS
+(ordered, call back later, still has ink), said they buy elsewhere within ELSEWHERE_DAYS, or has an active contract
+(ink comes on the contract's schedule). An open case closes when the app records "còn mực" (not_needed) or
+"chuyển nơi khác" (bought_elsewhere) after it opened; "đặt mực" waits for the order, as before.
 """
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -34,7 +40,12 @@ MAX_OPEN = 30  # open repurchase cases per organization (staff capacity, not a d
 OPEN_PER_PASS = 10
 LOST = ("no_need", "bought_elsewhere", "price", "not_reached")
 OUTCOMES = ("ordered", *LOST, "not_needed")
-OTHER_SALES = ("winback", "upsell")  # ONE-109 (sales_push.py imports this module, so the keys are spelled here)
+OTHER_SALES = ("winback", "upsell")
+CALLED_DAYS = 14
+CALLED_RESULTS = ("dat_muc", "hen_lai", "con_muc")  # "khong_nghe" (no answer) does not count as called
+ELSEWHERE_DAYS = 90
+CALL_OUTCOMES = {"con_muc": ("not_needed", "Khách báo còn mực (cuộc gọi ghi ở app bán hàng)."),
+                 "chuyen_noi_khac": ("bought_elsewhere", "Khách báo đã chuyển nơi khác (cuộc gọi ghi ở app bán hàng).")}  # ONE-109 (sales_push.py imports this module, so the keys are spelled here)
 
 
 def ordered(conn, row):
@@ -51,8 +62,26 @@ def ordered(conn, row):
     return None
 
 
+def _call_result(conn, row):
+    """ONE-154: the latest ink call the app recorded for this customer since the case opened, when it ends the case."""
+    if row["subject_type"] != "customer" or not row["subject_ref"]:
+        return None
+    result = conn.scalar(text(f"""SELECT k.result FROM biz_ink_calls k WHERE k.customer_id = CAST(:c AS uuid)
+      AND k.called_at >= :since AND k.result = ANY(:ends) AND {biz_metrics._LIVE.format(t="k")}
+      ORDER BY k.called_at DESC LIMIT 1"""), {"c": row["subject_ref"], "since": row["created_at"], "ends": list(CALL_OUTCOMES)})
+    if result is None:
+        return None
+    outcome, note = CALL_OUTCOMES[result]
+    return CheckResult(DONE, note, outcome)
+
+
+def watch(conn, row):
+    """P1 steps: a new order closes the case ("ordered"), so does a call result that says the customer will not buy now."""
+    return ordered(conn, row) or _call_result(conn, row)
+
+
 def _waited(conn, row, wait, then):
-    result = ordered(conn, row)
+    result = watch(conn, row)
     if result is not None:
         return result
     now = conn.scalar(text("SELECT clock_timestamp()"))
@@ -72,14 +101,14 @@ REPURCHASE = processes.register(Process(
     key=PROCESS_KEY, version=1, title="Khách đến hạn mua lại", outcomes=OUTCOMES,
     steps=(
         Step("contact", "Nhắn/gọi khách đến hạn mua lại (kênh khách đã đồng ý)", "sales", "person",
-             timedelta(hours=24), ("wait_reply",), check=ordered, check_every=H),
+             timedelta(hours=24), ("wait_reply",), check=watch, check_every=H),
         Step("wait_reply", "Chờ khách phản hồi hoặc đặt hàng (2 ngày)", "sales", "A", None, ("follow_up",),
              check=after_reply, check_every=H),
         Step("follow_up", "Nhắc lần 2 (nội dung khác lần 1)", "sales", "person", timedelta(hours=24), ("wait_call",),
-             check=ordered, check_every=H),
+             check=watch, check_every=H),
         Step("wait_call", "Chờ thêm (3 ngày)", "sales", "A", None, ("call",), check=after_follow_up, check_every=H),
         Step("call", "Gọi điện cho khách; khách không mua thì ghi lý do", "sales", "person", timedelta(hours=48),
-             (DONE,), check=ordered, check_every=H, assign_to="department", staff_outcomes=LOST),
+             (DONE,), check=watch, check_every=H, assign_to="department", staff_outcomes=LOST),
     ),
 ))
 
@@ -109,9 +138,16 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
         -- ONE-109: a customer someone already calls (win-back, upsell) is not called again for P1.
         AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = ANY(:busy) AND k.subject_type = :s
           AND k.subject_ref = o.customer_id::text AND k.status = 'open')
+        -- ONE-154: called recently, buys elsewhere, or on an active ink contract (data from the sales app).
+        AND NOT EXISTS (SELECT 1 FROM biz_ink_calls k WHERE k.customer_id = o.customer_id AND {biz_metrics._LIVE.format(t="k")}
+          AND ((k.result = ANY(:called) AND k.called_at >= now() - make_interval(days => :called_days))
+            OR (k.result = 'chuyen_noi_khac' AND k.called_at >= now() - make_interval(days => :elsewhere_days))))
+        AND NOT EXISTS (SELECT 1 FROM biz_contracts t WHERE t.customer_id = o.customer_id AND {biz_metrics._LIVE.format(t="t")}
+          AND t.status = 'active' AND (t.apply_until IS NULL OR t.apply_until >= CAST(:today AS date)))
       GROUP BY o.customer_id, c.display_name"""),
       {"tz": tz, "start": today - timedelta(days=LOOKBACK_DAYS), "p": PROCESS_KEY, "s": SUBJECT, "cool": COOL_DOWN,
-       "busy": list(OTHER_SALES),
+       "busy": list(OTHER_SALES), "called": list(CALLED_RESULTS), "called_days": CALLED_DAYS,
+       "elsewhere_days": ELSEWHERE_DAYS, "today": today,
        "cancelled": list(biz_metrics.CANCELLED)}).mappings().all()
     due = []
     for r in rows:

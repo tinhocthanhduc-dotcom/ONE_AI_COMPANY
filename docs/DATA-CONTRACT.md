@@ -1052,3 +1052,18 @@ Founder 13/12/2026 13:23 VN ("đồng ý" việc 4 sau khi rà 4 app): nhắc n�
 - Nguồn khách chỉ kiểm lúc xếp hàng (review #324 I1): đổi/gỡ nguồn sau đó không rút tin đã xếp (chủ đã duyệt từng tin; muốn rút thì Lấy lại).
 - Ghi chú (review #324 I2): đường này không qua `approvals`/`outbound_actions` của ADR-0005 D1; quyết định của chủ là cú bấm Gửi qua Zalo (`queued_by` + audit `app_outbox.queue`). Cần một dòng trong ADR-0005 (E1, chờ Founder).
 - Rollback: thu hồi quyền `messages.send` của app; downgrade 080 từ chối khi `app_outbox` có dòng hoặc còn app giữ quyền này.
+
+
+## 104. Cuộc gọi mực, hợp đồng mực và máy tại khách từ app bán hàng; nhắc mua lại đúng khách (ONE-154) — E2 (migration 081, bảng mới; không gửi ra ngoài, không gọi model)
+
+Founder 13/12/2026 15:20 VN (thẻ việc 5, chọn "Nhắc mực đúng khách"): kéo `/one/v1/ink-calls`, `/one/v1/contracts`, `/one/v1/equipment` vào ONE để Việc "Khách đến hạn mua lại" (P1) không nhắc khách nhân viên vừa gọi hoặc khách đang có hợp đồng mực.
+
+- **Thực thể mới** (chỉ nguồn API app `thanhduc_api`, chế độ `primary`; không có nguồn cũ để so; ràng buộc `data_sources_app_only_entities`):
+  - `ink_calls` → `biz_ink_calls`: khách, `called_at`, `result` (`dat_muc` | `hen_lai` | `khong_nghe` | `con_muc` | `chuyen_noi_khac`; khác → NULL). Không giữ ghi chú, mã nhân viên gọi.
+  - `contracts` → `biz_contracts`: số, khách, `status` (`sent` | `active` | `stopped`), `signed_on`, `apply_until`, `valid_until`, `stopped_at`. Không giữ người liên hệ, nội dung, token, % chiết khấu.
+  - `equipment` → `biz_equipment`: serial (`external_id`), khách, sản phẩm, model, `warranty_until`, `support_until`, `active`. Không giữ ghi chú, nơi đặt, người giữ. Chưa dùng ở đâu (để Việc sau: nhắc theo model máy, hết bảo hành).
+  - Đọc trọn mỗi lượt như các thực thể API khác: dòng app xóa thì ONE xóa; khách/sản phẩm biến mất thì cột liên kết về NULL; nguồn xóa quá 30 ngày thì dọn.
+- **P1 không mở Việc** cho khách: có cuộc gọi `dat_muc`/`hen_lai`/`con_muc` trong 14 ngày; `chuyen_noi_khac` trong 90 ngày; hoặc hợp đồng `active` còn hạn (`apply_until` trống hoặc ≥ hôm nay). `khong_nghe` không tính. Chỉ dữ liệu của nguồn còn sống.
+- **P1 đang mở tự đóng** khi app ghi cuộc gọi sau lúc mở Việc: `con_muc` → `not_needed`, `chuyen_noi_khac` → `bought_elsewhere` (ghi chú nói rõ nguồn là app bán hàng). `dat_muc` vẫn chờ đơn như cũ (đóng `ordered` khi đơn về).
+- Web: trang Số liệu hiện tên 3 thực thể. Tạo nguồn: như các nguồn API khác, `config.mode = "primary"`, cùng khóa `tdai_` (quyền `one_read`).
+- Rollback: xóa 3 nguồn; downgrade 081 từ chối khi còn nguồn của 3 thực thể này.
