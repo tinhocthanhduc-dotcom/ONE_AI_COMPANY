@@ -28,7 +28,8 @@ def context():
     client.close()
     with admin.begin() as c:
         # Superuser-only teardown of append-only tables in the isolated test database.
-        for table in ("outbound_actions", "approvals", "policy_versions", "agents", "audit_events"):
+        for table in ("effect_assignments", "effect_settings", "outbound_actions", "approvals", "policy_versions", "agents",
+                      "audit_events"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a,:b)"), {"a": a, "b": b})
         c.execute(text("DELETE FROM sessions WHERE user_id IN (:o,:v)"), {"o": owner, "v": viewer})
         c.execute(text("DELETE FROM memberships WHERE organization_id IN (:a,:b)"), {"a": a, "b": b})

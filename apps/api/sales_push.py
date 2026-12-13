@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 import audit
 import biz_metrics
 import cases
+import effect
 import processes
 import quote_p2
 import repurchase_p1
@@ -189,6 +190,7 @@ def _history(conn, tz, start, process_key, cool_down):
           AND k.status = 'open' AND k.process_key = ANY(:busy))
         AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.subject_type = :s AND k.subject_ref = o.customer_id::text
           AND k.process_key = :p AND k.created_at >= now() - make_interval(days => :cool))
+        AND {effect.cooling_sql("o", "cool")}
       GROUP BY o.customer_id, c.code, c.display_name"""),
                         {"tz": tz, "start": start, "s": SUBJECT, "busy": list(BUSY_PROCESSES), "p": process_key,
                          "cool": cool_down, "cancelled": list(biz_metrics.CANCELLED)}).mappings().all(), \
@@ -213,11 +215,24 @@ def _label(r):
     return f"{name} (mã {code})" if code else name
 
 
-def _open(conn, org, process, title, customer_id, note):
+def _open(conn, org, process, title, customer_id, note, split):
     who = cases.suggest_assignee(conn, org, "sales")
-    _id, created = cases.open_case(conn, org, process, title=title[:200], assignee_type="user" if who else None,
-                                   assignee_id=who, subject_type=SUBJECT, subject_ref=customer_id, note=note)
+    case_id, created = cases.open_case(conn, org, process, title=title[:200], assignee_type="user" if who else None,
+                                       assignee_id=who, subject_type=SUBJECT, subject_ref=customer_id, note=note)
+    if created:
+        split.opened(customer_id, case_id)
     return int(created)
+
+
+def _treated(candidates, room, split):
+    """ONE-155: walk the candidates in order; record control customers (no case) where met, up to `room` others."""
+    out = []
+    for item in candidates:
+        if len(out) >= room:
+            break
+        if not split.control(item[1]):
+            out.append(item)
+    return out
 
 
 def winback_candidates(conn, today):
@@ -270,15 +285,17 @@ def open_due(conn, org, now=None):
     opened = {WINBACK: 0, UPSELL: 0}
     # Upsell first: a big customer is worth more, and is then busy for the win-back pass.
     room = _room(conn, UPSELL, UPSELL_PER_DAY, UPSELL_MAX_OPEN, now)
-    for spend, cid, r, ink_days in (upsell_candidates(conn, today)[:room] if room > 0 else []):
+    split = effect.Splitter(conn, org, UPSELL, now)
+    for spend, cid, r, ink_days in (_treated(upsell_candidates(conn, today), room, split) if room > 0 else []):
         value = expected_minor(spend)
         title = (f"Chào máy in/hợp đồng mực: {_label(r)} · 6 tháng mua {_vnd(spend)}, {ink_days} lần mực · "
                  f"dự kiến ~{_million(value)}")
-        opened[UPSELL] += _open(conn, org, UPSELL_PROCESS, title, cid, UPSELL_HINT)
+        opened[UPSELL] += _open(conn, org, UPSELL_PROCESS, title, cid, UPSELL_HINT, split)
     room = _room(conn, WINBACK, WINBACK_PER_DAY, WINBACK_MAX_OPEN, now)
-    for spend, cid, r, why in (winback_candidates(conn, today)[:room] if room > 0 else []):
+    split = effect.Splitter(conn, org, WINBACK, now)
+    for spend, cid, r, why in (_treated(winback_candidates(conn, today), room, split) if room > 0 else []):
         title = f"Gọi lại khách cũ: {_label(r)} · {why} · đã mua {_vnd(spend)}"
-        opened[WINBACK] += _open(conn, org, WINBACK_PROCESS, title, cid, offer_hint(today))
+        opened[WINBACK] += _open(conn, org, WINBACK_PROCESS, title, cid, offer_hint(today), split)
     return opened
 
 

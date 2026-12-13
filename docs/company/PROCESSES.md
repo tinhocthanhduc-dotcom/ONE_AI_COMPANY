@@ -123,6 +123,8 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI (P1b, P1c):** tiền về theo tháng (trang Doanh thu), tỉ lệ chuyển báo giá, lý do không mua.
 
+**Nhóm đối chứng (ONE-155, DATA-CONTRACT §105):** P1, P1b, P1c giữ 10% khách đủ điều kiện (owner chỉnh 0–20%) không mở Việc; trang "Hiệu quả ONE" so tỷ lệ mua và tiền mua 30 ngày của hai nhóm để ra tiền thêm nhờ ONE. Thu nợ (P6) và khách hỏi (P0) không có đối chứng.
+
 ## P2. Báo giá → chốt đơn
 **Kích hoạt:** khách hỏi giá (CSKH/Messenger/email/điện thoại), bàn giao từ P1. **Kết thúc:** đơn tạo trong phần mềm nguồn (→ P3/P4/P5) hoặc mất.
 

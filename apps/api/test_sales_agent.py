@@ -354,4 +354,19 @@ def test_downgrade_refuses_to_drop_sales_reports(sctx, monkeypatch):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) sales reports would be lost"]
     with ctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "081_ink_contracts"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "082_effect_holdout"
+
+
+def test_nc_155_07_sales_agent_skips_control_customers(seeded):
+    """ONE-155 review #328 L2: the Sales agent drafts nothing for a customer kept in the control group."""
+    ctx, _ids = seeded
+    before, _ = candidates_for(ctx, ctx["a"])
+    assert before
+    first = before[0]["customer_id"]
+    with ctx["admin"].begin() as c:
+        c.execute(text("""INSERT INTO effect_assignments(id, organization_id, process_key, customer_id, arm, holdout_pct,
+            eligible_at) VALUES (:id, :a, 'repurchase', :c, 'control', 10, now())"""),
+                  {"id": uuid4(), "a": ctx["a"], "c": first})
+    after, _ = candidates_for(ctx, ctx["a"])
+    assert first not in {x["customer_id"] for x in after}
+    assert len(after) == len(before) - 1 or len(after) == len(before)  # the next customer may fill the place

@@ -27,6 +27,7 @@ import agent_output
 import audit
 import biz_metrics
 import business_profile
+import effect
 import model_input
 import one_outreach
 import text_guard
@@ -225,10 +226,13 @@ def build_candidates(engine, context: ClaimedRun, params):
                 "cancelled": list(biz_metrics.CANCELLED)}
         # Keep only the best max_customers per page; the same snapshot serves every page.
         best, due_total, scanned, after, scan_truncated = [], 0, 0, None, False
+        control = effect.recent_control(conn)  # ONE-155 review #328 L2: no drafts for the control group
         while True:
             size = min(SCAN_PAGE, MAX_SCANNED_CUSTOMERS - scanned)
             rows = conn.execute(query, base | {"after": after, "page": size + 1}).mappings().all()
             for row in rows[:size]:
+                if str(row["customer_id"]) in control:
+                    continue
                 found = classify(list(row["days"]), as_of, params["lead_days"], params["default_cycle_days"])
                 if found:
                     due_total += 1
