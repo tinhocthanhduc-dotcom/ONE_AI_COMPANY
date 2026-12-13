@@ -15,7 +15,7 @@ function form(values) {
 
 test("NC-050-W1 plan and item forms", () => {
   assert.deepEqual(planBody(form({ month: "2027-01", web_per_week: "2", facebook_per_week: "3" })),
-    { month: "2027-01", web_per_week: 2, facebook_per_week: 3 });
+    { month: "2027-01", web_per_week: 2, facebook_per_week: 3, video_per_week: 0 });
   for (const bad of [{ month: "2027-13" }, { web_per_week: "8" }, { facebook_per_week: "15" }, { web_per_week: "0", facebook_per_week: "0" },
     { web_per_week: "-1" }, { month: "2027-1" }]) {
     assert.equal(planBody(form({ month: "2027-01", web_per_week: "2", facebook_per_week: "3", ...bad })), null, JSON.stringify(bad));
