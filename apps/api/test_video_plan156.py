@@ -173,3 +173,30 @@ def test_nc_156_08_downgrade_refuses_to_drop_video_items(vctx):
     assert result.returncode != 0
     assert raised == [("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) "
                       "video plan items or content.read scopes would be lost")]
+
+
+def test_nc_157_01_video_topic_and_keyword_are_masked_for_the_app(vctx):
+    items = make_plan(vctx, video=1, web=1)
+    video = next(i for i in items if i["channel"] == "video")
+    post = next(i for i in items if i["channel"] == "wordpress")
+    client = sign_in(vctx)
+    changed = client.post(f"/org/content-plan/items/{video['id']}", json={
+        "topic": "Gọi chị Lan 0909123456 lan@x.vn", "keyword": "mực 0909123456"}).json()
+    assert "0909123456" not in changed["topic"] + changed["keyword"] and "lan@x.vn" not in changed["topic"]
+    made = connect(vctx, scopes=VIDEO_APP)
+    seen = {i["id"]: i for i in read(vctx, made["key"]).json()["items"]}[video["id"]]
+    assert "0909123456" not in seen["topic"] + seen["keyword"] + seen["script_brief"]
+    # A website post stays as typed: it never goes to an app.
+    kept = sign_in(vctx).post(f"/org/content-plan/items/{post['id']}", json={"topic": "Mực 12A giá tốt"}).json()
+    assert kept["topic"] == "Mực 12A giá tốt"
+
+
+def test_nc_157_02_app_cannot_take_a_post_item(vctx):
+    items = make_plan(vctx, video=1, web=1, fb=1)
+    made = connect(vctx, scopes=VIDEO_APP)
+    for channel in ("wordpress", "facebook_page"):
+        item = next(i for i in items if i["channel"] == channel)
+        assert accept(vctx, made["key"], item["id"], f"P-{channel}").status_code == 404
+    with vctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM content_plan_items WHERE app_id IS NOT NULL AND organization_id=:a"),
+                        vctx) == 0
