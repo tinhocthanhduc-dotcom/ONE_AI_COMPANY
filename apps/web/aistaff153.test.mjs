@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { allowedPost } from "./app/lib/api.mjs";
 import { OPS, ZALO_STATE } from "./app/lib/aistaff.mjs";
-import { SCOPES, appAction } from "./app/lib/apps.mjs";
+import { OFF_BY_DEFAULT, SCOPES, appAction } from "./app/lib/apps.mjs";
 
 const ID = "11111111-2222-4333-8444-555555555555";
 
@@ -40,7 +40,8 @@ test("NC-153-W2 page: button only when an app sends; held messages cannot be mar
 test("NC-153-W3 App kết nối: send scope labelled and off by default for a new app", () => {
   assert.ok(SCOPES["messages.send"]);
   const page = readFileSync(new URL("./app/apps/page.js", import.meta.url), "utf8");
-  assert.match(page, /defaultChecked={k !== "messages.send"}/);
+  assert.match(page, /defaultChecked={!OFF_BY_DEFAULT.includes\(k\)}/);
+  assert.ok(OFF_BY_DEFAULT.includes("messages.send"));
 });
 
 test("NC-153-W4 nguồn khách của app: one source id or untie", () => {
