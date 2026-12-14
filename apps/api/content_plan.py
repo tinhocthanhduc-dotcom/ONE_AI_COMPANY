@@ -330,6 +330,11 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
     s = request.state.session
     org = s["organization_id"]
     with _tx(org) as c:
+        if data.broadcast:
+            # Review #336 L1: marking broadcasts is serialized per organization BEFORE any row is locked, so two
+            # owners marking two posts at once wait for each other instead of deadlocking; the second sees the first.
+            c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                      {"key": f"content-plan-broadcast:{org}"})
         row = c.execute(text(f"SELECT {COLUMNS} FROM content_plan_items WHERE id=:id FOR UPDATE"),
                         {"id": item_id}).mappings().first()
         if row is None:
@@ -374,10 +379,10 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
                 raise HTTPException(422, "Skipped item cannot be a broadcast")
             values["broadcast"] = False  # skipping a post frees its broadcast place
         if values["broadcast"] and not row["broadcast"]:
-            # Rows of this month are locked in id order first, so two changes cannot both take the last place.
-            marked = c.scalar(text("""SELECT count(*) FROM (SELECT id, broadcast, status FROM content_plan_items
-              WHERE month=:m AND channel='zalo_oa' ORDER BY id FOR UPDATE) i
-              WHERE i.broadcast AND i.status <> 'skipped' AND i.id <> :id"""), {"m": row["month"], "id": item_id})
+            # Under the lock above, every earlier marking has committed, so this count is the one that decides.
+            marked = c.scalar(text("""SELECT count(*) FROM content_plan_items
+              WHERE month=:m AND channel='zalo_oa' AND broadcast AND status <> 'skipped' AND id <> :id"""),
+                              {"m": row["month"], "id": item_id})
             if marked >= MAX_BROADCASTS:
                 raise HTTPException(409, "Broadcast limit")
         c.execute(text("""UPDATE content_plan_items SET planned_on=:planned_on, topic=:topic, keyword=:keyword,

@@ -175,7 +175,7 @@ export default async function ContentPlan({ searchParams }) {
                 <label>Bài Facebook mỗi tuần <input name="facebook_per_week" type="number" min={0} max={14} defaultValue={3} /></label>{" "}
                 <label>Video ngắn mỗi tuần <input name="video_per_week" type="number" min={0} max={7} defaultValue={2} /></label>{" "}
                 <label>Bài Zalo OA mỗi tuần <input name="oa_per_week" type="number" min={0} max={7} defaultValue={1} /></label>{" "}
-                <label>Broadcast trong tháng <input name="oa_broadcasts" type="number" min={0} max={MAX_BROADCASTS} defaultValue={MAX_BROADCASTS} /></label>{" "}
+                <label>Broadcast trong tháng <input name="oa_broadcasts" type="number" min={0} max={MAX_BROADCASTS} defaultValue={2} /></label>{" "}
                 <button type="submit">Lập lịch</button>
               </p>
               <p>

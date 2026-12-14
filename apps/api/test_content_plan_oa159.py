@@ -145,3 +145,31 @@ def test_nc_159_07_downgrade_refuses_to_drop_oa_items(vctx):
     assert result.returncode != 0
     assert raised == [("sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) "
                       "Zalo OA plan items would be lost")]
+
+
+
+def test_nc_159_08_marking_waits_for_the_broadcast_lock_before_locking_its_row(vctx):
+    """Review #336 L1: a marking takes the organization's broadcast lock BEFORE it locks its own row, so two markings
+    queue on that lock instead of each holding one row and waiting for the other's (deadlock, 500)."""
+    import threading
+    import time
+    oa = [i for i in make_plan(vctx, oa=2, broadcasts=0) if i["channel"] == "zalo_oa"]
+    done = []
+    with vctx["admin"].connect() as holder:
+        holder.execute(text("SELECT pg_advisory_lock(hashtextextended(:key, 0))"),
+                       {"key": f"content-plan-broadcast:{vctx['a']}"})
+        worker = threading.Thread(target=lambda: done.append(change(vctx, oa[0]["id"], broadcast=True).status_code))
+        worker.start()
+        time.sleep(1.5)
+        assert done == []  # waiting on the lock, its row not yet taken
+        with vctx["admin"].connect() as other:  # so the row is still free for anyone else
+            other.execute(text("SET lock_timeout = '1s'"))
+            other.execute(text("SELECT 1 FROM content_plan_items WHERE id=:id FOR UPDATE"), {"id": oa[0]["id"]})
+            other.rollback()
+        holder.execute(text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"),
+                       {"key": f"content-plan-broadcast:{vctx['a']}"})
+        holder.commit()
+        worker.join(30)
+    assert done == [200]
+    # Other changes never wait on it.
+    assert change(vctx, oa[1]["id"], topic="Bài OA khác").status_code == 200
