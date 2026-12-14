@@ -7,12 +7,14 @@ export const MAX_KEYWORD = 200;
 export const MAX_PRODUCT = 200;
 export const MAX_MESSAGE = 500;
 export const MAX_CTA = 200;
+// ONE-159: Zalo OA posts the owner marks as the month's broadcasts (the API caps them too).
+export const MAX_BROADCASTS = 4;
 export const PLATFORMS = { tiktok: "TikTok", reels: "Reels", shorts: "Shorts", facebook: "Facebook" };
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
-export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn" };
+export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn", zalo_oa: "Zalo OA" };
 export const STATE_LABELS = {
   planned: "chưa soạn",
   skipped: "bỏ qua",
@@ -50,8 +52,14 @@ export function planBody(form) {
   const fb = count(form, "facebook_per_week", 14);
   // ONE-156: videos per week; an old form without the field plans none.
   const video = form.get("video_per_week") === null ? 0 : count(form, "video_per_week", 7);
-  if (!validMonth(month) || web === null || fb === null || video === null || web + fb + video === 0) return null;
-  return { month, web_per_week: web, facebook_per_week: fb, video_per_week: video };
+  // ONE-159: Zalo OA posts per week and broadcasts in the month; sent only when the form has the fields.
+  const hasOa = form.get("oa_per_week") !== null;
+  const oa = hasOa ? count(form, "oa_per_week", 7) : 0;
+  const broadcasts = form.get("oa_broadcasts") === null ? 0 : count(form, "oa_broadcasts", MAX_BROADCASTS);
+  if (!validMonth(month) || web === null || fb === null || video === null || oa === null || broadcasts === null) return null;
+  if (web + fb + video + oa === 0 || (broadcasts > 0 && oa === 0)) return null;
+  const body = { month, web_per_week: web, facebook_per_week: fb, video_per_week: video };
+  return hasOa ? { ...body, oa_per_week: oa, oa_broadcasts: broadcasts } : body;
 }
 
 // One item change: any of day, topic, keyword, status. Empty keyword clears it.
@@ -74,14 +82,19 @@ export function itemBody(form) {
     if (keyword.length > MAX_KEYWORD || CONTROLS.test(keyword)) return null;
     body.keyword = keyword.trim();
   }
-  // ONE-156: video fields, sent only by a video row's form (marked with video=1).
-  if (form.get("video") === "1") {
+  // ONE-156: video fields, sent only by a video row's form (marked with video=1); ONE-159: a Zalo OA row (oa=1) sends
+  // the same texts, no platforms, and whether the post is a broadcast (an unticked box sends nothing, so false).
+  const oaRow = form.get("oa") === "1";
+  if (oaRow) body.broadcast = form.get("broadcast") === "1";
+  if (form.get("video") === "1" || oaRow) {
     for (const [key, max, required] of [["product", MAX_PRODUCT, false], ["key_message", MAX_MESSAGE, true], ["cta", MAX_CTA, false]]) {
       const value = form.get(key);
       if (typeof value !== "string") continue;
       if (value.length > max || CONTROLS.test(value) || (required && !value.trim())) return null;
       body[key] = value.trim();
     }
+  }
+  if (form.get("video") === "1" && !oaRow) {
     const platforms = [...new Set(form.getAll("platforms"))];
     if (!platforms.length || platforms.some((p) => !Object.hasOwn(PLATFORMS, p))) return null;
     body.platforms = platforms;

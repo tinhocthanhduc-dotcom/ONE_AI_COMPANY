@@ -71,6 +71,11 @@ CATALOG = (
     Kpi("marketing.videos", "Video đã đăng", "count", "higher", "flow", "Do app phòng ban gửi về (ONE-156)."),
     Kpi("marketing.video_views", "Lượt xem video", "count", "higher", "flow",
         "Tổng lượt xem app đã ghi cho video, do app gửi về."),
+    Kpi("marketing.oa_posts", "Bài Zalo OA đã đăng", "count", "higher", "flow", "Do app phòng ban gửi về (ONE-159)."),
+    Kpi("marketing.oa_broadcasts", "Đợt broadcast Zalo OA", "count", "higher", "flow",
+        "Số đợt broadcast đã gửi, do app gửi về."),
+    Kpi("marketing.oa_followers", "Người quan tâm Zalo OA", "count", "higher", "level",
+        "Số người quan tâm OA cuối tháng, do app gửi về (một dòng mỗi tháng)."),
     Kpi("customer_care.tickets_overdue", "Tin khách quá hạn trả lời", "count", "lower", "level"),
     Kpi("customer_care.complaints_overdue", "Khiếu nại quá hạn", "count", "lower", "level"),
     Kpi("operations.out_of_stock", "Mặt hàng hết hoặc âm kho", "count", "lower", "level"),
@@ -163,7 +168,12 @@ def _flows(conn, org, start, end, tz):
                       "marketing.campaign_orders": reported.get("orders", 0),
                       "marketing.campaign_revenue": reported.get("revenue_minor", 0),
                       "marketing.videos": reported.get("posts_video", 0),
-                      "marketing.video_views": reported.get("video_views", 0)}
+                      "marketing.video_views": reported.get("video_views", 0),
+                      "marketing.oa_posts": reported.get("oa_posts", 0),
+                      "marketing.oa_broadcasts": reported.get("oa_broadcasts", 0)}
+        if "oa_followers" in reported:
+            # A level, not a flow: absent (no data) until an app reports it for this month.
+            marketing["marketing.oa_followers"] = reported["oa_followers"]
     return m, marketing | {
         "sales.revenue": s["revenue_minor"],
         "sales.gross_profit": s["gross_profit_minor"],
