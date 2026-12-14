@@ -1090,3 +1090,14 @@ Founder 13/12/2026 18:38–18:39 VN ("đồng ý", "làm luôn"): ONE lập kế
 - **Kết quả**: app gửi qua `/ext/v1/results` (§93) dòng `id = app_ref`, số `posts_video` (lượt đăng video trong tháng) và `video_views` (lượt xem đã ghi). Lịch hiện ở mục: tên app, tổng lượt đăng, lượt xem (cộng mọi tháng app đã gửi). KPI mới phòng Marketing: `marketing.videos` (tổng `posts_video`), `marketing.video_views` (tổng `video_views`), như `marketing.posts`.
 - Trạng thái mục video trên web: `planned` (chưa app nhận), `in_app` (app đã nhận), `skipped`.
 - Rollback: downgrade 083 từ chối khi còn mục video hoặc app có quyền `content.read` (bỏ quyền ở App kết nối, xóa mục video trước).
+
+## 107. Bài Zalo OA và broadcast trong lịch nội dung, app Marketing đọc và báo số (ONE-159, issue #335) — E2 (migration 084, cột mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 15/12/2026 (thẻ chọn 00:10 VN, hỏi lại 00:13 VN): app Dịch vụ SEO soạn, đăng bài Zalo OA và gửi broadcast sau khi anh duyệt trong app; ONE vẫn lên kế hoạch và thống kê.
+
+- **Lịch nội dung**: thêm kênh `zalo_oa` (`oa_per_week` 0–7 khi lập lịch; form cũ không gửi = 0) và cột `broadcast` (chỉ mục `zalo_oa` được `true`, ràng buộc DB). Khi lập: `oa_broadcasts` 0–4 mục OA được đánh dấu, chia đều trong tháng (cần `oa_per_week` > 0). Chủ bật/tắt `broadcast` ở từng mục; tối đa `MAX_BROADCASTS` = 4 mục không bỏ qua mỗi tháng (409 khi đủ). Bỏ qua mục thì bỏ luôn dấu broadcast; mục đã bỏ qua không đánh dấu được (422). Hạn mức broadcast thật của Zalo do app kiểm khi gửi.
+- Mục OA có `product`, `key_message`, `cta` như video, không có `platforms`; chữ chủ sửa được che SĐT/email như mục video vì app đọc được. Không có bản giao kịch bản.
+- **App đọc**: `GET /ext/v1/content-plan?month=YYYY-MM&channel=zalo_oa` (cùng quyền `content.read`) → `items[]`: `id, planned_on, topic, product, keyword, key_message, cta, campaign, status, app_ref, broadcast, taken_by_other_app`. **App nhận**: cùng `POST /ext/v1/content-plan/{id}/accept` như video (mục OA được nhận; bài website/Facebook vẫn 404).
+- **Kết quả**: app gửi qua `/ext/v1/results` dòng `id = app_ref` với `oa_posts` (bài đã đăng trong tháng) và `oa_broadcasts` (đợt broadcast đã gửi); mục trong lịch hiện tên app, tổng bài, tổng đợt. Số người quan tâm gửi `oa_followers` trên **một** dòng mỗi tháng (ví dụ `id = OA-FOLLOWERS`), số cuối tháng.
+- **KPI Marketing mới**: `marketing.oa_posts` (tổng `oa_posts`), `marketing.oa_broadcasts` (tổng `oa_broadcasts`), `marketing.oa_followers` (loại mức, không dự phóng; trống khi app chưa gửi tháng đó).
+- Rollback: downgrade 084 từ chối khi còn mục `zalo_oa` (xóa mục trước).

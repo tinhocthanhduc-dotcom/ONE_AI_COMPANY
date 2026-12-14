@@ -10,8 +10,9 @@
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/inquiries: key with scope inquiries.write (ONE-127); new inquiries of the app's channels
   (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
-- GET /ext/v1/content-plan?month=YYYY-MM&channel=video, POST /ext/v1/content-plan/{id}/accept: key with scope
-  content.read (ONE-156); the month's planned videos and which record of the app took each (content_plan.for_app).
+- GET /ext/v1/content-plan?month=YYYY-MM&channel=video|zalo_oa, POST /ext/v1/content-plan/{id}/accept: key with
+  scope content.read (ONE-156, Zalo OA posts ONE-159); the month's planned videos or OA posts and which record of the
+  app took each (content_plan.for_app).
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
@@ -401,7 +402,7 @@ async def _content_accept_body(request: Request, app: Annotated[dict, Depends(_c
 @access("public")
 def app_read_content_plan(app: Annotated[dict, Depends(_content_app)],
                           month: str = Query(min_length=7, max_length=7),
-                          channel: Literal["video"] = Query()):
+                          channel: Literal["video", "zalo_oa"] = Query()):
     org = app["organization_id"]
     this_month = _org_today(org).replace(day=1)
     try:
@@ -412,7 +413,7 @@ def app_read_content_plan(app: Annotated[dict, Depends(_content_app)],
                                                                                          content_plan.MAX_MONTHS_AHEAD):
         raise HTTPException(422, "month")
     with _tx(org) as c:
-        items = content_plan.for_app(c, app, first)
+        items = content_plan.for_app(c, app, first, channel)
         connected_apps.touch(c, app["app_id"])
         return {"month": month, "channel": channel, "items": items}
 
