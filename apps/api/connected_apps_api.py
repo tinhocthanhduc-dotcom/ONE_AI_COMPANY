@@ -12,19 +12,24 @@
   (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
 - GET /ext/v1/content-plan?month=YYYY-MM&channel=video, POST /ext/v1/content-plan/{id}/accept: key with scope
   content.read (ONE-156); the month's planned videos and which record of the app took each (content_plan.for_app).
+- GET /ext/v1/morning-brief: key with scope reports.read (ONE-158); today's stored morning brief as one Zalo text that
+  the sales app sends to the company's directors (briefing.zalo_text), 404 not_ready before 07:45.
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
 """
+import json
 import logging
 from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import app_briefs
 import app_inquiries
 import app_outbox
 import biz_metrics
+import briefing
 import connected_apps
 import content_plan
 import kpis
@@ -492,3 +497,26 @@ def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)
             return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref)}
     except app_outbox.OutboxError as e:
         raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None
+
+
+# ---- ONE-158: the owner's morning brief, read by the sales app to send to the owner's Zalo (scope reports.read) ---
+
+def _reports_app(request: Request):
+    return authenticate(request, "reports.read", "app-reports-ip")
+
+
+@router.get("/ext/v1/morning-brief")
+@access("public")
+def app_morning_brief(app: Annotated[dict, Depends(_reports_app)]):
+    """Today's stored morning brief (Vietnam day, written at 07:45) as one Zalo text; 404 not_ready before that.
+    Read-only: the app sends it to the company's own directors, never to a customer."""
+    org = app["organization_id"]
+    day = briefing.now_vn().astimezone(ZoneInfo(briefing.TZ)).date()
+    with _tx(org) as c:
+        row = briefing.latest(c, "morning", day)
+        connected_apps.touch(c, app["app_id"])
+    if row is None:
+        raise HTTPException(404, "not_ready")
+    document = row["document"] if isinstance(row["document"], dict) else json.loads(row["document"])
+    return {"day": day.isoformat(), "text": briefing.zalo_text(document)}
+

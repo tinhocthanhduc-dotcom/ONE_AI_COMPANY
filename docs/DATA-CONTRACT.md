@@ -1090,3 +1090,12 @@ Founder 13/12/2026 18:38–18:39 VN ("đồng ý", "làm luôn"): ONE lập kế
 - **Kết quả**: app gửi qua `/ext/v1/results` (§93) dòng `id = app_ref`, số `posts_video` (lượt đăng video trong tháng) và `video_views` (lượt xem đã ghi). Lịch hiện ở mục: tên app, tổng lượt đăng, lượt xem (cộng mọi tháng app đã gửi). KPI mới phòng Marketing: `marketing.videos` (tổng `posts_video`), `marketing.video_views` (tổng `video_views`), như `marketing.posts`.
 - Trạng thái mục video trên web: `planned` (chưa app nhận), `in_app` (app đã nhận), `skipped`.
 - Rollback: downgrade 083 từ chối khi còn mục video hoặc app có quyền `content.read` (bỏ quyền ở App kết nối, xóa mục video trước).
+
+## 107. Bản tin sáng gửi Zalo cho giám đốc qua app bán hàng (ONE-158) — E2 (migration 084, quyền mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 14/12/2026 23:24 VN (thẻ quyết định, chọn "Chỉ giữ bản ONE"): một bản báo cáo sáng là bản tin sáng của ONE, đi Zalo nhờ app bán hàng; báo cáo sáng 07:30 riêng của app tắt (app: `TD_ONE_QUYET_NHAC=true`).
+
+- **Quyền mới `reports.read`** của App kết nối ("Đọc bản tin sáng để gửi Zalo cho giám đốc"). Không tick sẵn khi thêm app (như `messages.send`).
+- **App đọc**: `GET /ext/v1/morning-brief` → `{day, text}`: bản tin sáng **đã lưu** hôm nay (ngày giờ VN, ONE lưu lúc 07:45, §ONE-082) thành một tin chữ (`briefing.zalo_text`): các số đầu tháng (thực tế / chỉ tiêu / dự phóng / trạng thái), số Việc (mở, quá hạn, chờ chủ, chưa giao, chờ duyệt), KPI chậm khác, tối đa 5 việc nên làm, tối đa 3 Việc chờ chủ quyết (tên Việc nội bộ), dưới 1.800 ký tự. Số do code tính từ bản đã lưu; không model, không link. Chưa có bản hôm nay → 404 `not_ready` (app hỏi lại sau). Khóa thiếu quyền / đã thu hồi → 401. Tổ chức khác không đọc được.
+- App chỉ gửi tin này cho giám đốc của chính công ty (Zalo đã gắn), không bao giờ gửi khách.
+- Rollback: bỏ quyền `reports.read` ở App kết nối; downgrade 084 từ chối khi còn app giữ quyền này.

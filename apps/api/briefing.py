@@ -12,7 +12,7 @@ and the list to carry over to tomorrow.
 """
 import json
 import logging
-from datetime import datetime, time
+from datetime import date, datetime, time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -210,3 +210,53 @@ def latest(conn, kind, day=None):
 def days(conn, limit=14):
     return [r.day.isoformat() for r in conn.execute(text("""SELECT DISTINCT day FROM daily_briefs
       ORDER BY day DESC LIMIT :n"""), {"n": limit})]
+
+
+# ---- ONE-158: the morning brief as one short Zalo message for the owner (the sales app sends it) ------------------
+
+STATUS_VI = {"on_track": "đúng hướng", "behind": "CHẬM", "no_target": "chưa có chỉ tiêu", "no_data": "chưa có số"}
+WEEKDAYS = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+ZALO_CASES = 3
+ZALO_MAX = 1800
+
+
+def _figure(unit, value):
+    if not isinstance(value, int) or isinstance(value, bool):
+        return "—"
+    text_ = f"{value:,}".replace(",", ".")
+    return f"{text_} đ" if unit == "vnd" else text_
+
+
+def zalo_text(document):
+    """Plain text of a stored morning brief for the owner's Zalo (Founder 14/12/2026: keep one morning report, ONE's).
+
+    Figures come from the stored document only (computed by code); no model, no link, no phone number of anyone.
+    Case titles are the company's own (internal), at most ZALO_CASES of them; the whole text stays under ZALO_MAX."""
+    day = date.fromisoformat(document["day"])
+    lines = [f"☀️ Bản tin sáng ONE {WEEKDAYS[day.weekday()]} {day.strftime('%d/%m')}"]
+    for h in document.get("headline") or []:
+        target = f" / chỉ tiêu {_figure(h.get('unit'), h.get('target'))}" if h.get("target") is not None else ""
+        projected = f", dự phóng {_figure(h.get('unit'), h.get('projected'))}" if h.get("projected") is not None else ""
+        lines.append(f"• {h.get('title')}: {_figure(h.get('unit'), h.get('actual'))}{target}{projected}"
+                     f" ({STATUS_VI.get(h.get('status'), '—')})")
+    n = document.get("counts") or {}
+    lines.append(f"Việc: {n.get('open', 0)} đang mở · {n.get('overdue', 0)} quá hạn · {n.get('exceptions', 0)} chờ anh"
+                 f" · {n.get('unassigned', 0)} chưa giao · {n.get('approvals', 0)} chờ duyệt")
+    behind = [b for b in document.get("behind") or [] if b.get("key") not in {h.get("key") for h in document.get("headline") or []}]
+    if behind:
+        lines.append("KPI chậm: " + "; ".join(f"{b.get('title')} {_figure(b.get('unit'), b.get('actual'))}"
+                                               f"/{_figure(b.get('unit'), b.get('target'))}" for b in behind[:4]))
+    actions = document.get("next_actions") or []
+    if actions:
+        lines.append("Nên làm hôm nay:")
+        lines += [f"{i}. {a.get('text')}" for i, a in enumerate(actions, 1)]
+    waiting = (document.get("exceptions") or []) + (document.get("escalated") or [])
+    if waiting:
+        lines.append("Chờ anh quyết:")
+        lines += [f"- {c.get('title')}" for c in waiting[:ZALO_CASES]]
+        if len(waiting) > ZALO_CASES:
+            lines.append(f"+{len(waiting) - ZALO_CASES} Việc nữa")
+    lines.append("Chi tiết: ONE › Bản tin sáng.")
+    out = "\n".join(lines)
+    return out if len(out) <= ZALO_MAX else out[:ZALO_MAX - 1] + "…"
+
