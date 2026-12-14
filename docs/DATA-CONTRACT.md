@@ -1091,7 +1091,16 @@ Founder 13/12/2026 18:38–18:39 VN ("đồng ý", "làm luôn"): ONE lập kế
 - Trạng thái mục video trên web: `planned` (chưa app nhận), `in_app` (app đã nhận), `skipped`.
 - Rollback: downgrade 083 từ chối khi còn mục video hoặc app có quyền `content.read` (bỏ quyền ở App kết nối, xóa mục video trước).
 
-## 107. Bài Zalo OA và broadcast trong lịch nội dung, app Marketing đọc và báo số (ONE-159, issue #335) — E2 (migration 084, cột mới; ONE không gửi ra ngoài, không gọi model)
+## 107. Bản tin sáng gửi Zalo cho giám đốc qua app bán hàng (ONE-158) — E2 (migration 084, quyền mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 14/12/2026 23:24 VN (thẻ quyết định, chọn "Chỉ giữ bản ONE"): một bản báo cáo sáng là bản tin sáng của ONE, đi Zalo nhờ app bán hàng; báo cáo sáng 07:30 riêng của app tắt (app: `TD_ONE_QUYET_NHAC=true`).
+
+- **Quyền mới `reports.read`** của App kết nối ("Đọc bản tin sáng để gửi Zalo cho giám đốc"). Không tick sẵn khi thêm app (như `messages.send`).
+- **App đọc**: `GET /ext/v1/morning-brief` → `{day, text}`: bản tin sáng **đã lưu** hôm nay (ngày giờ VN, ONE lưu lúc 07:45, §ONE-082) thành một tin chữ (`briefing.zalo_text`): các số đầu tháng (thực tế / chỉ tiêu / dự phóng / trạng thái), số Việc (mở, quá hạn, chờ chủ, chưa giao, chờ duyệt), KPI chậm khác, tối đa 5 việc nên làm, tối đa 3 Việc chờ chủ quyết (tên Việc nội bộ), dưới 1.800 ký tự. Số do code tính từ bản đã lưu; không model, không link. Chưa có bản hôm nay → 404 `not_ready` (app hỏi lại sau). Khóa thiếu quyền / đã thu hồi → 401. Tổ chức khác không đọc được.
+- App chỉ gửi tin này cho giám đốc của chính công ty (Zalo đã gắn), không bao giờ gửi khách.
+- Rollback: bỏ quyền `reports.read` ở App kết nối; downgrade 084 từ chối khi còn app giữ quyền này.
+
+## 108. Bài Zalo OA và broadcast trong lịch nội dung, app Marketing đọc và báo số (ONE-159, issue #335) — E2 (migration 085, cột mới; ONE không gửi ra ngoài, không gọi model)
 
 Founder 15/12/2026 (thẻ chọn 00:10 VN, hỏi lại 00:13 VN): app Dịch vụ SEO soạn, đăng bài Zalo OA và gửi broadcast sau khi anh duyệt trong app; ONE vẫn lên kế hoạch và thống kê.
 
@@ -1100,4 +1109,4 @@ Founder 15/12/2026 (thẻ chọn 00:10 VN, hỏi lại 00:13 VN): app Dịch v�
 - **App đọc**: `GET /ext/v1/content-plan?month=YYYY-MM&channel=zalo_oa` (cùng quyền `content.read`) → `items[]`: `id, planned_on, topic, product, keyword, key_message, cta, campaign, status, app_ref, broadcast, taken_by_other_app`. **App nhận**: cùng `POST /ext/v1/content-plan/{id}/accept` như video (mục OA được nhận; bài website/Facebook vẫn 404).
 - **Kết quả**: app gửi qua `/ext/v1/results` dòng `id = app_ref` với `oa_posts` (bài đã đăng trong tháng) và `oa_broadcasts` (đợt broadcast đã gửi); mục trong lịch hiện tên app, tổng bài, tổng đợt. Số người quan tâm gửi `oa_followers` trên **một** dòng mỗi tháng (ví dụ `id = OA-FOLLOWERS`), số cuối tháng.
 - **KPI Marketing mới**: `marketing.oa_posts` (tổng `oa_posts`), `marketing.oa_broadcasts` (tổng `oa_broadcasts`), `marketing.oa_followers` (loại mức, không dự phóng; trống khi app chưa gửi tháng đó).
-- Rollback: downgrade 084 từ chối khi còn mục `zalo_oa` (xóa mục trước).
+- Rollback: downgrade 085 từ chối khi còn mục `zalo_oa` (xóa mục trước).

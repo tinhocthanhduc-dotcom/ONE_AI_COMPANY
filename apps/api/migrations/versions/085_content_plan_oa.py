@@ -1,4 +1,4 @@
-"""ONE-159: Zalo OA posts and broadcasts in the monthly content plan, read by the marketing app (DATA-CONTRACT §107).
+"""ONE-159: Zalo OA posts and broadcasts in the monthly content plan, read by the marketing app (DATA-CONTRACT §108).
 
 Founder 15/12/2026: the marketing app posts Zalo OA articles and sends the broadcasts the owner approves; ONE still
 plans them and counts the results.
@@ -9,8 +9,8 @@ plans them and counts the results.
 """
 from alembic import op
 
-revision = "084_content_plan_oa"
-down_revision = "083_content_plan_video"
+revision = "085_content_plan_oa"
+down_revision = "084_reports_read"
 branch_labels = None
 depends_on = None
 

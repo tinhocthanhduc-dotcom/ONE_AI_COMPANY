@@ -139,7 +139,7 @@ def test_nc_159_06_kpi_catalog():
 
 def test_nc_159_07_downgrade_refuses_to_drop_oa_items(vctx):
     make_plan(vctx, oa=1)
-    result = subprocess.run(["alembic", "downgrade", "083_content_plan_video"], cwd=os.path.dirname(__file__),
+    result = subprocess.run(["alembic", "downgrade", "084_reports_read"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
     assert result.returncode != 0

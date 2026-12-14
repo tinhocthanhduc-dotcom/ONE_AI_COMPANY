@@ -1,5 +1,5 @@
 import { isUuid } from "../lib/api.mjs";
-import { SCOPES } from "../lib/apps.mjs";
+import { OFF_BY_DEFAULT, SCOPES } from "../lib/apps.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
@@ -88,7 +88,7 @@ export default async function Apps({ searchParams }) {
               <p><label>Địa chỉ web của app <input name="base_url" type="url" required maxLength={200} size={40} placeholder="https://marketing.example.com" /></label></p>
               <fieldset>
                 <legend>Quyền</legend>
-                {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked={k !== "messages.send"} /> {v}</label>)}
+                {Object.entries(SCOPES).map(([k, v]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="scopes" value={k} defaultChecked={!OFF_BY_DEFAULT.includes(k)} /> {v}</label>)}
               </fieldset>
               <p><button type="submit">Kết nối và tạo khóa</button> <small>Khóa chỉ hiện một lần trên trang kế tiếp. Chép ngay vào cấu hình của app.</small></p>
             </form>

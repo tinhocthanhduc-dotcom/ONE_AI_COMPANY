@@ -15,7 +15,7 @@ script skill. The video is made outside ONE and posted by the marketing app: the
 key that has `content.read` (for_app), says which of its records took each one (accept), and reports `posts_video`
 and `video_views` for that record through /ext/v1/results; the item shows those figures.
 
-ONE-159 (DATA-CONTRACT §107): Zalo OA posts (`oa_per_week`) work the same way. An OA item has the video texts but no
+ONE-159 (DATA-CONTRACT §108): Zalo OA posts (`oa_per_week`) work the same way. An OA item has the video texts but no
 platforms, and the owner marks up to MAX_BROADCASTS of a month's OA items as broadcasts (`oa_broadcasts` when the plan
 is made, `broadcast` on an item). The marketing app reads them with channel=zalo_oa, posts and broadcasts what the
 owner approves in the app, and reports `oa_posts` and `oa_broadcasts` for the record that took the item.
