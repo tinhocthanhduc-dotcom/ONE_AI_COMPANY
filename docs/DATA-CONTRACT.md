@@ -1122,6 +1122,7 @@ Founder 15/12/2026 13:51 VN (thẻ quyết định, chọn "App Marketing giữ 
 - **App đăng**: `POST /ext/v1/review-replies/take` → `items[]`: `id, review_id, location, text`; app gọi updateReply của Google (gửi lại cùng chữ chỉ ghi đè, không trùng). Câu nhận mà 15 phút chưa báo được giao lại cùng `id`. `POST /ext/v1/review-replies/{id}/result {result: posted|failed, error?}` (`error` dạng `[a-z0-9_]{1,40}`, ví dụ `quota`, `not_found`, `auth`). `posted` → đánh giá thành đã trả lời (`PENDING` tới khi app gửi trạng thái kiểm duyệt của Google). Báo lại cùng kết quả → 200; kết quả khác → 409; app khác → 404.
 - Không có gì tự đăng; không lọc khách theo số sao (chính sách Google cấm review gating; phần mời đánh giá ONE-101 không đổi).
 - Rollback: bỏ hai quyền ở App kết nối; downgrade 086 từ chối khi còn đánh giá từ app hoặc app giữ quyền mới.
+- ONE-163 (15/12/2026, không migration): khối "Đánh giá Google chưa trả lời" và nháp của agent Customer Care lấy mọi đánh giá chưa trả lời, không giới hạn 90 ngày (Thành Đức có 9 đánh giá cũ chưa trả lời không hiện). Số liệu `review_metrics` vẫn tính 90 ngày.
 
 ## 110. Tin gửi đi: công tắc từng loại tin + nhật ký tin app đã gửi (ONE-161) — E2 (migration 087, bảng và quyền mới; ONE không gửi ra ngoài, không gọi model)
 

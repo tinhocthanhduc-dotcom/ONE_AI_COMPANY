@@ -86,10 +86,10 @@ def review_metrics(conn):
 
 
 def unanswered_reviews(conn, limit):
-    """Reviews of the last REVIEW_DAYS days without a reply: lowest rating first, then newest. `origin` is "app" for a
-    review a connected app sent (ONE-160: the owner can approve a reply the app posts), "source" for the read source."""
+    """Reviews without a reply, of any age (ONE-163: Google lets the owner reply to an old review; the metrics above keep
+    their REVIEW_DAYS window): lowest rating first, then newest. `origin` is "app" for a review a connected app sent
+    (ONE-160: the owner can approve a reply the app posts), "source" for the read source."""
     return [dict(r) for r in conn.execute(text("""SELECT id, rating, comment, reviewed_at, origin FROM (
         SELECT id, rating, comment, reviewed_at, replied, 'source' AS origin FROM biz_reviews
         UNION ALL SELECT id, rating, comment, reviewed_at, replied, 'app' AS origin FROM app_reviews) r
-      WHERE NOT replied AND reviewed_at >= now() - make_interval(days => :days)
-      ORDER BY rating, reviewed_at DESC, id LIMIT :limit"""), {"days": REVIEW_DAYS, "limit": limit}).mappings()]
+      WHERE NOT replied ORDER BY rating, reviewed_at DESC, id LIMIT :limit"""), {"limit": limit}).mappings()]
