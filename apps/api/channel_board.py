@@ -7,8 +7,8 @@ Sources of each figure (nothing new is stored; ONE calls no model and no outside
 - posts and views: the connected apps' monthly results (§93 `app_results`, summed over every app with
   `app_briefs.month_totals`). The marketing app reports posts per channel as `posts_<channel>`, Zalo OA posts as
   `oa_posts`, and (from its ONE-162 change) short videos per platform as `video_<platform>` / `views_<platform>`.
-  A figure is `None` (no data) when no app reported the month, or, for views, when no app reported views per
-  platform yet: a zero would read as "nobody watched".
+  A figure is `None` (no data) when no app reported the month, or, for views, when no app reported views for one of
+  the channel's own platforms: a zero would read as "nobody watched".
 - inquiries: `inquiries` received in the month (Vietnam dates), by source (§78).
 - new customers and first-order revenue: inquiries counted as a new customer whose first order falls in the month
   (§79, the same figures as /org/inquiries/new-customers), by source.
@@ -68,7 +68,9 @@ def _posts(channel, reported):
 
 
 def _views(channel, reported):
-    if reported is None or not channel.views or not any(k.startswith("views_") for k in reported):
+    # Review #342 M1: only the channel's own platforms count; another platform's views say nothing about this one.
+    # The app sends `views_<platform>` only once it has read a figure for it (review DICH-VU-SEO #210 M1).
+    if reported is None or not any(k in reported for k in channel.views):
         return None
     return _sum(reported, channel.views)
 

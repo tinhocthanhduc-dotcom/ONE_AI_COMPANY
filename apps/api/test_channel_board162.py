@@ -86,7 +86,8 @@ def test_nc_162_02_board_per_channel(bctx):
     assert (rows["tiktok"]["new_customers"], rows["tiktok"]["first_orders_minor"]) == (1, 2_000_000)
     assert (rows["youtube"]["posts"], rows["youtube"]["views"]) == (1, 150)
     assert (rows["facebook"]["posts"], rows["facebook"]["views"]) == (3, 50)
-    assert (rows["zalo_oa"]["posts"], rows["zalo_oa"]["views"], rows["zalo_oa"]["inquiries"]) == (2, 0, 1)
+    # Review #342 M1: no views_zalo reported → no figure for the OA, though TikTok has one
+    assert (rows["zalo_oa"]["posts"], rows["zalo_oa"]["views"], rows["zalo_oa"]["inquiries"]) == (2, None, 1)
     assert (rows["website"]["posts"], rows["google_maps"]["posts"], rows["google_ads"]["posts"]) == (3, 1, None)
     assert rows["outreach"]["inquiries"] == 1 and rows["outreach"]["posts"] is None
     assert body["totals"] == {"posts": 12, "views": 700, "inquiries": 4, "new_customers": 1,
@@ -149,3 +150,25 @@ def test_nc_162_06_downgrade_refuses_to_drop_new_sources(bctx):
     assert raised == [expected]
     with bctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "088_channel_sources"
+
+
+def test_nc_162_07_unattributed_never_negative(bctx, monkeypatch):
+    """Review #342 L1: the two counts use different dates (inquiry first order vs the customer's earliest order)."""
+    real = inquiries.new_customers
+
+    def fake(conn, start, end):
+        return real(conn, start, end) | {"all_new_customers": 1, "via_inquiries": 3}
+    monkeypatch.setattr(inquiries, "new_customers", fake)
+    body = board(bctx).json()
+    assert body["unattributed_new_customers"] == 0 and body["all_new_customers"] == 1
+
+
+def test_nc_162_08_views_of_one_platform_leave_the_others_unknown(bctx):
+    app = connect(bctx, scopes=["results.write"])
+    results(bctx, app["key"], [{"id": "VID-9", "kind": "video", "title": "Video", "month": MONTH,
+                                "metrics": {"posts": 2, "posts_video": 2, "video_tiktok": 1, "views_tiktok": 40,
+                                            "video_ig": 1}}])
+    rows = by_key(board(bctx).json())
+    assert rows["tiktok"]["views"] == 40
+    assert rows["facebook"]["views"] is None and rows["facebook"]["posts"] == 1  # IG posted, views not read yet
+    assert rows["youtube"]["views"] is None and rows["zalo_oa"]["views"] is None

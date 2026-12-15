@@ -14,7 +14,7 @@ function Rows({ rows, content }) {
         <tr>
           <th>Kênh</th>
           {content ? <><th>Bài / video đăng</th><th>Lượt xem video</th></> : null}
-          <th>Khách hỏi</th><th>Khách mới có đơn đầu</th><th>Tiền đơn đầu</th><th>Khách mới / khách hỏi</th>
+          <th>Khách hỏi</th><th>Khách mới có đơn đầu</th><th>Tiền đơn đầu</th><th>Khách mới / khách hỏi (thô)</th>
         </tr>
       </thead>
       <tbody>
@@ -61,7 +61,7 @@ export default async function ChannelBoard({ searchParams }) {
           {body.matching === false ? <p role="alert">Chưa bật ghép khách hỏi với đơn đầu (thiếu khóa băm SĐT/MST): cột khách mới luôn là 0.</p> : null}
           <Panel title="Kênh nội dung">
             <Rows rows={content} content />
-            <p><small>Bài / video và lượt xem do app Marketing gửi về theo tháng; dấu – là chưa có số (app chưa gửi, hoặc chưa tách lượt xem theo nền tảng). Khách hỏi tính theo ngày nhận trong tháng; khách mới tính theo ngày đơn đầu trong tháng.</small></p>
+            <p><small>Bài / video và lượt xem do app Marketing gửi về theo tháng; dấu – là chưa có số (app chưa gửi, hoặc chưa tách lượt xem theo nền tảng). Khách hỏi tính theo ngày nhận trong tháng; khách mới tính theo ngày đơn đầu trong tháng, nên tỷ lệ khách mới / khách hỏi chỉ là số thô (khách hỏi tháng trước mua tháng này vẫn tính) và có thể quá 100%.</small></p>
           </Panel>
           <Panel title="Khách tự tìm đến">
             <Rows rows={direct} content={false} />
