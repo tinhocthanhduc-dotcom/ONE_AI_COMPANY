@@ -1110,3 +1110,14 @@ Founder 15/12/2026 (thẻ chọn 00:10 VN, hỏi lại 00:13 VN): app Dịch v�
 - **Kết quả**: app gửi qua `/ext/v1/results` dòng `id = app_ref` với `oa_posts` (bài đã đăng trong tháng) và `oa_broadcasts` (đợt broadcast đã gửi); mục trong lịch hiện tên app, tổng bài, tổng đợt. Số người quan tâm gửi `oa_followers` trên **một** dòng mỗi tháng (ví dụ `id = OA-FOLLOWERS`), số cuối tháng.
 - **KPI Marketing mới**: `marketing.oa_posts` (tổng `oa_posts`), `marketing.oa_broadcasts` (tổng `oa_broadcasts`), `marketing.oa_followers` (loại mức, không dự phóng; trống khi app chưa gửi tháng đó).
 - Rollback: downgrade 085 từ chối khi còn mục `zalo_oa` (xóa mục trước).
+
+## 110. Tin gửi đi: công tắc từng loại tin + nhật ký tin app đã gửi (ONE-161) — E2 (migration 087, bảng và quyền mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 15/12/2026 14:11 VN duyệt mẫu trang "Tin gửi đi" (Khách hàng › Tin gửi đi): ONE quyết gửi gì; app Bán hàng và app Marketing chỉ gửi, đọc công tắc của chủ trước mỗi lượt và báo lại.
+
+- **Công tắc** (`send_switches`): mỗi loại tin một dòng khi chủ đã đổi; chưa có dòng = bật (như trước). Loại: `debt_reminder`, `repurchase`, `other_message`, `oa_broadcast`, `zns_debt`, `zns_repair_done`, `zns_followup` (tin cho khách), `morning_brief`, `morning_brief_backup` (nội bộ). `customer_all` = công tắc tổng: tắt thì mọi loại tin cho khách coi như tắt, bản tin sáng vẫn chạy. Chỉ owner đổi (`POST /org/send-switches`), mỗi lần đổi ghi audit `send_switch.set`. Admin xem (`GET /org/send-switches`).
+- **Tin ONE xếp hàng** (`app_outbox`, §103): loại suy từ `template_key` (`collect.*` → nhắc nợ, `repurchase.*` → nhắc mực/mua lại, còn lại → tin khác). Loại đang tắt: app lấy tin không nhận được tin đó (tin "Tạm giữ"); giữ quá 24 giờ thì tin chuyển `cancelled`, Việc ghi chú, bản nháp vẫn chờ chủ. Đang tắt thì "Gửi qua Zalo" trả 409 `paused`.
+- **App đọc công tắc**: `GET /ext/v1/send-switches` (quyền mới `sends.log`) → `{switches: {loại: được gửi}}` đã tính công tắc tổng. App không hỏi được ONE thì không gửi tin cho khách.
+- **App báo tin đã gửi**: `POST /ext/v1/sent-log` `{items: [{id, kind, channel, status, reason?, customer_code?, recipients?, at}]}` (tối đa 200; `status` sent|failed|blocked; `reason` mã chữ thường; `at` có múi giờ, trong 7 ngày qua tới 10 phút tới). Cùng `id` gửi lại bị bỏ qua. **Không có nội dung tin**; khách chỉ có mã trong phần mềm của app, trang hiện tên ONE đã đồng bộ từ nguồn khách gắn với app (che SĐT/MST); tin hàng loạt chỉ có số người. Giữ 90 ngày.
+- **Trang**: `GET /org/sent-today` (admin+): tin hôm nay (giờ VN) từ `app_outbox` + `sent_messages`, đếm đã gửi / chờ / lỗi / bị chặn-hủy, số tin chờ chủ duyệt (`case_drafts` pending).
+- Rollback: bỏ quyền `sends.log` ở App kết nối; downgrade 087 từ chối khi còn app giữ quyền này (bảng công tắc và nhật ký bị xóa).

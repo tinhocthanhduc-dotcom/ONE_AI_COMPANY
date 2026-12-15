@@ -21,6 +21,7 @@ import agent_staff
 import audit
 import biz_metrics
 import cases
+import send_switches
 from sqlalchemy import text
 
 PER_DAY = 100
@@ -96,6 +97,8 @@ def queue(conn, org, draft_id, *, user_id, body=None, request=None):
     if body is not None:
         agent_staff.edit(conn, org, draft_id, body, user_id=user_id, request=request)
     draft, row = agent_staff._live_draft(conn, draft_id)
+    if not send_switches.effective(conn)[send_switches.outbox_kind(draft["template_key"])]:
+        raise OutboxError("paused")  # ONE-161: the owner paused this kind on "Tin gửi đi"
     if live(conn, [draft_id]):
         raise OutboxError("queued")
     today = conn.scalar(text("""SELECT count(*) FROM app_outbox
@@ -161,12 +164,22 @@ def take(conn, app_id, now=None):
     """Messages for the app: queued ones (now claimed) and claimed ones it has not reported for CLAIM_AGAIN.
     A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
-    rows = conn.execute(text("""SELECT o.id, o.status, o.claimed_at, o.customer_code, o.template_key, o.body,
+    # ONE-161: kinds the owner paused stay queued (not handed out); held longer than HOLD_MAX they go back to the owner.
+    held = send_switches.paused(conn)
+    kind = send_switches.outbox_kind_sql("o.template_key")
+    for r in conn.execute(text(f"""UPDATE app_outbox o SET status='cancelled', done_at=:now
+      WHERE o.app_id = :app AND o.status = 'queued' AND o.queued_at < :expired AND {kind} = ANY(:held)
+      RETURNING o.organization_id, o.case_id"""),
+                          {"now": now, "app": app_id, "expired": now - send_switches.HOLD_MAX, "held": held}).all():
+        cases.event(conn, r.organization_id, r.case_id, "note", actor_type="system",
+                    note="Tin bị giữ quá 24 giờ vì loại tin đang tạm dừng: tin quay về chủ gửi tay")
+    rows = conn.execute(text(f"""SELECT o.id, o.status, o.claimed_at, o.customer_code, o.template_key, o.body,
         o.queued_at, d.status AS draft_status
       FROM app_outbox o JOIN case_drafts d ON d.id = o.draft_id
-      WHERE o.app_id = :app AND (o.status = 'queued' OR (o.status = 'claimed' AND o.claimed_at < :again))
+      WHERE o.app_id = :app AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
+        OR (o.status = 'claimed' AND o.claimed_at < :again))
       ORDER BY o.queued_at, o.id LIMIT :n FOR UPDATE OF o SKIP LOCKED"""),
-      {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE}).mappings().all()
+      {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE, "held": held}).mappings().all()
     out = []
     for r in rows:
         if r["status"] == "queued" and r["draft_status"] != "pending":
