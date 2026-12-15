@@ -63,7 +63,8 @@ def active_templates(conn, limit=MAX_TEMPLATES):
       WHERE status = 'active' ORDER BY topic, approved_at, id LIMIT :limit"""), {"limit": limit}).mappings()]
 
 
-# ONE-055: Google reviews (biz_reviews, filled by the google_business read source).
+# ONE-055: Google reviews (biz_reviews, filled by the google_business read source); ONE-160: and app_reviews, sent
+# by a connected app (the marketing app keeps the Google connection).
 REVIEW_DAYS = 90
 LOW_RATING = 3
 
@@ -74,7 +75,9 @@ def review_metrics(conn):
         count(*) FILTER (WHERE NOT replied) AS unanswered,
         count(*) FILTER (WHERE NOT replied AND rating <= :low) AS unanswered_low,
         count(*) FILTER (WHERE reply_state = 'REJECTED') AS replies_rejected
-      FROM biz_reviews WHERE reviewed_at >= now() - make_interval(days => :days)"""),
+      FROM (SELECT rating, replied, reply_state, reviewed_at FROM biz_reviews
+            UNION ALL SELECT rating, replied, reply_state, reviewed_at FROM app_reviews) r
+      WHERE reviewed_at >= now() - make_interval(days => :days)"""),
       {"days": REVIEW_DAYS, "low": LOW_RATING}).mappings().one()
     out = {k: int(row[k]) for k in ("total", "unanswered", "unanswered_low", "replies_rejected")}
     out["average_rating"] = None if row["average"] is None else round(float(row["average"]), 2)
@@ -83,7 +86,10 @@ def review_metrics(conn):
 
 
 def unanswered_reviews(conn, limit):
-    """Reviews of the last REVIEW_DAYS days without a reply: lowest rating first, then newest."""
-    return [dict(r) for r in conn.execute(text("""SELECT id, rating, comment, reviewed_at FROM biz_reviews
+    """Reviews of the last REVIEW_DAYS days without a reply: lowest rating first, then newest. `origin` is "app" for a
+    review a connected app sent (ONE-160: the owner can approve a reply the app posts), "source" for the read source."""
+    return [dict(r) for r in conn.execute(text("""SELECT id, rating, comment, reviewed_at, origin FROM (
+        SELECT id, rating, comment, reviewed_at, replied, 'source' AS origin FROM biz_reviews
+        UNION ALL SELECT id, rating, comment, reviewed_at, replied, 'app' AS origin FROM app_reviews) r
       WHERE NOT replied AND reviewed_at >= now() - make_interval(days => :days)
       ORDER BY rating, reviewed_at DESC, id LIMIT :limit"""), {"days": REVIEW_DAYS, "limit": limit}).mappings()]

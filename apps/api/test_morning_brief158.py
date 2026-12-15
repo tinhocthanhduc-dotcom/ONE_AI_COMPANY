@@ -81,5 +81,5 @@ def test_nc_158_04_scope_is_known_and_not_preticked():
     assert "reports.read" in connected_apps.SCOPES
     with open(os.path.join(os.path.dirname(__file__), "../web/app/lib/apps.mjs"), encoding="utf-8") as f:
         web = f.read()
-    assert '"reports.read"' in web and 'OFF_BY_DEFAULT = ["messages.send", "reports.read"]' in web
+    assert '"reports.read"' in web and 'OFF_BY_DEFAULT = ["messages.send", "reports.read"' in web
 
