@@ -98,7 +98,7 @@ def test_nc_098_04_input_rules(ictx):
     assert add(owner, phone=None).status_code == 422  # nothing to call back or match
     assert add(owner, phone=None, tax_code="0312345678").status_code == 201
     assert add(owner, phone="12").status_code == 422
-    assert add(owner, source="tiktok").status_code == 422
+    assert add(owner, source="instagram").status_code == 422
     need = add(owner, need="gọi 0987654321 hoặc a@b.vn").json()
     with ictx["admin"].connect() as c:
         text_need = c.scalar(text("SELECT need FROM inquiries WHERE id=:id"), {"id": need["id"]})
