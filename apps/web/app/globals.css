@@ -464,3 +464,21 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .rule-foot form { margin: 0; }
 .done-list details { background: none; border: 0; padding: 0; margin: 0; }
 .done-list details > summary { font-weight: 400; }
+
+/* ONE-161: Tin gửi đi — master switch band and per-kind switches (a form button each, no client JS). */
+.master { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+.master h2 { margin: 0 0 4px; font-size: 17px; }
+.master p { margin: 0; }
+.master.stopped { background: var(--danger-soft); border-color: #e3b8b3; }
+.panel-head:has(> .chips) { flex-wrap: wrap; align-items: center; }
+.switch-form { margin: 0; }
+.switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--ink-2); font-weight: 600; font-size: 14px; cursor: pointer; }
+.switch:hover { background: none; color: var(--ink); }
+.switch-track { display: inline-flex; width: 40px; height: 22px; padding: 2px; box-sizing: border-box; border-radius: 11px; background: #a9b6b1; }
+.switch-knob { width: 18px; height: 18px; border-radius: 9px; background: #fff; }
+.switch.on { color: var(--brand-ink); }
+.switch.on .switch-track { background: var(--brand); justify-content: flex-end; }
+.switch.held { color: var(--danger); }
+.switch-table th[scope="row"] { font-weight: 600; }
+.switch-table small { font-weight: 400; display: block; }
+.facts-5 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }

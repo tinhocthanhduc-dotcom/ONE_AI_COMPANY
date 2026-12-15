@@ -17,3 +17,9 @@ export function vnDate(value) {
   const d = toDate(value);
   return d ? d.toLocaleDateString("vi-VN", { timeZone: TZ }) : "";
 }
+
+// ONE-161: only the clock time ("14:05"), for lists of one day.
+export function vnTime(value) {
+  const d = toDate(value);
+  return d ? d.toLocaleTimeString("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }) : "";
+}

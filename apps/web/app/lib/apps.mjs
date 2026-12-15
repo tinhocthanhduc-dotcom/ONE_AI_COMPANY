@@ -13,6 +13,7 @@ export const SCOPES = {
   "reports.read": "Đọc bản tin sáng để gửi Zalo cho giám đốc",
   "reviews.write": "Gửi đánh giá Google (không tên người đánh giá)",
   "reviews.reply": "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt",
+  "sends.log": "Đọc công tắc Tin gửi đi và báo tin đã gửi",
 };
 // Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158) and posting review
 // replies on Google (ONE-160) are given on purpose.
