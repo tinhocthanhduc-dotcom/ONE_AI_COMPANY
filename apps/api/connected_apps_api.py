@@ -15,6 +15,9 @@
   app took each (content_plan.for_app).
 - GET /ext/v1/morning-brief: key with scope reports.read (ONE-158); today's stored morning brief as one Zalo text that
   the sales app sends to the company's directors (briefing.zalo_text), 404 not_ready before 07:45.
+- POST /ext/v1/reviews: key with scope reviews.write (ONE-160); the Google reviews the app read (app_reviews.record).
+- POST /ext/v1/review-replies/take, POST /ext/v1/review-replies/{id}/result: key with scope reviews.reply (ONE-160);
+  replies the owner approved, posted on Google by the app.
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
@@ -29,6 +32,7 @@ from zoneinfo import ZoneInfo
 import app_briefs
 import app_inquiries
 import app_outbox
+import app_reviews
 import biz_metrics
 import briefing
 import connected_apps
@@ -521,3 +525,82 @@ def app_morning_brief(app: Annotated[dict, Depends(_reports_app)]):
     document = row["document"] if isinstance(row["document"], dict) else json.loads(row["document"])
     return {"day": day.isoformat(), "text": briefing.zalo_text(document)}
 
+
+
+# ---- ONE-160: Google reviews the marketing app reads, and the replies the owner approved (reviews.write/.reply) ------
+
+class AppReview(BaseModel):
+    """One Google review as the app read it. The reviewer's name and photo are not accepted (extra fields refused)."""
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,200}$")
+    location: str = Field(pattern=r"^accounts/[0-9]{1,30}/locations/[0-9]{1,30}$", max_length=80)
+    rating: StrictInt = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=app_reviews.MAX_COMMENT)
+    created_at: AwareDatetime
+    replied: bool = False
+    replied_at: AwareDatetime | None = None
+    reply_state: Literal["PENDING", "APPROVED", "REJECTED"] | None = None
+
+
+class ReviewSync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[AppReview] = Field(max_length=app_reviews.MAX_ITEMS)
+
+
+class ReplyResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: Literal[app_reviews.RESULTS]
+    error: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,40}$")
+
+
+def _reviews_app(request: Request):
+    return authenticate(request, "reviews.write", "app-reviews-ip")
+
+
+def _replier_app(request: Request):
+    return authenticate(request, "reviews.reply", "app-replies-ip")
+
+
+async def _review_body(request: Request, app: Annotated[dict, Depends(_reviews_app)]):
+    return await _body(request, ReviewSync)
+
+
+async def _reply_result_body(request: Request, app: Annotated[dict, Depends(_replier_app)]):
+    return await _body(request, ReplyResult)
+
+
+@router.post("/ext/v1/reviews")
+@access("public")
+def app_send_reviews(app: Annotated[dict, Depends(_reviews_app)], data: Annotated[ReviewSync, Depends(_review_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            counts = app_reviews.record(c, org, app, [i.model_dump() for i in data.items])
+        except app_reviews.ReplyError as error:
+            raise HTTPException(422, error.code) from None
+        connected_apps.touch(c, app["app_id"])
+    return counts
+
+
+@router.post("/ext/v1/review-replies/take")
+@access("public")
+def app_take_review_replies(app: Annotated[dict, Depends(_replier_app)]):
+    """Replies to post now. Each item: id, review_id (Google's), location, text. Post with updateReply (a second
+    post of the same id replaces the reply with the same text), then report the result."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        items = app_reviews.take(c, app["app_id"])
+        connected_apps.touch(c, app["app_id"])
+    return {"items": items}
+
+
+@router.post("/ext/v1/review-replies/{reply_id}/result")
+@access("public")
+def app_review_reply_result(reply_id: UUID, app: Annotated[dict, Depends(_replier_app)],
+                            data: Annotated[ReplyResult, Depends(_reply_result_body)]):
+    org = app["organization_id"]
+    try:
+        with _tx(org) as c:
+            return {"status": app_reviews.report(c, org, app["app_id"], reply_id, data.result, data.error)}
+    except app_reviews.ReplyError as e:
+        raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None

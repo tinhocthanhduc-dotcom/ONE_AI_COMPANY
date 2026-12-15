@@ -177,7 +177,7 @@ def take(conn, app_id, now=None):
         o.queued_at, d.status AS draft_status
       FROM app_outbox o JOIN case_drafts d ON d.id = o.draft_id
       WHERE o.app_id = :app AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
-        OR (o.status = 'claimed' AND o.claimed_at < :again))
+        OR (o.status = 'claimed' AND o.claimed_at < :again AND NOT ({kind} = ANY(:held))))
       ORDER BY o.queued_at, o.id LIMIT :n FOR UPDATE OF o SKIP LOCKED"""),
       {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE, "held": held}).mappings().all()
     out = []

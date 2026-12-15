@@ -54,6 +54,8 @@ const OKS = {
   support_closed: "Đã đóng tin.",
   support_template_added: "Đã duyệt câu trả lời mẫu. Agent Customer Care có thể trích nguyên văn.",
   support_template_retired: "Đã ngừng câu trả lời mẫu.",
+  review_reply_queued: "Đã duyệt câu trả lời. App Marketing sẽ đăng lên Google trong vài phút.",
+  review_reply_cancelled: "Đã lấy lại câu trả lời, app chưa đăng.",
   consent_added: "Đã ghi người đồng ý nhận tin (địa chỉ đã mã hóa).",
   consent_imported: "Đã nhập danh sách. Dòng trùng hoặc sai định dạng bị bỏ qua; xem số lượng ở bảng bên dưới.",
   consent_withdrawn: "Đã ghi rút đồng ý. Người này sẽ không bao giờ nằm trong lô gửi.",

@@ -13,15 +13,15 @@ app only send, read the owner's switches before each round and report what they 
 from alembic import op
 
 revision = "087_send_switches"
-down_revision = "085_content_plan_oa"
+down_revision = "086_app_reviews"
 branch_labels = None
 depends_on = None
 
 TENANT = "organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid"
 SCOPES_OLD = ("ARRAY['inquiries.read', 'tasks.write', 'results.write', 'briefs.read', 'inquiries.write', "
-              "'messages.send', 'content.read', 'reports.read']")
+              "'messages.send', 'content.read', 'reports.read', 'reviews.write', 'reviews.reply']")
 SCOPES_NEW = ("ARRAY['inquiries.read', 'tasks.write', 'results.write', 'briefs.read', 'inquiries.write', "
-              "'messages.send', 'content.read', 'reports.read', 'sends.log']")
+              "'messages.send', 'content.read', 'reports.read', 'reviews.write', 'reviews.reply', 'sends.log']")
 KINDS = ("'customer_all', 'debt_reminder', 'repurchase', 'other_message', 'oa_broadcast', 'zns_debt', "
          "'zns_repair_done', 'zns_followup', 'morning_brief', 'morning_brief_backup'")
 

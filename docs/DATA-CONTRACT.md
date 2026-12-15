@@ -1111,6 +1111,18 @@ Founder 15/12/2026 (thẻ chọn 00:10 VN, hỏi lại 00:13 VN): app Dịch v�
 - **KPI Marketing mới**: `marketing.oa_posts` (tổng `oa_posts`), `marketing.oa_broadcasts` (tổng `oa_broadcasts`), `marketing.oa_followers` (loại mức, không dự phóng; trống khi app chưa gửi tháng đó).
 - Rollback: downgrade 085 từ chối khi còn mục `zalo_oa` (xóa mục trước).
 
+## 109. Đánh giá Google từ app Marketing vào CSKH, chủ duyệt trả lời, app đăng (ONE-160, issue #337) — E2 (migration 086, bảng và quyền mới; ONE không gọi Google, không gọi model mới)
+
+Founder 15/12/2026 13:51 VN (thẻ quyết định, chọn "App Marketing giữ kết nối, ONE duyệt"): app Dịch vụ SEO giữ kết nối Google Business Profile duy nhất (OAuth của chủ); ONE không đăng nhập Google lần hai. ONE quyết và chủ duyệt từng câu trả lời; app chỉ đọc và đăng.
+
+- **Quyền mới** của App kết nối: `reviews.write` ("Gửi đánh giá Google (không tên người đánh giá)") và `reviews.reply` ("Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt", không tick sẵn khi thêm app).
+- **App gửi**: `POST /ext/v1/reviews` `{items: [...]}` tối đa 300 mục mỗi lần, gửi lại mỗi lượt: `id` (reviewId của Google), `location` (`accounts/<số>/locations/<số>`), `rating` 1–5, `comment` (≤ 4000), `created_at` (có múi giờ), `replied`, `replied_at`, `reply_state` (`PENDING|APPROVED|REJECTED`). Trường khác (tên, ảnh người đánh giá…) bị từ chối 422. Nội dung che SĐT/email trước khi lưu (`app_reviews`). Trùng `id` trong một lần → 422; `id` đã có → cập nhật.
+- **Trang CSKH** (`/org/support`, admin+): đánh giá từ app hiện cùng đánh giá của nguồn cũ (ONE-055), số liệu 90 ngày gộp cả hai. Mỗi đánh giá từ app có `origin = "app"`, `draft` (nháp mới nhất của agent Customer Care trong 14 ngày, agent vẫn chỉ thấy số sao trừ khi policy có `review_comment`) và `reply` (trạng thái câu trả lời gần nhất).
+- **Chủ duyệt** (owner): `POST /org/support/reviews/{id}/reply {body}` (1–4000 ký tự, đúng chữ chủ thấy) → hàng chờ `review_replies` (chữ và hash không đổi được). Một đánh giá chỉ một câu đang chờ (409). App của đánh giá phải còn hoạt động và có `reviews.reply` (409 `no_app`). Tối đa 50 câu/ngày (429). `POST .../reply/cancel`: lấy lại khi app chưa nhận, hoặc app nhận quá 1 giờ không báo (ghi `failed`/`taken_back`, có thể đã đăng).
+- **App đăng**: `POST /ext/v1/review-replies/take` → `items[]`: `id, review_id, location, text`; app gọi updateReply của Google (gửi lại cùng chữ chỉ ghi đè, không trùng). Câu nhận mà 15 phút chưa báo được giao lại cùng `id`. `POST /ext/v1/review-replies/{id}/result {result: posted|failed, error?}` (`error` dạng `[a-z0-9_]{1,40}`, ví dụ `quota`, `not_found`, `auth`). `posted` → đánh giá thành đã trả lời (`PENDING` tới khi app gửi trạng thái kiểm duyệt của Google). Báo lại cùng kết quả → 200; kết quả khác → 409; app khác → 404.
+- Không có gì tự đăng; không lọc khách theo số sao (chính sách Google cấm review gating; phần mời đánh giá ONE-101 không đổi).
+- Rollback: bỏ hai quyền ở App kết nối; downgrade 086 từ chối khi còn đánh giá từ app hoặc app giữ quyền mới.
+
 ## 110. Tin gửi đi: công tắc từng loại tin + nhật ký tin app đã gửi (ONE-161) — E2 (migration 087, bảng và quyền mới; ONE không gửi ra ngoài, không gọi model)
 
 Founder 15/12/2026 14:11 VN duyệt mẫu trang "Tin gửi đi" (Khách hàng › Tin gửi đi): ONE quyết gửi gì; app Bán hàng và app Marketing chỉ gửi, đọc công tắc của chủ trước mỗi lượt và báo lại.

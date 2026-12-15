@@ -185,3 +185,18 @@ def test_nc_161_09_outbox_kind_mapping():
     assert send_switches.outbox_kind("collect.call_msg") == "debt_reminder"
     assert send_switches.outbox_kind("repurchase.contact") == "repurchase"
     assert send_switches.outbox_kind("quote.follow_up") == "other_message"
+
+
+def test_nc_161_10_claimed_message_not_handed_again_while_paused(sctx):
+    """Review #340 L1: a message the app took but did not report is not handed out again while its kind is paused."""
+    app = connect(sctx)
+    _debt, _row, d = ready(sctx)
+    assert zalo(sctx, d["id"]).status_code == 200
+    assert len(app_get(sctx, app["key"]).json()["items"]) == 1  # claimed, the app stops before reporting
+    assert switch(sctx, "customer_all", False).status_code == 200
+    with sctx["admin"].begin() as c:
+        c.execute(text("UPDATE app_outbox SET claimed_at = now() - interval '20 minutes' WHERE draft_id=:d"),
+                  {"d": d["id"]})
+    assert app_get(sctx, app["key"]).json()["items"] == []
+    assert switch(sctx, "customer_all", True).status_code == 200
+    assert len(app_get(sctx, app["key"]).json()["items"]) == 1  # handed again (same id) once switched back on

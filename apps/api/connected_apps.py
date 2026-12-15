@@ -27,7 +27,7 @@ from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
 SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write", "messages.send",
-          "content.read", "reports.read", "sends.log")
+          "content.read", "reports.read", "reviews.write", "reviews.reply", "sends.log")
 MAX_ITEMS = 300
 MAX_TITLE = 160
 DEFAULT_DUE = timedelta(hours=24)
