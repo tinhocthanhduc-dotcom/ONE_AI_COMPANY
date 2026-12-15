@@ -31,7 +31,7 @@ from sqlalchemy import text
 PROCESS_KEY = "inquiry"
 SUBJECT = "inquiry"
 SOURCES = ("phone_call", "zalo", "facebook", "website", "google_maps", "google_ads", "walk_in", "referral",
-           "field_visit", "new_business", "other")
+           "field_visit", "new_business", "other", "zalo_oa", "tiktok", "youtube")  # ONE-162: the last three
 STAGES = ("new", "replied", "quoted", "won", "lost")
 OPEN_STAGES = ("new", "replied", "quoted")
 OUTCOMES = ("won", "lost", "not_needed")

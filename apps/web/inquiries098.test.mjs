@@ -17,7 +17,7 @@ test("NC-098-W1 record an inquiry", () => {
   assert.deepEqual(OPS.add(form(good)), ["/org/inquiries",
     { name: "Chị Lan", source: "zalo", source_detail: "", need: "Máy in A3", phone: "0912 345 678" }, "inquiry_added"]);
   assert.deepEqual(OPS.add(form({ ...good, phone: "", tax_code: "0312345678-001" }))[1].tax_code, "0312345678-001");
-  for (const bad of [{ name: "" }, { source: "tiktok" }, { phone: "" }, { phone: "abc" }, { phone: "", tax_code: "12" },
+  for (const bad of [{ name: "" }, { source: "instagram" }, { phone: "" }, { phone: "abc" }, { phone: "", tax_code: "12" },
     { need: "x".repeat(1001) }]) {
     assert.equal(OPS.add(form({ ...good, ...bad })), null, JSON.stringify(bad));
   }

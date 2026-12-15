@@ -11,7 +11,7 @@ const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g
 // ONE-081: "/my" (Việc của tôi) for operator and up; "/staff" (Nhân viên) for admin/owner. ONE-082: "/brief".
 const OLD_ALL = ["/tasks", "/approvals", "/agents", "/profile"];
 const OLD_OPERATOR = [...OLD_ALL, "/tasks/new", "/my"];
-const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/effect", "/brief", "/board", "/cases", "/goals", "/inquiries", "/quotes", "/orders", "/repurchase", "/prospects", "/reviews", "/ads", "/new-customers", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support", "/app-work", "/messages"];
+const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/effect", "/brief", "/board", "/cases", "/goals", "/inquiries", "/quotes", "/orders", "/repurchase", "/prospects", "/reviews", "/ads", "/new-customers", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support", "/app-work", "/messages", "/channel-board"];
 const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
 
 test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {
@@ -61,7 +61,7 @@ test("NC-094-01 sales menu is generic: no recurring ink page, consents under Mar
   // ONE-116: Kinh doanh = question → quote → order → contract → revenue; won customers under Khách hàng.
   assert.deepEqual(of("Kinh doanh"), ["/inquiries", "/quotes", "/orders", "/contracts", "/revenue"]);
   assert.deepEqual(of("Khách hàng"), ["/repurchase", "/new-customers", "/support", "/reviews", "/messages"]);
-  assert.deepEqual(of("Marketing").slice(0, 2), ["/prospects", "/ads"]);
+  assert.deepEqual(of("Marketing").slice(0, 3), ["/channel-board", "/prospects", "/ads"]);  // ONE-162 board first
   assert.ok(of("Marketing").includes("/consents"));
 });
 

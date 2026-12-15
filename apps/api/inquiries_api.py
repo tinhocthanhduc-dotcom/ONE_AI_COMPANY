@@ -18,6 +18,7 @@ from uuid import UUID
 
 import audit
 import business_profile
+import channel_board
 import inquiries
 import one_leads
 from fastapi import APIRouter, HTTPException, Request
@@ -150,6 +151,15 @@ def list_inquiries(request: Request, stage: str | None = None, source: str | Non
 def new_customers(request: Request, month: str | None = None):
     """ONE-099: new customers of a month (first order in the sales software): through inquiries by source, and
     every new customer of the software. Default: the current month (Vietnam time); up to 24 months back."""
+    start, end = _month(month)
+    with _tx(request.state.session["organization_id"]) as c:
+        data = inquiries.new_customers(c, start, end)
+    return {"month": start.strftime("%Y-%m"), "matching": inquiries.match_keys.enabled()} | data
+
+
+def _month(month):
+    """[first day, first day of the next month) of `month` (YYYY-MM, default the current month in Vietnam time),
+    up to 24 months back; 422 otherwise."""
     today = datetime.now(inquiries.VN).date()
     if month is None:
         start = today.replace(day=1)
@@ -160,9 +170,17 @@ def new_customers(request: Request, month: str | None = None):
     months_back = (today.year - start.year) * 12 + today.month - start.month
     if not 0 <= months_back <= 24:
         raise HTTPException(422, "month")
-    end = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+    return start, date(start.year + start.month // 12, start.month % 12 + 1, 1)
+
+
+@router.get("/org/marketing/channels")
+@access("admin")
+def marketing_channels(request: Request, month: str | None = None):
+    """ONE-162: one month per marketing channel: posts and views the apps reported, inquiries, new customers and
+    first-order revenue, and the new customers with no inquiry behind them (DATA-CONTRACT §111)."""
+    start, end = _month(month)
     with _tx(request.state.session["organization_id"]) as c:
-        data = inquiries.new_customers(c, start, end)
+        data = channel_board.build(c, start, end)
     return {"month": start.strftime("%Y-%m"), "matching": inquiries.match_keys.enabled()} | data
 
 

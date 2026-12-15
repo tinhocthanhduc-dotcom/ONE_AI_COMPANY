@@ -29,10 +29,11 @@ REPLY_DAYS = 7
 FUTURE_SLACK = timedelta(minutes=5)
 MAX_ITEMS = 100
 MAX_PER_HOUR = 30
-SOURCES = ("phone_call", "zalo", "facebook", "google_maps", "google_ads", "referral", "other")
+SOURCES = ("phone_call", "zalo", "facebook", "google_maps", "google_ads", "referral", "other", "zalo_oa", "tiktok",
+           "youtube")
 NAMES = {"phone_call": "Khách gọi điện", "zalo": "Khách Zalo", "facebook": "Khách Facebook",
          "google_maps": "Khách Google Maps", "google_ads": "Khách quảng cáo Google", "referral": "Khách được giới thiệu",
-         "other": "Khách hỏi từ app"}
+         "other": "Khách hỏi từ app", "zalo_oa": "Khách Zalo OA", "tiktok": "Khách TikTok", "youtube": "Khách YouTube"}
 
 
 class Invalid(ValueError):
