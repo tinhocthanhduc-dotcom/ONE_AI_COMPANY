@@ -4,7 +4,7 @@ import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
-import { CATEGORIES, CHANNELS, PRIORITIES, minutes } from "../lib/support.mjs";
+import { CATEGORIES, CHANNELS, PRIORITIES, minutes, replyNote } from "../lib/support.mjs";
 import { vnDateTime } from "../lib/datetime.mjs";
 
 export const dynamic = "force-dynamic";
@@ -104,17 +104,39 @@ export default async function Support({ searchParams }) {
           </Panel>
           <Panel title="Đánh giá Google chưa trả lời">
           {rm ? <p>{Number(rm.days) || 90} ngày qua: {Number(rm.total) || 0} đánh giá, trung bình {rm.average_rating == null ? "—" : `${Number(rm.average_rating).toLocaleString("vi-VN")} sao`} · chưa trả lời {Number(rm.unanswered) || 0} (từ 3 sao trở xuống {Number(rm.unanswered_low) || 0}){Number(rm.replies_rejected) ? ` · ${Number(rm.replies_rejected)} trả lời bị Google từ chối` : ""}</p> : null}
-          {reviews.length === 0 ? <p className="empty">Không có đánh giá nào đang chờ (hoặc chưa kết nối nguồn Google Business Profile ở trang Nguồn dữ liệu).</p> : (
+          {reviews.length === 0 ? <p className="empty">Không có đánh giá nào đang chờ (hoặc app Marketing chưa gửi đánh giá về ONE).</p> : (
             <table>
-              <thead><tr><th>Ngày</th><th>Sao</th><th>Nội dung (đã che liên hệ)</th></tr></thead>
+              <thead><tr><th>Ngày</th><th>Sao</th><th>Nội dung (đã che liên hệ)</th><th>Trả lời</th></tr></thead>
               <tbody>
-                {reviews.map((r) => (
-                  <tr key={r.id}><td>{vnDateTime(r.reviewed_at)}</td><td>{Number.isInteger(r.rating) ? r.rating : "?"}</td><td>{text(r.comment) || "(không có nội dung)"}</td></tr>
-                ))}
+                {reviews.map((r) => {
+                  const live = r.reply && (r.reply.status === "queued" || r.reply.status === "claimed");
+                  const note = replyNote(r.reply);
+                  return (
+                    <tr key={r.id}><td>{vnDateTime(r.reviewed_at)}</td><td>{Number.isInteger(r.rating) ? r.rating : "?"}</td><td style={{ whiteSpace: "pre-wrap", maxWidth: "26em" }}>{text(r.comment) || "(không có nội dung)"}</td>
+                      <td>
+                        {note ? <p><small>{note}</small></p> : null}
+                        {r.origin !== "app" ? (r.draft ? <small>Nháp: {text(r.draft)}</small> : <small>Dán trả lời trên Google.</small>) : live ? (owner ? (
+                          <form method="post" action="/actions/support">
+                            <input type="hidden" name="op" value="review_reply_cancel" />
+                            <input type="hidden" name="review_id" value={r.id} />
+                            <button type="submit">Lấy lại</button>
+                          </form>
+                        ) : null) : owner ? (
+                          <form method="post" action="/actions/support">
+                            <input type="hidden" name="op" value="review_reply" />
+                            <input type="hidden" name="review_id" value={r.id} />
+                            <textarea name="body" required maxLength={4000} rows={3} cols={36} defaultValue={typeof r.draft === "string" ? r.draft : ""} placeholder="Câu trả lời công khai trên Google" aria-label="Câu trả lời công khai trên Google" />
+                            <br /><button type="submit">Duyệt và đăng lên Google</button>
+                          </form>
+                        ) : (r.draft ? <small>Nháp chờ chủ duyệt: {text(r.draft)}</small> : <small>Chờ chủ duyệt.</small>)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
-          <p><small>Agent Customer Care soạn nháp trả lời các đánh giá này (chỉ gửi số sao cho model; nội dung đánh giá chỉ khi policy cho phép trường review_comment). Anh/chị kiểm tra rồi dán trả lời trên Google.</small></p>
+          <p><small>Agent Customer Care soạn nháp trả lời các đánh giá này (chỉ gửi số sao cho model; nội dung đánh giá chỉ khi policy cho phép trường review_comment). Đánh giá do app Marketing đọc từ Google: chủ sửa nháp, bấm “Duyệt và đăng lên Google”, app đăng đúng chữ đó. Mỗi câu chủ duyệt riêng, không có gì tự đăng.</small></p>
           </Panel>
           <Panel title="Câu trả lời mẫu (chủ duyệt)">
           <p><small>Agent chỉ được trích nguyên văn các câu trả lời này cho giờ mở cửa, địa chỉ, chính sách, giá… Không sửa được: muốn đổi thì ngừng mẫu cũ và tạo mẫu mới.</small></p>

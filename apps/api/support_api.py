@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
+import app_reviews
 import audit
 import customer_care_agent
 import outbound_messenger
@@ -78,8 +79,16 @@ def overview(request: Request):
           FROM biz_conversations c JOIN data_sources d ON d.id = c.source_id WHERE {customer_care_agent.CHAT_WAITING}
           ORDER BY c.last_customer_at DESC, c.id LIMIT 50"""),
             {"window": outbound_messenger.WINDOW.total_seconds()}).mappings()]
+        reviews = support.unanswered_reviews(c, 50)
+        # ONE-160: a review a connected app sent carries the agent's newest draft and the state of the reply the owner
+        # approved (queued/claimed with the app, failed with the app's reason).
+        app_ids = [r["id"] for r in reviews if r["origin"] == "app"]
+        drafts, status = app_reviews.latest_drafts(c), app_reviews.reply_status(c, app_ids)
+        for r in reviews:
+            r["draft"] = drafts.get(str(r["id"]))
+            r["reply"] = status.get(str(r["id"])) if r["origin"] == "app" else None
         return {"metrics": support.metrics(c), "tickets": tickets, "templates": templates,
-                "review_metrics": support.review_metrics(c), "reviews": support.unanswered_reviews(c, 50),
+                "review_metrics": support.review_metrics(c), "reviews": reviews,
                 "messenger_metrics": customer_care_agent.chat_metrics(c), "chats": chats}
 
 
@@ -192,3 +201,39 @@ def retire_template(template_id: UUID, request: Request):
         audit.record(c, s["organization_id"], "support.template_retire", actor_id=s["user_id"],
                      target_type="support_template", target_id=template_id, request=request, metadata={})
     return {"id": str(template_id), "status": "retired"}
+
+
+# ---- ONE-160: replies to Google reviews a connected app sent; the owner approves each, the app posts it -------------
+
+class ReviewReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=app_reviews.MAX_BODY)
+
+
+REPLY_ERRORS = {"not_found": 404, "body": 422, "no_app": 409, "queued": 409, "limit": 429, "not_queued": 409}
+
+
+@router.post("/reviews/{review_id}/reply")
+@access("owner")
+def approve_review_reply(review_id: UUID, data: ReviewReply, request: Request):
+    """The owner approves this text as the business's public reply; the review's app posts it on Google."""
+    s = request.state.session
+    try:
+        with _tx(s["organization_id"]) as c:
+            reply_id = app_reviews.queue(c, s["organization_id"], review_id, data.body, user_id=s["user_id"],
+                                         request=request)
+    except app_reviews.ReplyError as e:
+        raise HTTPException(REPLY_ERRORS.get(e.code, 422), e.code) from None
+    return {"id": str(reply_id), "status": "queued"}
+
+
+@router.post("/reviews/{review_id}/reply/cancel")
+@access("owner")
+def cancel_review_reply(review_id: UUID, request: Request):
+    s = request.state.session
+    try:
+        with _tx(s["organization_id"]) as c:
+            outcome = app_reviews.cancel(c, s["organization_id"], review_id, user_id=s["user_id"], request=request)
+    except app_reviews.ReplyError as e:
+        raise HTTPException(REPLY_ERRORS.get(e.code, 422), e.code) from None
+    return {"status": outcome}

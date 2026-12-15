@@ -52,6 +52,16 @@ export const OPS = {
     const answer = field(f, "answer", 1500);
     return topic && question && answer ? ["/org/support/templates", { topic, question, answer }, "support_template_added"] : null;
   },
+  // ONE-160: the owner approves the public reply to a Google review a connected app sent; the app posts it.
+  review_reply: (f) => {
+    const id = uuid(f, "review_id");
+    const body = field(f, "body", 4000);
+    return id && body ? [`/org/support/reviews/${id}/reply`, { body }, "review_reply_queued"] : null;
+  },
+  review_reply_cancel: (f) => {
+    const id = uuid(f, "review_id");
+    return id ? [`/org/support/reviews/${id}/reply/cancel`, {}, "review_reply_cancelled"] : null;
+  },
   retire: (f) => {
     const id = uuid(f, "template_id");
     return id ? [`/org/support/templates/${id}/retire`, {}, "support_template_retired"] : null;
@@ -63,4 +73,16 @@ export function minutes(value) {
   if (value < 60) return `${Math.round(value)} phút`;
   if (value < 2880) return `${Math.round(value / 60)} giờ`;
   return `${Math.round(value / 1440)} ngày`;
+}
+
+// ONE-160: state of the reply the owner approved for a review the marketing app sent.
+export const REPLY_STATES = { queued: "Đã duyệt, chờ app đăng", claimed: "App đang đăng", posted: "Đã đăng", failed: "App đăng không được", cancelled: "Đã lấy lại" };
+export const REPLY_ERRORS = { quota: "Google từ chối do hạn mức", not_found: "Đánh giá không còn trên Google", auth: "App mất quyền Google, kết nối lại ở app Marketing", taken_back: "Chủ đã lấy lại (app không báo kết quả)" };
+
+export function replyNote(reply) {
+  if (!reply || typeof reply !== "object" || !Object.hasOwn(REPLY_STATES, reply.status)) return "";
+  const base = REPLY_STATES[reply.status];
+  if (reply.status !== "failed") return base;
+  const why = typeof reply.error === "string" && Object.hasOwn(REPLY_ERRORS, reply.error) ? REPLY_ERRORS[reply.error] : reply.error;
+  return why ? `${base}: ${why}` : base;
 }

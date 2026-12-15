@@ -11,9 +11,12 @@ export const SCOPES = {
   "messages.send": "Gửi Zalo tin anh/chị đã duyệt (nhắc nợ, hỏi thăm)",
   "content.read": "Đọc kế hoạch video và nhận làm video",
   "reports.read": "Đọc bản tin sáng để gửi Zalo cho giám đốc",
+  "reviews.write": "Gửi đánh giá Google (không tên người đánh giá)",
+  "reviews.reply": "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt",
 };
-// Not ticked when adding an app: sending to customers (ONE-153) and reading the owner's brief (ONE-158) are given on purpose.
-export const OFF_BY_DEFAULT = ["messages.send", "reports.read"];
+// Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158) and posting review
+// replies on Google (ONE-160) are given on purpose.
+export const OFF_BY_DEFAULT = ["messages.send", "reports.read", "reviews.reply"];
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 
