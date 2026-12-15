@@ -1133,3 +1133,16 @@ Founder 15/12/2026 14:11 VN duyệt mẫu trang "Tin gửi đi" (Khách hàng �
 - **App báo tin đã gửi**: `POST /ext/v1/sent-log` `{items: [{id, kind, channel, status, reason?, customer_code?, recipients?, at}]}` (tối đa 200; `status` sent|failed|blocked; `reason` mã chữ thường; `at` có múi giờ, trong 7 ngày qua tới 10 phút tới). Cùng `id` gửi lại bị bỏ qua. **Không có nội dung tin**; khách chỉ có mã trong phần mềm của app, trang hiện tên ONE đã đồng bộ từ nguồn khách gắn với app (che SĐT/MST); tin hàng loạt chỉ có số người. Giữ 90 ngày.
 - **Trang**: `GET /org/sent-today` (admin+): tin hôm nay (giờ VN) từ `app_outbox` + `sent_messages`, đếm đã gửi / chờ / lỗi / bị chặn-hủy, số tin chờ chủ duyệt (`case_drafts` pending).
 - Rollback: bỏ quyền `sends.log` ở App kết nối; downgrade 087 từ chối khi còn app giữ quyền này (bảng công tắc và nhật ký bị xóa).
+
+## 111. Số liệu theo kênh marketing + nguồn khách hỏi Zalo OA, TikTok, YouTube (ONE-162) — E2 (migration 088, mở rộng ràng buộc; ONE không gửi ra ngoài, không gọi model)
+
+Founder 15/12/2026 20:27 VN ("làm"): một bảng cho từng kênh (bài đăng, lượt xem, khách hỏi, khách mới có đơn đầu, tiền đơn đầu) thay vì số rải ở ONE và các app; phân rõ nguồn khách.
+
+- **Nguồn khách hỏi mới** (`inquiries.source`, §78): `zalo_oa` (khách nhắn/quan tâm Zalo OA; `zalo` vẫn là Zalo cá nhân), `tiktok`, `youtube`. App gửi khách hỏi (§96) dùng được ba nguồn này.
+- **Bảng**: `GET /org/marketing/channels?month=YYYY-MM` (admin+, mặc định tháng hiện tại giờ VN, tối đa 24 tháng trước; sai → 422). Không lưu gì mới; mỗi kênh một dòng `key, label, content, sources, posts, views, inquiries, new_customers, first_orders_minor`:
+  - `posts`/`views`: tổng kết quả tháng của các app (§93 `app_results`). Khóa app gửi: `posts_<kênh>` (bài web/Facebook/Google…), `oa_posts` (bài Zalo OA; chưa có thì lấy `posts_zalo` + `video_zalo`), `video_<nền tảng>` và `views_<nền tảng>` cho video ngắn (`tiktok`, `reels`, `fb`, `ig`, `shorts`, `zalo`, mã kênh video của app Marketing viết thường). `null` = chưa có số: không app nào gửi tháng đó, hoặc (với `views`) chưa app nào gửi lượt xem theo nền tảng. Kênh không đăng nội dung (gọi điện, đến cửa hàng…) luôn `null`.
+  - Kênh: Zalo OA, Facebook (gồm Reels/Instagram), Google Maps, Website, Quảng cáo Google, YouTube, TikTok (`content: true`); Zalo cá nhân, Gọi điện, Đến cửa hàng, Người quen giới thiệu, Tìm khách quanh đây (`field_visit` + `new_business`), Khác. Mỗi nguồn khách hỏi thuộc đúng một kênh.
+  - `inquiries`: khách hỏi nhận trong tháng; `new_customers`/`first_orders_minor`: khách hỏi được đếm là khách mới có đơn đầu trong tháng (cùng số §79 `/org/inquiries/new-customers`).
+- Kèm `totals` (bài = `posts` app gửi, gồm video; lượt xem = `video_views`), `oa_followers`, `apps_reported`, `all_new_customers` và `unattributed_new_customers` = khách mới của phần mềm bán hàng trong tháng không có khách hỏi nào trong ONE ("chưa rõ nguồn").
+- Web: Marketing › Số liệu theo kênh (`/channel-board`).
+- Rollback: downgrade 088 từ chối khi còn khách hỏi mang nguồn mới.

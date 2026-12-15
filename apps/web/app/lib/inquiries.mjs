@@ -3,7 +3,9 @@
 import { field, oneOf, uuid } from "./forms.mjs";
 
 export const SOURCES = { phone_call: "Gọi điện", zalo: "Zalo", facebook: "Facebook", website: "Website", google_maps: "Google Maps",
-  google_ads: "Quảng cáo Google", walk_in: "Đến cửa hàng", referral: "Người quen giới thiệu", field_visit: "Đi gặp tận nơi", other: "Khác" };
+  google_ads: "Quảng cáo Google", walk_in: "Đến cửa hàng", referral: "Người quen giới thiệu", field_visit: "Đi gặp tận nơi", other: "Khác",
+  // ONE-162: content channels with their own source (Zalo = a personal Zalo chat; Zalo OA = the official account).
+  zalo_oa: "Zalo OA", tiktok: "TikTok", youtube: "YouTube", new_business: "Doanh nghiệp mới" };
 export const STAGES = { new: "Mới, chưa trả lời", replied: "Đã trả lời", quoted: "Đã báo giá", won: "Đã chốt đơn", lost: "Không mua" };
 const ORDER = ["new", "replied", "quoted", "won"];
 // ONE-119: the sales software's quote statuses as read back (biz_quotes.status).
