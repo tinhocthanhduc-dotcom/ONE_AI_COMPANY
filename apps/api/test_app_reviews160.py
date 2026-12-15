@@ -210,3 +210,16 @@ def test_nc_160_09_downgrade_refuses_to_drop_reviews(vctx):
     assert out.returncode != 0 and "would be lost" in out.stderr
     with vctx["admin"].connect() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "088_channel_sources"
+
+
+def test_nc_163_01_old_unanswered_review_listed_and_approvable(vctx):
+    """ONE-163: 9 Google reviews older than 90 days had no reply and the page showed none. Unanswered reviews of any
+    age are listed (and can be approved); the 90-day metrics do not count them."""
+    app = connect(vctx)
+    assert send(vctx, app["key"], [item(1, 4, days=400), item(2, 5, days=200, replied=True,
+                                   replied_at=NOW.isoformat(), reply_state="APPROVED")]).status_code == 200
+    data = overview(vctx)
+    assert [(x["rating"], x["origin"]) for x in data["reviews"]] == [(4, "app")]
+    assert data["review_metrics"]["total"] == 0
+    assert approve(vctx, data["reviews"][0]["id"]).status_code == 200
+    assert overview(vctx)["reviews"][0]["reply"]["status"] == "queued"
