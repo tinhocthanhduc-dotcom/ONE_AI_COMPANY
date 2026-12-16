@@ -18,6 +18,8 @@
 - POST /ext/v1/reviews: key with scope reviews.write (ONE-160); the Google reviews the app read (app_reviews.record).
 - POST /ext/v1/review-replies/take, POST /ext/v1/review-replies/{id}/result: key with scope reviews.reply (ONE-160);
   replies the owner approved, posted on Google by the app.
+- POST /ext/v1/followups/take, POST /ext/v1/followups/{id}/result: key with scope messages.send (ONE-164); the review
+  asks after a repair that the sales app sends as one ZNS (review_asks.take_followups / report_followup).
 - POST /ext/v1/tasks/sync: no session; "Authorization: Bearer <app key>" with scope tasks.write. The app sends its
   full list of waiting items; ONE opens and closes Việc to match (connected_apps.sync). Limited per address; a
   refused key is logged, not audited (it names no organization).
@@ -39,6 +41,7 @@ import connected_apps
 import content_plan
 import kpis
 import processes
+import review_asks
 from client_ip import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import (
@@ -502,6 +505,41 @@ def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)
             return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref)}
     except app_outbox.OutboxError as e:
         raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None
+
+
+# ---- ONE-164: review asks after a repair, sent by the sales app as ZNS (scope messages.send) ---------------------
+
+class FollowupResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: Literal[tuple(review_asks.ZNS_RESULTS)]
+
+
+async def _followup_body(request: Request, app: Annotated[dict, Depends(_sender_app)]):
+    return await _body(request, FollowupResult)
+
+
+@router.post("/ext/v1/followups/take")
+@access("public")
+def app_take_followups(app: Annotated[dict, Depends(_sender_app)]):
+    """Customers ONE picked for the ZNS "Hỏi thăm sau sửa chữa và mời đánh giá". Each item: id, customer_code,
+    ticket_external_id, completed_at; each id is handed out once. {"paused": true} while the owner pauses the kind."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        items = review_asks.take_followups(c, app["app_id"])
+        connected_apps.touch(c, app["app_id"])
+    return {"paused": True, "items": []} if items is None else {"paused": False, "items": items}
+
+
+@router.post("/ext/v1/followups/{ask_id}/result")
+@access("public")
+def app_followup_result(ask_id: UUID, app: Annotated[dict, Depends(_sender_app)],
+                        data: Annotated[FollowupResult, Depends(_followup_body)]):
+    org = app["organization_id"]
+    try:
+        with _tx(org) as c:
+            return {"status": review_asks.report_followup(c, org, app["app_id"], ask_id, data.result)}
+    except review_asks.Invalid as e:
+        raise HTTPException(404 if str(e) == "not_found" else 409, str(e)) from None
 
 
 # ---- ONE-158: the owner's morning brief, read by the sales app to send to the owner's Zalo (scope reports.read) ---
