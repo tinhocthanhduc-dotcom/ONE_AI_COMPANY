@@ -1128,7 +1128,7 @@ Founder 15/12/2026 13:51 VN (thẻ quyết định, chọn "App Marketing giữ 
 
 Founder 15/12/2026 14:11 VN duyệt mẫu trang "Tin gửi đi" (Khách hàng › Tin gửi đi): ONE quyết gửi gì; app Bán hàng và app Marketing chỉ gửi, đọc công tắc của chủ trước mỗi lượt và báo lại.
 
-- **Công tắc** (`send_switches`): mỗi loại tin một dòng khi chủ đã đổi; chưa có dòng = bật (như trước). Loại: `debt_reminder`, `repurchase`, `other_message`, `oa_broadcast`, `zns_debt`, `zns_repair_done`, `zns_followup` (tin cho khách), `morning_brief`, `morning_brief_backup` (nội bộ). `customer_all` = công tắc tổng: tắt thì mọi loại tin cho khách coi như tắt, bản tin sáng vẫn chạy. Chỉ owner đổi (`POST /org/send-switches`), mỗi lần đổi ghi audit `send_switch.set`. Admin xem (`GET /org/send-switches`).
+- **Công tắc** (`send_switches`): mỗi loại tin một dòng khi chủ đã đổi; chưa có dòng = bật (như trước). Loại: `debt_reminder`, `repurchase`, `other_message`, `oa_broadcast`, `zns_debt`, `zns_repair_done`, `zns_followup`, `zns_order_confirm` (§112) (tin cho khách), `morning_brief`, `morning_brief_backup` (nội bộ). `customer_all` = công tắc tổng: tắt thì mọi loại tin cho khách coi như tắt, bản tin sáng vẫn chạy. Chỉ owner đổi (`POST /org/send-switches`), mỗi lần đổi ghi audit `send_switch.set`. Admin xem (`GET /org/send-switches`).
 - **Tin ONE xếp hàng** (`app_outbox`, §103): loại suy từ `template_key` (`collect.*` → nhắc nợ, `repurchase.*` → nhắc mực/mua lại, còn lại → tin khác). Loại đang tắt: app lấy tin không nhận được tin đó (tin "Tạm giữ"); giữ quá 24 giờ thì tin chuyển `cancelled`, Việc ghi chú, bản nháp vẫn chờ chủ. Đang tắt thì "Gửi qua Zalo" trả 409 `paused`.
 - **App đọc công tắc**: `GET /ext/v1/send-switches` (quyền mới `sends.log`) → `{switches: {loại: được gửi}}` đã tính công tắc tổng. App không hỏi được ONE thì không gửi tin cho khách.
 - **App báo tin đã gửi**: `POST /ext/v1/sent-log` `{items: [{id, kind, channel, status, reason?, customer_code?, recipients?, at}]}` (tối đa 200; `status` sent|failed|blocked; `reason` mã chữ thường; `at` có múi giờ, trong 7 ngày qua tới 10 phút tới). Cùng `id` gửi lại bị bỏ qua. **Không có nội dung tin**; khách chỉ có mã trong phần mềm của app, trang hiện tên ONE đã đồng bộ từ nguồn khách gắn với app (che SĐT/MST); tin hàng loạt chỉ có số người. Giữ 90 ngày.
@@ -1147,3 +1147,15 @@ Founder 15/12/2026 20:27 VN ("làm"): một bảng cho từng kênh (bài đăng
 - Kèm `totals` (bài = `posts` app gửi, gồm video; lượt xem = `video_views`), `oa_followers`, `apps_reported`, `all_new_customers` và `unattributed_new_customers` = khách mới của phần mềm bán hàng trong tháng không có khách hỏi nào trong ONE ("chưa rõ nguồn").
 - Web: Marketing › Số liệu theo kênh (`/channel-board`).
 - Rollback: downgrade 088 từ chối khi còn khách hỏi mang nguồn mới.
+
+## 112. Hỏi thăm sau sửa + mời đánh giá qua ZNS: ONE chọn khách, app Bán hàng gửi (ONE-164) — E2 (migration 089, cột mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 16/12/2026: Zalo đã duyệt mẫu ZNS "Hỏi thăm sau sửa chữa và mời đánh giá" (và "Xác nhận tạo đơn hàng thành công"); app Bán hàng gửi, ONE chọn khách hỏi thăm, công tắc Tin gửi đi (§110) quyết được gửi hay không.
+
+- **Lượt xin đánh giá sau sửa** (`review_asks`, §81): thêm `service_ticket_id` + `ticket_external_id` (mã phiếu trong phần mềm của app), `channel` (`person` = NV hỏi tay như §81; `zns` = app gửi), `handed_at`/`handed_app_id`. Mỗi lượt có đúng một trong đơn hoặc phiếu; lượt theo phiếu luôn `zns`. Kết quả vẫn ghi một lần.
+- **Chọn khách** (worker, cùng nhịp §81): phiếu `completed` cách đây 2–7 ngày, không phải `MUC_DINH_KY` (giao mực định kỳ), khách thuộc nguồn khách gắn với app có quyền `messages.send`; mỗi khách phiếu mới nhất; khách đã có lượt xin đánh giá (mọi kênh) trong 90 ngày thì bỏ; tối đa 30 lượt/ngày. **Không mở Việc** (app gửi thay NV). Không có app gửi được hoặc app chưa gắn nguồn khách → không mở.
+- **App nhận**: `POST /ext/v1/followups/take` (quyền `messages.send`) → `{paused, items: [{id, customer_code, ticket_external_id, completed_at}]}`, mỗi lượt giao một lần, tối đa 50. Công tắc `zns_followup` hoặc công tắc tổng tắt → `paused: true`, không giao.
+- **App báo**: `POST /ext/v1/followups/{id}/result` `{result}`: `sent` → `asked`; `no_phone` / `blocked` / `failed` → `unreachable`; `dropped` (chủ bỏ khỏi đợt) → `not_needed`. Báo lại cùng kết quả trả như cũ; khác kết quả → 409; lượt không do app này nhận → 404.
+- **Hết hạn**: chưa giao sau 5 ngày, hoặc đã giao mà 7 ngày chưa báo → `not_needed` kèm ghi chú.
+- **Công tắc mới** `zns_order_confirm` ("Xác nhận đơn hàng"): app tự gửi ZNS khi đơn chốt, đọc công tắc trước mỗi lượt và báo `sent-log` (§110). ONE không chọn khách cho loại này.
+- Rollback: tắt `zns_followup` ở Tin gửi đi; downgrade 089 từ chối khi còn lượt `zns`.

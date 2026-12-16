@@ -11,12 +11,21 @@ The assignee records the result once:
            source "referral") in the five-minute funnel, matched with its first order like any other
   declined / unreachable -> closed with a note
 ONE sends nothing: the person asks the customer, by phone, Zalo or in person, with the review link of the settings.
+
+ONE-164 (Founder 16/12/2026, ZNS template "Hỏi thăm sau sửa chữa và mời đánh giá" approved by Zalo): after a repair
+(a completed service ticket, not periodic ink delivery) ONE also opens a review ask with channel `zns`, at most
+ZNS_PER_DAY a day and one per customer per ZNS_COOL_DOWN_DAYS (any review ask counts). It opens no case: the sales app
+(scope messages.send, the one tied to the customer source) takes it, the owner approves the round in the app, the app
+sends one ZNS and reports once: sent -> asked; no_phone / blocked / failed -> unreachable; dropped -> not_needed.
+The owner's switch `zns_followup` ("Tin gửi đi") pauses the hand-out. Asks not handed out within HAND_DAYS, or handed
+out and not reported within REPORT_DAYS, close as not_needed.
 """
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import app_outbox
 import audit
 import biz_metrics
 import cases
@@ -24,6 +33,7 @@ import inquiries
 import one_leads
 import processes
 import sales_agent
+import send_switches
 from processes import DONE, CheckResult, Process, Step
 from sqlalchemy import text
 
@@ -38,6 +48,20 @@ PER_DAY = 10
 MAX_OPEN = 20
 MAX_LIST = 500
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
+# ONE-164: ZNS follow-up after a repair.
+ZNS_KIND = "zns_followup"
+ZNS_WAIT_DAYS, ZNS_LOOK_DAYS = 2, 7  # completed 2..7 days ago (as the app's own follow-up did)
+ZNS_COOL_DOWN_DAYS = 90
+ZNS_PER_DAY = 30
+HAND_DAYS = 5
+REPORT_DAYS = 7
+ZNS_TAKE = 50
+PERIODIC_KINDS = ("MUC_DINH_KY",)  # periodic ink delivery: nothing was repaired
+ZNS_RESULTS = {"sent": "asked", "no_phone": "unreachable", "blocked": "unreachable", "failed": "unreachable",
+               "dropped": "not_needed"}
+ZNS_NOTES = {"sent": "Đã gửi ZNS hỏi thăm + mời đánh giá", "no_phone": "Khách không có số di động dùng Zalo",
+             "blocked": "Khách không nhận tin (đã chặn / ngừng nhận)", "failed": "Zalo không gửi được",
+             "dropped": "Chủ bỏ khỏi đợt gửi"}
 # Review links staff may send: Google Maps / Business Profile short links only (no tracking or other sites).
 REVIEW_HOSTS = ("g.page", "maps.app.goo.gl", "search.google.com", "www.google.com", "google.com", "g.co")
 
@@ -163,9 +187,118 @@ def open_due(conn, org, now=None):
 
 
 def due_organizations(engine):
-    """Organizations with an orders source (only they have orders to ask about)."""
+    """Organizations with an orders or a service tickets source (only they have something to ask about)."""
     with engine.connect() as conn:
-        return conn.execute(text("SELECT organization_id FROM source_organizations('orders')")).scalars().all()
+        return conn.execute(text("""SELECT organization_id FROM source_organizations('orders')
+          UNION SELECT organization_id FROM source_organizations('service_tickets')""")).scalars().all()
+
+
+def _day_start(now):
+    return datetime.combine(now.astimezone(VN).date(), datetime.min.time(), tzinfo=VN)
+
+
+def open_followups(conn, org, now=None):
+    """ONE-164: open today's ZNS review asks after repairs. Only when an app may send (scope messages.send, tied to a
+    customer source) and only for customers of that source. Latest repair per customer, oldest first."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    expire_followups(conn, org, now)
+    try:
+        app = app_outbox.sending_app(conn)
+    except app_outbox.OutboxError:
+        return 0
+    if app is None or app["customer_source_id"] is None:
+        return 0
+    opened_today = conn.scalar(text("""SELECT count(*) FROM review_asks WHERE channel='zns' AND created_at >= :since"""),
+                               {"since": _day_start(now)})
+    room = ZNS_PER_DAY - opened_today
+    if room <= 0:
+        return 0
+    rows = conn.execute(text(f"""SELECT * FROM (
+        SELECT DISTINCT ON (t.customer_id) t.id, t.external_id, t.customer_id, t.completed_at,
+          coalesce(t.total_minor, 0) AS total_minor, c.code, c.display_name
+        FROM biz_service_tickets t JOIN biz_customers c ON c.id = t.customer_id AND {_live("c")}
+          AND c.source_id = :src
+        WHERE t.status = 'completed' AND t.completed_at >= :from AND t.completed_at < :to AND {_live("t")}
+          AND (t.kind IS NULL OR t.kind <> ALL(:periodic))
+          AND NOT EXISTS (SELECT 1 FROM review_asks r WHERE r.customer_id = t.customer_id AND r.created_at >= :cool)
+          AND NOT EXISTS (SELECT 1 FROM review_asks r WHERE r.service_ticket_id = t.id)
+        ORDER BY t.customer_id, t.completed_at DESC, t.id) pick
+      ORDER BY completed_at, id LIMIT :limit"""),
+                        {"src": app["customer_source_id"], "from": now - timedelta(days=ZNS_LOOK_DAYS),
+                         "to": now - timedelta(days=ZNS_WAIT_DAYS), "periodic": list(PERIODIC_KINDS),
+                         "cool": now - timedelta(days=ZNS_COOL_DOWN_DAYS), "limit": room}).mappings().all()
+    for r in rows:
+        ask_id = uuid4()
+        name = one_leads.mask(sales_agent._display(r["display_name"], 300), 300)[0]
+        conn.execute(text("""INSERT INTO review_asks(id, organization_id, customer_id, customer_code, customer_name,
+            order_id, order_at, order_minor, first_order, service_ticket_id, ticket_external_id, channel)
+          VALUES (:id, :org, :c, :code, :name, NULL, :at, :total, false, :t, :ext, 'zns')"""),
+                     {"id": ask_id, "org": org, "c": r["customer_id"], "code": (r["code"] or "")[:100], "name": name,
+                      "at": r["completed_at"], "total": max(int(r["total_minor"]), 0), "t": r["id"],
+                      "ext": r["external_id"][:200]})
+        audit.record(conn, org, "review_ask.zns_open", actor_type="system", target_type="review_ask",
+                     target_id=ask_id, metadata={})
+    return len(rows)
+
+
+def expire_followups(conn, org, now):
+    """ZNS asks no app took within HAND_DAYS, or took and never reported within REPORT_DAYS, close as not_needed."""
+    n = conn.execute(text("""UPDATE review_asks SET result='not_needed', result_at=:now, updated_at=now(),
+        version=version+1,
+        result_note=CASE WHEN handed_at IS NULL THEN 'App chưa nhận để gửi' ELSE 'App không báo kết quả gửi' END
+      WHERE channel='zns' AND result='pending'
+        AND ((handed_at IS NULL AND created_at < :hand) OR (handed_at IS NOT NULL AND handed_at < :report))"""),
+                     {"now": now, "hand": now - timedelta(days=HAND_DAYS),
+                      "report": now - timedelta(days=REPORT_DAYS)}).rowcount
+    if n:
+        audit.record(conn, org, "review_ask.zns_expire", actor_type="system", target_type="organization",
+                     target_id=org, metadata={"count": n})
+    return n
+
+
+def take_followups(conn, app_id, now=None):
+    """ZNS asks for the app to send (each handed out once). None while the owner pauses `zns_followup`; [] when there is
+    nothing. Items: id, customer_code, ticket_external_id, completed_at."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    if not send_switches.effective(conn).get(ZNS_KIND, False):
+        return None
+    app = conn.execute(text("""SELECT id, customer_source_id FROM connected_apps WHERE id=:id AND status='active'
+      AND 'messages.send' = ANY(scopes)"""), {"id": app_id}).mappings().first()
+    if app is None or app["customer_source_id"] is None:
+        return []
+    rows = conn.execute(text(f"""SELECT r.id, c.external_id AS customer_code, r.ticket_external_id, r.order_at
+      FROM review_asks r JOIN biz_customers c ON c.id = r.customer_id AND c.source_id = :src AND {_live("c")}
+      WHERE r.channel='zns' AND r.result='pending' AND r.handed_at IS NULL
+      ORDER BY r.created_at, r.id LIMIT :n FOR UPDATE OF r SKIP LOCKED"""),
+                        {"src": app["customer_source_id"], "n": ZNS_TAKE}).mappings().all()
+    out = []
+    for r in rows:
+        conn.execute(text("""UPDATE review_asks SET handed_at=:now, handed_app_id=:app, updated_at=now(),
+        version=version+1 WHERE id=:id"""),
+                     {"now": now, "app": app_id, "id": r["id"]})
+        out.append({"id": str(r["id"]), "customer_code": r["customer_code"],
+                    "ticket_external_id": r["ticket_external_id"], "completed_at": r["order_at"].isoformat()})
+    return out
+
+
+def report_followup(conn, org, app_id, ask_id, result):
+    """The app's result for an ask it took, once. Returns the review ask result."""
+    if result not in ZNS_RESULTS:
+        raise Invalid("result")
+    a = conn.execute(text("""SELECT * FROM review_asks WHERE id=:id AND channel='zns' AND handed_app_id=:app
+      FOR UPDATE"""), {"id": ask_id, "app": app_id}).mappings().first()
+    if a is None:
+        raise Invalid("not_found")
+    final = ZNS_RESULTS[result]
+    if a["result"] != "pending":
+        if a["result"] == final:
+            return final  # the same report again
+        raise Invalid("final")
+    conn.execute(text("""UPDATE review_asks SET result=:r, result_note=:note, result_at=clock_timestamp(),
+        updated_at=now(), version=version+1 WHERE id=:id"""), {"r": final, "note": ZNS_NOTES[result], "id": ask_id})
+    audit.record(conn, org, "review_ask.zns_result", actor_type="system", target_type="review_ask", target_id=ask_id,
+                 metadata={"result": result, "app_id": str(app_id)})
+    return final
 
 
 def assigned_to(conn, ask_id, user_id):

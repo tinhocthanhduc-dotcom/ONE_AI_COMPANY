@@ -503,6 +503,11 @@ def main():
                         review_asks.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("review ask pass failed for organization %s", org)
+                try:  # ONE-164: ZNS follow-up after a repair, sent by the sales app
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        review_asks.open_followups(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("ZNS follow-up pass failed for organization %s", org)
         if sales_push_enabled and time.monotonic() >= next_sales_push:
             # ONE-109: reads the order history like the repurchase pass, so at most every REPURCHASE_EVERY seconds.
             next_sales_push = time.monotonic() + REPURCHASE_EVERY
