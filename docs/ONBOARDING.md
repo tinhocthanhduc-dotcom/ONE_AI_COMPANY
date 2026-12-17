@@ -73,7 +73,7 @@ docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m staff_cli add --
 
 ## Role đăng nhập riêng `one_auth` (một lần cho mỗi máy chủ, ONE-108)
 
-Từ ONE-108, chỉ route đăng nhập đọc được băm mật khẩu và cấp phiên, qua role DB riêng `one_auth` (chuỗi `AUTH_DATABASE_URL`). Role ứng dụng `one_app` không còn ghi được bảng `sessions`. Thiếu `AUTH_DATABASE_URL` thì đăng nhập trả 503 (phiên đang có vẫn dùng được).
+Từ ONE-108, chỉ route đăng nhập đọc được băm mật khẩu và cấp phiên, qua role DB riêng `one_auth` (chuỗi `AUTH_DATABASE_URL`). Role ứng dụng `one_app` không còn ghi được bảng `sessions`. Thiếu `AUTH_DATABASE_URL` thì đăng nhập trả 503; đã có chuỗi mà role chưa tạo thì đăng nhập lỗi (500) cho tới bước `provision_auth`. Phiên đang có vẫn dùng được suốt quá trình; sau `provision_auth` không cần khởi động lại API.
 
 DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_PASSWORD`. Máy đang chạy (DB có từ trước), làm một lần:
 

@@ -225,13 +225,13 @@ def _target(conn, org, user_id, actor_id):
         raise StaffError("self")
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:org, 0))"), {"org": str(org)})
     row = conn.execute(text("""SELECT id, role, status FROM memberships WHERE organization_id=:org AND user_id=:id
-      AND deleted_at IS NULL FOR UPDATE"""), {"org": org, "id": user_id}).mappings().first()
+      AND deleted_at IS NULL"""), {"org": org, "id": user_id}).mappings().first()
     if row is None or row["role"] not in ACCOUNT_ROLES:
         raise StaffError("member")
     return row
 
 
-def set_status(conn, org, user_id, status, *, actor_id, request=None):
+def set_status(conn, org, user_id, status, *, actor_id, actor_session, request=None):
     """Lock (suspended) or unlock (active) a staff account in this organization. Locking revokes the person's
     sessions in this organization and takes their open cases back (unassigned), so they can be given again."""
     if status not in ("active", "suspended"):
@@ -239,10 +239,18 @@ def set_status(conn, org, user_id, status, *, actor_id, request=None):
     row = _target(conn, org, user_id, actor_id)
     if row["status"] == status:
         return 0
-    conn.execute(text("UPDATE memberships SET status=:s, updated_at=now() WHERE id=:id"), {"s": status, "id": row["id"]})
+    # ONE-108: one_app cannot write memberships; membership_update checks the session and, on suspension, ends the
+    # person's sessions in this organization.
+    try:
+        with conn.begin_nested():
+            conn.execute(text("SELECT * FROM membership_update(:actor, :id, NULL, :s)"),
+                         {"actor": actor_session, "id": row["id"], "s": status})
+    except DBAPIError as exc:
+        if "membership:" not in str(getattr(exc, "orig", exc)):
+            raise
+        raise StaffError("forbidden") from None
     released = 0
     if status == "suspended":
-        conn.execute(text("SELECT session_revoke_member(:u)"), {"u": user_id})
         for case in conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='user'
             AND assignee_id=:u ORDER BY id FOR UPDATE"""), {"u": user_id}).mappings().all():
             cases.assign(conn, org, case, None, None, actor_id=actor_id)

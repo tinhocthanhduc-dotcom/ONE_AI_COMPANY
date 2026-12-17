@@ -316,7 +316,7 @@ def account_status(user_id: UUID, data: AccountStatus, request: Request):
     with cases_api._tx(s["organization_id"]) as c:
         try:
             released = staff.set_status(c, s["organization_id"], user_id, data.status, actor_id=s["user_id"],
-                                        request=request)
+                                        actor_session=request.state.session_hash, request=request)
         except staff.StaffError as error:
             _account_refuse(error)
     return {"user_id": str(user_id), "status": data.status, "cases_released": released}

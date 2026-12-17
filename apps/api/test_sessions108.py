@@ -54,7 +54,7 @@ def test_nc_108_02_one_auth_only_reads_hashes_and_issues(context, engines):  # n
             for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                 assert not c.scalar(text("SELECT has_table_privilege('one_auth', :t, :p)"), {"t": table, "p": privilege})
         for fn in ("session_touch(bytea)", "session_revoke(bytea)", "session_switch_org(bytea,uuid)",
-                   "session_revoke_member(uuid)", "staff_account_emails(bytea)"):
+                   "membership_update(bytea,uuid,text,text)", "staff_account_emails(bytea)"):
             assert not c.scalar(text("SELECT has_function_privilege('one_auth', :f, 'EXECUTE')"), {"f": fn})
     base = {"u": context["owner"], "o": context["a"], "h": digest(secrets.token_urlsafe(32))}
     cases = [({"h": b"short"}, "session:hash"), ({"hours": 0}, "session:hours"), ({"hours": 169}, "session:hours"),
@@ -104,21 +104,57 @@ def test_nc_108_04_login_touch_logout_switch(context):  # noqa: F811
     assert client.get("/me").status_code == 401
 
 
-def test_nc_108_05_revoke_member_only_after_suspension(context, engines):  # noqa: F811
-    """one_app may end a person's sessions in the current tenant only once that person is suspended there."""
+def test_nc_108_05_one_app_cannot_make_itself_owner_elsewhere(context, engines):  # noqa: F811
+    """Review #351 M1: with write access to memberships, a hijacked one_app added its own user as owner of org B and
+    switched its session there. memberships is now read-only for one_app; changes go through membership_update."""
     app_engine, _ = engines
     viewer = TestClient(app, base_url="https://testserver")
     assert viewer.post("/auth/login", json={"email": context["email_viewer"], "password": context["password"]}).status_code == 200
-    with pytest.raises(DBAPIError, match="session:not_suspended"), tenant_transaction(app_engine, TenantContext(context["a"])) as c:
-        c.execute(text("SELECT session_revoke_member(:u)"), {"u": context["viewer"]})
-    with pytest.raises(DBAPIError, match="session:not_suspended"), tenant_transaction(app_engine, TenantContext(context["b"])) as c:
-        c.execute(text("SELECT session_revoke_member(:u)"), {"u": context["viewer"]})
-    assert viewer.get("/me").status_code == 200
-    with tenant_transaction(app_engine, TenantContext(context["a"])) as c:
-        c.execute(text("UPDATE memberships SET status='suspended' WHERE user_id=:u"), {"u": context["viewer"]})
-        assert c.scalar(text("SELECT session_revoke_member(:u)"), {"u": context["viewer"]}) == 1
+    mine = digest(viewer.cookies.get("one_session"))
+    for org in (context["a"], context["b"]):
+        with pytest.raises(DBAPIError, match="permission denied"), tenant_transaction(app_engine, TenantContext(org)) as c:
+            c.execute(text("""INSERT INTO memberships(id, organization_id, user_id, role, status)
+              VALUES (gen_random_uuid(), :o, :u, 'owner', 'active')"""), {"o": org, "u": context["viewer"]})
+    with pytest.raises(DBAPIError, match="permission denied"), tenant_transaction(app_engine, TenantContext(context["a"])) as c:
+        c.execute(text("UPDATE memberships SET role='owner' WHERE id=:m"), {"m": context["member_viewer"]})
+    with pytest.raises(DBAPIError, match="permission denied"), tenant_transaction(app_engine, TenantContext(context["a"])) as c:
+        c.execute(text("DELETE FROM memberships WHERE id=:m"), {"m": context["member_owner"]})
+    # Through the function: a viewer session cannot raise itself, nor act in another tenant.
+    with pytest.raises(DBAPIError, match="membership:forbidden"), tenant_transaction(app_engine, TenantContext(context["a"])) as c:
+        c.execute(text("SELECT * FROM membership_update(:s, :m, 'owner', NULL)"), {"s": mine, "m": context["member_viewer"]})
+    with pytest.raises(DBAPIError, match="membership:not_found"), tenant_transaction(app_engine, TenantContext(context["b"])) as c:
+        c.execute(text("SELECT * FROM membership_update(:s, :m, 'owner', NULL)"), {"s": mine, "m": context["member_viewer"]})
+    with app_engine.begin() as c:
+        assert c.scalar(text("SELECT session_switch_org(:h, :o)"), {"h": mine, "o": context["b"]}) is False
+    me = viewer.get("/me").json()
+    assert me["organization_id"] == str(context["a"]) and me["role"] == "viewer"
+    viewer.close()
+
+
+def test_nc_108_08_membership_rules_and_suspend_revokes(context):  # noqa: F811
+    owner = sign_in(context)
+    viewer = TestClient(app, base_url="https://testserver")
+    assert viewer.post("/auth/login", json={"email": context["email_viewer"], "password": context["password"]}).status_code == 200
+    member = context["member_viewer"]
+    # Last owner cannot step down; nobody changes their own role.
+    assert owner.patch(f"/org/memberships/{context['member_owner']}", json={"role": "admin"}).status_code in (403, 409)
+    assert owner.patch(f"/org/memberships/{context['member_owner']}", json={"status": "suspended"}).status_code == 409
+    # An admin cannot touch the owner nor make an owner.
+    with context["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE id=:m"), {"m": member})
+    assert viewer.patch(f"/org/memberships/{context['member_owner']}", json={"status": "suspended"}).status_code == 403
+    assert viewer.patch(f"/org/memberships/{member}", json={"role": "owner"}).status_code == 403
+    assert viewer.patch(f"/org/memberships/{member}", json={"role": "viewer"}).status_code == 403  # own role
+    # Owner suspends the member: the member's sessions end at once.
+    r = owner.patch(f"/org/memberships/{member}", json={"status": "suspended"})
+    assert r.status_code == 200 and r.json() == {"id": str(member), "role": "admin", "status": "suspended"}
     with context["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM sessions WHERE user_id=:u AND revoked_at IS NULL"), {"u": context["viewer"]}) == 0
+        event = c.execute(text("""SELECT metadata FROM audit_events WHERE organization_id=:a AND action='membership.update'
+          ORDER BY created_at DESC LIMIT 1"""), {"a": context["a"]}).scalar()
+    assert event == {"role": ["admin", "admin"], "status": ["active", "suspended"]}
+    assert viewer.get("/me").status_code == 401
+    assert owner.patch(f"/org/memberships/{context['foreign_unit']}", json={"status": "active"}).status_code == 404
     viewer.close()
 
 

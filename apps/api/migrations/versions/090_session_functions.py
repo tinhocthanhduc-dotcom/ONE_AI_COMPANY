@@ -10,7 +10,8 @@ After:
   role that reads password hashes and issues sessions (`session_issue`). The API uses it only in the login route,
   through its own connection string (AUTH_DATABASE_URL), so an injection in another route runs as one_app and cannot.
 - one_app may only touch / revoke / switch a session whose raw token hash it already holds (from the request cookie),
-  and revoke the sessions of a member it has just suspended in the current tenant.
+  and change a membership only through membership_update (the caller's session must be an active admin/owner of the
+  tenant; same rules as PATCH /org/memberships). one_app keeps SELECT on memberships, nothing else.
 - The 062 staff functions take the caller's session token hash instead of an actor id: the actor is the session's
   user, checked in the database to be an active owner of the current tenant.
 """
@@ -163,30 +164,61 @@ def upgrade():
       RETURN FOUND;
     END $$;
 
-    -- After a lock (membership suspended in the current tenant): end that person's sessions in this tenant.
-    CREATE FUNCTION session_revoke_member(p_user uuid) RETURNS integer
+    -- The only way one_app changes a membership (review #351 M1: with INSERT/UPDATE on memberships, a hijacked one_app
+    -- made its own user owner of any organization and switched its session there). The caller is the session; the rules
+    -- are those of PATCH /org/memberships (main.py before 090). Suspending ends the person's sessions in this tenant.
+    CREATE FUNCTION membership_update(p_actor_session bytea, p_membership uuid, p_role text, p_status text)
+      RETURNS TABLE(user_id uuid, old_role text, old_status text, new_role text, new_status text)
       LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     DECLARE
       v_org uuid := {TENANT};
-      v_count integer;
+      v_actor uuid := public.auth_session_actor(p_actor_session);
+      v_actor_role text;
+      v_actor_status text;
+      t record;
+      v_role text;
+      v_status text;
     BEGIN
-      IF v_org IS NULL THEN RAISE EXCEPTION 'session:tenant'; END IF;
-      IF NOT EXISTS (SELECT 1 FROM public.memberships WHERE organization_id = v_org AND user_id = p_user
-          AND status = 'suspended') THEN
-        RAISE EXCEPTION 'session:not_suspended';
+      IF v_org IS NULL THEN RAISE EXCEPTION 'membership:tenant'; END IF;
+      IF (p_role IS NULL AND p_status IS NULL) OR (p_role IS NOT NULL AND p_role NOT IN ('viewer', 'operator', 'admin', 'owner'))
+         OR (p_status IS NOT NULL AND p_status NOT IN ('active', 'suspended')) THEN
+        RAISE EXCEPTION 'membership:invalid';
       END IF;
-      UPDATE public.sessions SET revoked_at = now()
-      WHERE user_id = p_user AND active_organization_id = v_org AND revoked_at IS NULL;
-      GET DIAGNOSTICS v_count = ROW_COUNT;
-      RETURN v_count;
+      -- Every membership change of a tenant takes the same lock (also staff.py and the pre-090 API).
+      PERFORM pg_advisory_xact_lock(hashtextextended(v_org::text, 0));
+      SELECT m.id, m.user_id, m.role, m.status INTO t FROM public.memberships m
+        WHERE m.id = p_membership AND m.organization_id = v_org AND m.deleted_at IS NULL FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'membership:not_found'; END IF;
+      SELECT m.role, m.status INTO v_actor_role, v_actor_status FROM public.memberships m
+        WHERE m.organization_id = v_org AND m.user_id = v_actor AND m.deleted_at IS NULL;
+      IF v_actor IS NULL OR v_actor_status IS DISTINCT FROM 'active' OR v_actor_role NOT IN ('admin', 'owner') THEN
+        RAISE EXCEPTION 'membership:forbidden';
+      END IF;
+      v_role := coalesce(p_role, t.role);
+      v_status := coalesce(p_status, t.status);
+      IF v_actor_role <> 'owner' AND (v_role = 'owner' OR t.role = 'owner') THEN RAISE EXCEPTION 'membership:forbidden'; END IF;
+      IF t.role = 'owner' AND t.status = 'active' AND (v_role <> 'owner' OR v_status <> 'active')
+         AND (SELECT count(*) FROM public.memberships m WHERE m.organization_id = v_org AND m.role = 'owner'
+              AND m.status = 'active' AND m.deleted_at IS NULL) <= 1 THEN
+        RAISE EXCEPTION 'membership:last_owner';
+      END IF;
+      IF t.user_id = v_actor AND v_role <> t.role THEN RAISE EXCEPTION 'membership:forbidden'; END IF;
+      UPDATE public.memberships SET role = v_role, status = v_status, updated_at = now() WHERE id = t.id;
+      IF v_status = 'suspended' AND t.status <> 'suspended' THEN
+        UPDATE public.sessions SET revoked_at = now()
+        WHERE sessions.user_id = t.user_id AND active_organization_id = v_org AND revoked_at IS NULL;
+      END IF;
+      RETURN QUERY SELECT t.user_id, t.role, t.status, v_role, v_status;
     END $$;
 
     REVOKE ALL ON FUNCTION session_issue(bytea, uuid, uuid, integer), session_touch(bytea), session_revoke(bytea),
-      session_switch_org(bytea, uuid), session_revoke_member(uuid) FROM PUBLIC;
+      session_switch_org(bytea, uuid), membership_update(bytea, uuid, text, text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION session_touch(bytea), session_revoke(bytea), session_switch_org(bytea, uuid),
-      session_revoke_member(uuid) TO one_app;
+      membership_update(bytea, uuid, text, text) TO one_app;
 
     REVOKE ALL ON sessions FROM one_app;
+    -- memberships: read only for one_app (writes through membership_update and the staff functions).
+    REVOKE INSERT, UPDATE, DELETE ON memberships FROM one_app;
     REVOKE EXECUTE ON FUNCTION auth_login_lookup(text) FROM one_app;
 
     DROP FUNCTION staff_account_create(uuid, text, text, text, text);
@@ -228,7 +260,8 @@ def downgrade():
     GRANT EXECUTE ON FUNCTION {staff_signatures(False)} TO one_app;
     GRANT EXECUTE ON FUNCTION auth_login_lookup(text) TO one_app;
     GRANT SELECT, INSERT, UPDATE ON sessions TO one_app;
-    DROP FUNCTION session_revoke_member(uuid);
+    GRANT INSERT, UPDATE, DELETE ON memberships TO one_app;
+    DROP FUNCTION membership_update(bytea, uuid, text, text);
     DROP FUNCTION session_switch_org(bytea, uuid);
     DROP FUNCTION session_revoke(bytea);
     DROP FUNCTION session_touch(bytea);
