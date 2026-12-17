@@ -21,6 +21,18 @@ export function number(raw) {
 
 // Lines pasted from Excel: SKU [tab] số lượng [tab] giá vốn (đ, tùy chọn) [tab] tên (tùy chọn). Without a tab, a
 // semicolon separates cells (a comma is a decimal mark). A first line whose quantity cell is not a number (header) is skipped.
+// ONE-179: typed by hand with spaces ("AO-DEN-M 40 55000 Áo thun đen M"): SKU and quantity are the first two words, then
+// the cost if it is a number (not for adjustments), and the rest is the name. A SKU with spaces needs a tab or ";".
+function splitLine(line, kind) {
+  if (line.includes("\t")) return line.split("\t").map((c) => c.trim());
+  if (line.includes(";")) return line.split(";").map((c) => c.trim());
+  const words = line.split(/\s+/);
+  const [sku = "", quantity = "", ...rest] = words;
+  if (kind === "adjust") return [sku, quantity, rest.join(" ")];
+  const hasCost = rest.length > 0 && number(rest[0]) !== undefined;
+  return hasCost ? [sku, quantity, rest[0], rest.slice(1).join(" ")] : [sku, quantity, "", rest.join(" ")];
+}
+
 export function parseLines(raw, kind) {
   if (typeof raw !== "string") return null;
   const lines = raw.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -28,7 +40,7 @@ export function parseLines(raw, kind) {
   const out = [];
   const seen = new Set();
   for (const [i, line] of lines.entries()) {
-    const cells = line.split(line.includes("\t") ? "\t" : ";").map((c) => c.trim());
+    const cells = splitLine(line, kind);
     const sku = (cells[0] || "").replace(/\s+/g, " ").slice(0, 100);
     const qty = number(cells[1]);
     if (i === 0 && (qty === null || qty === undefined)) continue; // header line

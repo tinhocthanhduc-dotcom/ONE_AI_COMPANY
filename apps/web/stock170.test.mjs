@@ -31,6 +31,16 @@ test("ONE-170 stock lines: header skipped, tabs or semicolons, rules per kind", 
   assert.equal(parseLines(Array.from({ length: 501 }, (_, i) => `S${i}\t1`).join("\n"), "count"), null);
 });
 
+test("ONE-179 stock lines typed with spaces", () => {
+  assert.deepEqual(parseLines("AO-DEN-M   40  55.000 Áo thun đen M\nAO-TRANG-L 25 55000\nAO-XANH 3 Áo xanh", "count"), [
+    { sku: "AO-DEN-M", quantity: 40, unit_cost_minor: 55000, name: "Áo thun đen M" },
+    { sku: "AO-TRANG-L", quantity: 25, unit_cost_minor: 55000 },
+    { sku: "AO-XANH", quantity: 3, name: "Áo xanh" }]);
+  assert.deepEqual(parseLines("AO-1 -2 Hỏng 2 cái", "adjust"), [{ sku: "AO-1", quantity: -2, name: "Hỏng 2 cái" }]);
+  assert.deepEqual(parseLines("AO-1; 4; 10000; Áo", "receive"), [{ sku: "AO-1", quantity: 4, unit_cost_minor: 10000, name: "Áo" }]);
+  assert.equal(parseLines("AO-1 x", "count"), null);
+});
+
 test("ONE-170 stock batch from the form", () => {
   assert.deepEqual(stockBatch(form({ kind: "receive", moved_on: "2026-12-17", note: " Lô 2 ", lines: "A\t3\t10000" })),
     { kind: "receive", moved_on: "2026-12-17", note: "Lô 2", lines: [{ sku: "A", quantity: 3, unit_cost_minor: 10000 }] });
