@@ -38,7 +38,8 @@ Hiện trạng liên quan (code `main` @ db6b081):
 - Service compose mới `admin` (FastAPI, cùng image API, lệnh chạy khác), giao diện HTML tối giản do chính service này trả (không qua Next.js của web tenant). Port `127.0.0.1:8100`, không bao giờ `0.0.0.0`. Founder vào bằng đường hầm SSH tới máy chủ.
 - **Cô lập mạng (bắt buộc):** `admin` **không** nằm trên mạng `default` hay `edge`. Nó chỉ có 2 mạng riêng: `admin_db` (`internal: true`, chỉ `admin` và `db`) để tới DB, và `admin_port` (chỉ mình `admin`) để Docker publish cổng 127.0.0.1:8100 (Docker không publish cổng của container chỉ nằm trên mạng internal). Container `web` (nhận request Internet) và `api` không tới được `admin:8100`.
 - Không bao giờ trỏ hostname nào của Cloudflare Tunnel tới `admin`. Test `docker compose config` (cả khi bật `infra/tunnel.compose.yaml`) khóa: `admin` chỉ có 2 mạng trên, cổng chỉ bind 127.0.0.1, `web`/`api`/`cloudflared` không trên `admin_db`/`admin_port`, như test mạng `one_inquiry_feed` (#244).
-- IP cho giới hạn đăng nhập lấy từ kết nối trực tiếp (không tin header X-Forwarded-For vì `admin` không đi qua proxy/tunnel).
+- **Chấp nhận (review #357):** `admin_port` không thể là mạng internal (Docker không publish cổng khi đó), nên container `admin` vẫn có đường ra Internet. Service không gọi ra ngoài và không nhận gì từ Internet; nếu cần siết thêm thì chặn bằng tường lửa máy chủ (DOCKER-USER), không làm trong compose.
+- IP cho giới hạn đăng nhập lấy từ kết nối trực tiếp (không tin header X-Forwarded-For vì `admin` không đi qua proxy/tunnel). Vào qua đường hầm SSH thì mọi người dùng cùng một IP kết nối, nên giới hạn theo IP thực tế là giới hạn chung; khóa theo tài khoản (5 lần) nằm trong DB.
 - Chuỗi kết nối `ADMIN_DATABASE_URL` dùng `one_platform`; service `api`/`web`/`worker`/`sync` không có chuỗi này.
 - Bảo vệ thêm: CSRF token mọi form, header chống nhúng khung, không cache, giới hạn tần suất, phiên 1 giờ.
 
@@ -87,7 +88,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 | --- | --- | --- |
 | 1 | ONE-108 (#237): cấp/hủy phiên tenant qua hàm SECURITY DEFINER, thu quyền ghi `sessions` của `one_app` | — |
 | 2 | Role `one_platform` (không còn `one_platform_owner`, xem D2): thêm vào `infra/init-roles.sh` (DB mới) + script `python -m provision_platform` chạy một lần bằng `one_bootstrap` cho máy đang chạy (ghi ONBOARDING, biến mật khẩu mới trong `.env`); test tạo role bằng `TEST_ADMIN_DATABASE_URL` như `test_sync`. Migration (chạy bằng `one_owner`) chỉ tạo bảng `platform_admins`, `platform_sessions`, `platform_audit_events`, mã xác nhận, hàm, và GRANT khi role đã có. CLI tạo quản trị viên; `tenant_tables.py` + test xếp nhóm | 1 |
-| 3 | **Chia 3a/3b khi làm (ONE-169):** 3a = service `admin` + mạng riêng + đăng nhập TOTP (mỗi mã chỉ mở một phiên: DB nhớ bước 30 giây đã dùng) + danh sách; 3b = phần còn lại. Service `admin` + mạng riêng (D3) + trang: đăng nhập TOTP, danh sách, tạo, sửa, tạm ngưng/mở lại, đặt lại mật khẩu chủ; người dùng tự đổi mật khẩu; test quét `pg_proc` lọc status | 2 |
+| 3 | **Chia 3a/3b/3c khi làm:** 3a ONE-169 (đã xong); 3b ONE-172 = tạo/đổi tên/tạm ngưng/mở lại (hàm DB, trần 10 lần tạo và 20 lần đổi trạng thái mỗi 24 giờ, gõ lại mã khi đổi trạng thái); 3c = đặt lại mật khẩu chủ (D6/D7) + người dùng tự đổi mật khẩu. Ghi chú 3a: 3a = service `admin` + mạng riêng + đăng nhập TOTP (mỗi mã chỉ mở một phiên: DB nhớ bước 30 giây đã dùng) + danh sách; 3b = phần còn lại. Service `admin` + mạng riêng (D3) + trang: đăng nhập TOTP, danh sách, tạo, sửa, tạm ngưng/mở lại, đặt lại mật khẩu chủ; người dùng tự đổi mật khẩu; test quét `pg_proc` lọc status | 2 |
 | 4 | Sao lưu mã hóa + tải file + CLI giải mã (chạy trên máy anh) | 2 |
 | 5 | Làm sạch dữ liệu | 4 |
 | 6 | Xóa / khôi phục / xóa hẳn sau 30 ngày | 4 |

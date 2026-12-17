@@ -20,7 +20,10 @@ from sqlalchemy.exc import DBAPIError
 PLATFORM_PASSWORD = "local_platform_only"
 ADMIN_PASSWORD = "quan-tri-nen-tang-1"
 FUNCTIONS = ("platform_login_lookup(text)", "platform_login_failed(uuid)", "platform_session_issue(bytea,uuid,bigint)",
-             "platform_session_lookup(bytea)", "platform_session_revoke(bytea)", "platform_org_list(bytea)")
+             "platform_session_lookup(bytea)", "platform_session_revoke(bytea)", "platform_org_list(bytea)",
+             # ONE-172
+             "platform_org_create(bytea,text,text,text,text,text,bigint,jsonb,jsonb,text[])",
+             "platform_org_rename(bytea,uuid,text)", "platform_org_set_status(bytea,uuid,text,text)")
 
 
 @pytest.fixture
