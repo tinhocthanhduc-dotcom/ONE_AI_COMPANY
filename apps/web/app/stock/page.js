@@ -2,12 +2,13 @@ import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
 import { int, vnd } from "../lib/revenue.mjs";
-import { FLAGS, FLAG_CLASS, KINDS, qty } from "../lib/stock.mjs";
+import { KINDS, qty } from "../lib/stock.mjs";
+import StockTable from "../lib/StockTable.js";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
 
-const FILTERS = { all: "Tất cả", out: "Hết hàng", low: "Sắp hết", slow: "Bán chậm" };
+const FILTERS = { all: "Tất cả", out: "Hết hàng", low: "Sắp hết", slow: "Bán chậm", below: "Bán dưới giá vốn" };
 
 // ONE-170: the shop's own stock book (shops selling on Shopee / TikTok Shop have no sales software keeping stock).
 // Stock on hand, alerts and cost are computed by the API; this page only shows them and posts new moves.
@@ -23,7 +24,7 @@ export default async function Stock({ searchParams }) {
   const data = await load("/org/stock");
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const items = Array.isArray(body?.items) ? body.items.filter((i) => typeof i?.sku === "string") : [];
-  const shown = filter === "all" ? items : items.filter((i) => i.flag === filter);
+  const shown = filter === "all" ? items : filter === "below" ? items.filter((i) => i.below_cost === true) : items.filter((i) => i.flag === filter);
   const s = body?.summary || {};
   const today = typeof body?.as_of === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.as_of) ? body.as_of : undefined;
   return (
@@ -43,29 +44,14 @@ export default async function Stock({ searchParams }) {
           {Number(s.untracked_units_30d) > 0 ? <p className="hint">{qty(s.untracked_units_30d)} sản phẩm bán trong {int(body.window_days)} ngày không có SKU nên không trừ kho được. Điền SKU cho sản phẩm trên sàn rồi tải lại file đơn.</p> : null}
           <nav aria-label="Lọc" className="chips filter">{Object.entries(FILTERS).map(([k, label]) => <a key={k} href={k === "all" ? "/stock" : `/stock?loc=${k}`} className="chip" aria-current={k === filter ? "true" : undefined}>{label}</a>)}</nav>
           <Panel title="Tồn kho theo SKU">
-            {shown.length === 0 ? <p className="empty">{items.length === 0 ? "Chưa có hàng nào. Ghi kiểm kho lần đầu ở bên dưới (dán từ Excel: SKU, số lượng, giá vốn)." : "Không có SKU nào trong nhóm này."}</p> : (
-              <table>
-                <thead><tr><th scope="col">SKU</th><th scope="col">Tên</th><th scope="col">Tồn</th><th scope="col">Bán {int(body.window_days)} ngày</th><th scope="col">Đủ bán</th><th scope="col">Giá vốn</th><th scope="col">Giá trị tồn</th><th scope="col">Tình trạng</th></tr></thead>
-                <tbody>
-                  {shown.map((i) => (
-                    <tr key={i.sku}>
-                      <td>{text(i.sku)}</td>
-                      <td>{text(i.name) || "—"}</td>
-                      <td>{qty(i.on_hand)}</td>
-                      <td>{qty(i.sold_30d)}</td>
-                      <td>{i.days_left === null || i.days_left === undefined ? "—" : `${int(i.days_left)} ngày`}</td>
-                      <td>{i.unit_cost_minor === null ? "—" : vnd(i.unit_cost_minor)}</td>
-                      <td>{i.stock_value_minor === null ? "—" : vnd(i.stock_value_minor)}</td>
-                      <td><span className={`badge ${FLAG_CLASS[i.flag] || ""}`}>{FLAGS[i.flag] || "—"}</span>{i.counted ? null : <small> · chưa kiểm kho</small>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {shown.length === 0 && items.length > 0 ? <p className="empty">Không có SKU nào trong nhóm này.</p> : (
+              <StockTable items={shown} windowDays={body.window_days} filter={filter === "all" ? "" : filter} />
             )}
             {body.truncated ? <p><small>Chỉ hiện 2.000 SKU đầu.</small></p> : null}
-            <p><small>Sắp hết: còn dưới {int(body.low_days)} ngày theo tốc độ bán {int(body.window_days)} ngày qua. Bán chậm: có hàng từ {int(body.window_days)} ngày trước mà {int(body.window_days)} ngày qua không bán, hoặc tồn đủ bán hơn {int(body.slow_days)} ngày. Giá vốn là bình quân các lần kiểm kho và nhập hàng có ghi giá.</small></p>
+            <p><small>Sắp hết: còn dưới {int(body.low_days)} ngày theo tốc độ bán {int(body.window_days)} ngày qua. Bán chậm: có hàng từ {int(body.window_days)} ngày trước mà {int(body.window_days)} ngày qua không bán, hoặc tồn đủ bán hơn {int(body.slow_days)} ngày. Giá vốn lấy từ lần sửa (kiểm kho) có ghi giá gần nhất, bình quân với các lần nhập hàng sau đó.</small></p>
           </Panel>
-          <Panel title="Ghi kho">
+          <details className="panel">
+            <summary>Nhập nhiều dòng một lần (dán từ Excel): kiểm kho, nhập hàng, điều chỉnh</summary>
             <form method="post" action="/actions/stock" className="stack">
               <label>Loại <select name="kind" defaultValue="receive">{Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
               <label>Ngày <input type="date" name="moved_on" defaultValue={today} max={today} required /></label>
@@ -76,7 +62,7 @@ export default async function Stock({ searchParams }) {
               <p className="hint">Kiểm kho đặt lại số tồn của SKU vào cuối ngày đã chọn. Nhập hàng cộng thêm và ghi giá vốn. Điều chỉnh: số âm để trừ (hỏng, mất), số dương để cộng; không ghi giá. Đã ghi thì không sửa, nhầm thì ghi điều chỉnh hoặc kiểm kho lại.</p>
               <button type="submit" className="btn">Ghi kho</button>
             </form>
-          </Panel>
+          </details>
           {Array.isArray(body.recent) && body.recent.length > 0 ? (
             <Panel title="Lần ghi gần đây">
               <table>

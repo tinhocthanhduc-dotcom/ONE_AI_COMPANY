@@ -72,3 +72,34 @@ export function qty(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n.toLocaleString("vi-VN", { maximumFractionDigits: 3 }) : "—";
 }
+
+// ONE-180: one SKU edited on the stock list. The form carries the new values and the ones shown (orig_*); only what
+// changed is sent, so a new number writes one count and an unchanged row writes nothing. Money is whole đồng.
+// Returns null when a value is not valid, {} when nothing changed.
+function money(raw) {
+  const n = number(raw);
+  if (n === null) return null;
+  return n === undefined || n < 0 || !Number.isInteger(n) || n > 1e12 ? undefined : n;
+}
+
+export function itemEdit(form) {
+  const field = (k) => { const v = form.get(k); return typeof v === "string" ? v : ""; };
+  const sku = field("sku").replace(/\s+/g, " ").trim();
+  if (!sku || sku.length > 100) return null;
+  const isNew = field("new") === "1";
+  const body = { sku };
+  const name = field("name").replace(/\s+/g, " ").trim();
+  if (name.length > 300) return null;
+  if (name && (isNew || name !== field("orig_name").trim())) body.name = name;
+  const onHand = number(field("on_hand"));
+  if (onHand === undefined || (onHand !== null && (onHand < 0 || onHand > 1e9))) return null;
+  if (onHand !== null && (isNew || onHand !== number(field("orig_on_hand")))) body.on_hand = onHand;
+  const cost = money(field("unit_cost"));
+  if (cost === undefined) return null;
+  if (cost !== null && (isNew || cost !== money(field("orig_unit_cost")))) body.unit_cost_minor = cost;
+  const price = money(field("sale_price"));
+  if (price === undefined) return null;
+  const origPrice = isNew ? null : money(field("orig_sale_price"));
+  if (price !== origPrice && !(price === null && isNew)) body.sale_price_minor = price;
+  return body;
+}

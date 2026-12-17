@@ -117,7 +117,7 @@ def test_low_stock_from_pace():
     d = datetime(2026, 12, 17).date()
     count = {"kind": "count", "quantity": Decimal(10), "unit_cost_minor": None, "moved_on": d - timedelta(days=40),
              "created_at": None, "name": "x"}
-    sold = {d - timedelta(days=i): Decimal(1) for i in range(8)}  # 8 in 30 days, 2 left -> 7 days
+    sold = [(at(d - timedelta(days=i)), d - timedelta(days=i), Decimal(1)) for i in range(8)]  # 8 in 30 days -> 7 days
     item = stock.item("X", [count], sold, None, d)
     assert item["on_hand"] == 2 and item["days_left"] == 7 and item["flag"] == "low"
 
