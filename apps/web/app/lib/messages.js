@@ -19,6 +19,8 @@ const ERRORS = {
   staff_email: "Email này đã có tài khoản trong ONE. Dùng email khác.",
   staff_shared: "Người này còn thuộc tổ chức khác nên không đặt lại mật khẩu từ đây được.",
   staff_seller_taken: "Mã người bán này đã gắn cho người khác.",
+  stock_item: "Chưa lưu: SKU không được trống; số tồn ≥ 0; giá vốn, giá bán là số đồng nguyên.",
+  stock_item_input: "Chưa lưu: số tồn đang âm (đã bán nhiều hơn số kiểm). Nhập số tồn thật cùng giá vốn.",
   stock_lines: "Danh sách hàng chưa hợp lệ: mỗi dòng gồm SKU, số lượng (kiểm kho ≥ 0, nhập > 0, điều chỉnh khác 0), giá vốn là số đồng nguyên; không trùng SKU; tối đa 500 dòng.",
   staff_toomany: "Đã quá 30 lần thêm, khóa hoặc đặt mật khẩu tài khoản trong 1 giờ, thử lại sau.",
 };
@@ -27,6 +29,8 @@ const OKS = {
   uploaded: "Đã nhận file, đang chờ đồng bộ. Tải lại trang sau ít phút để xem kết quả.",
   queued: "Đã xếp lịch đồng bộ.",
   recipient_erased: "Đã xóa thông tin người nhận của đơn này.",
+  stock_item: "Đã lưu.",
+  stock_item_same: "Không có gì thay đổi.",
   stock_count: "Đã ghi kiểm kho. Số tồn tính lại từ ngày kiểm.",
   stock_receive: "Đã ghi phiếu nhập hàng.",
   stock_adjust: "Đã ghi điều chỉnh kho.",

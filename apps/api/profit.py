@@ -5,7 +5,7 @@ profit = revenue - marketplace fees - cost of goods
   exports this is the goods after the shop's own discounts and voucher (ONE-172).
 - fees: the settled amount from the income / settlement file when the shop uploaded it, else the estimate listed on
   the order export (Shopee); orders with neither are counted as "no fee data" so the gap stays visible.
-- cost of goods: units x unit cost of the SKU (weighted average of the stock book's counts and receipts, ONE-170,
+- cost of goods: units x unit cost of the SKU (stock.cost_of: last costed count, then receipts, ONE-170/180,
   else the synced product cost); units without a cost are counted, not guessed.
 Fees of an order are shared among its lines by revenue for the per-product view.
 """
@@ -13,6 +13,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 import biz_metrics
+import stock
 from sqlalchemy import text
 
 TOP_PRODUCTS = 50
@@ -20,11 +21,8 @@ PART_LABELS = ("fixed", "service", "payment", "commission", "affiliate", "shippi
 
 
 def unit_costs(conn):
-    """{sku: unit cost (minor)} from the stock book: weighted average of counts and receipts that carry a cost."""
-    rows = conn.execute(text("""SELECT sku, sum(quantity * unit_cost_minor) AS value, sum(quantity) AS units
-      FROM stock_moves WHERE kind IN ('count', 'receive') AND unit_cost_minor IS NOT NULL AND quantity > 0
-      GROUP BY sku""")).mappings()
-    return {r["sku"]: int((Decimal(r["value"]) / Decimal(r["units"])).to_integral_value()) for r in rows if r["units"]}
+    """{sku: unit cost (minor)} from the stock book, the same rule as the stock page (stock.cost_of)."""
+    return {sku: cost for sku, moves in stock._moves(conn).items() if (cost := stock.cost_of(moves)) is not None}
 
 
 def report(conn, start, stop):

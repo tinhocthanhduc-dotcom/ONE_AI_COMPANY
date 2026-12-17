@@ -482,3 +482,19 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .switch-table th[scope="row"] { font-weight: 600; }
 .switch-table small { font-weight: 400; display: block; }
 .facts-5 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+/* ONE-180: stock list edited in place */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; }
+.table-tools small { color: var(--muted); }
+.stock-table .cell-input { width: 100%; min-width: 64px; max-width: 110px; }
+.stock-table .cell-input.wide { max-width: none; min-width: 130px; }
+.stock-table .row-edit td { background: var(--brand-soft); vertical-align: middle; }
+.stock-table .cell-actions { white-space: nowrap; text-align: right; }
+.stock-table .cell-actions button + button { margin-left: 6px; }
+.stock-table .cell-hint { color: var(--muted); }
+.stock-table .neg { color: var(--danger); font-weight: 600; }
+@media (max-width: 640px) { .stock-table .cell-input, .stock-table .cell-input.wide { max-width: none; } .stock-table .cell-actions { text-align: left; } }
+.stock-table tr:not(.row-edit) td:first-child, .stock-table tr:not(.row-edit) td:nth-child(n+3):nth-child(-n+7) { white-space: nowrap; }
+.stock-table .cell-hint { display: block; max-width: 260px; white-space: normal; }
+.stock-table td small { display: block; color: var(--muted); margin-top: 4px; }
+.stock-table td .badge + .badge { margin-left: 4px; }

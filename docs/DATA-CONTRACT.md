@@ -1179,3 +1179,14 @@ Founder 17/12/2026: "báo cáo lãi thật sau phí sàn (lấy từ file Doanh 
 - **Báo cáo** (`profit.py`, tính bằng code): theo tháng (giờ doanh nghiệp), đơn không hủy/trả. Lãi = doanh thu − phí sàn (settled ưu tiên, không có thì estimate, không có cả hai thì đếm "đơn chưa có phí") − giá vốn (SL × giá vốn bình quân của SKU trong sổ kho §113, không có thì giá vốn sản phẩm đồng bộ; SL chưa có giá vốn được đếm, không đoán). Theo kênh và theo sản phẩm (50 sản phẩm doanh thu cao nhất, phí đơn chia theo tỷ lệ doanh thu dòng).
 - **API**: `GET /org/profit?month=YYYY-MM` (admin+, mặc định tháng hiện tại). **Web**: trang Lãi thật (menu Kinh doanh, chỉ với cách bán "Chỉ bán trên sàn").
 - Rollback: ẩn menu; downgrade 098 từ chối khi có dòng phí.
+
+## 115. Kho hàng sửa ngay trên danh sách: tên, số tồn, giá vốn, giá bán (ONE-180) — E2 (migration 104, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 18/12/2026: "khách phản hồi khó dùng, làm giao diện trực quan hơn, vd như việc bấm sửa ngay trên danh sách".
+
+- **`stock_items`** (một dòng mỗi SKU, admin+ thêm/sửa, không xóa qua app): tên hiển thị và giá bán của shop. Số lượng và giá vốn vẫn ở sổ kho chỉ thêm (§113).
+- **`POST /org/stock/items`** `{sku, name?, on_hand?, unit_cost_minor?, sale_price_minor?}` (admin+, chỉ trường gửi lên mới đổi; `sale_price_minor: null` xóa giá bán): số tồn mới hoặc giá vốn mới → ghi một dòng kiểm kho ngày hôm nay (giá vốn riêng = kiểm kho đúng số tồn hiện tại với giá mới; số tồn đang âm thì phải nhập cả số tồn). Không đổi gì → không ghi. Audit `stock.item` chỉ ghi tên trường đã đổi.
+- **Quy tắc tính (đổi so với §113):** kiểm kho ngày hôm nay tính từ lúc ghi (đơn sau đó trong ngày vẫn trừ); kiểm kho ngày trước vẫn tính đến cuối ngày đó. Giá vốn = lần kiểm kho có giá gần nhất, bình quân với các lần nhập hàng có giá sau đó; chưa có thì bình quân các lần nhập; không có thì giá vốn sản phẩm đồng bộ. Trang Lãi thật (§114) dùng cùng quy tắc.
+- **`GET /org/stock`** thêm mỗi SKU `sale_price_minor`, `margin_minor` (giá bán − giá vốn), `below_cost`; summary `below_cost`.
+- **Web**: bảng Kho hàng có nút Sửa từng dòng (tên, tồn, giá vốn, giá bán; Enter lưu, Esc hủy), "+ Thêm sản phẩm", lọc "Bán dưới giá vốn"; dán Excel gấp vào "Nhập nhiều dòng".
+- Rollback: downgrade 104 từ chối khi có dòng; web cũ vẫn dùng được sổ kho.
