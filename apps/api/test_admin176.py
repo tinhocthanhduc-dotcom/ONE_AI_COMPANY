@@ -54,7 +54,7 @@ def test_nc_176_01_only_the_platform_role(ctx):  # noqa: F811
 
 
 def test_nc_176_02_backup_round_trip_without_secrets(ctx, keys):  # noqa: F811
-    public, private, folder = keys
+    _, private, folder = keys
     c, org = signed_in_with_org(ctx)
     response = run_backup(c, org)
     assert response.status_code == 200 and "Đã sao lưu" in response.text
@@ -63,7 +63,7 @@ def test_nc_176_02_backup_round_trip_without_secrets(ctx, keys):  # noqa: F811
     path = folder / str(org) / files[0]
     assert oct(path.stat().st_mode & 0o777) == "0o600"
     raw = path.read_bytes()
-    assert b"admin173" not in raw and "chu@admin173.invalid".encode() not in raw
+    assert b"admin173" not in raw and b"chu@admin173.invalid" not in raw
     header, lines = read(private, path)
     assert header["o"] == str(org)
     first, last = lines[0], lines[-1]
@@ -91,7 +91,7 @@ def test_nc_176_02_backup_round_trip_without_secrets(ctx, keys):  # noqa: F811
 
 
 def test_nc_176_03_wrong_key_or_tampered_file_refused(ctx, keys):  # noqa: F811
-    public, private, folder = keys
+    _, private, folder = keys
     c, org = signed_in_with_org(ctx)
     run_backup(c, org)
     path = folder / str(org) / admin_app.backup_files(org)[0]
@@ -101,7 +101,7 @@ def test_nc_176_03_wrong_key_or_tampered_file_refused(ctx, keys):  # noqa: F811
         read(other, path)
     for broken in (raw[:-1], raw[:-30], raw[:-10] + bytes(10), raw + b"x"):
         with pytest.raises(backup.BackupError):
-            header, lines = backup.open_lines(private, io.BytesIO(broken))
+            _, lines = backup.open_lines(private, io.BytesIO(broken))
             list(lines)
 
 
