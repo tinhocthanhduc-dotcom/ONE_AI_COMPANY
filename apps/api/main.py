@@ -60,6 +60,7 @@ import schedules_api
 import secret_box
 import send_switches_api
 import staff_api
+import stock_api
 import support_api
 import thanhduc_api
 import weekly_board
@@ -1517,6 +1518,8 @@ app.router.routes.extend(agent_staff_api.router.routes)
 app.router.routes.extend(autonomy_api.router.routes)
 # ONE-161: the owner's switches per kind of outgoing message and the apps' send log.
 app.router.routes.extend(send_switches_api.router.routes)
+# ONE-170: the shop's own stock book (sắp hết / bán chậm), for shops with no sales software keeping stock.
+app.router.routes.extend(stock_api.router.routes)
 
 # Outermost: applied after all routes and the security middleware are registered.
 app.add_middleware(BodyLimit)
