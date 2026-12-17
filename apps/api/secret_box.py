@@ -106,17 +106,19 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # keygen: data source secrets (api seals, sync opens). keygen-channel (ONE-046): outbound channel
     # secrets (api seals, worker opens). Two pairs, so one leaked private key opens only one side.
-    names = {"keygen": ("ONE_SECRETS", "sync"), "keygen-channel": ("ONE_CHANNEL", "worker")}
+    # keygen-recipient (ONE-167): marketplace order recipients (sync seals, api opens for the owner).
+    names = {"keygen": ("ONE_SECRETS", "api", "sync"), "keygen-channel": ("ONE_CHANNEL", "api", "worker"),
+             "keygen-recipient": ("ONE_RECIPIENT", "sync", "api")}
     if len(argv) != 2 or argv[0] not in names:
-        print("usage: python -m secret_box keygen|keygen-channel <output-file>", file=sys.stderr)
+        print("usage: python -m secret_box keygen|keygen-channel|keygen-recipient <output-file>", file=sys.stderr)
         return 2
-    prefix, holder = names[argv[0]]
+    prefix, sealer, holder = names[argv[0]]
     public, private = generate_keypair()
     fd = os.open(argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(f"{prefix}_PUBLIC_KEY={public}\n{prefix}_PRIVATE_KEY={private}\n")
     print(f"Key pair written to {argv[1]} (key id {key_id(public)}). "
-          f"Public key: api environment. Private key: {holder} environment only.")
+          f"Public key: {sealer} environment. Private key: {holder} environment only.")
     return 0
 
 

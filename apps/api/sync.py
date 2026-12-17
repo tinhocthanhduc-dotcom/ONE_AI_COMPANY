@@ -386,6 +386,33 @@ def write_marketplace_refs(conn, org, source_id, row, cache):
             write_row(conn, org, source_id, "products", map_row("products", PRODUCT_FIELDS, product, org), cache)
 
 
+RECIPIENT_KEY_ENV = "ONE_RECIPIENT_PUBLIC_KEY"
+
+
+def write_recipient(conn, org, source_id, order_external_id, recipient, counts):
+    """ONE-167: the recipient of a marketplace order, sealed for the API (ONE_RECIPIENT_PRIVATE_KEY) and bound to the
+    organization and order. Without the public key nothing is kept (counted as recipients_not_kept)."""
+    if not isinstance(recipient, dict):
+        return
+    try:
+        key = secret_box.public_key_from_env(RECIPIENT_KEY_ENV)
+    except secret_box.SecretError:
+        counts["reasons"]["recipients_not_kept"] = counts["reasons"].get("recipients_not_kept", 0) + 1
+        return
+    order_id = conn.scalar(text("SELECT id FROM biz_orders WHERE source_id=:s AND external_id=:x"),
+                           {"s": source_id, "x": order_external_id})
+    if order_id is None:
+        return
+    body = json.dumps({k: str(recipient.get(k) or "")[:marketplace_files.RECIPIENT_LIMITS[k]]
+                       for k in marketplace_files.RECIPIENT_LIMITS}, ensure_ascii=False, separators=(",", ":"))
+    sealed, key_id = secret_box.seal(key, org, order_id, body)
+    conn.execute(text("""INSERT INTO biz_order_recipients(id, organization_id, source_id, order_id, sealed, key_id)
+      VALUES (:id, :org, :s, :o, :sealed, :kid)
+      ON CONFLICT (organization_id, order_id) DO UPDATE SET sealed=EXCLUDED.sealed, key_id=EXCLUDED.key_id,
+        source_id=EXCLUDED.source_id, synced_at=now()"""),
+                 {"id": uuid4(), "org": org, "s": source_id, "o": order_id, "sealed": sealed, "kid": key_id})
+
+
 CUSTOMER_FIELDS = {name: name for name in ("external_id", "display_name", "province", "segment")}
 PRODUCT_FIELDS = {name: name for name in ("external_id", "name", "code")}
 
@@ -818,6 +845,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
                     if code is None and carries_lines(source):
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
+                    if code is None and is_marketplace(source):
+                        write_recipient(c, org, source["id"], values["external_id"], row.get("recipient"), counts)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
                 # A row still present but with a bad cell keeps its previous good version.

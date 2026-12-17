@@ -47,6 +47,7 @@ import ledger_api
 import model_catalog
 import new_customer_fee_api
 import one_leads_api
+import order_recipients
 import outbound_api
 import prospects_api
 import revenue_trend
@@ -1367,6 +1368,39 @@ def get_orders(request: Request, days: Annotated[int, Query()] = 30,
     org = request.state.session["organization_id"]
     with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
         return sales_pages.orders(c, days, customer.strip(), biz_metrics._timezone(c))
+
+
+@app.get("/org/orders/{order_id}/recipient")
+@access("admin")
+def get_order_recipient(order_id: UUID, request: Request):
+    """ONE-167: who received one marketplace order (name, phone, address as the export showed them). Opened one at a
+    time for an admin or owner, audited; never listed in bulk and never given to a model (order_recipients.py)."""
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        try:
+            code, body = order_recipients.open_one(c, s["organization_id"], order_id)
+        except order_recipients.NotFound:
+            raise HTTPException(404, "Not found") from None
+        except order_recipients.Unavailable:
+            raise HTTPException(503, "Recipient key not configured") from None
+        audit.record(c, s["organization_id"], "order.recipient_view", actor_id=s["user_id"], target_type="biz_order",
+                     target_id=order_id, request=request)
+    return {"order_id": str(order_id), "code": sales_pages.sales_agent._display(code, 60), **body}
+
+
+@app.delete("/org/orders/{order_id}/recipient")
+@access("owner")
+def erase_order_recipient(order_id: UUID, request: Request):
+    """ONE-167: the owner erases the recipient of an order (the person asked, or it is no longer needed)."""
+    s = request.state.session
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        try:
+            order_recipients.erase(c, order_id)
+        except order_recipients.NotFound:
+            raise HTTPException(404, "Not found") from None
+        audit.record(c, s["organization_id"], "order.recipient_erase", actor_id=s["user_id"], target_type="biz_order",
+                     target_id=order_id, request=request)
+    return {"order_id": str(order_id), "status": "erased"}
 
 
 @app.get("/org/board/weekly")
