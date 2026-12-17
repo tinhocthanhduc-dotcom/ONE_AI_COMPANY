@@ -3,7 +3,7 @@ import logging
 
 import pytest
 from fastapi.testclient import TestClient
-from main import _buckets, app
+from main import _buckets, app, digest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from tenant import TenantContext, tenant_transaction
@@ -93,25 +93,43 @@ def refused(engine, org, sql, params, match):
         c.execute(text(sql), params)
 
 
+def session_hash(client):
+    """sha256 of the client's session cookie, as the API passes it to the database (ONE-108)."""
+    return digest(client.cookies.get("one_session"))
+
+
 def test_nc_106_03_database_refuses_non_owner_actor(actx):
-    """Negative control at the database: one_app calling the functions for a non-owner, or without a tenant."""
+    """Negative control at the database: one_app calling the functions for a non-owner session, a session of another
+    tenant, a made-up session, or without a tenant. Since ONE-108 the actor is a session, not a user id one_app chooses."""
+    viewer_client = TestClient(app, base_url="https://testserver")
+    assert viewer_client.post("/auth/login", json={"email": actx["email_viewer"], "password": actx["password"]}).status_code == 200
+    viewer = session_hash(viewer_client)
+    owner = session_hash(sign_in(actx))
     app_engine = create_engine(actx["admin"].url.set(username="one_app", password="local_app_only"))
     try:
         calls = ["SELECT staff_account_create(:actor, 'y@staff106.invalid', 'Y', '$argon2id$x', 'operator')",
-                 "SELECT staff_password_set(:actor, :actor, '$argon2id$x')",
+                 "SELECT staff_password_set(:actor, :user, '$argon2id$x')",
                  "SELECT * FROM staff_account_emails(:actor)"]
         for sql in calls:
-            refused(app_engine, actx["a"], sql, {"actor": actx["viewer"]}, "staff:forbidden")
-            # The owner of org A is not an owner of org B.
-            refused(app_engine, actx["b"], sql, {"actor": actx["owner"]}, "staff:forbidden")
+            refused(app_engine, actx["a"], sql, {"actor": viewer, "user": actx["viewer"]}, "staff:forbidden")
+            # The owner's session is in org A: it is no owner's session in org B.
+            refused(app_engine, actx["b"], sql, {"actor": owner, "user": actx["viewer"]}, "staff:forbidden")
+            # The owner's user id is no longer enough (the pre-ONE-108 way): a made-up token hash is refused.
+            refused(app_engine, actx["a"], sql, {"actor": digest("made-up"), "user": actx["viewer"]}, "staff:forbidden")
+            refused(app_engine, actx["a"], sql, {"actor": actx["owner"].bytes, "user": actx["viewer"]}, "staff:forbidden")
         refused(app_engine, actx["a"], "SELECT staff_account_create(:o, 'y@staff106.invalid', 'Y', 'plain', 'operator')",
-                {"o": actx["owner"]}, "staff:hash")
+                {"o": owner}, "staff:hash")
         refused(app_engine, actx["a"], "SELECT staff_account_create(:o, 'y@staff106.invalid', 'Y', '$argon2id$x', 'owner')",
-                {"o": actx["owner"]}, "staff:role")
+                {"o": owner}, "staff:role")
+        # A revoked owner session is refused too.
+        with actx["admin"].begin() as c:
+            c.execute(text("UPDATE sessions SET revoked_at=now() WHERE token_hash=:h"), {"h": owner})
+        refused(app_engine, actx["a"], "SELECT * FROM staff_account_emails(:actor)", {"actor": owner}, "staff:forbidden")
         with app_engine.connect() as c, pytest.raises(DBAPIError):  # one_app still cannot write users directly
             c.execute(text("INSERT INTO users(id,email,display_name,status) VALUES (gen_random_uuid(),'z','z','active')"))
     finally:
         app_engine.dispose()
+        viewer_client.close()
 
 
 def test_nc_106_04_lock_revokes_and_releases_cases_unlock(actx):
@@ -186,3 +204,15 @@ def test_staff106_rate_limit(actx):
     for i in range(30):
         assert add(owner, f"r{i}@staff106.invalid", password="x").status_code == 422
     assert add(owner, "r99@staff106.invalid").status_code == 429
+
+
+def test_nc_108_07_lock_unlock_rate_limit(actx):
+    """Low #236: lock/unlock share the 30-per-hour limit of account changes."""
+    owner = sign_in(actx)
+    user_id = add(owner, "gioihan@staff106.invalid").json()["user_id"]
+    _buckets.clear()
+    for i in range(30):
+        status = "suspended" if i % 2 == 0 else "active"
+        assert owner.post(f"/org/staff/{user_id}/status", json={"status": status}).status_code == 200
+    assert owner.post(f"/org/staff/{user_id}/status", json={"status": "suspended"}).status_code == 429
+    assert add(owner, "sau@staff106.invalid").status_code == 429

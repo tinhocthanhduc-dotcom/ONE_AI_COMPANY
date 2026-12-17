@@ -278,7 +278,7 @@ def list_staff(request: Request):
         people = staff.members(c)
         open_without = staff.unassigned(c)
         if s["role"] == "owner":  # ONE-106: e-mails (sign-in names) for the owner only
-            mail = staff.emails(c, s["user_id"])
+            mail = staff.emails(c, request.state.session_hash)
             people = [p | {"email": mail.get(p["user_id"])} for p in people]
     departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items() if k != "owner"]
     return {"staff": people, "departments": departments, "unassigned": open_without}
@@ -291,7 +291,8 @@ def add_account(data: NewAccount, request: Request):
     _account_rate(s["organization_id"])
     with cases_api._tx(s["organization_id"]) as c:
         try:
-            user_id = staff.add_account(c, s["organization_id"], actor_id=s["user_id"], email=data.email, name=data.name,
+            user_id = staff.add_account(c, s["organization_id"], actor_id=s["user_id"],
+                                        actor_session=request.state.session_hash, email=data.email, name=data.name,
                                         role=data.role, department=data.department, password=data.password,
                                         request=request)
         except staff.StaffError as error:
@@ -328,7 +329,8 @@ def account_password(user_id: UUID, data: NewPassword, request: Request):
     _account_rate(s["organization_id"])
     with cases_api._tx(s["organization_id"]) as c:
         try:
-            staff.reset_password(c, s["organization_id"], user_id, data.password, actor_id=s["user_id"], request=request)
+            staff.reset_password(c, s["organization_id"], user_id, data.password, actor_id=s["user_id"],
+                                 actor_session=request.state.session_hash, request=request)
         except staff.StaffError as error:
             _account_refuse(error)
     return {"user_id": str(user_id)}

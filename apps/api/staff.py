@@ -191,7 +191,7 @@ def _password(password):
     return PasswordHasher().hash(password)
 
 
-def add_account(conn, org, *, actor_id, email, name, role, department, password, request=None):
+def add_account(conn, org, *, actor_id, actor_session, email, name, role, department, password, request=None):
     email = (email or "").strip().lower()
     if len(email) > 254 or not EMAIL_RE.match(email):
         raise StaffError("email_format")
@@ -206,7 +206,7 @@ def add_account(conn, org, *, actor_id, email, name, role, department, password,
     try:
         with conn.begin_nested():
             user_id = conn.scalar(text("SELECT staff_account_create(:actor, :email, :name, :hash, :role)"),
-                                  {"actor": actor_id, "email": email, "name": name, "hash": hashed, "role": role})
+                                  {"actor": actor_session, "email": email, "name": name, "hash": hashed, "role": role})
     except DBAPIError as exc:
         refusal = _db_refusal(exc)
         if refusal is None:
@@ -242,8 +242,7 @@ def set_status(conn, org, user_id, status, *, actor_id, request=None):
     conn.execute(text("UPDATE memberships SET status=:s, updated_at=now() WHERE id=:id"), {"s": status, "id": row["id"]})
     released = 0
     if status == "suspended":
-        conn.execute(text("""UPDATE sessions SET revoked_at=now() WHERE user_id=:u AND active_organization_id=:org
-          AND revoked_at IS NULL"""), {"u": user_id, "org": org})
+        conn.execute(text("SELECT session_revoke_member(:u)"), {"u": user_id})
         for case in conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='user'
             AND assignee_id=:u ORDER BY id FOR UPDATE"""), {"u": user_id}).mappings().all():
             cases.assign(conn, org, case, None, None, actor_id=actor_id)
@@ -253,13 +252,13 @@ def set_status(conn, org, user_id, status, *, actor_id, request=None):
     return released
 
 
-def reset_password(conn, org, user_id, password, *, actor_id, request=None):
+def reset_password(conn, org, user_id, password, *, actor_id, actor_session, request=None):
     _target(conn, org, user_id, actor_id)
     hashed = _password(password)
     try:
         with conn.begin_nested():
             conn.execute(text("SELECT staff_password_set(:actor, :user, :hash)"),
-                         {"actor": actor_id, "user": user_id, "hash": hashed})
+                         {"actor": actor_session, "user": user_id, "hash": hashed})
     except DBAPIError as exc:
         refusal = _db_refusal(exc)
         if refusal is None:
@@ -269,10 +268,10 @@ def reset_password(conn, org, user_id, password, *, actor_id, request=None):
                  request=request, metadata={"via": "web"})
 
 
-def emails(conn, actor_id):
-    """user_id -> e-mail for the owner's page (the function refuses anyone but an active owner)."""
+def emails(conn, actor_session):
+    """user_id -> e-mail for the owner's page (the function refuses anyone but the session of an active owner)."""
     return {str(r.user_id): r.email for r in conn.execute(text("SELECT user_id, email FROM staff_account_emails(:a)"),
-                                                           {"a": actor_id})}
+                                                           {"a": actor_session})}
 
 
 def unassigned(conn):

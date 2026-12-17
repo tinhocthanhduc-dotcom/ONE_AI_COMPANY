@@ -117,6 +117,13 @@ def engine():
     return database_engine(os.environ["DATABASE_URL"])
 
 
+def auth_engine():
+    """ONE-108: the login route's own connection (role one_auth), the only one that reads password hashes and issues
+    sessions. None when AUTH_DATABASE_URL is not set: login then answers 503 instead of falling back to one_app."""
+    url = os.environ.get("AUTH_DATABASE_URL", "")
+    return database_engine(url) if url else None
+
+
 def access(role):
     def mark(fn):
         fn.required_role = role
@@ -210,8 +217,10 @@ async def security(request: Request, call_next):
         if session["organization_status"] == "suspended" and request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/auth/logout", "/auth/switch-org"):
             return deny(request, session, "organization_suspended")
         request.state.session = session
+        # ONE-108: the session's token hash, for the functions that act as this session (staff, logout, switch).
+        request.state.session_hash = digest(token)
         with engine().begin() as c:
-            c.execute(text("UPDATE sessions SET last_seen_at=now() WHERE id=:id"), {"id": session["session_id"]})
+            c.execute(text("SELECT session_touch(:hash)"), {"hash": request.state.session_hash})
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
     return response
@@ -296,7 +305,11 @@ def login(data: Login, request: Request, response: Response):
     email_key = digest(data.email.strip().lower()).hex()
     if not allowed(("login-ip", ip), 30) or not allowed(("login-email", email_key), 10):
         raise HTTPException(429, "Too many requests")
-    with engine().connect() as c:
+    auth = auth_engine()
+    if auth is None:
+        logger.error("login_not_configured")
+        raise HTTPException(503, "Login unavailable")
+    with auth.connect() as c:
         row = c.execute(text("SELECT * FROM auth_login_lookup(:email)"), {"email": data.email.strip()}).mappings().first()
     try:
         valid = hasher.verify(row["password_hash"] if row else DUMMY_HASH, data.password)
@@ -313,8 +326,10 @@ def login(data: Login, request: Request, response: Response):
     duration = int(os.environ.get("SESSION_HOURS", "12"))
     if not 1 <= duration <= 168:
         raise ValueError("invalid SESSION_HOURS")
+    with auth.begin() as c:
+        c.execute(text("SELECT session_issue(:hash, :user, :org, :hours)"),
+                  {"user": row["user_id"], "org": row["organization_id"], "hash": digest(token), "hours": duration})
     with tenant_transaction(engine(), TenantContext(row["organization_id"])) as c:
-        c.execute(text("INSERT INTO sessions(id,user_id,active_organization_id,token_hash,expires_at) VALUES (:id,:user,:org,:hash,now()+(:hours * interval '1 hour'))"), {"id": uuid4(), "user": row["user_id"], "org": row["organization_id"], "hash": digest(token), "hours": duration})
         audit.record(c, row["organization_id"], "auth.login", actor_id=row["user_id"],
                      target_type="user", target_id=row["user_id"], request=request)
     response.set_cookie("one_session", token, httponly=True, secure=True, samesite="lax", max_age=duration * 3600)
@@ -327,7 +342,7 @@ def login(data: Login, request: Request, response: Response):
 def logout(request: Request, response: Response):
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
-        c.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id"), {"id": s["session_id"]})
+        c.execute(text("SELECT session_revoke(:hash)"), {"hash": request.state.session_hash})
         audit.record(c, s["organization_id"], "auth.logout", actor_id=s["user_id"], request=request)
     response.delete_cookie("one_session", secure=True, httponly=True, samesite="lax")
     return {"status": "ok"}
@@ -341,7 +356,8 @@ def switch_org(data: Switch, request: Request):
         member = c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=:u AND m.status='active' AND m.deleted_at IS NULL AND o.deleted_at IS NULL)"), {"u": s["user_id"]})
         if not member:
             raise HTTPException(403, "Forbidden")
-        c.execute(text("UPDATE sessions SET active_organization_id=:org WHERE id=:id"), {"org": data.organization_id, "id": s["session_id"]})
+        if not c.scalar(text("SELECT session_switch_org(:hash, :org)"), {"hash": request.state.session_hash, "org": data.organization_id}):
+            raise HTTPException(403, "Forbidden")
         audit.record(c, data.organization_id, "auth.switch_org", actor_id=s["user_id"], request=request,
                      metadata={"from_organization_id": str(s["organization_id"])})
     return {"status": "ok"}
