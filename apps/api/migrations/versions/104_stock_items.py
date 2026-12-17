@@ -6,9 +6,10 @@ and cost stay in the append-only stock_moves (an edit on the list writes a count
 place by admin+; nothing is sent outside ONE and no model reads it.
 """
 from alembic import op
+from sqlalchemy import text
 
 revision = "104_stock_items"
-down_revision = "101_platform_backup"
+down_revision = "102_platform_org_reset"
 branch_labels = None
 depends_on = None
 
@@ -32,9 +33,21 @@ def upgrade():
     REVOKE ALL ON stock_items FROM PUBLIC, one_app;
     GRANT SELECT, INSERT, UPDATE ON stock_items TO one_app;
     """)
+    _reset_tables(add="stock_items")
+
+
+def _reset_tables(add=None, drop=None):
+    """A platform reset empties stock_items too (tenant_tables.RESET, migration 102's platform_reset_tables)."""
+    current = set(op.get_bind().scalar(text("SELECT platform_reset_tables()")))
+    tables = sorted((current | {add}) - {drop, None})
+    listed = ", ".join(f"'{t}'" for t in tables)
+    op.execute(f"""CREATE OR REPLACE FUNCTION platform_reset_tables() RETURNS text[] LANGUAGE sql IMMUTABLE
+      AS $$ SELECT ARRAY[{listed}]::text[] $$;
+    REVOKE ALL ON FUNCTION platform_reset_tables() FROM PUBLIC;""")
 
 
 def downgrade():
+    _reset_tables(drop="stock_items")
     op.execute("""
     ALTER TABLE stock_items NO FORCE ROW LEVEL SECURITY;
     DO $$ BEGIN

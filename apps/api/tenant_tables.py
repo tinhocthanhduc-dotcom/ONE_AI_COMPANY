@@ -37,6 +37,11 @@ BUSINESS = frozenset({
     "web_form_status",
 })
 
+# ONE-177 (ADR-0008 D9): business tables a reset keeps, because kept tables point to them without ON DELETE
+# (usage_ledger -> task_runs, autonomy_rules -> tasks / approvals, agent_schedules -> tasks): the agents' work trail.
+RESET_KEEP = frozenset({"tasks", "task_runs", "approvals"})
+RESET = BUSINESS - RESET_KEEP
+
 GROUPS = {"platform": PLATFORM, "identity": IDENTITY, "config": CONFIG, "business": BUSINESS, "history": HISTORY}
 
 
