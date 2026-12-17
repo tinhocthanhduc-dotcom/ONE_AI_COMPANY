@@ -127,7 +127,7 @@ def test_nc_060_05_key_allowed_and_downgrade_guarded(rctx):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "RaiseException" in result.stderr and "agents use the local model" in result.stderr
     with rctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "101_platform_backup"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "102_platform_org_reset"
     set_model(rctx, "fake")
 
 

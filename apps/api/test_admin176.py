@@ -172,3 +172,44 @@ def test_nc_176_07_cli_open(keys, tmp_path, capsys):
     src.write_bytes(buf.getvalue()[:-5])
     assert backup.main(["open", str(key_file), str(src), str(tmp_path / "bad.jsonl")]) == 2
     assert not (tmp_path / "bad.jsonl").exists()
+
+
+def frames(raw):
+    """(prefix, [frames]) of a backup file: the magic + sealed header, then each length-prefixed chunk."""
+    size = int.from_bytes(raw[len(backup.MAGIC):len(backup.MAGIC) + 2], "big")
+    at = len(backup.MAGIC) + 2 + size
+    prefix, out = raw[:at], []
+    while at < len(raw):
+        n = int.from_bytes(raw[at:at + 4], "big")
+        out.append(raw[at:at + 4 + n])
+        at += 4 + n
+    return prefix, out
+
+
+def test_nc_176_08_chunk_order_and_last_chunk(monkeypatch):
+    """Review #373 Low: a reordered or dropped chunk is refused, not silently skipped."""
+    public, private = backup.generate_keypair()
+    monkeypatch.setattr(backup, "CHUNK", 64)
+    buf = io.BytesIO()
+    w = backup.Writer(buf, public, uuid4(), uuid4())
+    for i in range(200):
+        w.line({"t": "cases", "r": {"i": i, "pad": os.urandom(20).hex()}})
+    w.close()
+    prefix, parts = frames(buf.getvalue())
+    assert len(parts) > 3
+    cases = {"chunks out of order": prefix + parts[1] + parts[0] + b"".join(parts[2:]),
+             "no last chunk": prefix + b"".join(parts[:-1]),
+             "out of order": prefix + parts[0] + b"".join(parts[2:])}
+    for reason, broken in cases.items():
+        with pytest.raises(backup.BackupError, match=reason):
+            list(backup.open_lines(private, io.BytesIO(broken))[1])
+    assert len(list(backup.open_lines(private, io.BytesIO(buf.getvalue()))[1])) == 200
+
+
+def test_nc_176_09_download_only_listed_names(ctx, keys):  # noqa: F811
+    c, org = signed_in_with_org(ctx)
+    run_backup(c, org)
+    name = admin_app.backup_files(org)[0]
+    assert c.get(f"/org/{org}/backups/admin173-a-20260101-000000-00000000.onebk").status_code == 404
+    assert c.get(f"/org/{org}/backups/{name}.part").status_code == 404
+    assert c.get(f"/org/{ctx['org']}/backups/{name}").status_code == 404  # another organization's folder

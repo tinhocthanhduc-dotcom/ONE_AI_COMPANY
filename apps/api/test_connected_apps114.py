@@ -230,7 +230,7 @@ def test_nc_114_16_downgrade_refuses_to_drop_apps(apps):
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) connected apps would be lost"]
     with apps["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "101_platform_backup"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "102_platform_org_reset"
 
 
 def test_nc_114_17_audit_has_counts_only(apps):
