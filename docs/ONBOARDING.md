@@ -93,10 +93,11 @@ DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_P
 
 ## Quản trị viên nền tảng (ONE-168, ADR-0008)
 
-Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Trang quản trị là service `admin` (ONE-169), chỉ mở ở cổng 127.0.0.1:8100 của máy chủ, vào bằng đường hầm SSH; web khách và Cloudflare Tunnel không tới được nó. Trang có: đăng nhập (mật khẩu + mã 6 số, mỗi mã dùng một lần), danh sách tổ chức, tạo tổ chức mới (thay `python -m onboard`, mật khẩu chủ do hệ thống tạo, hiện một lần), đổi tên, tạm ngưng/mở lại (gõ lại mã tổ chức). Đặt lại mật khẩu chủ có ở bản sau. Làm một lần trên máy chủ:
+Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Trang quản trị là service `admin` (ONE-169), chỉ mở ở cổng 127.0.0.1:8100 của máy chủ, vào bằng đường hầm SSH; web khách và Cloudflare Tunnel không tới được nó. Trang có: đăng nhập (mật khẩu + mã 6 số, mỗi mã dùng một lần), danh sách tổ chức, tạo tổ chức mới (thay `python -m onboard`, mật khẩu chủ do hệ thống tạo, hiện một lần), đổi tên, tạm ngưng/mở lại (gõ lại mã tổ chức), đặt lại mật khẩu chủ (gõ lại mã tổ chức + mã 6 số mới; mật khẩu mới hiện một lần, chủ bị đăng xuất mọi nơi). Làm một lần trên máy chủ:
 
-1. Thêm mật khẩu role `one_platform` và khóa mã hóa TOTP vào `.env` (không gửi qua chat):
+1. Thêm mật khẩu role `one_platform` và khóa mã hóa TOTP vào `.env` (không gửi qua chat). Dòng `sed` xóa các dòng để trống chép từ `.env.example`, để các lệnh `grep` sau chỉ đọc một giá trị:
    ```
+   sed -i '/^ONE_PLATFORM_PASSWORD=$/d;/^ONE_PLATFORM_TOTP_KEY=$/d;/^ADMIN_DATABASE_URL=$/d' .env
    printf 'ONE_PLATFORM_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
    docker compose run --rm api python -m platform_admin keygen >> .env
    ```
@@ -111,6 +112,7 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    unset BOOTSTRAP_DATABASE_URL
    ```
    Khóa quản trị viên: `python -m platform_admin suspend --email ...` (cùng cách chạy, đăng xuất mọi phiên).
+   Mất điện thoại / mất mã 6 số: `python -m platform_admin reset-totp --email ...` (cùng cách chạy như `add`, cần `ONE_PLATFORM_TOTP_KEY`): in link `otpauth://` mới một lần, mã cũ hết hiệu lực, mọi phiên đăng xuất.
 4. Bật trang quản trị: thêm chuỗi kết nối của role `one_platform` vào `.env`, rồi khởi động lại service `admin`:
    ```
    printf 'ADMIN_DATABASE_URL=postgresql+psycopg://one_platform:%s@db:5432/one_local\n' "$(grep '^ONE_PLATFORM_PASSWORD=' .env | cut -d= -f2-)" >> .env

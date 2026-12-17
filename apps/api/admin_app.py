@@ -20,6 +20,7 @@ import time
 from collections import defaultdict, deque
 from functools import lru_cache
 from urllib.parse import parse_qs
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import onboard
@@ -272,6 +273,10 @@ ERRORS = {
     "platform:daily_limit": "Đã đạt giới hạn thao tác trong 24 giờ, thử lại sau.",
     "platform:confirm": "Mã tổ chức gõ lại không khớp.",
     "platform:not_found": "Không thấy tổ chức (hoặc đã bị xóa).",
+    "platform:not_owner": "Người này không còn là chủ đang hoạt động của tổ chức.",
+    "platform:shared_user": "Người này thuộc thêm tổ chức khác, không đặt lại ở đây được.",
+    "platform:totp_reused": "Mã 6 số đã dùng rồi, đợi mã mới.",
+    "platform:totp_step": "Mã 6 số đã hết hạn, nhập mã mới.",
 }
 
 
@@ -325,7 +330,7 @@ def organizations(request: Request):
 <p><a href="/org/new">+ Tạo tổ chức mới</a></p>
 <table><thead><tr><th>Tên</th><th>Mã</th><th>Trạng thái</th><th>Ngày tạo</th><th>Người dùng</th><th>Chủ</th>
 <th>Đăng nhập gần nhất</th></tr></thead><tbody>{body}</tbody></table>
-<p class="muted">Giờ Việt Nam. Bấm tên để sửa hoặc tạm ngưng.</p>""")
+<p class="muted">Giờ Việt Nam. Bấm tên để sửa, tạm ngưng hoặc đặt lại mật khẩu chủ.</p>""")
 
 
 SALES_LABELS = {"": "Bán thông thường (cửa hàng, web, sàn)", "marketplace": "Chỉ bán trên sàn (Shopee/TikTok Shop)"}
@@ -429,11 +434,80 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
 <form method="post" action="/org/{org['id']}/status"><input type="hidden" name="csrf" value="{csrf}">
 <input type="hidden" name="status" value="{target}">
 <label>Gõ lại mã <code>{html.escape(org['slug'])}</code> để xác nhận <input name="slug" required maxlength="40"
- autocomplete="off"></label><button type="submit">{verb}</button></form>"""
+ autocomplete="off"></label><button type="submit">{verb}</button></form>""" + owners_section(token, org, csrf)
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
 <p><a href="/">Về danh sách</a></p>""", status=status)
+
+
+def owners_section(token, org, csrf):
+    with engine().begin() as c:
+        owners = c.execute(text("SELECT * FROM platform_org_owners(:h, :o)"),
+                           {"h": digest(token), "o": org["id"]}).mappings().all()
+    rows = []
+    for o in owners:
+        who = f"{html.escape(o['display_name'])} &lt;{html.escape(o['email'])}&gt;"
+        if o["other_orgs"]:
+            rows.append(f"<li>{who}: thuộc thêm {o['other_orgs']} tổ chức khác, không đặt lại ở đây được.</li>")
+            continue
+        rows.append(f"""<li>{who}<form method="post" action="/org/{org['id']}/owner-password" autocomplete="off">
+<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="user_id" value="{o['user_id']}">
+<label>Gõ lại mã <code>{html.escape(org['slug'])}</code> <input name="slug" required maxlength="40"></label>
+<label>Mã 6 số mới trên ứng dụng xác thực <input name="code" inputmode="numeric" pattern="[0-9]{{6}}" required
+ maxlength="6"></label><button type="submit">Đặt lại mật khẩu</button></form></li>""")
+    body = "".join(rows) or '<li class="muted">Không có chủ đang hoạt động.</li>'
+    return f"""<h3>Đặt lại mật khẩu chủ</h3><p>Hệ thống tạo mật khẩu mới, hiện một lần; người đó bị đăng xuất mọi
+nơi. Mỗi mã 6 số chỉ dùng được một lần (đăng nhập hoặc một lần đặt lại).</p><ul>{body}</ul>"""
+
+
+@app.post("/org/{org_id}/owner-password")
+async def owner_password(request: Request, org_id: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    try:
+        user_id = str(UUID(data.get("user_id", "")[:40]))
+    except ValueError:
+        return bad_request()
+    try:
+        key = platform_auth.key_from_env()
+    except platform_auth.PlatformAuthError:
+        return unavailable()
+    with engine().begin() as c:
+        row = c.execute(text("SELECT * FROM platform_login_lookup(:e)"), {"e": admin["email"]}).mappings().first()
+    step = None
+    if row and row["admin_id"] == admin["admin_id"]:
+        try:
+            step = platform_auth.matched_step(platform_auth.open_secret(key, row["admin_id"], row["totp_ciphertext"]),
+                                              data.get("code", "").strip()[:12])
+        except platform_auth.PlatformAuthError:
+            logger.error("platform_totp_unreadable")
+    if step is None:
+        with engine().begin() as c:
+            c.execute(text("SELECT platform_login_failed(:a)"), {"a": admin["admin_id"]})
+        return org_page(admin, token, org, error="Mã 6 số không đúng.", status=401)
+    password = new_owner_password()
+    try:
+        with engine().begin() as c:
+            c.execute(text("SELECT platform_owner_password_set(:h, :o, CAST(:u AS uuid), :s, :step, :hash)"),
+                      {"h": digest(token), "o": org["id"], "u": user_id,
+                       "s": data.get("slug", "").strip().lower()[:60], "step": step, "hash": hasher.hash(password)})
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    return page("Mật khẩu mới", f"""{header(admin, token)}<h2>Đã đặt lại mật khẩu chủ của {html.escape(org['name'])}</h2>
+<p><strong>Mật khẩu mới (chỉ hiện lần này, chép gửi chủ qua kênh riêng):</strong></p>
+<p><code style="font-size:1.4rem">{html.escape(password)}</code></p>
+<p class="muted">Người đó đã bị đăng xuất mọi nơi.</p><p><a href="/org/{org['id']}">Về tổ chức</a></p>""")
 
 
 @app.get("/org/{org_id}")
