@@ -1186,7 +1186,7 @@ Founder 18/12/2026: "khách phản hồi khó dùng, làm giao diện trực qua
 
 - **`stock_items`** (một dòng mỗi SKU, admin+ thêm/sửa, không xóa qua app): tên hiển thị và giá bán của shop. Số lượng và giá vốn vẫn ở sổ kho chỉ thêm (§113).
 - **`POST /org/stock/items`** `{sku, name?, on_hand?, unit_cost_minor?, sale_price_minor?}` (admin+, chỉ trường gửi lên mới đổi; `sale_price_minor: null` xóa giá bán): số tồn mới hoặc giá vốn mới → ghi một dòng kiểm kho ngày hôm nay (giá vốn riêng = kiểm kho đúng số tồn hiện tại với giá mới; số tồn đang âm thì phải nhập cả số tồn). Không đổi gì → không ghi. Audit `stock.item` chỉ ghi tên trường đã đổi.
-- **Quy tắc tính (đổi so với §113):** kiểm kho ngày hôm nay tính từ lúc ghi (đơn sau đó trong ngày vẫn trừ); kiểm kho ngày trước vẫn tính đến cuối ngày đó. Giá vốn = lần kiểm kho có giá gần nhất, bình quân với các lần nhập hàng có giá sau đó; chưa có thì bình quân các lần nhập; không có thì giá vốn sản phẩm đồng bộ. Trang Lãi thật (§114) dùng cùng quy tắc.
+- **Quy tắc tính (đổi so với §113):** kiểm kho tính từ lúc ghi (đơn sau đó vẫn trừ); nếu ghi sau ngày kiểm (ghi bù cho ngày trước) thì tính đến cuối ngày kiểm. Giá vốn = lần kiểm kho có giá gần nhất, bình quân với các lần nhập hàng có giá sau đó; chưa có thì bình quân các lần nhập; không có thì giá vốn sản phẩm đồng bộ. Trang Lãi thật (§114) dùng cùng quy tắc.
 - **`GET /org/stock`** thêm mỗi SKU `sale_price_minor`, `margin_minor` (giá bán − giá vốn), `below_cost`; summary `below_cost`.
 - **Web**: bảng Kho hàng có nút Sửa từng dòng (tên, tồn, giá vốn, giá bán; Enter lưu, Esc hủy), "+ Thêm sản phẩm", lọc "Bán dưới giá vốn"; dán Excel gấp vào "Nhập nhiều dòng".
 - Rollback: downgrade 104 từ chối khi có dòng; web cũ vẫn dùng được sổ kho.

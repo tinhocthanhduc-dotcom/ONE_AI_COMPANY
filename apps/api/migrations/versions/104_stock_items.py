@@ -8,7 +8,7 @@ place by admin+; nothing is sent outside ONE and no model reads it.
 from alembic import op
 
 revision = "104_stock_items"
-down_revision = "100_user_password_change"
+down_revision = "101_platform_backup"
 branch_labels = None
 depends_on = None
 

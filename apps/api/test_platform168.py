@@ -25,7 +25,9 @@ FUNCTIONS = ("platform_login_lookup(text)", "platform_login_failed(uuid)", "plat
              "platform_org_create(bytea,text,text,text,text,text,bigint,jsonb,jsonb,text[])",
              "platform_org_rename(bytea,uuid,text)", "platform_org_set_status(bytea,uuid,text,text)",
              # ONE-174
-             "platform_org_owners(bytea,uuid)", "platform_owner_password_set(bytea,uuid,uuid,text,bigint,text)")
+             "platform_org_owners(bytea,uuid)", "platform_owner_password_set(bytea,uuid,uuid,text,bigint,text)",
+             # ONE-176
+             "platform_backup_begin(bytea,uuid)", "platform_backup_rows(bytea,uuid,text)")
 
 
 @pytest.fixture

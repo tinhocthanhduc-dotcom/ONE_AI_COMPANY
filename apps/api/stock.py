@@ -2,9 +2,9 @@
 
 Stock on hand of a SKU = the last count (kiểm kho) + goods received and adjustments entered after it
 - units sold on synced orders after the count (cancelled and returned orders excluded, biz_metrics.CANCELLED).
-Without a count, everything since the start is added up. A count dated before today holds at the end of its day; a
-count dated today (an edit on the stock list, ONE-180) holds from the moment it was entered, so later sales of the
-same day still come off. Moves of the count's day entered after the count are added to it. Sales match a SKU through biz_products.code (marketplace exports
+Without a count, everything since the start is added up. A count holds from the moment it was entered, or from the
+end of its day when it was entered later (a count written for a past day): sales after that moment come off it.
+Moves of the count's day entered after the count are added to it. Sales match a SKU through biz_products.code (marketplace exports
 carry the seller SKU there, ONE-166); lines without a SKU cannot be tracked and are only counted.
 
 Unit cost (cost_of): from the last count that carries a cost (the owner set the cost there), then weighted with the

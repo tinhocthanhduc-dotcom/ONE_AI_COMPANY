@@ -1,6 +1,8 @@
 """ONE-180: edit a SKU on the stock list (name, stock on hand, cost, selling price)."""
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
+import profit
 import pytest
 import stock
 from sqlalchemy import text
@@ -93,6 +95,11 @@ def test_count_today_holds_from_when_it_was_entered(ectx):
     past = [dict(item_moves[0], moved_on=d - timedelta(days=1), created_at=datetime.now(UTC))]
     sold = [(datetime.now(UTC) - timedelta(days=1, minutes=-1), d - timedelta(days=1), 1)]
     assert stock.item("T1", past, sold, None, d)["on_hand"] == 10
+    # Entered on its own (past) day at 10:00: a sale that day at 15:00 still comes off (review #376 L2).
+    entered = datetime.combine(d - timedelta(days=1), datetime.min.time(), ZoneInfo("Asia/Ho_Chi_Minh")).replace(hour=10)
+    same_day = [dict(item_moves[0], moved_on=d - timedelta(days=1), created_at=entered)]
+    sold = [(entered.replace(hour=9), d - timedelta(days=1), 1), (entered.replace(hour=15), d - timedelta(days=1), 2)]
+    assert stock.item("T1", same_day, sold, None, d)["on_hand"] == 8
 
 
 def test_edit_is_admin_only_and_tenant_isolated(ectx):
@@ -106,3 +113,19 @@ def test_edit_is_admin_only_and_tenant_isolated(ectx):
         with pytest.raises(Exception, match="permission denied"):
             c.execute(text("DELETE FROM stock_items"))
         c.rollback()
+
+
+def test_profit_uses_the_stock_page_cost(ectx):
+    """Review #376 L1: Lãi thật and Kho hàng take the cost by the same rule (stock.cost_of)."""
+    d = today()
+    assert moves(ectx, "receive", [{"sku": "C1", "quantity": 10, "unit_cost_minor": 100_000}],
+                 d - timedelta(days=3)).status_code == 201
+    edit(ectx, sku="C1", unit_cost_minor=60_000)          # cost set on the list: the old receipt no longer counts
+    assert moves(ectx, "receive", [{"sku": "C1", "quantity": 10, "unit_cost_minor": 80_000}]).status_code == 201
+    _, items = by_sku(ectx)
+    assert items["C1"]["unit_cost_minor"] == 70_000
+    with ectx["admin"].connect() as c:
+        c.execute(text("SELECT set_config('app.organization_id', :a, false)"), {"a": str(ectx["a"])})
+        c.execute(text("SET ROLE one_app"))
+        assert profit.unit_costs(c)["C1"] == items["C1"]["unit_cost_minor"]
+        c.execute(text("RESET ROLE"))
