@@ -88,8 +88,8 @@ Sáng 11/12/2026 (08:40 giờ VN) Founder "chốt" định vị "phòng kinh doa
 ### Sửa đổi điểm 1 lần 2 (17/12/2026, ONE-167)
 Founder 17/12/2026 21:22 VN, sau khi được nêu chính sách sàn và Nghị định 13: "vẫn cần lưu" người nhận của đơn sàn.
 - Chỉ áp dụng cho file xuất đơn Shopee / TikTok Shop (ONE-166): **tên người nhận, SĐT, địa chỉ nhận hàng như file xuất** (sàn thường che SĐT). Các nguồn khác vẫn theo điểm 1.
-- Bảng `biz_order_recipients`, một dòng mỗi đơn, **niêm phong** (sealed box) bằng `ONE_RECIPIENT_PUBLIC_KEY` ở service `sync`, gắn với id tổ chức và id đơn. Chỉ API giữ `ONE_RECIPIENT_PRIVATE_KEY` (cặp khóa riêng, `python -m secret_box keygen-recipient`), mở **từng đơn một** cho admin/owner, ghi audit `order.recipient_view`. Không có API liệt kê hàng loạt; không bao giờ đưa cho model.
-- Owner xóa được người nhận của một đơn (`order.recipient_erase`); dòng đi theo đơn (xóa nguồn → xóa sau 30 ngày).
+- Bảng `biz_order_recipients`, một dòng mỗi đơn, **niêm phong** (sealed box) bằng `ONE_RECIPIENT_PUBLIC_KEY` ở service `sync`, gắn với id tổ chức và id đơn. Chỉ API giữ `ONE_RECIPIENT_PRIVATE_KEY` (cặp khóa riêng, `python -m secret_box keygen-recipient`), mở **từng đơn một** chỉ cho owner, ghi audit `order.recipient_view`, tối đa 100 đơn/người/24 giờ. Không có API liệt kê hàng loạt; không bao giờ đưa cho model.
+- Owner xóa được người nhận của một đơn (`order.recipient_erase`): bỏ bản niêm phong, giữ dòng đánh dấu `erased_at` để tải lại file cũ không khôi phục; dòng đi theo đơn (xóa nguồn → xóa sau 30 ngày).
 - Rủi ro còn lại: ai chiếm được cả DB lẫn `.env` của api đọc được người nhận. Dùng thông tin này để liên hệ khách ngoài sàn có thể trái chính sách của sàn; trách nhiệm thuộc chủ shop (đã nêu với Founder).
 
 ## Hệ quả

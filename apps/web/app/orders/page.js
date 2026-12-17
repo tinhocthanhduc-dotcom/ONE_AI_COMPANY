@@ -27,7 +27,7 @@ export default async function Orders({ searchParams }) {
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const rows = Array.isArray(body?.orders) ? body.orders.filter((o) => isUuid(o?.id)) : [];
   // ONE-167: marketplace orders keep their recipient sealed; it opens one order at a time on /orders/<id> (audited).
-  const withRecipient = rows.some((o) => o.has_recipient === true);
+  const withRecipient = role === "owner" && rows.some((o) => o.has_recipient === true);
   const link = (n) => `/orders?${new URLSearchParams({ days: String(n), ...(code ? { customer: code } : {}) })}`;
   return (
     <main>

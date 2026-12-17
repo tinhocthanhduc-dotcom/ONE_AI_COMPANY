@@ -105,7 +105,7 @@ def orders(conn, days, customer_code, tz):
     rows = conn.execute(text(f"""SELECT o.id, o.external_id, o.ordered_at, o.status, o.total_minor, o.channel,
         {cancelled} AS cancelled, c.code AS customer_code, c.display_name AS customer,
         EXISTS (SELECT 1 FROM biz_order_recipients r WHERE r.organization_id = o.organization_id
-                AND r.order_id = o.id) AS has_recipient
+                AND r.order_id = o.id AND r.erased_at IS NULL) AS has_recipient
       FROM biz_orders o LEFT JOIN biz_customers c ON c.organization_id = o.organization_id AND c.id = o.customer_id
       WHERE {where} ORDER BY o.ordered_at DESC, o.id LIMIT :limit"""), params).mappings().all()
     n = int(totals["n"])

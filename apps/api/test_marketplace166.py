@@ -188,7 +188,7 @@ def test_dates_without_am_pm_follow_the_file():
     assert mf.to_orders(as_rows(vi, [row, us]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"
 
 
-def test_recipient_is_sealed_opened_only_for_admin_and_erasable(yctx, monkeypatch):  # noqa: F811
+def test_recipient_is_sealed_opened_by_owner_and_erased_for_good(yctx, monkeypatch):  # noqa: F811
     import secret_box
     public, private = secret_box.generate_keypair()
     monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)
@@ -217,10 +217,59 @@ def test_recipient_is_sealed_opened_only_for_admin_and_erasable(yctx, monkeypatc
     # Without the private key the API cannot open it.
     monkeypatch.delenv("ONE_RECIPIENT_PRIVATE_KEY")
     assert client.get(f"/org/orders/{order}/recipient").status_code == 503
-    # Owner erases it; then it is gone.
+    monkeypatch.setenv("ONE_RECIPIENT_PRIVATE_KEY", private)
+    # Owner erases it; then it is gone, and uploading the same file again does not bring it back (review M1).
     assert client.delete(f"/org/orders/{order}/recipient").status_code == 200
     assert client.get(f"/org/orders/{order}/recipient").status_code == 404
     assert client.delete(f"/org/orders/{order}/recipient").status_code == 404
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE source_files SET sha256=repeat('0', 64) WHERE source_id=:s"), {"s": source["id"]})
+        c.execute(text("UPDATE sync_runs SET created_at = created_at - interval '2 hours' WHERE source_id=:s"),
+                  {"s": source["id"]})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        kept = c.execute(text("""SELECT sealed IS NULL AND key_id IS NULL AND erased_at IS NOT NULL
+          FROM biz_order_recipients WHERE order_id=:o"""), {"o": order}).scalar_one()
+    assert kept is True
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 404
+    erased = next(o for o in client.get("/org/orders?days=30").json()["orders"] if o["id"] == str(order))
+    assert erased["has_recipient"] is False
+
+
+def test_recipient_owner_only_and_capped_per_day(yctx, monkeypatch):  # noqa: F811
+    """Review L1/L2: an admin cannot open recipients; the owner opens at most VIEWS_PER_DAY in 24 hours."""
+    import order_recipients
+    import secret_box
+    from test_auth import sign_in
+    public, private = secret_box.generate_keypair()
+    monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)
+    monkeypatch.setenv("ONE_RECIPIENT_PUBLIC_KEY", public)
+    monkeypatch.setenv("ONE_RECIPIENT_PRIVATE_KEY", private)
+    source = new_source(yctx, {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+                               "config": {"template": "shopee_orders"}})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        order = c.scalar(text("SELECT id FROM biz_orders WHERE organization_id=:a AND external_id='2412170ABCDEF'"), yctx)
+    client = yctx["client"]
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 200
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE id=:mo"), {"mo": yctx["member_owner"]})
+    try:
+        sign_in(yctx)
+        assert client.get(f"/org/orders/{order}/recipient").status_code == 403
+        assert client.delete(f"/org/orders/{order}/recipient").status_code == 403
+    finally:
+        with yctx["admin"].begin() as c:
+            c.execute(text("UPDATE memberships SET role='owner' WHERE id=:mo"), {"mo": yctx["member_owner"]})
+    sign_in(yctx)
+    with yctx["admin"].begin() as c:
+        for _ in range(order_recipients.VIEWS_PER_DAY - 1):
+            c.execute(text("""INSERT INTO audit_events(id, organization_id, actor_type, actor_id, action)
+              VALUES (gen_random_uuid(), :a, 'user', :o, 'order.recipient_view')"""),
+                      {"a": yctx["a"], "o": yctx["owner"]})
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 429
 
 
 def test_recipient_not_kept_without_key(yctx, monkeypatch):  # noqa: F811

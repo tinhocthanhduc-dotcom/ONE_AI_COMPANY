@@ -215,7 +215,7 @@ Khách không có phần mềm bán hàng, dữ liệu là file xuất đơn c�
    - TikTok Shop: Seller Center → Đơn hàng → Quản lý đơn hàng → Xuất đơn hàng (Excel hoặc CSV).
 3. Một file thành đơn hàng (kèm dòng hàng), sản phẩm theo SKU và khách theo **mã băm tên tài khoản người mua** (cần `ONE_CONTACT_HASH_KEY`, mục "Bật sổ đồng ý nhận tin"; thiếu khóa thì đơn vẫn vào nhưng không đếm được khách mua lại). Tên, số điện thoại, địa chỉ người nhận chỉ lưu dạng niêm phong (bước 5). Đơn của file cũ vẫn giữ khi tải file tháng sau. Trạng thái sàn được quy về: hoàn thành, đã hủy, trả hàng (không tính doanh thu), đang xử lý.
 4. File sai mẫu (thiếu cột Mã đơn hàng, Ngày đặt hàng hoặc Số lượng) báo lỗi rõ ở trang Nguồn dữ liệu, không ghi gì.
-5. **Người nhận (ONE-167, một lần cho mỗi máy chủ).** Tên, SĐT, địa chỉ người nhận như file xuất được niêm phong khi đồng bộ; admin/owner xem từng đơn ở **Đơn hàng → Xem** (mỗi lần xem được ghi lại), owner xóa được. Tạo cặp khóa riêng rồi thêm vào `.env`:
+5. **Người nhận (ONE-167, một lần cho mỗi máy chủ).** Tên, SĐT, địa chỉ người nhận như file xuất được niêm phong khi đồng bộ; chỉ owner xem từng đơn ở **Đơn hàng → Xem** (mỗi lần xem được ghi lại, tối đa 100 đơn/24 giờ) và xóa được (đã xóa thì tải lại file không hiện lại). Tạo cặp khóa riêng rồi thêm vào `.env`:
    ```
    mkdir -m 700 one-keys && docker compose run --rm --user "$(id -u)" -v "$PWD/one-keys":/out api python -m secret_box keygen-recipient /out/keys.txt && cat one-keys/keys.txt >> .env && shred -u one-keys/keys.txt && rmdir one-keys && docker compose up -d --wait
    ```

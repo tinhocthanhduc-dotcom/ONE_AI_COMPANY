@@ -1371,12 +1371,15 @@ def get_orders(request: Request, days: Annotated[int, Query()] = 30,
 
 
 @app.get("/org/orders/{order_id}/recipient")
-@access("admin")
+@access("owner")
 def get_order_recipient(order_id: UUID, request: Request):
     """ONE-167: who received one marketplace order (name, phone, address as the export showed them). Opened one at a
-    time for an admin or owner, audited; never listed in bulk and never given to a model (order_recipients.py)."""
+    time for the owner, audited and capped per day; never listed in bulk and never given to a model
+    (order_recipients.py)."""
     s = request.state.session
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        if order_recipients.views_left(c, s["user_id"]) <= 0:
+            raise HTTPException(429, "Too many recipient views")
         try:
             code, body = order_recipients.open_one(c, s["organization_id"], order_id)
         except order_recipients.NotFound:

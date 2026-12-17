@@ -4,9 +4,10 @@ Changes ADR-0003 point 1 for marketplace order exports only (Shopee / TikTok Sho
 who received each order, as the marketplace export shows it (phones are often masked by the marketplace).
 - biz_order_recipients: one row per order, the recipient sealed (libsodium sealed box) with ONE_RECIPIENT_PUBLIC_KEY by
   the sync service, bound to the organization and the order. Only the API holds ONE_RECIPIENT_PRIVATE_KEY and opens one
-  recipient at a time for an admin or owner, audited. Nothing here is ever given to a model.
+  recipient at a time for the owner, audited. Nothing here is ever given to a model.
 - The row goes with its order (ON DELETE CASCADE: source purge 30 days after deletion, a newer file without it never
-  removes orders). The owner can erase a recipient (one_app DELETE).
+  removes orders). The owner can erase a recipient: the sealed body is dropped and the row stays as a marker
+  (erased_at), so uploading the same file again does not bring it back (one_app UPDATE of these three columns only).
 """
 from alembic import op
 
@@ -50,15 +51,18 @@ def upgrade():
     CREATE TABLE biz_order_recipients (
       id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES organizations(id),
       source_id uuid NOT NULL, order_id uuid NOT NULL,
-      sealed bytea NOT NULL CHECK (length(sealed) BETWEEN 49 AND 4096),
-      key_id varchar(16) NOT NULL CHECK (key_id ~ '^[0-9a-f]{{16}}$'),
+      sealed bytea CHECK (length(sealed) BETWEEN 49 AND 4096),
+      key_id varchar(16) CHECK (key_id ~ '^[0-9a-f]{{16}}$'),
+      erased_at timestamptz,
       synced_at timestamptz NOT NULL DEFAULT now(),
+      CHECK ((erased_at IS NULL AND sealed IS NOT NULL AND key_id IS NOT NULL)
+          OR (erased_at IS NOT NULL AND sealed IS NULL AND key_id IS NULL)),
       UNIQUE (organization_id, id), UNIQUE (organization_id, order_id),
       FOREIGN KEY (organization_id, source_id) REFERENCES data_sources(organization_id, id),
       FOREIGN KEY (organization_id, order_id) REFERENCES biz_orders(organization_id, id) ON DELETE CASCADE
     );
     REVOKE ALL ON biz_order_recipients FROM PUBLIC, one_app;
-    GRANT SELECT, DELETE ON biz_order_recipients TO one_app;
+    GRANT SELECT, UPDATE (sealed, key_id, erased_at) ON biz_order_recipients TO one_app;
     ALTER TABLE biz_order_recipients ENABLE ROW LEVEL SECURITY;
     ALTER TABLE biz_order_recipients FORCE ROW LEVEL SECURITY;
     CREATE POLICY tenant_isolation ON biz_order_recipients USING ({TENANT}) WITH CHECK ({TENANT});

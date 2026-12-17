@@ -391,7 +391,8 @@ RECIPIENT_KEY_ENV = "ONE_RECIPIENT_PUBLIC_KEY"
 
 def write_recipient(conn, org, source_id, order_external_id, recipient, counts):
     """ONE-167: the recipient of a marketplace order, sealed for the API (ONE_RECIPIENT_PRIVATE_KEY) and bound to the
-    organization and order. Without the public key nothing is kept (counted as recipients_not_kept)."""
+    organization and order. Without the public key nothing is kept (counted as recipients_not_kept). A recipient the
+    owner erased stays erased: the marker row is never overwritten."""
     if not isinstance(recipient, dict):
         return
     try:
@@ -409,7 +410,8 @@ def write_recipient(conn, org, source_id, order_external_id, recipient, counts):
     conn.execute(text("""INSERT INTO biz_order_recipients(id, organization_id, source_id, order_id, sealed, key_id)
       VALUES (:id, :org, :s, :o, :sealed, :kid)
       ON CONFLICT (organization_id, order_id) DO UPDATE SET sealed=EXCLUDED.sealed, key_id=EXCLUDED.key_id,
-        source_id=EXCLUDED.source_id, synced_at=now()"""),
+        source_id=EXCLUDED.source_id, synced_at=now()
+      WHERE biz_order_recipients.erased_at IS NULL"""),
                  {"id": uuid4(), "org": org, "s": source_id, "o": order_id, "sealed": sealed, "kid": key_id})
 
 

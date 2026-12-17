@@ -12,13 +12,16 @@ test("ONE-167 only the recipient of one order can be erased", () => {
   }
 });
 
-test("ONE-167 recipient page: admin/owner, one order, owner erases with XOA, nothing listed in bulk", () => {
+test("ONE-167 recipient page: owner only, one order, owner erases with XOA, nothing listed in bulk", () => {
   const page = readFileSync("app/orders/[id]/page.js", "utf8");
-  assert.match(page, /role !== "admin" && role !== "owner"/);
+  assert.match(page, /if \(role !== "owner"\) \{/);
+  assert.doesNotMatch(page, /role !== "admin"/);
+  assert.match(page, /r\.status === 429/);
   assert.match(page, /isUuid\(id\)/);
   assert.match(page, /role === "owner" \? \(\s*<form method="post" action="\/actions\/order-recipient-erase">/);
   const list = readFileSync("app/orders/page.js", "utf8");
   assert.doesNotMatch(list, /recipient\//);
+  assert.match(list, /withRecipient = role === "owner" &&/);
   assert.match(list, /href=\{`\/orders\/\$\{o\.id\}`\}/);
   const action = readFileSync("app/actions/order-recipient-erase/route.js", "utf8");
   assert.match(action, /field\(form, "confirm", 10\) !== "XOA"/);
