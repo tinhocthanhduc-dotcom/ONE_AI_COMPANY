@@ -68,6 +68,9 @@ COMPLETED_WORDS = ("hoan thanh", "hoan tat", "completed", "da giao", "delivered"
                    "nhan duoc hang")
 # A return / refund column that only says the request was turned down (or the return was cancelled) is not a return.
 NOT_RETURNED_WORDS = ("tu choi", "reject", "huy", "cancel")
+# The return / refund column counts only when it names a request: Shopee "Đã Chấp Thuận Yêu Cầu", TikTok
+# "Return/Refund". Any other word there ("Không", "-") is not a return.
+RETURN_REQUEST_WORDS = RETURNED_WORDS + ("chap thuan", "approved", "yeu cau", "request", "dang xu ly", "processing")
 MAX_ORDERS = 50_000
 
 
@@ -203,8 +206,8 @@ def status_of(status, return_type):
 
     if has(s, CANCELLED_WORDS):
         return "cancelled"
-    # Any live return / refund request (Shopee: "Đã Chấp Thuận Yêu Cầu", TikTok: "Return/Refund").
-    if r.strip() and not has(r, NOT_RETURNED_WORDS):
+    # A live return / refund request (Shopee: "Đã Chấp Thuận Yêu Cầu", TikTok: "Return/Refund").
+    if has(r, RETURN_REQUEST_WORDS) and not has(r, NOT_RETURNED_WORDS):
         return "returned"
     # Before the return words: Shopee's "Người mua xác nhận đã nhận được hàng, tuy nhiên ... Trả hàng/Hoàn tiền tới
     # ngày ..." is a delivered order that could still be returned, not a return.

@@ -1159,3 +1159,14 @@ Founder 16/12/2026: Zalo đã duyệt mẫu ZNS "Hỏi thăm sau sửa chữa v�
 - **Hết hạn**: chưa giao sau 5 ngày, hoặc đã giao mà 7 ngày chưa báo → `not_needed` kèm ghi chú.
 - **Công tắc mới** `zns_order_confirm` ("Xác nhận đơn hàng"): app tự gửi ZNS khi đơn chốt, đọc công tắc trước mỗi lượt và báo `sent-log` (§110). ONE không chọn khách cho loại này.
 - Rollback: tắt `zns_followup` ở Tin gửi đi; downgrade 089 từ chối khi còn lượt `zns`.
+
+## 113. Kho hàng của shop bán sàn: kiểm kho, nhập hàng, điều chỉnh + cảnh báo hết / sắp hết / bán chậm (ONE-170) — E2 (migration 097, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 17/12/2026: shop chỉ bán Shopee / TikTok Shop (`sales_model = "marketplace"`, ONE-166) không có phần mềm giữ kho → ghi kho ngay trong ONE.
+
+- **Sổ kho** (`stock_moves`, chỉ thêm, không sửa/xóa): mỗi dòng một SKU, loại `count` (kiểm kho, đặt lại số tồn cuối ngày, ≥ 0, có thể ghi giá vốn), `receive` (nhập hàng, > 0, có thể ghi giá vốn), `adjust` (điều chỉnh ± khác 0, không giá). Một lần ghi = một lô (`batch_id`) tối đa 500 dòng, không trùng SKU, ngày không ở tương lai (theo múi giờ doanh nghiệp). Nhầm thì ghi điều chỉnh hoặc kiểm kho lại.
+- **Tồn** (tính bằng code, `stock.py`): lần kiểm kho mới nhất + nhập/điều chỉnh ghi sau nó − số đã bán trên đơn đồng bộ có ngày đặt (giờ doanh nghiệp) sau ngày kiểm; đơn hủy/trả (`biz_metrics.CANCELLED`) không tính. Chưa kiểm kho lần nào → cộng mọi lần nhập/điều chỉnh, trừ mọi đơn. Ghép đơn theo `biz_products.code` = SKU (file sàn đưa SKU người bán vào đây, ONE-166); dòng không có SKU chỉ được đếm (`untracked_units_30d`).
+- **Cảnh báo**: `out` tồn ≤ 0; `low` còn < 14 ngày theo tốc độ bán 30 ngày; `slow` có mặt từ ≥ 30 ngày trước và 30 ngày không bán hoặc đủ bán > 90 ngày. Giá vốn = bình quân gia quyền các lần kiểm kho/nhập có giá, không có thì giá vốn sản phẩm đồng bộ.
+- **API** (admin+): `GET /org/stock` → `{as_of, summary, items[], recent[]}` (tối đa 2.000 SKU); `POST /org/stock/moves` `{kind, moved_on, note, lines[{sku, name, quantity, unit_cost_minor}]}`. Audit `stock.moves` chỉ ghi loại, số dòng, tổng số lượng (không SKU, tên, ghi chú).
+- **Web**: trang Kho hàng (menu Kinh doanh), chỉ hiện với cách bán "Chỉ bán trên sàn"; dán danh sách từ Excel (SKU, số lượng, giá vốn, tên).
+- Rollback: ẩn menu; downgrade 097 từ chối khi sổ kho có dòng.
