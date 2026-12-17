@@ -69,8 +69,8 @@ export default async function Stock({ searchParams }) {
             <form method="post" action="/actions/stock" className="stack">
               <label>Loại <select name="kind" defaultValue="receive">{Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
               <label>Ngày <input type="date" name="moved_on" defaultValue={today} max={today} required /></label>
-              <label>Danh sách hàng (dán từ Excel, mỗi dòng: SKU, số lượng, giá vốn, tên)
-                <textarea name="lines" rows={8} required placeholder={"AO-DEN-M\t40\t55000\tÁo thun đen M\nAO-TRANG-L\t25\t55000"} />
+              <label>Danh sách hàng (dán từ Excel, hoặc gõ mỗi dòng: SKU; số lượng; giá vốn; tên)
+                <textarea name="lines" rows={8} required placeholder={"AO-DEN-M; 40; 55000; Áo thun đen M\nAO-TRANG-L; 25; 55000"} />
               </label>
               <label>Ghi chú <input name="note" maxLength={300} placeholder="VD: Nhập lô tháng 12, NCC Minh Anh" /></label>
               <p className="hint">Kiểm kho đặt lại số tồn của SKU vào cuối ngày đã chọn. Nhập hàng cộng thêm và ghi giá vốn. Điều chỉnh: số âm để trừ (hỏng, mất), số dương để cộng; không ghi giá. Đã ghi thì không sửa, nhầm thì ghi điều chỉnh hoặc kiểm kho lại.</p>
