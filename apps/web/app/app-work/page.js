@@ -69,7 +69,7 @@ export default async function AppWork({ searchParams }) {
   const products = Array.isArray(body?.products) ? [...new Set(body.products.filter((p) => typeof p === "string" && p.trim()))].slice(0, 2000) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <h1>Giao việc cho app</h1>
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ quản trị (admin) và chủ xem được trang này.</p> : null}

@@ -66,7 +66,7 @@ export default async function Approvals({ searchParams }) {
   const hints = new Map((Array.isArray(bulkRows?.body?.items) ? bulkRows.body.items : []).map((k) => [k.id, k]));
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={filter ? `${rows.length} việc chờ duyệt · ${FILTERS[filter][0]}` : all.length ? `${all.length} việc chờ duyệt` : "Chờ duyệt"} intro="Thư, tin nhắn, bài đăng, việc CEO đề xuất và các Việc chờ chủ quyết. Chỉ khi chủ duyệt, ONE mới gửi hoặc chạy." />
       <Notice ok={ok} error={error} />
       {all.length || exceptions.length ? (

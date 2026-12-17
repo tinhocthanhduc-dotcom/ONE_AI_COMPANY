@@ -37,7 +37,7 @@ export default async function Ads({ searchParams }) {
   const report = Array.isArray(body?.report) ? body.report : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Quảng cáo Google" intro="ONE soạn chiến dịch, chủ duyệt mức chi, người chạy tay trên Google Ads; ONE không tự chi tiền." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

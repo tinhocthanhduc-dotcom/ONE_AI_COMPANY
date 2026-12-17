@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { KIOTVIET_ENTITIES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
+import { KIOTVIET_ENTITIES, MARKETPLACE_TEMPLATES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { vnDateTime } from "../lib/datetime.mjs";
@@ -31,6 +31,7 @@ const RUN_ERRORS = {
   role_too_powerful: "Tài khoản database có quyền quản trị; hãy dùng tài khoản chỉ được đọc.",
   role_can_write: "Tài khoản database có quyền ghi hoặc sở hữu bảng; hãy dùng tài khoản chỉ được SELECT các view one_export.",
   provider_timeout: "Truy vấn quá 30 giây, hãy làm view gọn hơn.", bad_config: "Cấu hình nguồn không hợp lệ.",
+  template_mismatch: "File không phải file xuất đơn hàng của sàn đã chọn (thiếu cột Mã đơn hàng, Ngày đặt hàng hoặc Số lượng). Hãy xuất lại ở mục Đơn hàng của Kênh Người Bán / Seller Center.",
   secret_error: "Không mở được thông tin kết nối.", connector_error: "Lỗi khi đọc nguồn.", kind_disabled: "Loại nguồn này chưa bật trên máy chủ.",
 };
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
@@ -50,23 +51,26 @@ export default async function Sources({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Nguồn dữ liệu</h1><p role="alert">Chỉ admin và owner xem được nguồn dữ liệu.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} /><h1>Nguồn dữ liệu</h1><p role="alert">Chỉ admin và owner xem được nguồn dữ liệu.</p></main>);
   }
   const owner = role === "owner";
   const list = await load("/org/data-sources");
   const connectors = await load("/org/data-sources/connectors");
   const saEmail = typeof connectors.body?.google_sheets?.service_account_email === "string" ? connectors.body.google_sheets.service_account_email : null;
   const rows = sources(list);
+  // ONE-166: a shop that sells only on Shopee / TikTok Shop sees the marketplace files first, without the sales-software sources.
+  const market = me.body?.sales_model === "marketplace";
+  const template = (s) => (s.kind === "xlsx_upload" && typeof s.config?.template === "string" ? MARKETPLACE_TEMPLATES[s.config.template] || null : null);
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Nguồn dữ liệu" intro="Nơi ONE đọc bán hàng, kho, công nợ của doanh nghiệp vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc." />
       <Notice ok={ok} error={error} />
       <p><small>Không lưu số điện thoại, email, địa chỉ khách.</small></p>
       {list.status !== 200 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : rows.length === 0 ? <p>Chưa có nguồn nào.</p> : rows.map((s) => (
         <section key={text(s.id)}>
           <h2>{text(s.name)}</h2>
-          <p>{KIND[s.kind] || text(s.kind)} · {SOURCE_ENTITIES[s.entity]?.label || OTHER_ENTITIES[s.entity] || text(s.entity)} · Trạng thái: {STATUS[s.status] || text(s.status)}</p>
+          <p>{template(s) ? `File đơn hàng ${template(s)} (tự nhận cột)` : KIND[s.kind] || text(s.kind)} · {SOURCE_ENTITIES[s.entity]?.label || OTHER_ENTITIES[s.entity] || text(s.entity)} · Trạng thái: {STATUS[s.status] || text(s.status)}</p>
           {s.kind === "google_sheets" ? (
             <p>Bảng tính: <code>{text(s.source_ref)}</code>, sheet dữ liệu <code>{text(s.config?.sheet)}</code>, dòng tên cột {text(s.config?.header_row || 1)}.
               {" "}Mã xác minh (đặt ở ô A1 của sheet <code>ONE_VERIFY</code>, giữ nguyên suốt thời gian dùng): <code>{text(s.verify_code)}</code></p>
@@ -83,7 +87,7 @@ export default async function Sources({ searchParams }) {
           {s.kind === "facebook_messenger" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc tin (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}
-          {s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "postgres_ro" || s.kind === "thanhduc_api" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
+          {template(s) || s.kind === "gsc" || s.kind === "kiotviet" || s.kind === "sapo" || s.kind === "postgres_ro" || s.kind === "thanhduc_api" || s.kind === "facebook_page" || s.kind === "google_business" || s.kind === "facebook_messenger" ? null : <p>Cột đã ánh xạ: {Object.entries(s.mapping && typeof s.mapping === "object" ? s.mapping : {}).slice(0, 20).map(([k, v]) => `${fieldLabel(s.entity, k)} ← cột "${text(v)}"`).join(", ")}</p>}
           {owner && s.kind === "xlsx_upload" ? (
             <form method="post" action="/actions/source-upload" encType="multipart/form-data">
               <input type="hidden" name="source_id" value={text(s.id)} />
@@ -105,6 +109,23 @@ export default async function Sources({ searchParams }) {
         </section>
       ))}
       {owner ? <h2 className="section-title">Thêm nguồn dữ liệu</h2> : null}
+      {owner ? (
+        <details className="panel add-source" open={market || rows.length === 0}>
+          <summary>Đơn hàng Shopee / TikTok Shop (tải file xuất từ sàn, không cần khai báo cột)</summary>
+          <p>ONE đọc đúng mẫu file xuất đơn của sàn: doanh thu, sản phẩm bán chạy, đơn hủy/trả và khách mua lại. Tải file mới mỗi tuần hoặc mỗi tháng; đơn của file cũ vẫn giữ.</p>
+          <p><small>Sàn che số điện thoại và địa chỉ người mua; ONE chỉ giữ mã băm của tên tài khoản người mua để đếm khách mua lại, không lưu tên, số điện thoại hay địa chỉ.</small></p>
+          {[["shopee_orders", "Kênh Người Bán Shopee → Đơn hàng → Tất cả → chọn khoảng ngày → Xuất → tải file Excel về."],
+            ["tiktok_orders", "TikTok Shop Seller Center → Đơn hàng → Quản lý đơn hàng → Xuất đơn hàng → chọn khoảng ngày, định dạng Excel hoặc CSV → tải về."]].map(([key, how]) => (
+            <form key={key} method="post" action="/actions/source-marketplace" encType="multipart/form-data">
+              <input type="hidden" name="template" value={key} />
+              <h3>{MARKETPLACE_TEMPLATES[key]}</h3>
+              <p><small>{how}</small></p>
+              <label>File (.xlsx hoặc .csv), tối đa 5 MB: <input type="file" name="file" accept=".xlsx,.csv" required /></label>
+              <button type="submit">Tải lên và đồng bộ</button>
+            </form>
+          ))}
+        </details>
+      ) : null}
       {owner ? (
         <details className="panel add-source">
           <summary>Thêm nguồn Google Sheets</summary>
@@ -158,7 +179,7 @@ export default async function Sources({ searchParams }) {
           ) : <p>Kết nối Google chưa bật trên máy chủ (thiếu tài khoản dịch vụ).</p>}
         </details>
       ) : null}
-      {owner ? (
+      {owner && !market ? (
         <details className="panel add-source">
           <summary>Thêm nguồn KiotViet</summary>
           <p role="note"><b>Lưu ý:</b> khóa kết nối KiotViet có <b>toàn quyền</b> trên gian hàng (tạo đơn, sửa giá…). ONE chỉ dùng để <b>đọc</b>, khóa được mã hóa và chỉ dịch vụ đồng bộ mở được. Hãy tạo một kết nối <b>riêng cho ONE</b> và xóa nó trong KiotViet khi ngừng dùng.</p>
@@ -184,7 +205,7 @@ export default async function Sources({ searchParams }) {
           ))}
         </details>
       ) : null}
-      {owner ? (
+      {owner && !market ? (
         <details className="panel add-source">
           <summary>Thêm nguồn Sapo</summary>
           <ol>
@@ -210,7 +231,7 @@ export default async function Sources({ searchParams }) {
           ))}
         </details>
       ) : null}
-      {owner ? (
+      {owner && !market ? (
         <details className="panel add-source">
           <summary>Thêm nguồn PostgreSQL chỉ đọc (hệ thống riêng của doanh nghiệp)</summary>
           <ol>
@@ -273,7 +294,7 @@ export default async function Sources({ searchParams }) {
           </form>
         </details>
       ) : null}
-      {owner ? (
+      {owner && !market ? (
         <details className="panel add-source">
           <summary>Thêm nguồn Google Business Profile (đọc đánh giá)</summary>
           <ol>

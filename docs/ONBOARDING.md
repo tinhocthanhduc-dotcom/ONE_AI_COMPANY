@@ -36,7 +36,7 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
    ```
    docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m onboard --org-name "Ten doanh nghiep" --owner-email chu@doanhnghiep.vn --owner-name "Ten nguoi chu"
    ```
-   Tùy chọn: `--slug ma-ngan` (tự đặt mã), `--monthly-vnd 50000` (ngân sách tháng cho tổ chức và mỗi agent; để trống = 0).
+   Tùy chọn: `--slug ma-ngan` (tự đặt mã), `--monthly-vnd 50000` (ngân sách tháng cho tổ chức và mỗi agent; để trống = 0), `--sales-model marketplace` (khách chỉ bán trên Shopee / TikTok Shop, xem mục dưới).
 4. Xóa biến quản trị khỏi phiên shell:
    ```
    unset BOOTSTRAP_DATABASE_URL
@@ -204,6 +204,17 @@ Chỉ đọc biến động **tiền vào** tài khoản ngân hàng của ONE; 
 ## Sao lưu và kiểm vận hành ban đêm (ONE-059, một lần cho mỗi máy chủ)
 
 Cài một lần: `cd ~/ONE_AI_COMPANY && sudo sh infra/ops/install.sh` (chạy lại sau `git pull` có đổi `infra/ops/`). Sao lưu 02:30, khôi phục thử + kiểm 03:15, kết quả `/var/lib/one-ops/latest.json`. Chi tiết và cách khôi phục thật: [docs/automation/OPS-NIGHTLY.md](automation/OPS-NIGHTLY.md).
+
+## Khách chỉ bán trên sàn Shopee / TikTok Shop (ONE-166)
+
+Khách không có phần mềm bán hàng, dữ liệu là file xuất đơn của sàn.
+
+1. Mở khách với `--sales-model marketplace` (hoặc người chủ chọn **Cách bán hàng: Chỉ bán trên sàn** ở trang Hồ sơ). Menu ẩn những trang cần app bán hàng, số điện thoại khách, công nợ hay gọi cho khách: Hiệu quả ONE, Khách hỏi, Báo giá, Hợp đồng, Khách cũ mua lại, Duyệt khách mới, Chăm sóc khách, Đánh giá & giới thiệu, Tin gửi đi, Tìm khách quanh đây, Sổ đồng ý, Giao việc cho app, App kết nối. Chỉ ẩn trên menu; API vẫn kiểm quyền như cũ.
+2. Người chủ vào **Nguồn dữ liệu → Đơn hàng Shopee / TikTok Shop**, chọn file xuất đơn (Excel hoặc CSV, tối đa 5 MB) và bấm **Tải lên và đồng bộ**. Lần đầu ONE tự tạo nguồn, các lần sau dùng lại. Không phải khai báo cột: ONE nhận tên cột tiếng Việt và tiếng Anh của Seller Center.
+   - Shopee: Kênh Người Bán → Đơn hàng → Tất cả → chọn khoảng ngày → Xuất.
+   - TikTok Shop: Seller Center → Đơn hàng → Quản lý đơn hàng → Xuất đơn hàng (Excel hoặc CSV).
+3. Một file thành đơn hàng (kèm dòng hàng), sản phẩm theo SKU và khách theo **mã băm tên tài khoản người mua** (cần `ONE_CONTACT_HASH_KEY`, mục "Bật sổ đồng ý nhận tin"; thiếu khóa thì đơn vẫn vào nhưng không đếm được khách mua lại). Không lưu tên, số điện thoại, địa chỉ người nhận. Đơn của file cũ vẫn giữ khi tải file tháng sau. Trạng thái sàn được quy về: hoàn thành, đã hủy, trả hàng (không tính doanh thu), đang xử lý.
+4. File sai mẫu (thiếu cột Mã đơn hàng, Ngày đặt hàng hoặc Số lượng) báo lỗi rõ ở trang Nguồn dữ liệu, không ghi gì.
 
 ## Bật sổ đồng ý nhận tin (ONE-052)
 

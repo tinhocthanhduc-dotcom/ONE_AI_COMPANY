@@ -36,7 +36,7 @@ export default async function Costs({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Chi phí</h1><p role="alert">Chỉ admin và owner xem được chi phí.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} /><h1>Chi phí</h1><p role="alert">Chỉ admin và owner xem được chi phí.</p></main>);
   }
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const q = `from=${range.from}&to=${range.to}`;
@@ -56,7 +56,7 @@ export default async function Costs({ searchParams }) {
   const scopeName = (b) => (b.scope === "org" ? "Tổ chức" : b.scope === "agent" ? `Agent ${agentName(b.scope_id)}` : `Đơn vị ${text(b.scope_id).slice(0, 8)}`);
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Chi phí AI" intro="Tiền model AI đã dùng theo agent và ngân sách tháng." />
       <Notice ok={ok} error={error} />
       {byDay.status !== 200 ? <p role="alert">Không tải được báo cáo chi phí (mã {byDay.status}).</p> : null}

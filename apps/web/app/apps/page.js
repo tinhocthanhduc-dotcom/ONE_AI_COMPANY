@@ -21,7 +21,7 @@ export default async function Apps({ searchParams }) {
   const departments = Array.isArray(body?.departments) ? body.departments.filter((d) => typeof d?.key === "string") : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="App kết nối" intro="Phần mềm phòng ban nối vào ONE bằng khóa riêng: gửi việc chờ và nhận việc giao." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ chủ (owner) xem được trang này.</p> : null}

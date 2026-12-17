@@ -352,8 +352,11 @@ def switch_org(data: Switch, request: Request):
 def me(request: Request):
     s = request.state.session
     # ledger: this organization is ONE itself (ONE-038), so the web shows the ledger menu.
+    # sales_model (ONE-166): "marketplace" when the business sells only on Shopee / TikTok Shop (the web hides pages).
+    with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+        model = business_profile.sales_model(c)
     return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"],
-            "ledger": s["organization_id"] == ledger.house_org_id()}
+            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model}
 
 
 @app.get("/org/business-units")

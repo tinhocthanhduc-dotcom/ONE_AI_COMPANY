@@ -18,7 +18,7 @@ export default async function Tasks() {
   const canGive = role === "operator" || role === "admin" || role === "owner"; // POST /org/tasks is operator+
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Việc đã giao" intro="Việc đã giao cho agent và kết quả; báo cáo cần gửi ra ngoài sẽ vào Chờ duyệt.">
         {canGive ? <Link href="/tasks/new" className="btn">Giao việc mới</Link> : null}
       </PageHead>

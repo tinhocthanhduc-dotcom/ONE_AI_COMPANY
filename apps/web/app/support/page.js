@@ -26,7 +26,7 @@ export default async function Support({ searchParams }) {
   const chats = Array.isArray(body.chats) ? body.chats.filter((c) => isUuid(c?.id)) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Chăm sóc khách hàng" intro="Tin khách từ mọi kênh, Messenger và đánh giá Google đang chờ trả lời. Agent Customer Care soạn nháp (tên khách không bao giờ gửi cho model); không có gì tự gửi cho khách.">
         {data.status === 200 ? <a href="#ghi-tin" className="btn">Ghi tin khách</a> : null}
       </PageHead>

@@ -5,6 +5,7 @@ the current version as customer-provided data, never as instructions, after the 
 value filter as task input. Nothing in code or prompts is specific to one customer.
 """
 import json
+from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -36,6 +37,9 @@ class ProfileDocument(BaseModel):
     # ONE-119: the "new quote" page of the business's own sales software. ONE opens it filled in with the inquiry's
     # code, source and campaign (?one_ref=&source=&campaign=); the quote is made and sent there. Not for models.
     quote_url: str = Field(default="", max_length=300)
+    # ONE-166: how the business sells. "" = own shop/office with its sales software (every page of ONE);
+    # "marketplace" = only on Shopee / TikTok Shop: the web hides what needs a sales app, contacts or debts.
+    sales_model: Literal["", "marketplace"] = ""
 
     @field_validator("quote_url")
     @classmethod
@@ -97,6 +101,16 @@ def quote_url(conn):
         return ProfileDocument.plain_page(value) or None if isinstance(value, str) else None
     except ValueError:
         return None
+
+
+def sales_model(conn):
+    """ONE-166: the sales model of the current profile ("" when none or unknown)."""
+    row = current(conn)
+    value = row["document"].get("sales_model") if row is not None and isinstance(row["document"], dict) else None
+    return value if value in SALES_MODELS else ""
+
+
+SALES_MODELS = ("", "marketplace")
 
 
 def load_prompt_section(engine, tenant):

@@ -116,7 +116,7 @@ export default async function ContentPlan({ searchParams }) {
   const months = [-1, 0, 1, 2].map((n) => vnMonth(new Date(), n));
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web, mạng xã hội, video ngắn và bài Zalo OA theo tháng; bài web/Facebook do agent Marketing soạn, chủ duyệt rồi mới đăng; video và bài Zalo OA do app Marketing nhận làm, anh duyệt trong app rồi app đăng." />
       <Notice ok={ok} error={error} />
       <p>

@@ -24,7 +24,7 @@ export default async function Board({ searchParams }) {
   const checks = Array.isArray(b?.checks) ? b.checks.slice(0, 10) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Bảng tuần" intro="Một trang tóm tắt 7 ngày qua: doanh thu, công nợ, kho, chi phí AI và việc cần làm." />
       <form method="get" action="/board">
         <label>Tuần kết thúc ngày (trống = hôm qua) <input type="date" name="week_end" defaultValue={week || ""} /></label>{" "}

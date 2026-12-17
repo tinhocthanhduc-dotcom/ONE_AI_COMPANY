@@ -14,6 +14,7 @@ import facebook_messenger
 import google_reviews
 import gsc
 import kiotviet
+import marketplace_files
 import pg_source
 import sapo
 import secret_box
@@ -110,6 +111,12 @@ THANHDUC_API_FIELDS = {
     **{entity: tuple(sorted(FIELDS[entity][0] | FIELDS[entity][1])) for entity in APP_ONLY_ENTITIES},
 }
 THANHDUC_API_MAPPING = {entity: {name: name for name in names} for entity, names in THANHDUC_API_FIELDS.items()}
+
+
+# ONE-166: an Excel/CSV order export of Shopee or TikTok Shop (config.template); the reader fills canonical names,
+# so the owner maps no column. Orders carry their lines, products and buyer (sync.py).
+MARKETPLACE_MAPPING = {name: name for name in ("external_id", "ordered_at", "total", "customer_external_id", "status",
+                                               "discount", "channel")}
 
 
 def _without_campaign(mapping):
@@ -274,6 +281,14 @@ class SourceCreate(BaseModel):
                 raise ValueError("ink_calls, contracts and equipment have no older source to compare: use mode primary")
             self.config = {"host": host, "port": port, "mode": mode}
             self.mapping = dict(THANHDUC_API_MAPPING[self.entity])
+            return self
+        if self.kind == "xlsx_upload" and "template" in self.config:
+            if self.config.get("template") not in marketplace_files.TEMPLATES or set(self.config) != {"template"}:
+                raise ValueError("config.template must be shopee_orders or tiktok_orders, and nothing else")
+            if self.entity != "orders" or self.source_ref is not None or self.secret is not None \
+                    or self.mapping not in ({}, MARKETPLACE_MAPPING):
+                raise ValueError("a marketplace order file fills orders and takes no source_ref, secret or mapping")
+            self.mapping = dict(MARKETPLACE_MAPPING)
             return self
         required, optional = FIELDS[self.entity]
         keys = set(self.mapping)

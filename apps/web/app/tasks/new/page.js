@@ -19,7 +19,7 @@ export default async function NewTask({ searchParams }) {
   if (!canGive) {
     return (
       <main>
-        <Nav role={role} ledger={me.body?.ledger === true} />
+        <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
         <h1>Giao việc cho agent</h1>
         <p className="empty">Tài khoản của anh/chị chỉ có quyền xem, không giao việc được. <Link href="/tasks">Xem việc đã giao</Link></p>
       </main>
@@ -36,7 +36,7 @@ export default async function NewTask({ searchParams }) {
   const spec = chosen ? specs[chosen.role_key] : null;
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <h1>Giao việc cho agent</h1>
       <p className="lede">Agent chỉ soạn nháp và đề xuất. Không agent nào tự gửi, đăng bài hay đặt hàng: anh/chị xem ở mục Chờ duyệt rồi mới làm.</p>
       <Notice ok={ok} error={error} />

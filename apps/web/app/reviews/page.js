@@ -26,7 +26,7 @@ export default async function Reviews({ searchParams }) {
   const rows = Array.isArray(body?.asks) ? body.asks.filter((a) => isUuid(a?.id)) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Đánh giá & giới thiệu" intro="Sau mỗi đơn, nhân viên hỏi khách có hài lòng không, xin đánh giá Google và xin giới thiệu người quen. ONE không tự gọi hay nhắn cho khách." />
       <Notice ok={ok} error={error} />
       <LoadError status={data.status} forbidden="Chỉ admin/owner xem được trang này." />

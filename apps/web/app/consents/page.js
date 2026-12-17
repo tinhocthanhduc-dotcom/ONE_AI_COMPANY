@@ -39,7 +39,7 @@ export default async function Consents({ searchParams }) {
   const role = me.body?.role;
   const ledger = me.body?.ledger === true;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={ledger} /><h1>Sổ đồng ý nhận tin</h1><p role="alert">Chỉ admin và owner xem được sổ đồng ý.</p></main>);
+    return (<main><Nav role={role} ledger={ledger} sales={me.body?.sales_model} /><h1>Sổ đồng ý nhận tin</h1><p role="alert">Chỉ admin và owner xem được sổ đồng ý.</p></main>);
   }
   const r = await load("/org/consents");
   const data = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
@@ -48,7 +48,7 @@ export default async function Consents({ searchParams }) {
   const owner = role === "owner";
   return (
     <main>
-      <Nav role={role} ledger={ledger} />
+      <Nav role={role} ledger={ledger} sales={me.body?.sales_model} />
       <PageHead title="Sổ đồng ý nhận tin" intro="Ai đã đồng ý nhận tin qua kênh nào; ONE chỉ gửi cho người có tên trong sổ." />
       <p>Chỉ ghi khách <strong>đã đồng ý rõ ràng</strong> nhận tin tiếp thị, kèm cách đồng ý và bằng chứng (Luật Bảo vệ dữ liệu cá nhân 91/2025). Không nhập danh sách mua hoặc thu thập không có đồng ý. Địa chỉ được mã hóa; trang này chỉ hiện dạng che. Khách rút đồng ý (qua liên kết hủy nhận hoặc báo cửa hàng) sẽ không bao giờ nằm trong lô gửi.</p>
       <Notice ok={ok} error={error} />
