@@ -415,6 +415,26 @@ def write_recipient(conn, org, source_id, order_external_id, recipient, counts):
                  {"id": uuid4(), "org": org, "s": source_id, "o": order_id, "sealed": sealed, "kid": key_id})
 
 
+def write_fees(conn, source_id, order_external_id, fees, basis, payout=None, settled_at=None):
+    """ONE-171: the marketplace fees of one order (amounts only). 'estimate' from the order export, 'settled' from the
+    income / settlement export; the profit report prefers settled."""
+    if not isinstance(fees, dict) or not isinstance(fees.get("parts"), dict):
+        return
+    parts = {str(k)[:20]: int(v) for k, v in list(fees["parts"].items())[:12] if isinstance(v, int) and 0 <= v < 10**12}
+    row = conn.execute(text("SELECT id, organization_id FROM biz_orders WHERE source_id=:s AND external_id=:x"),
+                       {"s": source_id, "x": order_external_id}).first()
+    if row is None:
+        return
+    conn.execute(text("""INSERT INTO biz_order_fees(id, organization_id, source_id, order_id, basis, fee_minor, payout_minor,
+        parts, settled_at)
+      VALUES (:id, :org, :s, :o, :basis, :fee, :payout, CAST(:parts AS jsonb), :settled)
+      ON CONFLICT (organization_id, order_id, basis) DO UPDATE SET fee_minor=EXCLUDED.fee_minor,
+        payout_minor=EXCLUDED.payout_minor, parts=EXCLUDED.parts, settled_at=EXCLUDED.settled_at,
+        source_id=EXCLUDED.source_id, synced_at=now()"""),
+                 {"id": uuid4(), "org": row.organization_id, "s": source_id, "o": row.id, "basis": basis,
+                  "fee": sum(parts.values()), "payout": payout, "parts": json.dumps(parts), "settled": settled_at})
+
+
 CUSTOMER_FIELDS = {name: name for name in ("external_id", "display_name", "province", "segment")}
 PRODUCT_FIELDS = {name: name for name in ("external_id", "name", "code")}
 
@@ -849,6 +869,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
                     if code is None and is_marketplace(source):
                         write_recipient(c, org, source["id"], values["external_id"], row.get("recipient"), counts)
+                        write_fees(c, source["id"], values["external_id"], row.get("fees"), "estimate")
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
                 # A row still present but with a bad cell keeps its previous good version.
