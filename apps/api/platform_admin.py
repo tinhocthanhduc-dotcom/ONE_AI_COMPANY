@@ -74,6 +74,24 @@ def suspend(admin_engine, *, email):
     return admin_id
 
 
+def reset_totp(admin_engine, *, email, key):
+    """ONE-174: a new TOTP secret for an admin who lost the authenticator; every session ends, the old code stops."""
+    email = (email or "").strip().lower()
+    secret = platform_auth.new_secret()
+    with admin_engine.begin() as c:
+        _bootstrap(c)
+        admin_id = c.scalar(text("SELECT id FROM platform_admins WHERE email=:e FOR UPDATE"), {"e": email})
+        if admin_id is None:
+            raise AdminError("email: no platform admin with this email")
+        c.execute(text("""UPDATE platform_admins SET totp_ciphertext=:t, totp_last_step=NULL, failed_logins=0,
+          locked_until=NULL, updated_at=now() WHERE id=:id"""), {"id": admin_id, "t": platform_auth.seal_secret(key, admin_id, secret)})
+        c.execute(text("UPDATE platform_sessions SET revoked_at=now() WHERE admin_id=:id AND revoked_at IS NULL"),
+                  {"id": admin_id})
+        c.execute(text("""INSERT INTO platform_audit_events(admin_id, action, metadata)
+          VALUES (:id, 'platform.admin_reset_totp', '{"via": "cli"}'::jsonb)"""), {"id": admin_id})
+    return admin_id, platform_auth.otpauth_uri(secret, email)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="platform_admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -83,6 +101,8 @@ def main(argv=None):
     p_add.add_argument("--name", required=True)
     p_sus = sub.add_parser("suspend")
     p_sus.add_argument("--email", required=True)
+    p_totp = sub.add_parser("reset-totp")
+    p_totp.add_argument("--email", required=True)
     args = parser.parse_args(argv)
     if args.command == "keygen":
         print(f"{platform_auth.KEY_ENV}={platform_auth.new_key()}")
@@ -100,6 +120,11 @@ def main(argv=None):
                 raise AdminError("password: the two entries differ")
             _, uri = add(engine, email=args.email, name=args.name, password=password, key=key)
             print("Da tao. Quet link nay bang Google Authenticator/Authy (chi hien MOT lan, khong luu lai):")
+            print(uri)
+        elif args.command == "reset-totp":
+            _, uri = reset_totp(engine, email=args.email, key=platform_auth.key_from_env())
+            print("Da cap ma moi, ma cu het hieu luc, moi phien da dang xuat. Them link nay vao Google Authenticator"
+                  " (chi hien MOT lan):")
             print(uri)
         else:
             suspend(engine, email=args.email)
