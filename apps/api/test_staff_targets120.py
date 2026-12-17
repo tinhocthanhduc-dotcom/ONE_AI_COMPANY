@@ -79,7 +79,7 @@ def test_nc_120_01_split_to_people_owner_override_and_reset(tctx):
     seed_b(tctx)
     owner = setup_two(tctx)
     body = split(owner)
-    assert body["people"]["sales.revenue"] == {"people": 2, "kept_owner": 0, "history": True}
+    assert body["people"]["sales.revenue"] == {"people": 2, "kept_owner": 0, "history": True, "owner_over": False}
     t = targets(owner)
     me, staff = str(tctx["owner"]), str(tctx["viewer"])
     # History 6/8 and 2/8 of the sellers' revenue (cancelled order left out), capacity 1/2 each:
@@ -97,6 +97,9 @@ def test_nc_120_01_split_to_people_owner_override_and_reset(tctx):
     # The owner sets a person's share by hand: the split keeps it and gives the rest to the others.
     r = owner.post(f"/org/staff/targets/{MONTH}", json={"user_id": staff, "key": "sales.revenue", "target": 5_000_000})
     assert r.status_code == 200, r.text
+    # review #258 L1: the others' shares follow at once, without another press of "CEO chia".
+    t = targets(owner)
+    assert (t[me]["sales.revenue"]["target"], t[staff]["sales.revenue"]["target"]) == (5_000_000, 5_000_000)
     assert split(owner)["people"]["sales.revenue"]["kept_owner"] == 1
     t = targets(owner)
     assert (t[me]["sales.revenue"]["target"], t[staff]["sales.revenue"]["target"]) == (5_000_000, 5_000_000)
@@ -217,3 +220,21 @@ def test_nc_120_06_rows_are_kept_and_isolated(tctx):
         c.execute(text("SET LOCAL ROLE one_app"))
         c.execute(text("SELECT set_config('app.organization_id', :b, true)"), {"b": str(tctx["b"])})
         assert c.scalar(text("SELECT count(*) FROM staff_targets")) == 0
+
+
+def test_nc_122_01_owner_targets_of_people_who_left_count(tctx):
+    """Review #258 L2/I1: a hand-set target stays in the total after the person leaves the department."""
+    owner = setup_two(tctx)
+    split(owner)
+    me, staff = str(tctx["owner"]), str(tctx["viewer"])
+    assert owner.post(f"/org/staff/targets/{MONTH}", json={"user_id": staff, "key": "sales.revenue",
+                                                           "target": 3_000_000}).status_code == 200
+    profile(owner, tctx["viewer"], department="customer_care")
+    body = split(owner)
+    t = targets(owner)
+    assert (t[me]["sales.revenue"]["target"], t[staff]["sales.revenue"]["target"]) == (7_000_000, 3_000_000)
+    assert body["people"]["sales.revenue"]["owner_over"] is False
+    assert owner.post(f"/org/staff/targets/{MONTH}", json={"user_id": staff, "key": "sales.revenue",
+                                                           "target": 15_000_000}).status_code == 200
+    assert targets(owner)[me]["sales.revenue"]["target"] == 0
+    assert split(owner)["people"]["sales.revenue"]["owner_over"] is True
