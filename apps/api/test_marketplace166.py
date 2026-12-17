@@ -60,7 +60,7 @@ def test_shopee_rows_group_into_orders_with_lines_products_and_hashed_buyer():
 def test_tiktok_english_export_skips_description_line_and_reads_us_dates():
     out = mf.to_orders(as_rows(TIKTOK_HEAD, [TIKTOK_DESC, *TIKTOK_ROWS]), "tiktok_orders", "org-1", KEY)
     assert [o["external_id"] for o in out] == ["579123456789012345", "579123456789099999"]
-    assert out[0]["ordered_at"] == "2026-12-01 22:23:45" and out[0]["total"] == 195000 and out[0]["channel"] == "TikTok Shop"
+    assert out[0]["ordered_at"] == "2026-12-01 22:23:45" and out[0]["total"] == 180000 and out[0]["channel"] == "TikTok Shop"
     assert out[0]["lines"][0]["product_external_id"] == "M1-DEN" and out[1]["status"] == "returned"
     # The same username on another platform is another customer.
     shopee = mf.to_orders(as_rows(["Mã đơn hàng", "Ngày đặt hàng", "Số lượng", "Tổng giá trị đơn hàng (VND)", "Người Mua"],
@@ -297,3 +297,96 @@ def test_api_opens_only_recipients_never_source_or_channel_secrets():
     compose = (here.parent.parent / "compose.yaml").read_text()
     api = compose.split("\n  api:\n", 1)[1].split("\n  sync:\n", 1)[0]
     assert "ONE_RECIPIENT_PRIVATE_KEY" in api and "ONE_SECRETS_PRIVATE_KEY" not in api and "ONE_CHANNEL_PRIVATE_KEY" not in api
+
+
+# ONE-172: headers and value shapes of real Seller Center exports (17/12/2026), with invented values.
+SHOPEE_REAL_HEAD = ["Mã đơn hàng", "Ngày đặt hàng", "Trạng Thái Đơn Hàng", "Trạng thái Trả hàng/Hoàn tiền", "SKU sản phẩm",
+                    "Tên sản phẩm", "SKU phân loại hàng", "Tên phân loại hàng", "Giá gốc", "Người bán trợ giá",
+                    "Tổng số tiền được người bán trợ giá", "Giá ưu đãi", "Số lượng", "Tổng số tiền Người mua thanh toán",
+                    "Tổng giá trị đơn hàng (VND)", "Mã giảm giá của Shop", "Mã giảm giá của Shopee",
+                    "Tổng số tiền người mua thanh toán", "Người Mua"]
+RECEIVED = ("Người mua xác nhận đã nhận được hàng, tuy nhiên Người mua vẫn có thể gửi yêu cầu Trả hàng/Hoàn tiền "
+            "tới ngày 2026-12-20.")
+
+
+def test_shopee_real_export_shape_revenue_and_statuses():
+    rows = [
+        # 2 x 100.000 with 20.000 seller discount, 10.000 shop voucher (repeated per line), Shopee voucher 30.000.
+        ["261201AAAAAA", "2026-12-01 10:00", RECEIVED, "", "P1", "Áo", "", "", "100000.00", "10000.00", "20000.00",
+         None, "2", "180000.00", "185000.00", "10000.00", "30000.00", "185000.00", "u1"],
+        ["261201AAAAAA", "2026-12-01 10:00", RECEIVED, "", "P2", "Quần", "", "", "50000.00", "0.00", "0.00",
+         None, "1", "50000.00", "185000.00", "10000.00", "30000.00", "185000.00", "u1"],
+        ["261202BBBBBB", "2026-12-02 11:00", "Hoàn thành", "Đã Chấp Thuận Yêu Cầu", "P1", "Áo", "", "",
+         "100000.00", "0.00", "0.00", None, "1", "100000.00", "100000.00", "0.00", "0.00", "100000.00", "u2"],
+        ["261203CCCCCC", "2026-12-03 12:00", "Đã giao", "Yêu cầu bị từ chối", "P1", "Áo", "", "",
+         "100000.00", "0.00", "0.00", None, "1", "100000.00", "100000.00", "0.00", "0.00", "100000.00", "u3"],
+    ]
+    out = mf.to_orders(as_rows(SHOPEE_REAL_HEAD, rows), "shopee_orders", "org-1", KEY)
+    first = out[0]
+    # Goods after the shop's discount and voucher; the Shopee voucher is paid by Shopee and stays revenue.
+    assert [ln["line_total"] for ln in first["lines"]] == [180000, 50000]
+    assert first["total"] == 220000 and first["discount"] == 10000
+    assert first["status"] == "completed"  # "received, may still ask for a return" is not a return
+    assert out[1]["status"] == "returned"  # approved return request
+    assert out[2]["status"] == "completed"  # a turned-down request is not a return
+
+
+def test_tiktok_real_export_status_and_platform_discount():
+    head = ["Order ID", "Order Status", "Order Substatus", "Cancelation/Return Type", "Seller SKU", "Product Name",
+            "Variation", "Quantity", "SKU Unit Original Price", "SKU Subtotal Before Discount", "SKU Platform Discount",
+            "SKU Seller Discount", "SKU Subtotal After Discount", "Order Amount", "Created Time", "Buyer Username"]
+    desc = ["Platform unique order ID."] + [""] * (len(head) - 1)
+    rows = [
+        ["587000000000000001", "Đã hoàn tất", "Đã hoàn tất", "", "S1", "Bàn chải", "Đen", "1", "200000", "200000",
+         "15000", "20000", "165000", "170000", "17/12/2026 15:30:32", "b1"],
+        ["587000000000000002", "Đã vận chuyển", "Đang trung chuyển", "", "S1", "Bàn chải", "Đen", "1", "200000",
+         "200000", "0", "0", "200000", "200000", "13/12/2026 08:00:00", "b2"],
+        ["587000000000000003", "Đã hủy", "Đã hủy", "Cancel", "S1", "Bàn chải", "Đen", "1", "200000", "200000", "0",
+         "0", "200000", "200000", "12/12/2026 08:00:00", "b3"],
+    ]
+    out = mf.to_orders(as_rows(head, [desc, *rows]), "tiktok_orders", "org-1", KEY)
+    # TikTok pays its own discount: revenue = after discount + platform discount = before discount - seller discount.
+    assert out[0]["total"] == 180000 and out[0]["status"] == "completed"
+    assert out[0]["ordered_at"] == "2026-12-17 15:30:32"
+    assert [o["status"] for o in out[1:]] == ["open", "cancelled"]
+
+
+def _one_cell_per_row_element(rows):
+    """An xlsx written like TikTok's export: every cell in its own <row r="n"> element."""
+    import io
+    import zipfile
+
+    from openpyxl.utils import get_column_letter
+    from test_uploads import rezip
+    cells = "".join(f'<row r="{r}"><c r="{get_column_letter(c)}{r}" t="inlineStr"><is><t>{v}</t></is></c></row>'
+                    for r, row in enumerate(rows, 1) for c, v in enumerate(row, 1))
+    sheet = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/'
+             f'spreadsheetml/2006/main"><dimension ref="A1"/><sheetData>{cells}</sheetData></worksheet>')
+    base = workbook([["x"]])
+    name = next(n for n in zipfile.ZipFile(io.BytesIO(base)).namelist() if n.startswith("xl/worksheets/sheet"))
+    return rezip(base, replace={name: sheet.encode()})
+
+
+def test_xlsx_with_one_cell_per_row_element_reads_every_column():
+    import file_reader
+    content = _one_cell_per_row_element([["Order ID", "Order Status", "Quantity"], ["587000000000000001", "Đã hủy", "2"]])
+    assert file_reader.read_xlsx(content) == [{"Order ID": "587000000000000001", "Order Status": "Đã hủy",
+                                               "Quantity": "2"}]
+
+
+def test_nc_172_01_repeated_row_elements_are_bounded(monkeypatch):
+    """Merging repeated <row r="n"> elements must not let a small file make the parser walk without end."""
+    import file_reader
+    monkeypatch.setattr(file_reader, "MAX_BLANK_ROWS", 5)
+    # Every repeated element of row 1 counts toward the cell budget (here (1 + 3 + 5 + 1) x 100 x 2 = 2000).
+    import io
+    import zipfile
+
+    from test_uploads import rezip
+    cells = '<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row>' * 2100
+    sheet = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/'
+             f'spreadsheetml/2006/main"><sheetData>{cells}</sheetData></worksheet>')
+    base = workbook([["x"]])
+    name = next(n for n in zipfile.ZipFile(io.BytesIO(base)).namelist() if n.startswith("xl/worksheets/sheet"))
+    with pytest.raises(file_reader.FileRejected, match="too_many_cells"):
+        file_reader.read_xlsx(rezip(base, replace={name: sheet.encode()}), max_rows=3)
