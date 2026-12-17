@@ -14,8 +14,8 @@ and TOTP check happen in the admin service; the database keeps the hash, the sea
 """
 from alembic import op
 
-revision = "091_platform_admin"
-down_revision = "090_session_functions"
+revision = "092_platform_admin"
+down_revision = "091_order_recipients"
 branch_labels = None
 depends_on = None
 

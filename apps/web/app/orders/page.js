@@ -26,6 +26,8 @@ export default async function Orders({ searchParams }) {
   const data = await load(`/org/orders?${query}`);
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : null;
   const rows = Array.isArray(body?.orders) ? body.orders.filter((o) => isUuid(o?.id)) : [];
+  // ONE-167: marketplace orders keep their recipient sealed; it opens one order at a time on /orders/<id> (audited).
+  const withRecipient = role === "owner" && rows.some((o) => o.has_recipient === true);
   const link = (n) => `/orders?${new URLSearchParams({ days: String(n), ...(code ? { customer: code } : {}) })}`;
   return (
     <main>
@@ -56,7 +58,7 @@ export default async function Orders({ searchParams }) {
           <Panel title="Đơn gần đây">
             {rows.length === 0 ? <p className="empty">Không có đơn nào trong khoảng này. Nếu vừa thêm nguồn dữ liệu, bấm Đồng bộ ở trang Nguồn dữ liệu.</p> : (
               <table>
-                <thead><tr><th scope="col">Số đơn</th><th scope="col">Ngày</th><th scope="col">Khách</th><th scope="col">Kênh</th><th scope="col">Trạng thái</th><th scope="col">Tiền</th></tr></thead>
+                <thead><tr><th scope="col">Số đơn</th><th scope="col">Ngày</th><th scope="col">Khách</th><th scope="col">Kênh</th><th scope="col">Trạng thái</th><th scope="col">Tiền</th>{withRecipient ? <th scope="col">Người nhận</th> : null}</tr></thead>
                 <tbody>
                   {rows.map((o) => (
                     <tr key={o.id}>
@@ -66,6 +68,7 @@ export default async function Orders({ searchParams }) {
                       <td>{text(o.channel) || "—"}</td>
                       <td>{o.cancelled ? <span className="badge state-bad">Đã hủy</span> : (text(o.status) || "—")}</td>
                       <td>{vnd(o.total_minor)}</td>
+                      {withRecipient ? <td>{o.has_recipient === true ? <Link href={`/orders/${o.id}`}>Xem</Link> : "—"}</td> : null}
                     </tr>
                   ))}
                 </tbody>

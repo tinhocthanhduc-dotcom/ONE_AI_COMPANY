@@ -40,7 +40,16 @@ ALIASES = {
     "order_total": ("Tổng giá trị đơn hàng (VND)", "Order Amount", "Số tiền đơn hàng", "Tổng số tiền đơn hàng"),
     "buyer": ("Người Mua", "Buyer Username", "Tên người dùng của người mua", "Tên người dùng người mua"),
     "province": ("Tỉnh/Thành phố", "Province", "Tỉnh/thành phố"),
+    # ONE-167: the recipient as the export shows it (the marketplace masks most phones). Sealed by sync.py, never
+    # given to a model; only the shop owner opens it, one order at a time.
+    "recipient_name": ("Tên Người nhận", "Recipient", "Tên người nhận", "Người nhận"),
+    "recipient_phone": ("Số điện thoại", "Phone #", "Số điện thoại người nhận"),
+    "address": ("Địa chỉ nhận hàng", "Detail Address", "Địa chỉ chi tiết", "Additional address information",
+                "Street Name", "Địa chỉ"),
+    "ward": ("Villages", "Phường/Xã", "Phường", "City/Ward"),
+    "district": ("TP / Quận / Huyện", "Quận", "Districts", "Quận/Huyện", "County"),
 }
+RECIPIENT_LIMITS = {"name": 100, "phone": 30, "address": 500}
 REQUIRED = ("order_id", "ordered_at", "quantity")
 # A real order id: letters and digits only. TikTok puts a line of column descriptions under the header row
 # ("Platform unique order ID."), which this skips without counting it as a bad row.
@@ -209,6 +218,22 @@ def _text(value, limit):
     return text_value[:limit] or None
 
 
+def recipient_of(cell, row):
+    """{name, phone, address} of one export row, or None when the export has none of them."""
+    name = _text(cell(row, "recipient_name"), RECIPIENT_LIMITS["name"])
+    phone = _text(cell(row, "recipient_phone"), RECIPIENT_LIMITS["phone"])
+    parts = []
+    for key in ("address", "ward", "district", "province"):
+        part = _text(cell(row, key), 200)
+        # Shopee's "Địa chỉ nhận hàng" already ends with the district and province.
+        if part and not any(_words(part) in _words(p) for p in parts):
+            parts.append(part)
+    address = ", ".join(parts)[:RECIPIENT_LIMITS["address"]] or None
+    if not (name or phone or address):
+        return None
+    return {"name": name or "", "phone": phone or "", "address": address or ""}
+
+
 def to_orders(rows, template, org, env=None):
     """Rows of the file ({header: value}) -> canonical order rows that carry 'lines', 'customer' and 'products'.
     Raises TemplateMismatch when a required column is missing; a bad row becomes {'_error': code}."""
@@ -265,7 +290,8 @@ def to_orders(rows, template, org, env=None):
             order = orders[raw_id] = {
                 "external_id": raw_id, "ordered_at": ordered_at, "status": status_of(cell(row, "status"), cell(row, "return_type")),
                 "channel": channel, "discount": 0, "customer_external_id": customer["external_id"] if customer else None,
-                "_order_total": total, "_line_sum": 0, "lines": [], "products": {}, "customer": customer}
+                "_order_total": total, "_line_sum": 0, "lines": [], "products": {}, "customer": customer,
+                "recipient": recipient_of(cell, row)}
         sku = _text(cell(row, "sku"), 200)
         name = _text(cell(row, "name"), 250)
         variation = _text(cell(row, "variation"), 45)

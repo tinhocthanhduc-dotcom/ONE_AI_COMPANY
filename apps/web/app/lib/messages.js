@@ -25,6 +25,7 @@ const ERRORS = {
 const OKS = {
   uploaded: "Đã nhận file, đang chờ đồng bộ. Tải lại trang sau ít phút để xem kết quả.",
   queued: "Đã xếp lịch đồng bộ.",
+  recipient_erased: "Đã xóa thông tin người nhận của đơn này.",
   deleted: "Đã xóa nguồn. File tải lên bị xóa ngay; dữ liệu đã đồng bộ được xóa sau 30 ngày.",
   prepared: "Đã tạo yêu cầu gửi email. Chưa gửi gì: chủ (owner) xem và duyệt bên dưới.",
   reconciled: "Đã ghi kết quả đối soát.",
