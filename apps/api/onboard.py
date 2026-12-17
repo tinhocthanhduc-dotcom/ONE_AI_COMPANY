@@ -95,7 +95,7 @@ def validate(req):
 
 
 def documents(req):
-    """Policy v1 and business profile v1 of a new organization (shared with the platform admin, ONE-172)."""
+    """Policy v1 and business profile v1 of a new organization (shared with the platform admin, ONE-173)."""
     profile = business_profile.ProfileDocument(name=req.org_name, sales_model=req.sales_model).model_dump()
     return DEFAULT_POLICY, profile
 

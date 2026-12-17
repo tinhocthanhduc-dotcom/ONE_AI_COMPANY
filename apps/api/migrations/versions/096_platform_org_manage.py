@@ -1,4 +1,4 @@
-"""ONE-172 (ADR-0008 PR 3b): the platform admin creates, renames, suspends and resumes customer organizations.
+"""ONE-173 (ADR-0008 PR 3b): the platform admin creates, renames, suspends and resumes customer organizations.
 
 All three are SECURITY DEFINER functions owned by one_owner, granted to one_platform only, each checking the platform
 session first and writing platform_audit_events (with the organization id) and the organization's own audit_events.
