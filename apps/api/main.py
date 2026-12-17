@@ -49,6 +49,7 @@ import new_customer_fee_api
 import one_leads_api
 import order_recipients
 import outbound_api
+import profit_api
 import prospects_api
 import revenue_trend
 import review_asks_api
@@ -60,7 +61,6 @@ import schedules_api
 import secret_box
 import send_switches_api
 import staff_api
-import profit_api
 import stock_api
 import support_api
 import thanhduc_api
