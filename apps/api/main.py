@@ -217,7 +217,7 @@ async def security(request: Request, call_next):
             return JSONResponse({"detail": "Too many requests"}, status_code=429)
         if not session["membership_active"] or session["role"] not in ROLES or ROLES[session["role"]] < ROLES[required]:
             return deny(request, session, "role")
-        if session["organization_status"] == "suspended" and request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/auth/logout", "/auth/switch-org"):
+        if session["organization_status"] == "suspended" and request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/auth/logout", "/auth/switch-org", "/auth/password"):
             return deny(request, session, "organization_suspended")
         request.state.session = session
         # ONE-108: the session's token hash, for the functions that act as this session (staff, logout, switch).
@@ -348,6 +348,51 @@ def logout(request: Request, response: Response):
         c.execute(text("SELECT session_revoke(:hash)"), {"hash": request.state.session_hash})
         audit.record(c, s["organization_id"], "auth.logout", actor_id=s["user_id"], request=request)
     response.delete_cookie("one_session", secure=True, httponly=True, samesite="lax")
+    return {"status": "ok"}
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=12, max_length=1024)
+
+
+@app.post("/auth/password")
+@access("viewer")
+def change_password(data: PasswordChange, request: Request):
+    """ONE-175 (ADR-0008 PR 3d): the signed-in person changes their own password. Hashes are read and written through
+    one_auth only (auth_password_lookup / auth_password_change, migration 100); every other session of the person ends,
+    this one stays. Allowed in a suspended organization too (the person may belong elsewhere)."""
+    s = request.state.session
+    if not allowed(("password-change", str(s["user_id"])), 5, 3600):
+        raise HTTPException(429, "Too many requests")
+    if data.new_password == data.current_password:
+        raise HTTPException(422, "Invalid request")
+    auth = auth_engine()
+    if auth is None:
+        logger.error("login_not_configured")
+        raise HTTPException(503, "Password change unavailable")
+    with auth.connect() as c:
+        row = c.execute(text("SELECT * FROM auth_password_lookup(:hash)"), {"hash": request.state.session_hash}).mappings().first()
+    try:
+        valid = row is not None and hasher.verify(row["password_hash"], data.current_password)
+    except (VerificationError, InvalidHashError):
+        valid = False
+    if not valid:
+        logger.info("password_change_failed")
+        with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
+            audit.record(c, s["organization_id"], "auth.password_change_failed", actor_id=s["user_id"],
+                         target_type="user", target_id=s["user_id"], request=request)
+        raise HTTPException(400, "Wrong password")
+    try:
+        with auth.begin() as c:
+            c.execute(text("SELECT auth_password_change(:hash, :old, :new)"),
+                      {"hash": request.state.session_hash, "old": row["password_hash"], "new": hasher.hash(data.new_password)})
+    except DBAPIError as exc:
+        if "password:changed" in str(exc.orig):
+            raise HTTPException(409, "Conflict") from None
+        raise
+    logger.info("password_changed")
     return {"status": "ok"}
 
 

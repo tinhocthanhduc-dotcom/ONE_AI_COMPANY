@@ -22,12 +22,16 @@ const ERRORS = {
   stock_item: "Chưa lưu: SKU không được trống; số tồn ≥ 0; giá vốn, giá bán là số đồng nguyên.",
   stock_item_input: "Chưa lưu: số tồn đang âm (đã bán nhiều hơn số kiểm). Nhập số tồn thật cùng giá vốn.",
   stock_lines: "Danh sách hàng chưa hợp lệ: mỗi dòng gồm SKU, số lượng (kiểm kho ≥ 0, nhập > 0, điều chỉnh khác 0), giá vốn là số đồng nguyên; không trùng SKU; tối đa 500 dòng.",
+  password_new: "Mật khẩu mới cần từ 12 ký tự, khác mật khẩu hiện tại, và hai lần nhập phải giống nhau.",
+  password_wrong: "Mật khẩu hiện tại không đúng.",
+  password_toomany: "Đã thử đổi mật khẩu quá 5 lần trong 1 giờ, thử lại sau.",
   staff_toomany: "Đã quá 30 lần thêm, khóa hoặc đặt mật khẩu tài khoản trong 1 giờ, thử lại sau.",
 };
 
 const OKS = {
   uploaded: "Đã nhận file, đang chờ đồng bộ. Tải lại trang sau ít phút để xem kết quả.",
   queued: "Đã xếp lịch đồng bộ.",
+  password_changed: "Đã đổi mật khẩu. Các phiên đăng nhập khác của anh/chị (máy khác, trình duyệt khác) đã bị đăng xuất.",
   recipient_erased: "Đã xóa thông tin người nhận của đơn này.",
   stock_item: "Đã lưu.",
   stock_item_same: "Không có gì thay đổi.",
@@ -157,7 +161,7 @@ export function Nav({ role, ledger = false, sales = "" }) {
       <input type="checkbox" id="nav-toggle" className="nav-toggle" />
       <div className="nav-groups">
         <NavLinks groups={groups} />
-        <form method="post" action="/auth/logout" className="nav-logout"><button type="submit" className="btn-quiet">Đăng xuất</button></form>
+        <form method="post" action="/auth/logout" className="nav-logout"><Link href="/account" className="btn-quiet">Đổi mật khẩu</Link> <button type="submit" className="btn-quiet">Đăng xuất</button></form>
       </div>
     </nav>
     <div id="noi-dung" tabIndex={-1} className="skip-target" />
