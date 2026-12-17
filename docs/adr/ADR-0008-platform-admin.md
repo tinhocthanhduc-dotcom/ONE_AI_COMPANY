@@ -1,6 +1,6 @@
 # ADR-0008 — Trang quản trị nền tảng: quản lý tổ chức khách hàng của ONE
 
-- Trạng thái: **Đề xuất, chờ Founder chốt các điểm ở mục "Điểm cần chốt"**. Tài liệu thiết kế, chưa có code. Có hiệu lực khi PR merge sau review độc lập PASS.
+- Trạng thái: **Founder đồng ý nội dung** trên thẻ quyết định trong kênh dự án ngày 17/12/2026 lúc 21:09 (giờ VN): "Đồng ý cả 8 theo đề xuất". Tài liệu thiết kế, chưa có code. Có hiệu lực khi PR merge sau review độc lập PASS.
 - Ngày: 17/12/2026 · Ticket: ONE-165 (issue #347, tài liệu) · Triển khai: các PR ở mục D10
 - Liên quan: ADR-0001 (cách ly tenant D1–D6, audit append-only D6), ADR-0003 D5 (khóa công khai sealed box), ONE-031 (`python -m onboard`), ONE-106 (hàm SECURITY DEFINER cho nhân viên), issue #237 ONE-108 (phiên đăng nhập do `one_app` ghi trực tiếp), `docs/GOVERNANCE.md` mục E2
 
@@ -88,7 +88,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 
 Mỗi PR có test âm: `one_app`/`one_sync` gọi hàm nền tảng bị từ chối; phiên tenant không vào được trang quản trị; thiếu/sai TOTP, mã xác nhận hết hạn hoặc dùng lại bị từ chối; purge trước 30 ngày bị từ chối; reset/purge không chạm dòng của tổ chức khác.
 
-## Điểm cần chốt
+## Điểm đã chốt (17/12/2026, đồng ý cả 8)
 1. **Dịch vụ quản trị riêng** (cổng 127.0.0.1:8100, giao diện đơn giản riêng) thay vì thêm trang vào web ONE hiện tại.
 2. **Đăng nhập quản trị cần mã TOTP** trên điện thoại, ngoài mật khẩu.
 3. **Xóa hẳn sau ≥ 30 ngày**, phải bấm tay, không tự động.
