@@ -30,7 +30,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 
 ### D2. Tách quyền ở database bằng hàm SECURITY DEFINER, không cho role nào của ứng dụng BYPASSRLS
 - Role đăng nhập mới `one_platform` (NOBYPASSRLS, không quyền trên bảng nào). Nó **chỉ** có EXECUTE trên các hàm `platform_*`.
-- Các hàm thuộc role mới `one_platform_owner` (NOLOGIN, BYPASSRLS, chỉ có đúng quyền trên bảng mà hàm cần). Mỗi hàm tự kiểm tra: phiên nền tảng hợp lệ (nhận băm token, kiểm trong DB như D1), bước xác nhận (D6) nếu là thao tác phá hủy, rồi ghi `platform_audit_events`.
+- ~~Các hàm thuộc role mới `one_platform_owner` (NOLOGIN, BYPASSRLS).~~ **Sửa khi làm PR 2 (ONE-168):** các hàm thuộc `one_owner` (role chạy migration, đã là chủ mọi bảng), **không** có role BYPASSRLS nào. Policy `tenant_isolation` áp cho mọi role theo `app.organization_id`, nên hàm cần làm việc trong một tổ chức tự đặt `app.organization_id` = đúng tổ chức đó (chỉ trong giao dịch) và chỉ chạm được dòng của tổ chức đó; danh sách tổ chức đọc qua policy `auth_owner` (002). Ít quyền hơn thiết kế cũ và không cần superuser đổi chủ hàm. Ở D5 mục 3, điều kiện trigger audit đổi thành `current_user = one_owner` trong hàm purge cộng `one.purge_org` khớp. Mỗi hàm tự kiểm tra: phiên nền tảng hợp lệ (nhận băm token, kiểm trong DB như D1), bước xác nhận (D6) nếu là thao tác phá hủy, rồi ghi `platform_audit_events`.
 - `one_app` và `one_sync` **không** được EXECUTE hàm `platform_*`. Test âm: gọi từ `one_app` phải bị từ chối; `one_platform` SELECT thẳng bảng tenant phải bị từ chối.
 - Vì sao không cho `one_app` BYPASSRLS hay thêm role `platform` vào web hiện tại: một lỗi ở bất kỳ route nào của API tenant khi đó thành lộ dữ liệu mọi khách. Với hàm SECURITY DEFINER, bề mặt nguy hiểm thu lại còn vài hàm có thể review từng dòng.
 
