@@ -11,6 +11,7 @@ limit is the direct peer: nothing proxies this service.
 import hashlib
 import hmac
 import html
+import json
 import logging
 import os
 import secrets
@@ -21,6 +22,7 @@ from functools import lru_cache
 from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
+import onboard
 import platform_auth
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
@@ -120,7 +122,7 @@ async def read_form(request):
         if len(body) > FORM_LIMIT:
             return {}
     try:
-        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=10)
+        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=12)
     except (UnicodeDecodeError, ValueError):
         return {}
     return {k: v[0] for k, v in fields.items() if len(v) == 1}
@@ -264,24 +266,219 @@ def when(value):
     return value.astimezone(VN).strftime("%d/%m/%Y %H:%M") if value else "—"
 
 
-@app.get("/")
-def organizations(request: Request):
+ERRORS = {
+    "platform:email_taken": "Email này đã có tài khoản ONE.",
+    "platform:slug_taken": "Mã tổ chức này đã có.",
+    "platform:daily_limit": "Đã đạt giới hạn thao tác trong 24 giờ, thử lại sau.",
+    "platform:confirm": "Mã tổ chức gõ lại không khớp.",
+    "platform:not_found": "Không thấy tổ chức (hoặc đã bị xóa).",
+}
+
+
+def db_error(exc):
+    """The Vietnamese message of a platform:* refusal from a platform function, or None for any other error."""
+    message = str(getattr(exc, "orig", exc)).splitlines()[0]
+    for code, text_vi in ERRORS.items():
+        if message.startswith(code):
+            return text_vi
+    return "Dữ liệu không hợp lệ." if message.startswith("platform:invalid") else None
+
+
+def signed_in(request):
+    """(admin, token) of a live platform session, or (None, redirect/503 response)."""
     if engine() is None:
-        return unavailable()
+        return None, unavailable()
     admin, token = current_admin(request)
     if admin is None:
-        return RedirectResponse("/login", status_code=303)
+        return None, RedirectResponse("/login", status_code=303)
+    return admin, token
+
+
+def bad_request():
+    return page("Lỗi", '<p class="err">Yêu cầu không hợp lệ (phiên hoặc form đã cũ). <a href="/">Về danh sách</a></p>', 403)
+
+
+def header(admin, token):
+    return f"""<header><h1><a href="/">Quản trị ONE</a></h1>
+<form method="post" action="/logout"><span class="muted">{html.escape(admin['display_name'])} ·
+phiên đến {when(admin['expires_at'])} </span><input type="hidden" name="csrf" value="{csrf_for(token)}">
+<button type="submit">Đăng xuất</button></form></header>"""
+
+
+def org_rows(token):
     with engine().begin() as c:
-        rows = c.execute(text("SELECT * FROM platform_org_list(:h)"), {"h": digest(token)}).mappings().all()
+        return c.execute(text("SELECT * FROM platform_org_list(:h)"), {"h": digest(token)}).mappings().all()
+
+
+@app.get("/")
+def organizations(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    rows = org_rows(token)
     body = "".join(
-        f"<tr><td>{html.escape(r['name'])}</td><td><code>{html.escape(r['slug'])}</code></td>"
+        f"<tr><td><a href=\"/org/{r['id']}\">{html.escape(r['name'])}</a></td><td><code>{html.escape(r['slug'])}</code></td>"
         f"<td>{html.escape('Đã xóa' if r['deleted_at'] else STATUS.get(r['status'], r['status']))}</td>"
         f"<td>{when(r['created_at'])}</td><td>{r['members']}</td><td>{r['owners']}</td><td>{when(r['last_login_at'])}</td></tr>"
         for r in rows) or '<tr><td colspan="7" class="muted">Chưa có tổ chức nào.</td></tr>'
-    return page("Tổ chức", f"""<header><h1>Tổ chức khách hàng ({len(rows)})</h1>
-<form method="post" action="/logout"><span class="muted">{html.escape(admin['display_name'])} ·
-phiên đến {when(admin['expires_at'])} </span><input type="hidden" name="csrf" value="{csrf_for(token)}">
-<button type="submit">Đăng xuất</button></form></header>
+    return page("Tổ chức", f"""{header(admin, token)}<h2>Tổ chức khách hàng ({len(rows)})</h2>
+<p><a href="/org/new">+ Tạo tổ chức mới</a></p>
 <table><thead><tr><th>Tên</th><th>Mã</th><th>Trạng thái</th><th>Ngày tạo</th><th>Người dùng</th><th>Chủ</th>
 <th>Đăng nhập gần nhất</th></tr></thead><tbody>{body}</tbody></table>
-<p class="muted">Giờ Việt Nam. Tạo, sửa, tạm ngưng và đặt lại mật khẩu chủ có ở bản sau.</p>""")
+<p class="muted">Giờ Việt Nam. Bấm tên để sửa hoặc tạm ngưng.</p>""")
+
+
+SALES_LABELS = {"": "Bán thông thường (cửa hàng, web, sàn)", "marketplace": "Chỉ bán trên sàn (Shopee/TikTok Shop)"}
+
+
+def new_org_form(admin, token, values=None, error=None, status=200):
+    v = {k: html.escape(str(x)) for k, x in (values or {}).items()}
+    options = "".join(f'<option value="{html.escape(k)}"{" selected" if (values or {}).get("sales_model", "") == k else ""}>'
+                      f"{html.escape(label)}</option>" for k, label in SALES_LABELS.items()
+                      if k in onboard.business_profile.SALES_MODELS)
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return page("Tạo tổ chức", f"""{header(admin, token)}<h2>Tạo tổ chức mới</h2>{message}
+<form method="post" action="/org/new" autocomplete="off"><input type="hidden" name="csrf" value="{csrf_for(token)}">
+<label>Tên tổ chức <input name="org_name" required maxlength="200" value="{v.get('org_name', '')}"></label>
+<label>Mã (để trống = tự tạo từ tên; a-z, 0-9, -) <input name="slug" maxlength="40" value="{v.get('slug', '')}"></label>
+<label>Email chủ <input name="owner_email" type="email" required maxlength="254" value="{v.get('owner_email', '')}"></label>
+<label>Tên chủ <input name="owner_name" maxlength="200" value="{v.get('owner_name', '')}"></label>
+<label>Ngân sách model mỗi tháng (đồng, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
+ maxlength="10" value="{v.get('monthly_vnd', '0')}"></label>
+<label>Cách bán hàng <select name="sales_model">{options}</select></label>
+<button type="submit">Tạo</button></form>
+<p class="muted">Mật khẩu chủ do hệ thống tạo và chỉ hiện một lần sau khi tạo.</p>""", status=status)
+
+
+@app.get("/org/new")
+def org_new_page(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    return new_org_form(admin, token)
+
+
+@app.post("/org/new")
+async def org_new(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model")}
+    password = new_owner_password()
+    try:
+        monthly = int(values["monthly_vnd"].replace(".", "").replace(",", "").strip() or "0")
+    except ValueError:
+        return new_org_form(admin, token, values, "Ngân sách phải là số nguyên.", 422)
+    try:
+        req = onboard.validate(onboard.Request(org_name=values["org_name"], owner_email=values["owner_email"],
+                                               password=password, slug=values["slug"] or None,
+                                               owner_name=values["owner_name"] or None, monthly_vnd=monthly,
+                                               sales_model=values["sales_model"]))
+    except onboard.OnboardError as exc:
+        return new_org_form(admin, token, values, f"Không hợp lệ: {str(exc).split(':')[0]}", 422)
+    policy, profile = onboard.documents(req)
+    try:
+        with engine().begin() as c:
+            row = c.execute(text("""SELECT * FROM platform_org_create(:h, :name, :slug, :email, :owner, :hash, :monthly,
+                CAST(:policy AS jsonb), CAST(:profile AS jsonb), CAST(:roles AS text[]))"""),
+                {"h": digest(token), "name": req.org_name, "slug": req.slug, "email": req.owner_email,
+                 "owner": req.owner_name, "hash": hasher.hash(password), "monthly": req.monthly_vnd,
+                 "policy": json.dumps({**policy, "created_via": "platform_admin"}, ensure_ascii=False),
+                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(onboard.ROLES)}).one()
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return new_org_form(admin, token, values, message, 409)
+    return page("Đã tạo", f"""{header(admin, token)}<h2>Đã tạo tổ chức {html.escape(req.org_name)}</h2>
+<p>Mã: <code>{html.escape(req.slug)}</code> · Chủ: {html.escape(req.owner_email)}</p>
+<p><strong>Mật khẩu chủ (chỉ hiện lần này, chép gửi khách qua kênh riêng):</strong></p>
+<p><code style="font-size:1.4rem">{html.escape(password)}</code></p>
+<p class="muted">Ngân sách {req.monthly_vnd:,} đ/tháng cho tổ chức và mỗi agent. Khách đổi mật khẩu sau khi đăng nhập.</p>
+<p><a href="/org/{row.new_organization_id}">Xem tổ chức</a> · <a href="/">Về danh sách</a></p>""")
+
+
+PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/l/I
+
+
+def new_owner_password(length=16):
+    """ADR-0008 D7: 16 random characters, shown once, never stored or logged in clear."""
+    return "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(length))
+
+
+def find_org(token, org_id):
+    return next((r for r in org_rows(token) if str(r["id"]) == org_id), None)
+
+
+def org_page(admin, token, org, notice=None, error=None, status=200):
+    flash = (f'<p class="err">{html.escape(error)}</p>' if error else "") + \
+            (f"<p><strong>{html.escape(notice)}</strong></p>" if notice else "")
+    target = "suspended" if org["status"] == "active" else "active"
+    verb = "Tạm ngưng" if target == "suspended" else "Mở lại"
+    explain = ("Khách vẫn đăng nhập và xem được, nhưng mọi thao tác ghi, agent, lịch chạy và tin gửi đi đều dừng."
+               if target == "suspended" else "Khách dùng lại bình thường, lịch chạy tiếp từ lần sau.")
+    csrf = csrf_for(token)
+    deleted = org["deleted_at"] is not None
+    actions = "<p class=\"muted\">Tổ chức đã bị đánh dấu xóa.</p>" if deleted else f"""
+<h3>Đổi tên</h3><form method="post" action="/org/{org['id']}/rename"><input type="hidden" name="csrf" value="{csrf}">
+<input name="name" required maxlength="200" value="{html.escape(org['name'])}"> <button type="submit">Lưu</button></form>
+<h3>{verb}</h3><p>{explain}</p>
+<form method="post" action="/org/{org['id']}/status"><input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="status" value="{target}">
+<label>Gõ lại mã <code>{html.escape(org['slug'])}</code> để xác nhận <input name="slug" required maxlength="40"
+ autocomplete="off"></label><button type="submit">{verb}</button></form>"""
+    return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
+<p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
+ · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
+<p><a href="/">Về danh sách</a></p>""", status=status)
+
+
+@app.get("/org/{org_id}")
+def org_detail(request: Request, org_id: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    return org_page(admin, token, org)
+
+
+async def org_action(request, org_id, call, notice):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    try:
+        with engine().begin() as c:
+            call(c, digest(token), org["id"], data)
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    return org_page(admin, token, find_org(token, org_id), notice=notice)
+
+
+@app.post("/org/{org_id}/rename")
+async def org_rename(request: Request, org_id: str):
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_rename(:h, :o, :n)"),
+                  {"h": h, "o": org, "n": " ".join(data.get("name", "").split())[:300]})
+    return await org_action(request, org_id, call, "Đã đổi tên.")
+
+
+@app.post("/org/{org_id}/status")
+async def org_status(request: Request, org_id: str):
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_set_status(:h, :o, :s, :t)"),
+                  {"h": h, "o": org, "s": data.get("status", ""), "t": data.get("slug", "").strip().lower()[:60]})
+    return await org_action(request, org_id, call, "Đã cập nhật trạng thái.")

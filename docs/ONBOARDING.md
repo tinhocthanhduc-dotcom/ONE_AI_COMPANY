@@ -93,7 +93,7 @@ DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_P
 
 ## Quản trị viên nền tảng (ONE-168, ADR-0008)
 
-Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Trang quản trị là service `admin` (ONE-169), chỉ mở ở cổng 127.0.0.1:8100 của máy chủ, vào bằng đường hầm SSH; web khách và Cloudflare Tunnel không tới được nó. Bản này có đăng nhập (mật khẩu + mã 6 số, mỗi mã dùng một lần) và danh sách tổ chức; tạo/sửa/tạm ngưng/đặt lại mật khẩu chủ có ở bản sau. Làm một lần trên máy chủ:
+Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Trang quản trị là service `admin` (ONE-169), chỉ mở ở cổng 127.0.0.1:8100 của máy chủ, vào bằng đường hầm SSH; web khách và Cloudflare Tunnel không tới được nó. Trang có: đăng nhập (mật khẩu + mã 6 số, mỗi mã dùng một lần), danh sách tổ chức, tạo tổ chức mới (thay `python -m onboard`, mật khẩu chủ do hệ thống tạo, hiện một lần), đổi tên, tạm ngưng/mở lại (gõ lại mã tổ chức). Đặt lại mật khẩu chủ có ở bản sau. Làm một lần trên máy chủ:
 
 1. Thêm mật khẩu role `one_platform` và khóa mã hóa TOTP vào `.env` (không gửi qua chat):
    ```
