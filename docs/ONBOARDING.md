@@ -124,6 +124,18 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    ssh -N -L 8100:127.0.0.1:8100 <user>@<máy chủ>
    ```
    Đừng trỏ hostname nào của Cloudflare Tunnel tới `admin`. Nếu đổi cổng phía máy anh (ví dụ `-L 9100:127.0.0.1:8100`), thêm `ADMIN_ALLOWED_HOSTS=localhost:9100` vào `.env` (trang từ chối tên máy lạ để chống DNS rebinding).
+6. Sao lưu mã hóa từng tổ chức (ONE-176). Cặp khóa tạo trên **máy tính của anh**, không tạo trên máy chủ: máy chủ chỉ giữ khóa công khai nên không ai lấy được máy chủ mà mở được bản sao lưu. Trên Windows (cần Python 3), trong PowerShell:
+   ```
+   py -m pip install pynacl
+   Invoke-WebRequest https://raw.githubusercontent.com/tinhocthanhduc-dotcom/one_ai_company/main/apps/api/backup.py -OutFile backup.py
+   py backup.py keygen khoa-sao-luu-one.txt
+   ```
+   Lệnh in dòng `ONE_BACKUP_PUBLIC_KEY=...`: chỉ dán dòng đó vào `.env` trên máy chủ (xóa dòng `ONE_BACKUP_PUBLIC_KEY=` để trống cũ), rồi `docker compose up -d --wait admin`. File `khoa-sao-luu-one.txt` (khóa riêng) giữ trên máy anh + một bản USB; mất file này là không mở được mọi bản sao lưu cũ.
+   Trang tổ chức có nút **Sao lưu ngay**: file `.onebk` lưu trong volume `admin_backups` (giữ 10 bản gần nhất mỗi tổ chức), tải về bằng link trên trang. Mở trên máy anh:
+   ```
+   py backup.py open khoa-sao-luu-one.txt ten-file.onebk ten-file.jsonl
+   ```
+   File không có mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong. Khôi phục vào tổ chức mới làm sau (ADR-0008 D8).
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 

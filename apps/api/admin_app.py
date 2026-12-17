@@ -14,6 +14,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -23,12 +24,20 @@ from urllib.parse import parse_qs
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import backup
 import onboard
 import platform_auth
+import tenant_tables
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
@@ -277,6 +286,7 @@ ERRORS = {
     "platform:shared_user": "Người này thuộc thêm tổ chức khác, không đặt lại ở đây được.",
     "platform:totp_reused": "Mã 6 số đã dùng rồi, đợi mã mới.",
     "platform:totp_step": "Mã 6 số đã hết hạn, nhập mã mới.",
+    "platform:backup_not_started": "Phiên sao lưu đã hết hạn, bấm sao lưu lại.",
 }
 
 
@@ -438,7 +448,7 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
-<p><a href="/">Về danh sách</a></p>""", status=status)
+{backups_section(org, csrf)}<p><a href="/">Về danh sách</a></p>""", status=status)
 
 
 def owners_section(token, org, csrf):
@@ -556,3 +566,121 @@ async def org_status(request: Request, org_id: str):
         c.execute(text("SELECT platform_org_set_status(:h, :o, :s, :t)"),
                   {"h": h, "o": org, "s": data.get("status", ""), "t": data.get("slug", "").strip().lower()[:60]})
     return await org_action(request, org_id, call, "Đã cập nhật trạng thái.")
+
+
+# ONE-176 (ADR-0008 D8): encrypted backup of one organization, written under BACKUP_DIR/<organization id>/.
+KEEP_BACKUPS = 10
+BACKUP_NAME = re.compile(r"^[a-z0-9-]{1,60}-\d{8}-\d{6}-[0-9a-f]{8}\.onebk$")
+# Never in a backup (D8): passwords, sessions, platform tables; erased marketplace recipients (review #355).
+NOT_BACKED_UP = frozenset({"user_credentials", "sessions", "biz_order_recipients"})
+
+
+def backup_tables():
+    tables = set().union(*(t for name, t in tenant_tables.GROUPS.items() if name != "platform")) - NOT_BACKED_UP
+    return ["organizations", "users"] + sorted(tables - {"organizations", "users"})
+
+
+def backup_dir(org_id):
+    return os.path.join(os.environ.get("BACKUP_DIR", "/backups"), str(UUID(str(org_id))))
+
+
+def backup_files(org_id):
+    folder = backup_dir(org_id)
+    try:
+        names = [n for n in os.listdir(folder) if BACKUP_NAME.match(n)]
+    except FileNotFoundError:
+        return []
+    return sorted(names, reverse=True)
+
+
+def backups_section(org, csrf):
+    files = backup_files(org["id"])
+    rows = "".join(
+        f'<li><a href="/org/{org["id"]}/backups/{html.escape(n)}">{html.escape(n)}</a> '
+        f'<span class="muted">({os.path.getsize(os.path.join(backup_dir(org["id"]), n)):,} byte)</span></li>'
+        for n in files) or '<li class="muted">Chưa có bản sao lưu.</li>'
+    return f"""<h3>Sao lưu</h3><p>File mã hóa bằng khóa công khai: máy chủ không mở được, chỉ khóa riêng anh giữ ngoài máy
+mở được (<code>python backup.py open</code>). Không chứa mật khẩu, phiên đăng nhập. Giữ {KEEP_BACKUPS} bản gần nhất.</p>
+<form method="post" action="/org/{org['id']}/backup"><input type="hidden" name="csrf" value="{csrf}">
+<button type="submit">Sao lưu ngay</button></form><ul>{rows}</ul>"""
+
+
+def write_backup(token, org_id, public_key):
+    """Write one encrypted backup; returns the file name. Rows stream table by table, never all in memory."""
+    with engine().begin() as c:
+        begin = c.execute(text("SELECT * FROM platform_backup_begin(:h, :o)"), {"h": digest(token), "o": org_id}).one()
+    folder = backup_dir(org_id)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    name = f"{begin.slug[:60]}-{stamp}-{str(begin.backup_id)[:8]}.onebk"
+    path = os.path.join(folder, name)
+    partial = path + ".part"
+    counts = {}
+    tables = backup_tables()
+    try:
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            writer = backup.Writer(out, public_key, org_id, begin.backup_id)
+            writer.line({"format": backup.FORMAT, "organization_id": str(org_id), "slug": begin.slug,
+                         "backup_id": str(begin.backup_id), "created_at": stamp, "tables": tables,
+                         "key_id": backup.key_id(public_key)})
+            for table in tables:
+                n = 0
+                with engine().connect() as c:
+                    result = c.execution_options(stream_results=True, yield_per=500).execute(
+                        text("SELECT * FROM platform_backup_rows(:h, :o, :t) AS r(row)"),
+                        {"h": digest(token), "o": org_id, "t": table})
+                    for (row,) in result:
+                        writer.line({"t": table, "r": row})
+                        n += 1
+                    c.rollback()
+                counts[table] = n
+            writer.line({"end": True, "rows": counts})
+            writer.close()
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(partial, path)
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
+    for old in backup_files(org_id)[KEEP_BACKUPS:]:
+        os.remove(os.path.join(folder, old))
+    logger.info("platform_backup_written")
+    return name, sum(counts.values())
+
+
+@app.post("/org/{org_id}/backup")
+async def org_backup(request: Request, org_id: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    try:
+        public_key = backup.public_key_from_env()
+    except backup.BackupError:
+        return org_page(admin, token, org, error="Chưa cấu hình ONE_BACKUP_PUBLIC_KEY (xem docs/ONBOARDING.md).", status=503)
+    try:
+        name, rows = write_backup(token, org["id"], public_key)
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    return org_page(admin, token, org, notice=f"Đã sao lưu {rows:,} dòng vào {name}.")
+
+
+@app.get("/org/{org_id}/backups/{name}")
+def org_backup_download(request: Request, org_id: str, name: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    org = find_org(token, org_id)
+    if org is None or not BACKUP_NAME.match(name) or name not in backup_files(org["id"]):
+        return page("Không thấy", f'{header(admin, token)}<p class="err">Không thấy file.</p>', 404)
+    logger.info("platform_backup_downloaded")
+    return FileResponse(os.path.join(backup_dir(org["id"]), name), media_type="application/octet-stream", filename=name)
