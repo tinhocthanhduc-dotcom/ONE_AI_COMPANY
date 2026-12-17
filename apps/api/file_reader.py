@@ -104,6 +104,46 @@ def rows_of(headers, values_iter, max_rows):
     return rows
 
 
+def sheet_rows(ws, last_row):
+    """Rows of a read-only sheet as lists of MAX_COLUMNS values, missing rows as blank lists.
+
+    TikTok Shop's order export writes every cell in its own <row r="n"> element; openpyxl's read-only iterator keeps
+    only the first element of a row number, so the export would read as one column. Consecutive elements with the
+    same row number are merged here. Every parsed cell counts toward a budget, so repeated rows cannot run unbounded.
+    """
+    from openpyxl.worksheet._reader import WorkSheetParser
+    book, budget = ws.parent, last_row * MAX_COLUMNS * 2
+    blank = [None] * MAX_COLUMNS
+    current, values, seen = 0, None, 0
+    with ws._get_source() as src:
+        parser = WorkSheetParser(src, ws._shared_strings, data_only=book.data_only, epoch=book.epoch,
+                                 date_formats=book._date_formats, timedelta_formats=book._timedelta_formats)
+        for idx, cells in parser.parse():
+            seen += len(cells)
+            if seen > budget:
+                raise FileRejected("too_many_cells")
+            if idx > last_row:
+                # Rows past the limit still count as the blank rows before them (rows_of rejects them).
+                if values is not None:
+                    yield values
+                for _ in range(current + 1, last_row + 1):
+                    yield list(blank)
+                return
+            if idx < current:
+                continue  # an earlier row again, out of order: ignored
+            if idx > current:
+                if values is not None:
+                    yield values
+                for _ in range(current + 1, idx):
+                    yield list(blank)
+                current, values = idx, list(blank)
+            for cell in cells:
+                if 1 <= cell["column"] <= MAX_COLUMNS:
+                    values[cell["column"] - 1] = cell["value"]
+    if values is not None:
+        yield values
+
+
 def read_xlsx(content, sheet=None, max_rows=50_000):
     if not DEFUSEDXML:
         raise FileRejected("reader_unsafe")  # defusedxml must be installed (requirements.txt)
@@ -122,7 +162,7 @@ def read_xlsx(content, sheet=None, max_rows=50_000):
         # Bound both axes while parsing: openpyxl pads each row to the widest declared column and
         # fills gaps between row numbers, so neither the <dimension> nor row indexes are trusted.
         last_row = 1 + max_rows + MAX_BLANK_ROWS + 1
-        lines = ws.iter_rows(max_row=last_row, max_col=MAX_COLUMNS, values_only=True)
+        lines = sheet_rows(ws, last_row)
         header_row = next(lines, None)
         if header_row is None:
             return []

@@ -8,8 +8,8 @@ corrected by a new adjustment or count, never by editing or deleting.
 """
 from alembic import op
 
-revision = "093_stock_moves"
-down_revision = "092_platform_admin"
+revision = "097_stock_moves"
+down_revision = "096_platform_org_manage"
 branch_labels = None
 depends_on = None
 

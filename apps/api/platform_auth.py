@@ -36,12 +36,23 @@ def code_at(secret, counter):
     return str(value % 10 ** DIGITS).zfill(DIGITS)
 
 
+def matched_step(secret, code, *, now=None, window=1):
+    """The 30-second step whose code this is (current step or one either side, for clock drift), else None.
+
+    ONE-169: the step goes to platform_session_issue, which refuses a step not newer than the last one used."""
+    if not isinstance(code, str) or len(code) != DIGITS or not code.isdigit():
+        return None
+    counter = int((time.time() if now is None else now) // STEP)
+    found = None
+    for d in range(-window, window + 1):  # check every step, no early exit
+        if hmac.compare_digest(code_at(secret, counter + d), code) and found is None:
+            found = counter + d
+    return found
+
+
 def verify(secret, code, *, now=None, window=1):
     """True when code matches the current 30-second step or one step either side (clock drift)."""
-    if not isinstance(code, str) or len(code) != DIGITS or not code.isdigit():
-        return False
-    counter = int((time.time() if now is None else now) // STEP)
-    return any(hmac.compare_digest(code_at(secret, counter + d), code) for d in range(-window, window + 1))
+    return matched_step(secret, code, now=now, window=window) is not None
 
 
 def otpauth_uri(secret, email, issuer="Office AI ONE"):

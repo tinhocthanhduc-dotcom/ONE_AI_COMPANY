@@ -1160,7 +1160,7 @@ Founder 16/12/2026: Zalo đã duyệt mẫu ZNS "Hỏi thăm sau sửa chữa v�
 - **Công tắc mới** `zns_order_confirm` ("Xác nhận đơn hàng"): app tự gửi ZNS khi đơn chốt, đọc công tắc trước mỗi lượt và báo `sent-log` (§110). ONE không chọn khách cho loại này.
 - Rollback: tắt `zns_followup` ở Tin gửi đi; downgrade 089 từ chối khi còn lượt `zns`.
 
-## 113. Kho hàng của shop bán sàn: kiểm kho, nhập hàng, điều chỉnh + cảnh báo hết / sắp hết / bán chậm (ONE-170) — E2 (migration 093, bảng mới; ONE không gửi ra ngoài, không gọi model)
+## 113. Kho hàng của shop bán sàn: kiểm kho, nhập hàng, điều chỉnh + cảnh báo hết / sắp hết / bán chậm (ONE-170) — E2 (migration 097, bảng mới; ONE không gửi ra ngoài, không gọi model)
 
 Founder 17/12/2026: shop chỉ bán Shopee / TikTok Shop (`sales_model = "marketplace"`, ONE-166) không có phần mềm giữ kho → ghi kho ngay trong ONE.
 
@@ -1169,4 +1169,4 @@ Founder 17/12/2026: shop chỉ bán Shopee / TikTok Shop (`sales_model = "market
 - **Cảnh báo**: `out` tồn ≤ 0; `low` còn < 14 ngày theo tốc độ bán 30 ngày; `slow` có mặt từ ≥ 30 ngày trước và 30 ngày không bán hoặc đủ bán > 90 ngày. Giá vốn = bình quân gia quyền các lần kiểm kho/nhập có giá, không có thì giá vốn sản phẩm đồng bộ.
 - **API** (admin+): `GET /org/stock` → `{as_of, summary, items[], recent[]}` (tối đa 2.000 SKU); `POST /org/stock/moves` `{kind, moved_on, note, lines[{sku, name, quantity, unit_cost_minor}]}`. Audit `stock.moves` chỉ ghi loại, số dòng, tổng số lượng (không SKU, tên, ghi chú).
 - **Web**: trang Kho hàng (menu Kinh doanh), chỉ hiện với cách bán "Chỉ bán trên sàn"; dán danh sách từ Excel (SKU, số lượng, giá vốn, tên).
-- Rollback: ẩn menu; downgrade 093 từ chối khi sổ kho có dòng.
+- Rollback: ẩn menu; downgrade 097 từ chối khi sổ kho có dòng.
