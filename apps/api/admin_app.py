@@ -1,0 +1,484 @@
+"""Platform admin service of ONE (ONE-169, ADR-0008 PR 3a): sign-in with password + TOTP, the organization list.
+
+Runs as its own compose service `admin` on 127.0.0.1:8100 (D3): only on the networks admin_db (internal, admin + db)
+and admin_port; web, api and cloudflared cannot reach it, and no tunnel hostname may point to it. It connects as
+one_platform (ADMIN_DATABASE_URL), which may only EXECUTE platform_* functions, and holds ONE_PLATFORM_TOTP_KEY.
+
+Plain HTML from this service (no Next.js, no JavaScript). Every POST carries a CSRF token; requests whose Host is not
+in ADMIN_ALLOWED_HOSTS are refused (DNS rebinding); responses forbid framing and caching. The client IP for the login
+limit is the direct peer: nothing proxies this service.
+"""
+import hashlib
+import hmac
+import html
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from functools import lru_cache
+from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
+
+import onboard
+import platform_auth
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
+
+logger = logging.getLogger("one.admin")
+SESSION_COOKIE = "one_platform_session"
+LOGIN_COOKIE = "one_platform_login"
+DEFAULT_HOSTS = "localhost:8100,127.0.0.1:8100"
+IP_FAILURES, IP_WINDOW = 20, 15 * 60  # per client IP, on top of the per-admin lock in the database
+hasher = PasswordHasher()
+DUMMY_HASH = hasher.hash("synthetic-invalid-password")
+HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                               "frame-ancestors 'none'; base-uri 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@lru_cache(maxsize=4)
+def _engine(url):
+    return create_engine(url, pool_pre_ping=True, pool_size=2, max_overflow=2)
+
+
+def engine():
+    """None when ADMIN_DATABASE_URL is not set: every page then answers 503."""
+    url = os.environ.get("ADMIN_DATABASE_URL", "")
+    return _engine(url) if url else None
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).digest()
+
+
+def csrf_for(token):
+    """The form token of a session (or of a sign-in attempt): bound to the cookie, useless without it."""
+    return hmac.new(token.encode("utf-8"), b"one-platform-csrf", hashlib.sha256).hexdigest()
+
+
+def allowed_hosts():
+    return {h.strip().lower() for h in os.environ.get("ADMIN_ALLOWED_HOSTS", DEFAULT_HOSTS).split(",") if h.strip()}
+
+
+class IpLimiter:
+    def __init__(self, limit=IP_FAILURES, window=IP_WINDOW):
+        self.limit, self.window = limit, window
+        self.failures = defaultdict(deque)
+        self.lock = threading.Lock()
+
+    def _trim(self, ip, now):
+        q = self.failures[ip]
+        while q and q[0] <= now - self.window:
+            q.popleft()
+        return q
+
+    def blocked(self, ip):
+        with self.lock:
+            return len(self._trim(ip, time.monotonic())) >= self.limit
+
+    def fail(self, ip):
+        with self.lock:
+            self._trim(ip, time.monotonic()).append(time.monotonic())
+
+
+limiter = IpLimiter()
+
+
+@app.middleware("http")
+async def guard(request, call_next):
+    if request.headers.get("host", "").lower() not in allowed_hosts():
+        response = Response("Host không hợp lệ", status_code=421, media_type="text/plain; charset=utf-8")
+    else:
+        response = await call_next(request)
+    for name, value in HEADERS.items():
+        response.headers[name] = value
+    return response
+
+
+FORM_LIMIT = 4096
+
+
+async def read_form(request):
+    """application/x-www-form-urlencoded only, at most FORM_LIMIT bytes (no multipart dependency); {} otherwise."""
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/x-www-form-urlencoded":
+        return {}
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > FORM_LIMIT:
+            return {}
+    try:
+        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=12)
+    except (UnicodeDecodeError, ValueError):
+        return {}
+    return {k: v[0] for k, v in fields.items() if len(v) == 1}
+
+
+def page(title, body, status=200):
+    doc = f"""<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>{html.escape(title)} – Quản trị ONE</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><style>
+body{{font-family:system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:#1d1d1f}}
+table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #ddd;padding:.4rem .5rem;text-align:left}}
+label{{display:block;margin:.6rem 0}}input{{font:inherit;padding:.3rem}}.err{{color:#b00020}}.muted{{color:#666}}
+header{{display:flex;justify-content:space-between;align-items:center}}
+</style></head><body>{body}</body></html>"""
+    return HTMLResponse(doc, status_code=status)
+
+
+def unavailable():
+    return page("Chưa cấu hình", "<h1>Trang quản trị chưa bật</h1><p>Thiếu ADMIN_DATABASE_URL hoặc "
+                "ONE_PLATFORM_TOTP_KEY (xem docs/ONBOARDING.md).</p>", status=503)
+
+
+def current_admin(request):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if not token or len(token) > 200:
+        return None, None
+    with engine().begin() as c:
+        row = c.execute(text("SELECT * FROM platform_session_lookup(:h)"), {"h": digest(token)}).mappings().first()
+    return (dict(row), token) if row else (None, None)
+
+
+def login_form(token, error=None, status=200):
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    response = page("Đăng nhập", f"""<h1>Quản trị nền tảng ONE</h1>{message}
+<form method="post" action="/login" autocomplete="off">
+<input type="hidden" name="csrf" value="{csrf_for(token)}">
+<label>Email <input name="email" type="email" required maxlength="254" autocomplete="username"></label>
+<label>Mật khẩu <input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>
+<label>Mã 6 số (ứng dụng xác thực) <input name="code" inputmode="numeric" pattern="[0-9]{{6}}" required maxlength="6"
+ autocomplete="one-time-code"></label>
+<button type="submit">Đăng nhập</button></form>""", status=status)
+    response.set_cookie(LOGIN_COOKIE, token, max_age=900, httponly=True, samesite="strict", path="/login")
+    return response
+
+
+@app.get("/healthz")
+def healthz():
+    return JSONResponse({"status": "ok"})
+
+
+@app.get("/login")
+def login_page(request: Request):
+    if engine() is None:
+        return unavailable()
+    return login_form(secrets.token_urlsafe(32))
+
+
+@app.post("/login")
+async def login(request: Request):
+    if engine() is None:
+        return unavailable()
+    data = await read_form(request)
+    return login_submit(request, data.get("email", "")[:254], data.get("password", "")[:200],
+                        data.get("code", "")[:12], data.get("csrf", ""))
+
+
+def login_submit(request, email, password, code, csrf):
+    pending = request.cookies.get(LOGIN_COOKIE, "")
+    if not pending or len(pending) > 200 or not hmac.compare_digest(csrf_for(pending), csrf):
+        return login_form(secrets.token_urlsafe(32), "Phiên đăng nhập hết hạn, nhập lại.", status=403)
+    ip = request.client.host if request.client else "?"
+    fresh = secrets.token_urlsafe(32)
+    if limiter.blocked(ip):
+        return login_form(fresh, "Sai quá nhiều lần, thử lại sau 15 phút.", status=429)
+    try:
+        key = platform_auth.key_from_env()
+    except platform_auth.PlatformAuthError:
+        return unavailable()
+    with engine().begin() as c:
+        row = c.execute(text("SELECT * FROM platform_login_lookup(:e)"), {"e": email}).mappings().first()
+    try:
+        password_ok = hasher.verify(row["password_hash"] if row else DUMMY_HASH, password)
+    except Argon2Error:
+        password_ok = False
+    step = None
+    if row and password_ok:
+        try:
+            step = platform_auth.matched_step(platform_auth.open_secret(key, row["admin_id"], row["totp_ciphertext"]),
+                                              code.strip())
+        except platform_auth.PlatformAuthError:
+            logger.error("platform_totp_unreadable")
+    token = secrets.token_urlsafe(32)
+    if step is not None:
+        try:
+            with engine().begin() as c:
+                c.execute(text("SELECT platform_session_issue(:h, :a, :s)"),
+                          {"h": digest(token), "a": row["admin_id"], "s": step})
+        except DBAPIError as exc:
+            if "platform:" not in str(exc.orig):
+                raise
+            step = None  # code already used, out of time, or the admin was locked meanwhile
+    if step is None:
+        limiter.fail(ip)
+        if row:
+            with engine().begin() as c:
+                c.execute(text("SELECT platform_login_failed(:a)"), {"a": row["admin_id"]})
+        return login_form(fresh, "Email, mật khẩu hoặc mã không đúng (mỗi mã chỉ dùng một lần).", status=401)
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(SESSION_COOKIE, token, max_age=3600, httponly=True, samesite="strict", path="/")
+    response.delete_cookie(LOGIN_COOKIE, path="/login")
+    return response
+
+
+@app.post("/logout")
+async def logout(request: Request):
+    if engine() is None:
+        return unavailable()
+    csrf = (await read_form(request)).get("csrf", "")
+    return logout_submit(request, csrf)
+
+
+def logout_submit(request, csrf):
+    admin, token = current_admin(request)
+    if admin is None:
+        return RedirectResponse("/login", status_code=303)
+    if not hmac.compare_digest(csrf_for(token), csrf):
+        return page("Lỗi", "<p class=\"err\">Yêu cầu không hợp lệ.</p>", status=403)
+    with engine().begin() as c:
+        c.execute(text("SELECT platform_session_revoke(:h)"), {"h": digest(token)})
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+STATUS = {"active": "Đang dùng", "suspended": "Tạm ngưng"}
+
+
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def when(value):
+    return value.astimezone(VN).strftime("%d/%m/%Y %H:%M") if value else "—"
+
+
+ERRORS = {
+    "platform:email_taken": "Email này đã có tài khoản ONE.",
+    "platform:slug_taken": "Mã tổ chức này đã có.",
+    "platform:daily_limit": "Đã đạt giới hạn thao tác trong 24 giờ, thử lại sau.",
+    "platform:confirm": "Mã tổ chức gõ lại không khớp.",
+    "platform:not_found": "Không thấy tổ chức (hoặc đã bị xóa).",
+}
+
+
+def db_error(exc):
+    """The Vietnamese message of a platform:* refusal from a platform function, or None for any other error."""
+    message = str(getattr(exc, "orig", exc)).splitlines()[0]
+    for code, text_vi in ERRORS.items():
+        if message.startswith(code):
+            return text_vi
+    return "Dữ liệu không hợp lệ." if message.startswith("platform:invalid") else None
+
+
+def signed_in(request):
+    """(admin, token) of a live platform session, or (None, redirect/503 response)."""
+    if engine() is None:
+        return None, unavailable()
+    admin, token = current_admin(request)
+    if admin is None:
+        return None, RedirectResponse("/login", status_code=303)
+    return admin, token
+
+
+def bad_request():
+    return page("Lỗi", '<p class="err">Yêu cầu không hợp lệ (phiên hoặc form đã cũ). <a href="/">Về danh sách</a></p>', 403)
+
+
+def header(admin, token):
+    return f"""<header><h1><a href="/">Quản trị ONE</a></h1>
+<form method="post" action="/logout"><span class="muted">{html.escape(admin['display_name'])} ·
+phiên đến {when(admin['expires_at'])} </span><input type="hidden" name="csrf" value="{csrf_for(token)}">
+<button type="submit">Đăng xuất</button></form></header>"""
+
+
+def org_rows(token):
+    with engine().begin() as c:
+        return c.execute(text("SELECT * FROM platform_org_list(:h)"), {"h": digest(token)}).mappings().all()
+
+
+@app.get("/")
+def organizations(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    rows = org_rows(token)
+    body = "".join(
+        f"<tr><td><a href=\"/org/{r['id']}\">{html.escape(r['name'])}</a></td><td><code>{html.escape(r['slug'])}</code></td>"
+        f"<td>{html.escape('Đã xóa' if r['deleted_at'] else STATUS.get(r['status'], r['status']))}</td>"
+        f"<td>{when(r['created_at'])}</td><td>{r['members']}</td><td>{r['owners']}</td><td>{when(r['last_login_at'])}</td></tr>"
+        for r in rows) or '<tr><td colspan="7" class="muted">Chưa có tổ chức nào.</td></tr>'
+    return page("Tổ chức", f"""{header(admin, token)}<h2>Tổ chức khách hàng ({len(rows)})</h2>
+<p><a href="/org/new">+ Tạo tổ chức mới</a></p>
+<table><thead><tr><th>Tên</th><th>Mã</th><th>Trạng thái</th><th>Ngày tạo</th><th>Người dùng</th><th>Chủ</th>
+<th>Đăng nhập gần nhất</th></tr></thead><tbody>{body}</tbody></table>
+<p class="muted">Giờ Việt Nam. Bấm tên để sửa hoặc tạm ngưng.</p>""")
+
+
+SALES_LABELS = {"": "Bán thông thường (cửa hàng, web, sàn)", "marketplace": "Chỉ bán trên sàn (Shopee/TikTok Shop)"}
+
+
+def new_org_form(admin, token, values=None, error=None, status=200):
+    v = {k: html.escape(str(x)) for k, x in (values or {}).items()}
+    options = "".join(f'<option value="{html.escape(k)}"{" selected" if (values or {}).get("sales_model", "") == k else ""}>'
+                      f"{html.escape(label)}</option>" for k, label in SALES_LABELS.items()
+                      if k in onboard.business_profile.SALES_MODELS)
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return page("Tạo tổ chức", f"""{header(admin, token)}<h2>Tạo tổ chức mới</h2>{message}
+<form method="post" action="/org/new" autocomplete="off"><input type="hidden" name="csrf" value="{csrf_for(token)}">
+<label>Tên tổ chức <input name="org_name" required maxlength="200" value="{v.get('org_name', '')}"></label>
+<label>Mã (để trống = tự tạo từ tên; a-z, 0-9, -) <input name="slug" maxlength="40" value="{v.get('slug', '')}"></label>
+<label>Email chủ <input name="owner_email" type="email" required maxlength="254" value="{v.get('owner_email', '')}"></label>
+<label>Tên chủ <input name="owner_name" maxlength="200" value="{v.get('owner_name', '')}"></label>
+<label>Ngân sách model mỗi tháng (đồng, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
+ maxlength="10" value="{v.get('monthly_vnd', '0')}"></label>
+<label>Cách bán hàng <select name="sales_model">{options}</select></label>
+<button type="submit">Tạo</button></form>
+<p class="muted">Mật khẩu chủ do hệ thống tạo và chỉ hiện một lần sau khi tạo.</p>""", status=status)
+
+
+@app.get("/org/new")
+def org_new_page(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    return new_org_form(admin, token)
+
+
+@app.post("/org/new")
+async def org_new(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model")}
+    password = new_owner_password()
+    try:
+        monthly = int(values["monthly_vnd"].replace(".", "").replace(",", "").strip() or "0")
+    except ValueError:
+        return new_org_form(admin, token, values, "Ngân sách phải là số nguyên.", 422)
+    try:
+        req = onboard.validate(onboard.Request(org_name=values["org_name"], owner_email=values["owner_email"],
+                                               password=password, slug=values["slug"] or None,
+                                               owner_name=values["owner_name"] or None, monthly_vnd=monthly,
+                                               sales_model=values["sales_model"]))
+    except onboard.OnboardError as exc:
+        return new_org_form(admin, token, values, f"Không hợp lệ: {str(exc).split(':')[0]}", 422)
+    policy, profile = onboard.documents(req)
+    try:
+        with engine().begin() as c:
+            row = c.execute(text("""SELECT * FROM platform_org_create(:h, :name, :slug, :email, :owner, :hash, :monthly,
+                CAST(:policy AS jsonb), CAST(:profile AS jsonb), CAST(:roles AS text[]))"""),
+                {"h": digest(token), "name": req.org_name, "slug": req.slug, "email": req.owner_email,
+                 "owner": req.owner_name, "hash": hasher.hash(password), "monthly": req.monthly_vnd,
+                 "policy": json.dumps({**policy, "created_via": "platform_admin"}, ensure_ascii=False),
+                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(onboard.ROLES)}).one()
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return new_org_form(admin, token, values, message, 409)
+    return page("Đã tạo", f"""{header(admin, token)}<h2>Đã tạo tổ chức {html.escape(req.org_name)}</h2>
+<p>Mã: <code>{html.escape(req.slug)}</code> · Chủ: {html.escape(req.owner_email)}</p>
+<p><strong>Mật khẩu chủ (chỉ hiện lần này, chép gửi khách qua kênh riêng):</strong></p>
+<p><code style="font-size:1.4rem">{html.escape(password)}</code></p>
+<p class="muted">Ngân sách {req.monthly_vnd:,} đ/tháng cho tổ chức và mỗi agent. Khách đổi mật khẩu sau khi đăng nhập.</p>
+<p><a href="/org/{row.new_organization_id}">Xem tổ chức</a> · <a href="/">Về danh sách</a></p>""")
+
+
+PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/l/I
+
+
+def new_owner_password(length=16):
+    """ADR-0008 D7: 16 random characters, shown once, never stored or logged in clear."""
+    return "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(length))
+
+
+def find_org(token, org_id):
+    return next((r for r in org_rows(token) if str(r["id"]) == org_id), None)
+
+
+def org_page(admin, token, org, notice=None, error=None, status=200):
+    flash = (f'<p class="err">{html.escape(error)}</p>' if error else "") + \
+            (f"<p><strong>{html.escape(notice)}</strong></p>" if notice else "")
+    target = "suspended" if org["status"] == "active" else "active"
+    verb = "Tạm ngưng" if target == "suspended" else "Mở lại"
+    explain = ("Khách vẫn đăng nhập và xem được, nhưng mọi thao tác ghi, agent, lịch chạy và tin gửi đi đều dừng."
+               if target == "suspended" else "Khách dùng lại bình thường, lịch chạy tiếp từ lần sau.")
+    csrf = csrf_for(token)
+    deleted = org["deleted_at"] is not None
+    actions = "<p class=\"muted\">Tổ chức đã bị đánh dấu xóa.</p>" if deleted else f"""
+<h3>Đổi tên</h3><form method="post" action="/org/{org['id']}/rename"><input type="hidden" name="csrf" value="{csrf}">
+<input name="name" required maxlength="200" value="{html.escape(org['name'])}"> <button type="submit">Lưu</button></form>
+<h3>{verb}</h3><p>{explain}</p>
+<form method="post" action="/org/{org['id']}/status"><input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="status" value="{target}">
+<label>Gõ lại mã <code>{html.escape(org['slug'])}</code> để xác nhận <input name="slug" required maxlength="40"
+ autocomplete="off"></label><button type="submit">{verb}</button></form>"""
+    return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
+<p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
+ · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
+<p><a href="/">Về danh sách</a></p>""", status=status)
+
+
+@app.get("/org/{org_id}")
+def org_detail(request: Request, org_id: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    return org_page(admin, token, org)
+
+
+async def org_action(request, org_id, call, notice):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    org = find_org(token, org_id)
+    if org is None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    try:
+        with engine().begin() as c:
+            call(c, digest(token), org["id"], data)
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    return org_page(admin, token, find_org(token, org_id), notice=notice)
+
+
+@app.post("/org/{org_id}/rename")
+async def org_rename(request: Request, org_id: str):
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_rename(:h, :o, :n)"),
+                  {"h": h, "o": org, "n": " ".join(data.get("name", "").split())[:300]})
+    return await org_action(request, org_id, call, "Đã đổi tên.")
+
+
+@app.post("/org/{org_id}/status")
+async def org_status(request: Request, org_id: str):
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_set_status(:h, :o, :s, :t)"),
+                  {"h": h, "o": org, "s": data.get("status", ""), "t": data.get("slug", "").strip().lower()[:60]})
+    return await org_action(request, org_id, call, "Đã cập nhật trạng thái.")

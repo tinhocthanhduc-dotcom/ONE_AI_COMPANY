@@ -3,6 +3,7 @@ import base64
 import os
 import re
 import secrets
+import time
 from uuid import uuid4
 
 import platform_admin
@@ -18,8 +19,11 @@ from sqlalchemy.exc import DBAPIError
 
 PLATFORM_PASSWORD = "local_platform_only"
 ADMIN_PASSWORD = "quan-tri-nen-tang-1"
-FUNCTIONS = ("platform_login_lookup(text)", "platform_login_failed(uuid)", "platform_session_issue(bytea,uuid)",
-             "platform_session_lookup(bytea)", "platform_session_revoke(bytea)", "platform_org_list(bytea)")
+FUNCTIONS = ("platform_login_lookup(text)", "platform_login_failed(uuid)", "platform_session_issue(bytea,uuid,bigint)",
+             "platform_session_lookup(bytea)", "platform_session_revoke(bytea)", "platform_org_list(bytea)",
+             # ONE-173
+             "platform_org_create(bytea,text,text,text,text,text,bigint,jsonb,jsonb,text[])",
+             "platform_org_rename(bytea,uuid,text)", "platform_org_set_status(bytea,uuid,text,text)")
 
 
 @pytest.fixture
@@ -48,6 +52,11 @@ def platform(admin):
 @pytest.fixture
 def key():
     return base64.b64decode(platform_auth.new_key())
+
+
+def step(delta=0):
+    """A TOTP step the database accepts (ONE-169: within one step of now, newer than the last one used)."""
+    return int(time.time() // 30) + delta
 
 
 def make_admin(admin, key, email="chu@platform168.invalid"):
@@ -99,7 +108,7 @@ def test_nc_168_02_login_session_lookup_revoke(admin, platform, key):
     assert base64.b32encode(secret).decode().rstrip("=") in uri
     token = secrets.token_urlsafe(32)
     with platform.begin() as c:
-        c.execute(text("SELECT platform_session_issue(:h, :a)"), {"h": digest(token), "a": admin_id})
+        c.execute(text("SELECT platform_session_issue(:h, :a, :s)"), {"h": digest(token), "a": admin_id, "s": step()})
         me = c.execute(text("SELECT * FROM platform_session_lookup(:h)"), {"h": digest(token)}).one()
         assert me.email == "chu@platform168.invalid"
         orgs = c.execute(text("SELECT * FROM platform_org_list(:h)"), {"h": digest(token)}).mappings().all()
@@ -130,11 +139,11 @@ def test_nc_168_03_lockout_suspend_and_expiry(admin, platform, key):
     with platform.begin() as c:
         assert c.execute(text("SELECT * FROM platform_login_lookup('chu@platform168.invalid')")).first() is None
     with pytest.raises(DBAPIError, match="platform:admin"), platform.begin() as c:
-        c.execute(text("SELECT platform_session_issue(:h, :a)"), {"h": digest("t1"), "a": admin_id})
+        c.execute(text("SELECT platform_session_issue(:h, :a, :s)"), {"h": digest("t1"), "a": admin_id, "s": step()})
     with admin.begin() as c:
         c.execute(text("UPDATE platform_admins SET locked_until = now() - interval '1 second' WHERE id=:a"), {"a": admin_id})
     with platform.begin() as c:
-        c.execute(text("SELECT platform_session_issue(:h, :a)"), {"h": digest("t2"), "a": admin_id})
+        c.execute(text("SELECT platform_session_issue(:h, :a, :s)"), {"h": digest("t2"), "a": admin_id, "s": step(-1)})
     with admin.connect() as c:
         assert c.scalar(text("SELECT failed_logins FROM platform_admins WHERE id=:a"), {"a": admin_id}) == 0
     # A session never lasts more than one hour (CHECK), and an expired one is refused.
@@ -146,7 +155,7 @@ def test_nc_168_03_lockout_suspend_and_expiry(admin, platform, key):
     with platform.begin() as c:
         assert c.execute(text("SELECT * FROM platform_session_lookup(:h)"), {"h": digest("t2")}).first() is None
     with platform.begin() as c:
-        c.execute(text("SELECT platform_session_issue(:h, :a)"), {"h": digest("t4"), "a": admin_id})
+        c.execute(text("SELECT platform_session_issue(:h, :a, :s)"), {"h": digest("t4"), "a": admin_id, "s": step()})
     platform_admin.suspend(admin, email="chu@platform168.invalid")
     with platform.begin() as c:
         assert c.execute(text("SELECT * FROM platform_session_lookup(:h)"), {"h": digest("t4")}).first() is None

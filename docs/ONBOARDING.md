@@ -93,7 +93,7 @@ DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_P
 
 ## Quản trị viên nền tảng (ONE-168, ADR-0008)
 
-Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Bản này mới có phần DB và lệnh tạo tài khoản; trang quản trị (service `admin`, cổng 127.0.0.1:8100) có ở bản sau. Làm một lần trên máy chủ:
+Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Trang quản trị là service `admin` (ONE-169), chỉ mở ở cổng 127.0.0.1:8100 của máy chủ, vào bằng đường hầm SSH; web khách và Cloudflare Tunnel không tới được nó. Trang có: đăng nhập (mật khẩu + mã 6 số, mỗi mã dùng một lần), danh sách tổ chức, tạo tổ chức mới (thay `python -m onboard`, mật khẩu chủ do hệ thống tạo, hiện một lần), đổi tên, tạm ngưng/mở lại (gõ lại mã tổ chức). Đặt lại mật khẩu chủ có ở bản sau. Làm một lần trên máy chủ:
 
 1. Thêm mật khẩu role `one_platform` và khóa mã hóa TOTP vào `.env` (không gửi qua chat):
    ```
@@ -111,6 +111,17 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    unset BOOTSTRAP_DATABASE_URL
    ```
    Khóa quản trị viên: `python -m platform_admin suspend --email ...` (cùng cách chạy, đăng xuất mọi phiên).
+4. Bật trang quản trị: thêm chuỗi kết nối của role `one_platform` vào `.env`, rồi khởi động lại service `admin`:
+   ```
+   printf 'ADMIN_DATABASE_URL=postgresql+psycopg://one_platform:%s@db:5432/one_local\n' "$(grep '^ONE_PLATFORM_PASSWORD=' .env | cut -d= -f2-)" >> .env
+   docker compose up -d --wait admin
+   ```
+   Mở `.env`, xóa dòng `ADMIN_DATABASE_URL=` để trống cũ (giữ dòng vừa thêm).
+5. Vào trang từ máy tính của anh: mở đường hầm SSH (để cửa sổ này mở), rồi vào http://localhost:8100 bằng trình duyệt:
+   ```
+   ssh -N -L 8100:127.0.0.1:8100 <user>@<máy chủ>
+   ```
+   Đừng trỏ hostname nào của Cloudflare Tunnel tới `admin`. Nếu đổi cổng phía máy anh (ví dụ `-L 9100:127.0.0.1:8100`), thêm `ADMIN_ALLOWED_HOSTS=localhost:9100` vào `.env` (trang từ chối tên máy lạ để chống DNS rebinding).
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 

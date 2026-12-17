@@ -94,6 +94,12 @@ def validate(req):
                    owner_name=owner_name, monthly_vnd=req.monthly_vnd, sales_model=req.sales_model)
 
 
+def documents(req):
+    """Policy v1 and business profile v1 of a new organization (shared with the platform admin, ONE-173)."""
+    profile = business_profile.ProfileDocument(name=req.org_name, sales_model=req.sales_model).model_dump()
+    return DEFAULT_POLICY, profile
+
+
 def onboard(admin, req, *, roles=ROLES, now=None):
     """Create the organization and its standard setup. Returns a summary without secrets."""
     req = validate(req)
@@ -128,9 +134,9 @@ def onboard(admin, req, *, roles=ROLES, now=None):
         c.execute(text("SELECT set_config('app.organization_id', :org, true)"), {"org": str(org)})
         if c.scalar(text("SELECT current_user")) != "one_app":
             raise OnboardError("could not switch to one_app")
+        policy_doc, profile = documents(req)
         c.execute(text("INSERT INTO policy_versions(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
-                  {"id": policy, "org": org, "user": user, "doc": json.dumps(DEFAULT_POLICY, ensure_ascii=False)})
-        profile = business_profile.ProfileDocument(name=req.org_name, sales_model=req.sales_model).model_dump()
+                  {"id": policy, "org": org, "user": user, "doc": json.dumps(policy_doc, ensure_ascii=False)})
         c.execute(text("INSERT INTO business_profiles(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
                   {"id": uuid4(), "org": org, "user": user, "doc": json.dumps(profile, ensure_ascii=False)})
         accounts = [("org", org)]

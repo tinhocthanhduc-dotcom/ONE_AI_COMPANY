@@ -8,8 +8,8 @@ sàn").
 """
 from alembic import op
 
-revision = "094_order_fees"
-down_revision = "093_stock_moves"
+revision = "098_order_fees"
+down_revision = "097_stock_moves"
 branch_labels = None
 depends_on = None
 

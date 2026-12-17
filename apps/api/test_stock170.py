@@ -75,6 +75,23 @@ def test_stock_count_receipts_and_sales_after_the_count(sctx):
     assert [b["kind"] for b in body["recent"]] == ["adjust", "receive", "count"]
 
 
+def test_count_holds_at_the_end_of_its_day(sctx):
+    """Review #363 Low: a count includes the sales of its own day; moves of that day entered after it add to it."""
+    d = today()
+    count_day = d - timedelta(days=6)
+    sell(sctx, "B1", 4, count_day)                      # same day as the count: already in the count
+    assert moves(sctx, "count", [{"sku": "B1", "quantity": 30}], count_day).status_code == 201
+    assert moves(sctx, "receive", [{"sku": "B1", "quantity": 5, "unit_cost_minor": 10_000}],
+                 count_day).status_code == 201         # same day, entered after the count: added
+    sell(sctx, "B1", 2, count_day + timedelta(days=1))  # next day: taken off
+    _, items = by_sku(sctx)
+    assert items["B1"]["on_hand"] == 30 + 5 - 2
+    # A newer count of the same day replaces the earlier count and the receipt before it.
+    assert moves(sctx, "count", [{"sku": "B1", "quantity": 33}], count_day).status_code == 201
+    _, items = by_sku(sctx)
+    assert items["B1"]["on_hand"] == 33 - 2
+
+
 def test_alerts_out_low_slow_and_ok(sctx):
     d = today()
     old = d - timedelta(days=60)

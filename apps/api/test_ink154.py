@@ -130,4 +130,4 @@ def test_nc_154_05_downgrade_refuses_with_sources(actx, keys):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "would be lost" in result.stderr
     with actx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "094_order_fees"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "098_order_fees"
