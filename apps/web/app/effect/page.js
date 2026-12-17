@@ -70,7 +70,7 @@ export default async function Effect({ searchParams }) {
   const body = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Hiệu quả ONE" intro="ONE mang về bao nhiêu tiền: khách cũ có Việc ONE so với nhóm đối chứng không làm gì, cộng khách mới có đơn đầu." />
       <Notice ok={ok} error={error} />
       <LoadError status={r.status} forbidden="Chỉ admin/owner xem được." />

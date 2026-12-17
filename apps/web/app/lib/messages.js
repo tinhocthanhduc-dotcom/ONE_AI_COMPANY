@@ -134,8 +134,8 @@ export function Notice({ ok, error }) {
   return null;
 }
 
-export function Nav({ role, ledger = false }) {
-  const groups = navGroups(role, ledger);
+export function Nav({ role, ledger = false, sales = "" }) {
+  const groups = navGroups(role, ledger, sales);
   // The flow bar renders right after the side menu, so it sits at the top of every page's content.
   return (
     <>

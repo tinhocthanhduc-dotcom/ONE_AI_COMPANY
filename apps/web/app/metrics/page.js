@@ -19,7 +19,7 @@ export default async function Metrics({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Số liệu bán hàng</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} /><h1>Số liệu bán hàng</h1><p role="alert">Chỉ admin và owner xem được số liệu kinh doanh.</p></main>);
   }
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const r = await load(`/org/business-metrics?from=${range.from}&to=${range.to}`);
@@ -33,7 +33,7 @@ export default async function Metrics({ searchParams }) {
   const entities = data.entities && typeof data.entities === "object" ? Object.entries(data.entities).slice(0, 10) : [];
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Số liệu bán hàng" intro="Bán hàng, tồn kho, công nợ, tiền về, phiếu dịch vụ do hệ thống tính từ dữ liệu đã đồng bộ ở trang Nguồn dữ liệu, không qua AI.">
         <form method="get" action="/metrics" className="inline filter-form">
           <label>Tháng <input type="month" name="month" defaultValue={range.month} /></label> <button type="submit" className="btn btn-quiet">Xem</button>

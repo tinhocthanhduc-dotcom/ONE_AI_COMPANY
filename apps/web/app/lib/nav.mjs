@@ -2,7 +2,16 @@
 // everyone signed in: tasks, approvals, agents, profile; operator and up: give a task; admin/owner: the rest;
 // the ONE organization (/me says ledger: true) and admin/owner: its ledger, leads and e-invoices;
 // owner only: setup. The API still enforces every permission; the menu only hides links.
-export function navGroups(role, ledger = false) {
+// ONE-166: pages a business that sells only on Shopee / TikTok Shop does not use (/me says sales_model "marketplace"):
+// they need a sales app, customer contacts (the marketplace hides them), debts, contracts or calls to customers.
+// Its pages stay: orders, revenue, sales figures, marketing, agents, data sources (Shopee / TikTok file).
+export const HIDDEN_FOR_SALES_MODEL = {
+  marketplace: new Set(["/effect", "/inquiries", "/quotes", "/contracts", "/repurchase", "/new-customers", "/support",
+    "/reviews", "/messages", "/prospects", "/consents", "/app-work", "/apps"]),
+};
+
+export function navGroups(role, ledger = false, salesModel = "") {
+  const hidden = HIDDEN_FOR_SALES_MODEL[salesModel] || new Set();
   const admin = role === "admin" || role === "owner";
   const canGive = admin || role === "operator"; // POST /org/tasks is operator+ (ONE-077: hidden for viewers)
   // ONE-135: groups follow the owner's day: run the company → work and approvals → the money path
@@ -21,7 +30,7 @@ export function navGroups(role, ledger = false) {
     { title: "Thiết lập", icon: "gear", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/staff", "Nhân viên"], admin && ["/sources", "Nguồn dữ liệu"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Chính sách & ngân sách"]] },
   ];
   return groups
-    .map((g) => ({ title: g.title, icon: g.icon, open: Boolean(g.open), items: g.items.filter(Boolean).map(([href, label]) => ({ href, label })) }))
+    .map((g) => ({ title: g.title, icon: g.icon, open: Boolean(g.open), items: g.items.filter((i) => i && !hidden.has(i[0])).map(([href, label]) => ({ href, label })) }))
     .filter((g) => g.items.length > 0);
 }
 

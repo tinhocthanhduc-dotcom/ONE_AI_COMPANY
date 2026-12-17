@@ -133,6 +133,7 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
           AND o.ordered_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz))
       SELECT o.customer_id, array_agg(DISTINCT o.d ORDER BY o.d) AS days, sum(o.total_minor) AS spend, c.display_name
       FROM o JOIN biz_customers c ON c.id = o.customer_id AND {biz_metrics._LIVE.format(t="c")}
+        AND {biz_metrics.CONTACTABLE.format(t="c")}
       WHERE NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :p AND k.subject_type = :s
           AND k.subject_ref = o.customer_id::text
           AND (k.status = 'open' OR k.created_at >= now() - make_interval(days => :cool)))

@@ -52,12 +52,12 @@ export default async function Ledger({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   if (role !== "admin" && role !== "owner") {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Sổ cái ONE</h1><p role="alert">Chỉ admin và owner xem được sổ cái.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} /><h1>Sổ cái ONE</h1><p role="alert">Chỉ admin và owner xem được sổ cái.</p></main>);
   }
   const range = monthRange(month) || monthRange(vnMonthStart().slice(0, 7));
   const r = await load(`/org/ledger/summary?from=${range.from}&to=${range.to}`);
   if (r.status === 404) {
-    return (<main><Nav role={role} ledger={me.body?.ledger === true} /><h1>Không tìm thấy</h1><p>Không tìm thấy trang.</p></main>);
+    return (<main><Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} /><h1>Không tìm thấy</h1><p>Không tìm thấy trang.</p></main>);
   }
   const m = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
   const [plans, customers, subs, invoices, payments, expenses, capital, bank] = await Promise.all(
@@ -73,7 +73,7 @@ export default async function Ledger({ searchParams }) {
   const openInvoices = rows(invoices).filter((i) => i.status === "issued");
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Sổ cái ONE" />
       <p>Sổ của chính ONE: gói dịch vụ, hóa đơn, thu tiền, chi phí, vốn. Số do hệ thống tính, không qua AI. <strong>Chỉ ghi sổ</strong>: ONE không tự gửi hóa đơn, không thu hay chi tiền; anh/chị làm ngoài hệ thống rồi ghi lại ở đây.</p>
       <Notice ok={ok} error={error} />

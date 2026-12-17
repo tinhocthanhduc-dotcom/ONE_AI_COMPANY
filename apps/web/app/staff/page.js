@@ -92,7 +92,7 @@ export default async function Staff({ searchParams }) {
   const rows = kpi?.status === 200 && Array.isArray(kpi.body?.staff) ? kpi.body.staff.filter((r) => isUuid(r?.user_id)) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Nhân viên" intro="Tài khoản nhân viên, phòng, sức chứa Việc và kết quả từng người." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

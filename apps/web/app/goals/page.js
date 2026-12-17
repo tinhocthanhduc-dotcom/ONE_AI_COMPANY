@@ -31,7 +31,7 @@ export default async function Goals({ searchParams }) {
   const writable = owner && body.period !== "past";
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Mục tiêu & KPI" intro="Mục tiêu tháng của công ty, chia cho từng phòng và từng người, so với số thực tế." />
       <Notice ok={ok} error={error} />
       <p><Link href={`/goals?month=${shiftMonth(m, -1)}`}>‹ Tháng trước</Link> · <strong>Tháng {m.slice(5)}/{m.slice(0, 4)}</strong>{body.period ? ` (${PERIOD[body.period] || ""})` : ""} · <Link href={`/goals?month=${shiftMonth(m, 1)}`}>Tháng sau ›</Link></p>

@@ -27,7 +27,7 @@ export default async function NewCustomers({ searchParams }) {
   const owner = role === "owner";
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={`Duyệt khách mới${body ? ` tháng ${text(body.month)}` : ""}`} intro="Khách hỏi rồi có đơn đầu tiên trong tháng. Chủ bỏ người không thật sự mới rồi duyệt một lần; phí ONE tính theo số này." />
       <Notice ok={ok} error={error} />
       <LoadError status={r.status} forbidden="Chỉ admin/owner xem được." />

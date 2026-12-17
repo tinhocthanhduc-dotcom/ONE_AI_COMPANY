@@ -21,7 +21,7 @@ export default async function Channels({ searchParams }) {
   const owner = me.body?.role === "owner";
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Kênh đăng bài" intro="Nơi ONE đăng bài sau khi chủ duyệt: website, Facebook, email hàng loạt." />
       <Notice ok={ok} error={error} />
       {list.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

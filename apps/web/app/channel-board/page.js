@@ -46,7 +46,7 @@ export default async function ChannelBoard({ searchParams }) {
   const t = body?.totals ?? {};
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={`Số liệu theo kênh${body ? ` tháng ${text(body.month)}` : ""}`} intro="Mỗi kênh đăng gì, bao nhiêu người xem, bao nhiêu khách hỏi và thành khách mới có đơn đầu." />
       <LoadError status={r.status} forbidden="Chỉ admin/owner xem được." />
       {body ? (
