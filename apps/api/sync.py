@@ -29,6 +29,7 @@ import file_reader
 import google_reviews
 import gsc
 import kiotviet
+import marketplace_files
 import match_keys
 import model_input
 import pg_source
@@ -92,6 +93,13 @@ def upload_connector(source, _secret):
         rows = file_reader.read_file(bytes(stored["content"]), stored["format"], source["config"].get("sheet"), MAX_ROWS)
     except file_reader.FileRejected as exc:
         raise SyncFailed(exc.code) from None
+    template = source["config"].get("template")
+    if template is not None:
+        # ONE-166: a Shopee / TikTok Shop order export: rows become orders that carry lines, products and buyer.
+        try:
+            rows = marketplace_files.to_orders(rows, template, source["organization_id"])
+        except marketplace_files.TemplateMismatch:
+            raise SyncFailed("template_mismatch") from None
     return SourceData(verify_value=None, rows=rows)
 
 
@@ -357,6 +365,29 @@ LINE_KINDS = SHOP_KINDS | {"thanhduc_api"}
 # (ONE-050 campaign, ONE-099 phone/tax_code) come from the current definition instead of staying unread.
 CANONICAL_MAPPINGS = {"kiotviet": data_sources.KIOTVIET_MAPPING, "sapo": data_sources.SAPO_MAPPING,
                       "postgres_ro": data_sources.POSTGRES_MAPPING, "thanhduc_api": data_sources.THANHDUC_API_MAPPING}
+
+
+def is_marketplace(source):
+    """ONE-166: an uploaded Shopee / TikTok Shop order export (orders with lines, products and buyer)."""
+    return source["kind"] == "xlsx_upload" and isinstance(source["config"], dict) and "template" in source["config"]
+
+
+def carries_lines(source):
+    return source["entity"] == "orders" and (source["kind"] in LINE_KINDS or is_marketplace(source))
+
+
+def write_marketplace_refs(conn, org, source_id, row, cache):
+    """ONE-166: the buyer and the products of one marketplace order, written before the order and its lines."""
+    customer = row.get("customer")
+    if isinstance(customer, dict):
+        write_row(conn, org, source_id, "customers", map_row("customers", CUSTOMER_FIELDS, customer, org), cache)
+    for product in row.get("products") or []:
+        with contextlib.suppress(ValueError):
+            write_row(conn, org, source_id, "products", map_row("products", PRODUCT_FIELDS, product, org), cache)
+
+
+CUSTOMER_FIELDS = {name: name for name in ("external_id", "display_name", "province", "segment")}
+PRODUCT_FIELDS = {name: name for name in ("external_id", "name", "code")}
 
 
 def effective_mapping(source):
@@ -775,13 +806,17 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         for row in data.rows:
             code = None
             try:
+                if isinstance(row, dict) and "_error" in row:
+                    raise ValueError(row["_error"])
                 values = map_row(source["entity"], mapping, row if isinstance(row, dict) else {}, org)
                 if values["external_id"] in seen:
                     code = "duplicate_external_id"
                 else:
                     seen.add(values["external_id"])
+                    if is_marketplace(source):
+                        write_marketplace_refs(c, org, source["id"], row, cache)
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
-                    if code is None and source["kind"] in LINE_KINDS and source["entity"] == "orders":
+                    if code is None and carries_lines(source):
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
             except ValueError as exc:
                 code = str(exc) if re.fullmatch(r"[a-z_]{1,40}", str(exc)) else "bad_value"
@@ -798,8 +833,9 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
         # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
         # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
         trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
-        if source["kind"] in SHOP_KINDS and source["entity"] == "orders":
+        if (source["kind"] in SHOP_KINDS or is_marketplace(source)) and source["entity"] == "orders":
             # ONE-048: each read covers the last 90 days of orders; older orders stay.
+            # ONE-166: a marketplace export covers the dates the owner chose; orders of earlier files stay.
             removed = 0
         elif source["entity"] == "post_metrics":
             # ONE-050 PR2: each read covers the last 90 days; older posts keep their last figures.

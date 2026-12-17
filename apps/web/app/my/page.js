@@ -220,7 +220,7 @@ export default async function MyCases({ searchParams }) {
   const phoneLink = (p) => (telHref(p) ? <a href={telHref(p)}><strong>{text(p)}</strong></a> : <strong>{text(p) || "—"}</strong>);
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Việc của tôi" intro={data.status === 200 ? `${Number(counts.open) || 0} việc đang mở · ${view.counts.now} việc cần làm ngay · ${Number(counts.new) || 0} việc mới chưa nhận` : "Việc được giao cho anh/chị, việc gấp lên đầu."} />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Trang này dành cho nhân viên (operator) trở lên.</p> : null}

@@ -68,7 +68,7 @@ export default async function Messages({ searchParams }) {
   const chips = countBy(rows);
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Tin gửi đi" intro="ONE quyết gửi tin gì cho ai. App Bán hàng và app Marketing chỉ gửi, rồi báo kết quả về đây." />
       <Notice ok={ok} error={error} />
       <LoadError status={sw.status} forbidden="Chỉ admin/owner xem được trang này." />

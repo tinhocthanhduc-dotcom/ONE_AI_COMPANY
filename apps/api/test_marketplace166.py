@@ -1,0 +1,187 @@
+"""ONE-166: Shopee / TikTok Shop order exports uploaded as they come, and the marketplace sales model."""
+import marketplace_files as mf
+import pytest
+from sqlalchemy import text
+from test_auth import context  # noqa: F401  (fixture)
+from test_biz_metrics import mctx  # noqa: F401  (fixture)
+from test_repurchase085 import rctx  # noqa: F401  (fixture)
+from test_sync import runs, sync_engine, yctx  # noqa: F401  (fixtures)
+from test_uploads import new_source, run, upload, workbook
+
+KEY = {"ONE_CONTACT_HASH_KEY": "k" * 40}
+SHOPEE_HEAD = ["Mã đơn hàng", "Ngày đặt hàng", "Trạng Thái Đơn Hàng", "Lý do hủy", "SKU sản phẩm", "Tên sản phẩm",
+               "SKU phân loại hàng", "Tên phân loại hàng", "Giá gốc", "Giá ưu đãi", "Số lượng", "Tổng giá bán (sản phẩm)",
+               "Tổng giá trị đơn hàng (VND)", "Người Mua", "Tên Người nhận", "Số điện thoại", "Tỉnh/Thành phố",
+               "Địa chỉ nhận hàng"]
+SHOPEE_ROWS = [
+    ["2412170ABCDEF", "2026-12-01 10:23", "Hoàn thành", "", "M1", "Mực in 12A", "M1-DEN", "Đen", "200.000", "180.000", 2,
+     "360.000", "395.000", "buyer_one", "Nguyễn Văn A", "******89", "TP. Hồ Chí Minh", "12 Đường X"],
+    ["2412170ABCDEF", "2026-12-01 10:23", "Hoàn thành", "", "G1", "Giấy A4", "", "", "70.000", "35.000", 1,
+     "35.000", "395.000", "buyer_one", "Nguyễn Văn A", "******89", "TP. Hồ Chí Minh", "12 Đường X"],
+    ["2412180XYZ123", "2026-12-02 08:00", "Đã hủy", "Người mua hủy", "M1", "Mực in 12A", "M1-DEN", "Đen", "200.000",
+     "180.000", 1, "180.000", "180.000", "buyer_two", "B", "******11", "Hà Nội", "Y"],
+    ["2412190QWE456", "2026-12-03 09:00", "Đang vận chuyển", "", "M1", "Mực in 12A", "M1-DEN", "Đen", "200.000",
+     "180.000", 1, "180.000", "180.000", "Buyer_One", "A", "******89", "TP. Hồ Chí Minh", "Z"],
+]
+TIKTOK_HEAD = ["Order ID", "Order Status", "Order Substatus", "Cancelation/Return Type", "SKU ID", "Seller SKU",
+               "Product Name", "Variation", "Quantity", "SKU Unit Original Price", "SKU Subtotal After Discount",
+               "Order Amount", "Created Time", "Buyer Username", "Recipient", "Phone #", "Province"]
+TIKTOK_DESC = ["Platform unique order ID.", "Order status.", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
+TIKTOK_ROWS = [
+    ["579123456789012345", "Completed", "Delivered", "", "1729", "M1-DEN", "Mực in 12A", "Đen", "1", "VND 200,000",
+     "VND 180,000", "VND 195,000", "12/01/2026 10:23:45 PM", "tt_buyer", "C", "(+84)******12", "Hồ Chí Minh"],
+    ["579123456789099999", "Completed", "Delivered", "Return/Refund", "1729", "M1-DEN", "Mực in 12A", "Đen", "1",
+     "VND 200,000", "VND 180,000", "VND 180,000", "12/02/2026 09:00:00 AM", "tt_buyer", "C", "(+84)******12", "Hồ Chí Minh"],
+]
+
+
+def as_rows(head, rows):
+    return [dict(zip(head, r, strict=True)) for r in rows]
+
+
+def test_shopee_rows_group_into_orders_with_lines_products_and_hashed_buyer():
+    out = mf.to_orders(as_rows(SHOPEE_HEAD, SHOPEE_ROWS), "shopee_orders", "org-1", KEY)
+    assert [o["external_id"] for o in out] == ["2412170ABCDEF", "2412180XYZ123", "2412190QWE456"]
+    first = out[0]
+    assert first["total"] == 395000 and first["channel"] == "Shopee" and first["status"] == "completed"
+    assert first["ordered_at"] == "2026-12-01 10:23:00"
+    assert [(ln["product_external_id"], ln["quantity"], ln["unit_price"], ln["line_total"]) for ln in first["lines"]] == [
+        ("M1-DEN", 2, 180000, 360000), ("G1", 1, 35000, 35000)]
+    assert {p["external_id"]: p["name"] for p in first["products"]} == {"M1-DEN": "Mực in 12A (Đen)", "G1": "Giấy A4"}
+    assert out[1]["status"] == "cancelled" and out[2]["status"] == "open"
+    # Same buyer (case and spaces ignored) on two orders, a different one on the other; no name, phone or address kept.
+    assert out[0]["customer_external_id"] == out[2]["customer_external_id"] != out[1]["customer_external_id"]
+    blob = repr(out)
+    for secret in ("buyer_one", "Nguyễn", "******89", "Đường"):
+        assert secret not in blob
+
+
+def test_tiktok_english_export_skips_description_line_and_reads_us_dates():
+    out = mf.to_orders(as_rows(TIKTOK_HEAD, [TIKTOK_DESC, *TIKTOK_ROWS]), "tiktok_orders", "org-1", KEY)
+    assert [o["external_id"] for o in out] == ["579123456789012345", "579123456789099999"]
+    assert out[0]["ordered_at"] == "2026-12-01 22:23:45" and out[0]["total"] == 195000 and out[0]["channel"] == "TikTok Shop"
+    assert out[0]["lines"][0]["product_external_id"] == "M1-DEN" and out[1]["status"] == "returned"
+    # The same username on another platform is another customer.
+    shopee = mf.to_orders(as_rows(["Mã đơn hàng", "Ngày đặt hàng", "Số lượng", "Tổng giá trị đơn hàng (VND)", "Người Mua"],
+                                  [["ABC123456", "2026-12-01", 1, 1000, "tt_buyer"]]), "shopee_orders", "org-1", KEY)
+    assert shopee[0]["customer_external_id"] != out[0]["customer_external_id"]
+
+
+def test_vietnamese_tiktok_headers_and_missing_columns():
+    head = ["ID đơn hàng", "Trạng thái đơn hàng", "SKU người bán", "Tên sản phẩm", "Số lượng", "Tổng phụ SKU sau chiết khấu",
+            "Thời gian tạo"]
+    out = mf.to_orders(as_rows(head, [["579000000000000001", "Đã hủy", "S1", "Bút", "2", "20.000", "01/12/2026 08:00:00"]]),
+                       "tiktok_orders", "org-1", KEY)
+    assert out[0]["status"] == "cancelled" and out[0]["total"] == 20000 and out[0]["customer_external_id"] is None
+    with pytest.raises(mf.TemplateMismatch):
+        mf.to_orders([{"Mã": "1", "Tên": "x"}], "shopee_orders", "org-1", KEY)
+
+
+def test_bad_cells_are_row_errors_not_a_failed_file():
+    rows = as_rows(SHOPEE_HEAD, SHOPEE_ROWS[:1]) + [dict(zip(SHOPEE_HEAD, ["BAD000001", "hôm qua", *SHOPEE_ROWS[0][2:]], strict=True))]
+    out = mf.to_orders(rows, "shopee_orders", "org-1", KEY)
+    assert out[-1] == {"_error": "bad_date", "external_id": "BAD000001"}
+
+
+def test_api_takes_a_template_source_without_mapping(yctx):  # noqa: F811
+    body = {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+            "config": {"template": "shopee_orders"}}
+    got = new_source(yctx, body)
+    assert got["config"] == {"template": "shopee_orders"} and got["mapping"]["external_id"] == "external_id"
+    for bad in ({"config": {"template": "lazada"}}, {"entity": "products"}, {"config": {"template": "shopee_orders", "sheet": "x"}},
+                {"mapping": {"external_id": "Mã đơn hàng"}}):
+        r = yctx["client"].post("/org/data-sources", json=body | bad)
+        assert r.status_code == 422, bad
+
+
+def test_upload_writes_orders_lines_products_customers_and_keeps_older_orders(yctx, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)
+    source = new_source(yctx, {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+                               "config": {"template": "shopee_orders"}})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        orders = dict(c.execute(text("SELECT external_id, status FROM biz_orders WHERE organization_id=:a"), yctx).all())
+        lines = c.scalar(text("SELECT count(*) FROM biz_order_lines WHERE organization_id=:a AND product_id IS NOT NULL"), yctx)
+        products = dict(c.execute(text("SELECT external_id, name FROM biz_products WHERE organization_id=:a"), yctx).all())
+        buyers = c.execute(text("""SELECT count(DISTINCT customer_id) FROM biz_orders WHERE organization_id=:a"""), yctx).scalar()
+        names = c.execute(text("SELECT display_name FROM biz_customers WHERE organization_id=:a"), yctx).scalars().all()
+    assert orders == {"2412170ABCDEF": "completed", "2412180XYZ123": "cancelled", "2412190QWE456": "open"}
+    assert lines == 4 and products == {"M1-DEN": "Mực in 12A (Đen)", "G1": "Giấy A4"} and buyers == 2
+    assert all(n.startswith("Khách Shopee #") for n in names)
+    # Next month's file has other orders: those of the first file stay.
+    later = [["2501010NEW001", "2027-01-02 10:00", "Hoàn thành", "", "G1", "Giấy A4", "", "", "70.000", "35.000", 1,
+              "35.000", "35.000", "buyer_three", "", "", "Hà Nội", ""]]
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *later])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM biz_orders WHERE organization_id=:a"), yctx) == 4
+    # A file of another kind fails clearly instead of writing nothing silently.
+    assert upload(yctx, source, workbook([["Mã", "Tên"], ["1", "x"]])).status_code == 201
+    assert run(yctx) == {"failed": 1}
+    got = yctx["client"].get(f"/org/data-sources/{source['id']}").json()
+    assert got["last_run"]["error_code"] == "template_mismatch"
+
+
+def test_sales_model_is_in_the_profile_and_in_me(yctx):  # noqa: F811
+    try:
+        _sales_model_checks(yctx["client"])
+    finally:
+        with yctx["admin"].begin() as c:
+            c.execute(text("DELETE FROM business_profiles WHERE organization_id=:a"), yctx)
+
+
+def _sales_model_checks(client):
+    assert client.get("/me").json()["sales_model"] == ""
+    r = client.post("/org/business-profile", json={"document": {"name": "Shop", "sales_model": "marketplace"}})
+    assert r.status_code == 201, r.text
+    assert client.get("/me").json()["sales_model"] == "marketplace"
+    assert client.post("/org/business-profile", json={"document": {"name": "Shop", "sales_model": "retail"}}).status_code == 422
+    assert client.post("/org/business-profile", json={"document": {"name": "Shop"}}).status_code == 201
+    assert client.get("/me").json()["sales_model"] == ""
+
+
+def test_onboard_takes_the_sales_model():
+    import onboard
+    req = onboard.Request(org_name="Shop Sàn", owner_email="a@example.com", password="x" * 12, sales_model="marketplace")
+    assert onboard.validate(req).sales_model == "marketplace"
+    with pytest.raises(onboard.OnboardError):
+        onboard.validate(onboard.Request(org_name="Shop", owner_email="a@example.com", password="x" * 12, sales_model="lazada"))
+    assert "san TMDT" in onboard.format_summary({"name": "S", "slug": "s", "organization_id": "1", "owner_email": "a@x",
+                                                 "policy_version": 1, "agents": {}, "budget_month": "2026-12-01",
+                                                 "monthly_limit_minor": 1, "sales_model": "marketplace"})
+
+
+def test_marketplace_buyers_get_no_call_or_message_case(rctx):  # noqa: F811
+    """Review #350 M1: a buyer read from a marketplace export cannot be contacted outside the marketplace."""
+    from test_repurchase085 import open_due, seed
+    seed(rctx)
+    with rctx["admin"].begin() as c:
+        c.execute(text("""UPDATE data_sources SET kind='xlsx_upload', config='{"template": "shopee_orders"}'
+          WHERE organization_id=:a"""), rctx)
+    assert open_due(rctx) == 0
+    with rctx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET config='{}' WHERE organization_id=:a"), rctx)
+    assert open_due(rctx) == 2
+
+
+def test_buyer_hash_differs_between_organizations_and_platforms():
+    """Review #350 L1."""
+    a = mf.buyer_id("Buyer_One", "org-a", "shopee", KEY)
+    assert a == mf.buyer_id(" buyer_one ", "org-a", "shopee", KEY)
+    assert a != mf.buyer_id("buyer_one", "org-b", "shopee", KEY) and a != mf.buyer_id("buyer_one", "org-a", "tiktok_shop", KEY)
+    assert mf.buyer_id("buyer_one", "org-a", "shopee", {}) is None and mf.buyer_id("***", "org-a", "shopee", KEY) is None
+
+
+def test_dates_without_am_pm_follow_the_file():
+    """Review #350 L2: '12/01/2026 10:23' is 12 January in a Vietnamese file and 1 December in an English TikTok file
+    (US month first); a day above 12 anywhere in the column settles it."""
+    en = ["Order ID", "Created Time", "Quantity", "Order Amount"]
+    vi = ["ID đơn hàng", "Thời gian tạo", "Số lượng", "Số tiền đơn hàng"]
+    row = ["579000000000000001", "12/01/2026 10:23", "1", "1000"]
+    assert mf.to_orders(as_rows(en, [row]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"
+    assert mf.to_orders(as_rows(vi, [row]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-01-12 10:23:00"
+    later = ["579000000000000002", "25/11/2026 08:00", "1", "1000"]
+    assert mf.to_orders(as_rows(en, [row, later]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-01-12 10:23:00"
+    us = ["579000000000000003", "11/25/2026 08:00", "1", "1000"]
+    assert mf.to_orders(as_rows(vi, [row, us]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"

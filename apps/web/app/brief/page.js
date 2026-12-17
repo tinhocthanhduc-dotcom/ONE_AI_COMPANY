@@ -65,7 +65,7 @@ export default async function Brief({ searchParams }) {
   const actions = Array.isArray(b?.next_actions) ? b.next_actions : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={KINDS[kind]} />
       <nav aria-label="Loại bản tin" className="chips filter">{Object.entries(KINDS).map(([k, v]) => <Link key={k} href={`/brief?kind=${k}`} className="chip" aria-current={k === kind && !live ? "true" : undefined}>{v}</Link>)}
         <Link href={`/brief?kind=${kind}&live=1`} className="chip" aria-current={live ? "true" : undefined}>Số liệu lúc này</Link></nav>

@@ -40,7 +40,7 @@ async function Today() {
   const percent = budgetPercent(b);
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <div className="page-head">
         <div>
           <p className="page-date">{vnDateLine()}</p>

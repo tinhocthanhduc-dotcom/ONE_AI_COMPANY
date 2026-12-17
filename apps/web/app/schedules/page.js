@@ -33,7 +33,7 @@ export default async function Schedules({ searchParams }) {
   const tz = rows[0]?.timezone;
   return (
     <main>
-      <Nav role={role} ledger={me.body?.ledger === true} />
+      <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Lịch chạy tự động" intro="Agent tự chạy theo lịch ngày, tuần, tháng; báo cáo vào Việc đã giao." />
       <Notice ok={ok} error={error} />
       {!admin ? <p role="alert">Chỉ admin và chủ xem được lịch chạy.</p> : null}

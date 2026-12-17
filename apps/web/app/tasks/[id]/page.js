@@ -242,7 +242,7 @@ export default async function TaskReports({ params, searchParams }) {
   }
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <p><Link href="/tasks">← Danh sách task</Link></p>
       <h1>{text(task.body?.title)}</h1>
       <Notice ok={ok} error={error} />

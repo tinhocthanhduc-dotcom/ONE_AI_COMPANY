@@ -20,7 +20,7 @@ export default async function Prospects({ searchParams }) {
   const rows = Array.isArray(body?.prospects) ? body.prospects.filter((p) => isUuid(p?.id)) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Tìm khách quanh đây" intro="Doanh nghiệp quanh khu vực để nhân viên gọi hoặc ghé chào; mỗi nơi thành một Việc." />
       <Notice ok={ok} error={error} />
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}

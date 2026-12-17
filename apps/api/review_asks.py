@@ -161,6 +161,7 @@ def open_due(conn, org, now=None):
           NOT EXISTS (SELECT 1 FROM biz_orders p WHERE p.customer_id = o.customer_id AND p.ordered_at < o.ordered_at
             AND {_live("p")} AND {_not_cancelled("p.status")}) AS first_order
         FROM biz_orders o JOIN biz_customers c ON c.id = o.customer_id AND {_live("c")}
+          AND {biz_metrics.CONTACTABLE.format(t="c")}
         WHERE o.ordered_at >= :from AND o.ordered_at < :to AND {_live("o")} AND {_not_cancelled("o.status")}
           AND NOT EXISTS (SELECT 1 FROM review_asks r WHERE r.customer_id = o.customer_id AND r.created_at >= :cool)
           AND NOT EXISTS (SELECT 1 FROM review_asks r WHERE r.order_id = o.id)

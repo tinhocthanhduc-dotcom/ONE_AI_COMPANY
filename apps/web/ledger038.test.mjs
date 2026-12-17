@@ -57,7 +57,7 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
   assert.match(page, /Chỉ ghi sổ/);
   // Outside the ONE organization the page discloses nothing about the feature (ADR-0004 D1).
   assert.doesNotMatch(page, /ONE_HOUSE_ORG_ID/);
-  assert.match(page, /if \(r\.status === 404\) \{\n\s+return \(<main><Nav role=\{role\} ledger=\{me\.body\?\.ledger === true\} \/><h1>Không tìm thấy<\/h1>/);
+  assert.match(page, /if \(r\.status === 404\) \{\n\s+return \(<main><Nav role=\{role\} ledger=\{me\.body\?\.ledger === true\} sales=\{me\.body\?\.sales_model\} \/><h1>Không tìm thấy<\/h1>/);
   const route = readFileSync("app/actions/ledger/route.js", "utf8");
   assert.match(route, /Object\.hasOwn\(OPS, op\)/);
   const hrefs = (role, ledger) => navGroups(role, ledger).flatMap((g) => g.items.map((i) => i.href));
@@ -68,6 +68,6 @@ test("NC-038-W2 ledger page: admin/owner only, owner-only forms, text only, says
     assert.ok(!hrefs("owner", false).includes(href) && !hrefs("operator", true).includes(href), href);
   }
   for (const file of ["app/ledger/page.js", "app/tasks/page.js", "app/costs/page.js"]) {
-    assert.match(readFileSync(file, "utf8"), /<Nav role=\{[^}]+\} ledger=\{me\.body\?\.ledger === true\} \/>/, file);
+    assert.match(readFileSync(file, "utf8"), /<Nav role=\{[^}]+\} ledger=\{me\.body\?\.ledger === true\} sales=\{me\.body\?\.sales_model\} \/>/, file);
   }
 });

@@ -59,6 +59,7 @@ class Request:
     slug: str | None = None
     owner_name: str | None = None
     monthly_vnd: int = 0
+    sales_model: str = ""
 
 
 def slugify(name):
@@ -85,10 +86,12 @@ def validate(req):
         raise OnboardError("owner-name: at most 200 characters")
     if type(req.monthly_vnd) is not int or not 0 <= req.monthly_vnd <= MAX_BUDGET_MINOR:
         raise OnboardError(f"monthly-vnd: whole number from 0 to {MAX_BUDGET_MINOR}")
+    if req.sales_model not in business_profile.SALES_MODELS:
+        raise OnboardError("sales-model: marketplace or empty")
     if not isinstance(req.password, str) or not MIN_PASSWORD <= len(req.password) <= MAX_PASSWORD:
         raise OnboardError(f"password: {MIN_PASSWORD} to {MAX_PASSWORD} characters required")
     return Request(org_name=org_name, owner_email=email, password=req.password, slug=slug,
-                   owner_name=owner_name, monthly_vnd=req.monthly_vnd)
+                   owner_name=owner_name, monthly_vnd=req.monthly_vnd, sales_model=req.sales_model)
 
 
 def onboard(admin, req, *, roles=ROLES, now=None):
@@ -127,7 +130,7 @@ def onboard(admin, req, *, roles=ROLES, now=None):
             raise OnboardError("could not switch to one_app")
         c.execute(text("INSERT INTO policy_versions(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
                   {"id": policy, "org": org, "user": user, "doc": json.dumps(DEFAULT_POLICY, ensure_ascii=False)})
-        profile = business_profile.ProfileDocument(name=req.org_name).model_dump()
+        profile = business_profile.ProfileDocument(name=req.org_name, sales_model=req.sales_model).model_dump()
         c.execute(text("INSERT INTO business_profiles(id,organization_id,version,document,created_by) VALUES (:id,:org,1,CAST(:doc AS jsonb),:user)"),
                   {"id": uuid4(), "org": org, "user": user, "doc": json.dumps(profile, ensure_ascii=False)})
         accounts = [("org", org)]
@@ -145,14 +148,15 @@ def onboard(admin, req, *, roles=ROLES, now=None):
     return {"organization_id": str(org), "slug": req.slug, "name": req.org_name,
             "owner_user_id": str(user), "owner_email": req.owner_email, "policy_version": 1,
             "agents": {k: str(v) for k, v in agents.items()}, "budget_month": month.isoformat(),
-            "monthly_limit_minor": req.monthly_vnd}
+            "monthly_limit_minor": req.monthly_vnd, "sales_model": req.sales_model}
 
 
 def format_summary(s):
     lines = [f"Da tao to chuc: {s['name']} (slug {s['slug']}, id {s['organization_id']})",
              f"Chu so huu: {s['owner_email']}",
              f"Chinh sach: phien ban {s['policy_version']} (task con CEO va hanh dong ra ngoai can nguoi duyet)",
-             "Ho so doanh nghiep: phien ban 1 (chu so huu dien them o trang Ho so)",
+             "Ho so doanh nghiep: phien ban 1 (chu so huu dien them o trang Ho so)"
+             + (", chi ban tren san TMDT (an trang khong can)" if s.get("sales_model") == "marketplace" else ""),
              "Agent (model fake): " + ", ".join(s["agents"]),
              f"Ngan sach thang {s['budget_month']}: {s['monthly_limit_minor']:,} d cho to chuc va moi agent"]
     if s["monthly_limit_minor"] == 0:
@@ -168,11 +172,13 @@ def main(argv=None, *, ask=getpass.getpass):
     parser.add_argument("--owner-name", help="display name of the owner")
     parser.add_argument("--monthly-vnd", type=int, default=0,
                         help="monthly budget for the organization and each agent (default 0 = fail-closed)")
+    parser.add_argument("--sales-model", choices=["marketplace"], default="",
+                        help="marketplace: sells only on Shopee / TikTok Shop (the web hides pages it does not need)")
     args = parser.parse_args(argv)
     if "BOOTSTRAP_DATABASE_URL" not in os.environ:
         parser.error("export BOOTSTRAP_DATABASE_URL first (see docs/ONBOARDING.md)")
     req = Request(org_name=args.org_name, owner_email=args.owner_email, password="x" * MIN_PASSWORD,
-                  slug=args.slug, owner_name=args.owner_name, monthly_vnd=args.monthly_vnd)
+                  slug=args.slug, owner_name=args.owner_name, monthly_vnd=args.monthly_vnd, sales_model=args.sales_model)
     try:
         validate(req)  # refuse bad input before asking for the password
         req.password = ask("Mat khau chu so huu (>= 12 ky tu): ")

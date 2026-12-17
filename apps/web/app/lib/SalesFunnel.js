@@ -17,7 +17,7 @@ export async function SalesFunnel({ kind, searchParams }) {
   const { month: raw } = await searchParams;
   const me = await load("/me");
   const role = me.body?.role;
-  const nav = <Nav role={role} ledger={me.body?.ledger === true} />;
+  const nav = <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />;
   if (role !== "admin" && role !== "owner") {
     return <main>{nav}<h1>{f.title}</h1><p role="alert">Chỉ admin và chủ xem được trang này.</p></main>;
   }

@@ -69,7 +69,7 @@ export default async function AiStaff({ searchParams }) {
   };
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="AI làm thay" intro="AI soạn sẵn tin cho phòng chưa có người. Anh/chị sao chép, gửi qua Zalo hoặc điện thoại, rồi bấm Đã gửi. ONE không tự gửi tin nào." />
       <Notice ok={ok} error={error} />
       <LoadError status={data.status} forbidden="Chỉ chủ doanh nghiệp xem được trang này." />

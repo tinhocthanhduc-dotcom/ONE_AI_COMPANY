@@ -30,6 +30,10 @@ AGING = (("1_30", 1, 30), ("31_60", 31, 60), ("61_90", 61, 90), ("over_90", 91, 
 # recreating a source must not count its rows twice. Every biz_* read goes through this filter.
 _LIVE = "{t}.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"
 STATEMENT_TIMEOUT = "15s"
+# ONE-166 (review #350 M1): buyers read from a Shopee / TikTok Shop order export have no contact ONE may use (the
+# marketplace allows messages only in its own chat). Processes that open a case to call or message a customer skip them.
+CONTACTABLE = ("{t}.source_id NOT IN (SELECT ds.id FROM data_sources ds WHERE ds.kind = 'xlsx_upload' "
+               "AND ds.config ? 'template')")
 _CANCELLED_SQL = "({col} IS NOT NULL AND lower(normalize(btrim({col}), NFC)) = ANY(:cancelled))"
 _WINDOW = """o.ordered_at >= (CAST(:start AS date)::timestamp AT TIME ZONE :tz)
   AND o.ordered_at < (CAST(:stop AS date)::timestamp AT TIME ZONE :tz)"""

@@ -33,7 +33,7 @@ export default async function OneLeads({ searchParams }) {
   const leads = Array.isArray(body?.leads) ? body.leads.filter((l) => isUuid(l?.id)).slice(0, 500) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       {data.status === 404 ? <p>Không tìm thấy trang.</p> : null}
       {data.status === 403 ? <p role="alert">Chỉ admin/owner xem được trang này.</p> : null}
       {data.status !== 200 && data.status !== 403 && data.status !== 404 ? <p role="alert">Không tải được (mã {data.status}).</p> : null}

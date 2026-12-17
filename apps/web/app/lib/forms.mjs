@@ -279,9 +279,16 @@ export const PROFILE_FIELDS = [
   ["quote_url", "Trang tạo báo giá của phần mềm bán hàng (nút \"Tạo báo giá\" ở Khách hỏi mở trang này)", 300],
 ];
 
+// ONE-166: how the business sells (business_profile.sales_model in the API). "" = every page of ONE.
+export const SALES_MODELS = [["", "Cửa hàng / văn phòng có phần mềm bán hàng (đủ chức năng)"],
+  ["marketplace", "Chỉ bán trên sàn Shopee / TikTok Shop (ẩn chức năng không cần)"]];
+
 // Form → profile document, or null when a field is too long or not text. Empty fields become "".
 export function profileDocument(form) {
   const doc = { currency: "VND", timezone: "Asia/Ho_Chi_Minh" };
+  const model = form.get("sales_model");
+  if (model !== null && !SALES_MODELS.some(([value]) => value === model)) return null;
+  doc.sales_model = model || "";
   for (const [name, , max] of PROFILE_FIELDS) {
     const value = form.get(name);
     if (value === null) { doc[name] = ""; continue; }
@@ -378,6 +385,24 @@ export function uploadSource(form) {
   const sheet = (sheetRaw || "").trim();
   if (sheet && (!HEADER_TEXT.test(sheet) || sheet === "ONE_VERIFY")) return null;
   return { kind: "xlsx_upload", entity, name, source_ref: null, config: sheet ? { sheet } : {}, mapping };
+}
+
+// ONE-166: order exports of the marketplaces; the API reads their columns itself (data_sources / marketplace_files).
+export const MARKETPLACE_TEMPLATES = { shopee_orders: "Shopee", tiktok_orders: "TikTok Shop" };
+const SOURCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function marketplaceSource(form) {
+  const template = oneOf(form, "template", Object.keys(MARKETPLACE_TEMPLATES));
+  if (!template) return null;
+  return { kind: "xlsx_upload", entity: "orders", name: `Đơn ${MARKETPLACE_TEMPLATES[template]}`, source_ref: null, config: { template } };
+}
+
+// The live source that already takes this marketplace's file, or null (the list is GET /org/data-sources).
+export function marketplaceSourceId(list, template) {
+  if (!Array.isArray(list)) return null;
+  const found = list.find((s) => s && s.kind === "xlsx_upload" && s.status !== "deleted" && s.config?.template === template
+    && typeof s.id === "string" && SOURCE_ID.test(s.id));
+  return found ? found.id : null;
 }
 
 // The uploaded file from a form, as bytes, or null when missing, empty or over the limit.

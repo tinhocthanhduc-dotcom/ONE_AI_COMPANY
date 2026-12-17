@@ -31,7 +31,7 @@ export default async function Inquiries({ searchParams }) {
   const rows = Array.isArray(body?.inquiries) ? body.inquiries.filter((i) => isUuid(i?.id)).slice(0, 500) : [];
   return (
     <main>
-      <Nav role={me.body?.role} ledger={me.body?.ledger === true} />
+      <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title="Khách hỏi" intro="Người hỏi theo nguồn, tốc độ trả lời và kết quả; khách cần giá thì sang bước Báo giá." />
       <Notice ok={ok} error={error} />
       <LoadError status={data.status} forbidden="Chỉ admin/owner xem được danh sách. Nhân viên ghi khách hỏi ở trang Việc của tôi." />

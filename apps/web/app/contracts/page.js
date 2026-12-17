@@ -160,7 +160,7 @@ export default async function Contracts({ searchParams }) {
   const { ok, error, status: raw, new: adding, kind: rawKind } = await searchParams;
   const me = await load("/me");
   const role = me.body?.role;
-  const nav = <Nav role={role} ledger={me.body?.ledger === true} />;
+  const nav = <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />;
   if (role !== "admin" && role !== "owner") {
     return <main>{nav}<h1>Hợp đồng</h1><p role="alert">Chỉ admin và chủ xem được hợp đồng.</p></main>;
   }
