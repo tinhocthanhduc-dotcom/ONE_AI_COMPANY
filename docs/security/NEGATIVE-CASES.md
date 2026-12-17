@@ -354,6 +354,7 @@
 | NC-035-12 | Tải lên qua web: file quá lớn, không phải file, tên file `../` | Không gọi API khi quá lớn; gửi byte thô, không gửi tên file |
 | NC-035-13 | Trang `/sources` | Form tải/xóa chỉ cho owner; xóa cần gõ `XOA`; không HTML thô |
 | NC-035-22 | xlsx ~1,4 KB khai `dimension A1:XFD1048576` hoặc một ô ở dòng 50 triệu (review #83 H1) | Từ chối `too_many_blank_rows` trong vài giây, không đệm hàng triệu dòng |
+| NC-172-01 | xlsx nhỏ lặp hàng nghìn phần tử `<row r="1">` (kiểu file TikTok, mỗi ô một phần tử) | Gộp đúng các ô cùng dòng; mỗi ô đã đọc tính vào trần ô, vượt trần thì `too_many_cells` |
 | NC-035-23 | Đọc file quá thời hạn trong tiến trình con | `file_timeout`, tiến trình con bị dừng; nguồn tốt của tổ chức khác vẫn đồng bộ trong cùng vòng |
 
 ## ONE-035 PR2 — Google Sheets

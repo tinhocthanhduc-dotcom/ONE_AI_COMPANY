@@ -34,6 +34,14 @@ ALIASES = {
     "variation": ("Tên phân loại hàng", "Variation", "Biến thể", "Phân loại"),
     "quantity": ("Số lượng", "Quantity"),
     "returned": ("Returned quantity", "Sku Quantity of return", "Số lượng trả hàng"),
+    # Shopee leaves "Giá ưu đãi" empty and gives the list price and the seller's discount of the line instead.
+    "list_price": ("Giá gốc",),
+    "seller_discount": ("Tổng số tiền được người bán trợ giá",),
+    # Order-level voucher paid by the shop (Shopee repeats it on every line of the order); platform vouchers are
+    # paid by the marketplace and stay in the shop's revenue.
+    "shop_voucher": ("Mã giảm giá của Shop",),
+    # TikTok's "SKU Subtotal After Discount" also takes off the platform's discount, which TikTok pays the shop.
+    "platform_discount": ("SKU Platform Discount",),
     "unit_price": ("Giá ưu đãi", "SKU Unit Original Price", "Giá gốc đơn vị SKU", "Giá gốc"),
     "line_total": ("Tổng giá bán (sản phẩm)", "SKU Subtotal After Discount", "Tổng phụ SKU sau chiết khấu",
                    "Tổng phụ của SKU sau chiết khấu"),
@@ -56,7 +64,10 @@ REQUIRED = ("order_id", "ordered_at", "quantity")
 ORDER_ID = re.compile(r"[A-Za-z0-9]{6,40}")
 CANCELLED_WORDS = ("huy", "cancel")
 RETURNED_WORDS = ("tra hang", "hoan tien", "return", "refund")
-COMPLETED_WORDS = ("hoan thanh", "completed", "da giao", "delivered", "giao thanh cong")
+COMPLETED_WORDS = ("hoan thanh", "hoan tat", "completed", "da giao", "delivered", "giao thanh cong",
+                   "nhan duoc hang")
+# A return / refund column that only says the request was turned down (or the return was cancelled) is not a return.
+NOT_RETURNED_WORDS = ("tu choi", "reject", "huy", "cancel")
 MAX_ORDERS = 50_000
 
 
@@ -192,10 +203,15 @@ def status_of(status, return_type):
 
     if has(s, CANCELLED_WORDS):
         return "cancelled"
-    if has(s, RETURNED_WORDS) or has(r, RETURNED_WORDS):
+    # Any live return / refund request (Shopee: "Đã Chấp Thuận Yêu Cầu", TikTok: "Return/Refund").
+    if r.strip() and not has(r, NOT_RETURNED_WORDS):
         return "returned"
+    # Before the return words: Shopee's "Người mua xác nhận đã nhận được hàng, tuy nhiên ... Trả hàng/Hoàn tiền tới
+    # ngày ..." is a delivered order that could still be returned, not a return.
     if has(s, COMPLETED_WORDS):
         return "completed"
+    if has(s, RETURNED_WORDS):
+        return "returned"
     return "open"
 
 
@@ -267,11 +283,19 @@ def to_orders(rows, template, org, env=None):
             qty = quantity(cell(row, "quantity")) or 0
             line_total = money(cell(row, "line_total"))
             unit = money(cell(row, "unit_price"))
+            listed, seller_off = money(cell(row, "list_price")), money(cell(row, "seller_discount"))
+            if line_total is None and listed is not None and seller_off is not None:
+                # Giá gốc x qty - the seller's discount of the line (= Giá ưu đãi x qty when Shopee fills it).
+                line_total = max(round(listed * qty - seller_off), 0)
+                unit = round(line_total / qty) if qty else unit
+            elif line_total is not None:
+                line_total += money(cell(row, "platform_discount")) or 0
             if line_total is None and unit is not None:
                 line_total = round(unit * qty)
             if unit is None and line_total is not None and qty:
                 unit = round(line_total / qty)
             total = money(cell(row, "order_total"))
+            voucher = money(cell(row, "shop_voucher"))
         except ValueError as exc:
             errors.append({"_error": str(exc), "external_id": raw_id})
             continue
@@ -290,7 +314,7 @@ def to_orders(rows, template, org, env=None):
             order = orders[raw_id] = {
                 "external_id": raw_id, "ordered_at": ordered_at, "status": status_of(cell(row, "status"), cell(row, "return_type")),
                 "channel": channel, "discount": 0, "customer_external_id": customer["external_id"] if customer else None,
-                "_order_total": total, "_line_sum": 0, "lines": [], "products": {}, "customer": customer,
+                "_order_total": total, "_line_sum": 0, "_voucher": voucher or 0, "lines": [], "products": {}, "customer": customer,
                 "recipient": recipient_of(cell, row)}
         sku = _text(cell(row, "sku"), 200)
         name = _text(cell(row, "name"), 250)
@@ -308,7 +332,11 @@ def to_orders(rows, template, org, env=None):
     for order in orders.values():
         total = order.pop("_order_total")
         line_sum = order.pop("_line_sum")
-        order["total"] = total if total is not None else line_sum
+        voucher = order.pop("_voucher")
+        # Revenue of the shop: goods after the shop's own discounts and voucher. The export's order total is what the
+        # buyer paid (after platform vouchers, with shipping), so it is used only when the lines carry no amount.
+        order["total"] = max(line_sum - voucher, 0) if line_sum > 0 else (total if total is not None else 0)
+        order["discount"] = min(voucher, line_sum) if line_sum > 0 else 0
         order["products"] = list(order["products"].values())
         out.append(order)
     return out + errors
