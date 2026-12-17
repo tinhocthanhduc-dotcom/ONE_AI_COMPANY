@@ -390,3 +390,15 @@ def test_nc_172_01_repeated_row_elements_are_bounded(monkeypatch):
     name = next(n for n in zipfile.ZipFile(io.BytesIO(base)).namelist() if n.startswith("xl/worksheets/sheet"))
     with pytest.raises(file_reader.FileRejected, match="too_many_cells"):
         file_reader.read_xlsx(rezip(base, replace={name: sheet.encode()}), max_rows=3)
+
+
+def test_return_column_counts_only_a_return_request():
+    """Review #359 Low: a return column that holds some other word ("Không", "-") is not a return."""
+    delivered = "Người mua xác nhận đã nhận được hàng"
+    assert mf.status_of(delivered, "Không") == "completed"
+    assert mf.status_of(delivered, "-") == "completed"
+    assert mf.status_of(delivered, "") == "completed"
+    assert mf.status_of(delivered, "Đã Chấp Thuận Yêu Cầu") == "returned"
+    assert mf.status_of("Completed", "Return/Refund") == "returned"
+    assert mf.status_of(delivered, "Yêu cầu bị từ chối") == "completed"
+    assert mf.status_of("Cancelled", "Cancel") == "cancelled"

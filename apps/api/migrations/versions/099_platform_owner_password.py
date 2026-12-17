@@ -13,7 +13,7 @@
 from alembic import op
 
 revision = "099_platform_owner_password"
-down_revision = "096_platform_org_manage"
+down_revision = "098_order_fees"
 branch_labels = None
 depends_on = None
 

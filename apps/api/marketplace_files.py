@@ -57,6 +57,11 @@ ALIASES = {
     "ward": ("Villages", "Phường/Xã", "Phường", "City/Ward"),
     "district": ("TP / Quận / Huyện", "Quận", "Districts", "Quận/Huyện", "County"),
 }
+# ONE-171: marketplace fees listed on each order of the export (Shopee repeats them on every line: read once per
+# order). They are the marketplace's estimate until the income / settlement file says what was paid out.
+FEE_PARTS = {"fixed": ("Phí cố định",), "service": ("Phí Dịch Vụ",), "payment": ("Phí xử lý giao dịch", "Phí thanh toán")}
+for _part, _names in FEE_PARTS.items():
+    ALIASES[f"fee_{_part}"] = _names
 RECIPIENT_LIMITS = {"name": 100, "phone": 30, "address": 500}
 REQUIRED = ("order_id", "ordered_at", "quantity")
 # A real order id: letters and digits only. TikTok puts a line of column descriptions under the header row
@@ -68,6 +73,9 @@ COMPLETED_WORDS = ("hoan thanh", "hoan tat", "completed", "da giao", "delivered"
                    "nhan duoc hang")
 # A return / refund column that only says the request was turned down (or the return was cancelled) is not a return.
 NOT_RETURNED_WORDS = ("tu choi", "reject", "huy", "cancel")
+# The return / refund column counts only when it names a request: Shopee "Đã Chấp Thuận Yêu Cầu", TikTok
+# "Return/Refund". Any other word there ("Không", "-") is not a return.
+RETURN_REQUEST_WORDS = RETURNED_WORDS + ("chap thuan", "approved", "yeu cau", "request", "dang xu ly", "processing")
 MAX_ORDERS = 50_000
 
 
@@ -203,8 +211,8 @@ def status_of(status, return_type):
 
     if has(s, CANCELLED_WORDS):
         return "cancelled"
-    # Any live return / refund request (Shopee: "Đã Chấp Thuận Yêu Cầu", TikTok: "Return/Refund").
-    if r.strip() and not has(r, NOT_RETURNED_WORDS):
+    # A live return / refund request (Shopee: "Đã Chấp Thuận Yêu Cầu", TikTok: "Return/Refund").
+    if has(r, RETURN_REQUEST_WORDS) and not has(r, NOT_RETURNED_WORDS):
         return "returned"
     # Before the return words: Shopee's "Người mua xác nhận đã nhận được hàng, tuy nhiên ... Trả hàng/Hoàn tiền tới
     # ngày ..." is a delivered order that could still be returned, not a return.
@@ -248,6 +256,16 @@ def recipient_of(cell, row):
     if not (name or phone or address):
         return None
     return {"name": name or "", "phone": phone or "", "address": address or ""}
+
+
+def fees_of(cell, row):
+    """{"parts": {part: minor}, "total": minor} when the file lists any fee column, else None."""
+    parts = {}
+    for part in FEE_PARTS:
+        value = money(cell(row, f"fee_{part}"))
+        if value is not None:
+            parts[part] = max(round(value), 0)
+    return {"parts": parts, "total": sum(parts.values())} if parts else None
 
 
 def to_orders(rows, template, org, env=None):
@@ -315,7 +333,7 @@ def to_orders(rows, template, org, env=None):
                 "external_id": raw_id, "ordered_at": ordered_at, "status": status_of(cell(row, "status"), cell(row, "return_type")),
                 "channel": channel, "discount": 0, "customer_external_id": customer["external_id"] if customer else None,
                 "_order_total": total, "_line_sum": 0, "_voucher": voucher or 0, "lines": [], "products": {}, "customer": customer,
-                "recipient": recipient_of(cell, row)}
+                "recipient": recipient_of(cell, row), "fees": fees_of(cell, row)}
         sku = _text(cell(row, "sku"), 200)
         name = _text(cell(row, "name"), 250)
         variation = _text(cell(row, "variation"), 45)
