@@ -71,6 +71,26 @@ docker compose run --rm -e BOOTSTRAP_DATABASE_URL api python -m staff_cli add --
 - Kết nối dữ liệu của doanh nghiệp: máy chủ cần bật bộ đồng bộ một lần (mục dưới). Sau đó owner vào trang **Nguồn dữ liệu** trên web: tạo nguồn Excel/CSV (khai tên cột) rồi tải file lên, hoặc nguồn Google Sheets (cần bật tài khoản dịch vụ, mục cuối), xem kết quả đồng bộ.
 - Lệnh không sửa hay ghép vào tổ chức/tài khoản có sẵn. Muốn một người làm chủ nhiều tổ chức: chưa hỗ trợ trong lệnh này, làm ticket riêng.
 
+## Role đăng nhập riêng `one_auth` (một lần cho mỗi máy chủ, ONE-108)
+
+Từ ONE-108, chỉ route đăng nhập đọc được băm mật khẩu và cấp phiên, qua role DB riêng `one_auth` (chuỗi `AUTH_DATABASE_URL`). Role ứng dụng `one_app` không còn ghi được bảng `sessions`. Thiếu `AUTH_DATABASE_URL` thì đăng nhập trả 503; đã có chuỗi mà role chưa tạo thì đăng nhập lỗi (500) cho tới bước `provision_auth`. Phiên đang có vẫn dùng được suốt quá trình; sau `provision_auth` không cần khởi động lại API.
+
+DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_PASSWORD`. Máy đang chạy (DB có từ trước), làm một lần:
+
+1. Thêm vào `.env` (mật khẩu ngẫu nhiên, không gửi qua chat):
+   ```
+   PW=$(openssl rand -hex 24); printf 'ONE_AUTH_PASSWORD=%s\nAUTH_DATABASE_URL=postgresql+psycopg://one_auth:%s@db:5432/one_local\n' "$PW" "$PW" >> .env; unset PW
+   ```
+2. Cập nhật mã, chạy migration, tạo role (mật khẩu `one_bootstrap` là `POSTGRES_PASSWORD`):
+   ```
+   git pull && docker compose up -d --build --wait
+   read -rsp "Mat khau one_bootstrap: " PGPW; echo; export BOOTSTRAP_DATABASE_URL="postgresql+psycopg://one_bootstrap:${PGPW}@db:5432/one_local"; unset PGPW
+   docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e ONE_AUTH_PASSWORD="$(grep '^ONE_AUTH_PASSWORD=' .env | cut -d= -f2-)" api python -m provision_auth
+   unset BOOTSTRAP_DATABASE_URL
+   docker compose up -d --wait
+   ```
+3. Đăng nhập lại trên web để kiểm tra.
+
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 
 Service `sync` đọc dữ liệu từ nguồn của khách và ghi vào bảng chung. Nó dùng role DB riêng `one_sync` và giữ khóa riêng để mở bí mật kết nối. Khóa riêng chỉ nằm trong `.env`, không gửi qua chat.
