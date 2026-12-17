@@ -91,6 +91,27 @@ DB tạo mới: `infra/init-roles.sh` tự tạo role khi `.env` có `ONE_AUTH_P
    ```
 3. Đăng nhập lại trên web để kiểm tra.
 
+## Quản trị viên nền tảng (ONE-168, ADR-0008)
+
+Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức nào, không đăng nhập web của khách). Bản này mới có phần DB và lệnh tạo tài khoản; trang quản trị (service `admin`, cổng 127.0.0.1:8100) có ở bản sau. Làm một lần trên máy chủ:
+
+1. Thêm mật khẩu role `one_platform` và khóa mã hóa TOTP vào `.env` (không gửi qua chat):
+   ```
+   printf 'ONE_PLATFORM_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+   docker compose run --rm api python -m platform_admin keygen >> .env
+   ```
+2. Tạo role (sau `git pull && docker compose up -d --build --wait`). Lệnh tự đọc `POSTGRES_PASSWORD` trong `.env` và mã hóa ký tự đặc biệt (gõ tay dễ sai):
+   ```
+   export BOOTSTRAP_DATABASE_URL="postgresql+psycopg://one_bootstrap:$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2- | python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))')@db:5432/one_local"
+   docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e ONE_PLATFORM_PASSWORD="$(grep '^ONE_PLATFORM_PASSWORD=' .env | cut -d= -f2-)" api python -m provision_platform
+   ```
+3. Tạo quản trị viên (hỏi mật khẩu ≥ 14 ký tự hai lần, gõ ẩn), rồi quét link `otpauth://` in ra bằng Google Authenticator/Authy. Link chỉ hiện **một lần**:
+   ```
+   docker compose run --rm -e BOOTSTRAP_DATABASE_URL -e ONE_PLATFORM_TOTP_KEY="$(grep '^ONE_PLATFORM_TOTP_KEY=' .env | cut -d= -f2-)" api python -m platform_admin add --email ban@example.com --name "Ten"
+   unset BOOTSTRAP_DATABASE_URL
+   ```
+   Khóa quản trị viên: `python -m platform_admin suspend --email ...` (cùng cách chạy, đăng xuất mọi phiên).
+
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 
 Service `sync` đọc dữ liệu từ nguồn của khách và ghi vào bảng chung. Nó dùng role DB riêng `one_sync` và giữ khóa riêng để mở bí mật kết nối. Khóa riêng chỉ nằm trong `.env`, không gửi qua chat.

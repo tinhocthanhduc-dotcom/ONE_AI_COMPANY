@@ -30,7 +30,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 
 ### D2. Tách quyền ở database bằng hàm SECURITY DEFINER, không cho role nào của ứng dụng BYPASSRLS
 - Role đăng nhập mới `one_platform` (NOBYPASSRLS, không quyền trên bảng nào). Nó **chỉ** có EXECUTE trên các hàm `platform_*`.
-- Các hàm thuộc role mới `one_platform_owner` (NOLOGIN, BYPASSRLS, chỉ có đúng quyền trên bảng mà hàm cần). Mỗi hàm tự kiểm tra: phiên nền tảng hợp lệ (nhận băm token, kiểm trong DB như D1), bước xác nhận (D6) nếu là thao tác phá hủy, rồi ghi `platform_audit_events`.
+- ~~Các hàm thuộc role mới `one_platform_owner` (NOLOGIN, BYPASSRLS).~~ **Sửa khi làm PR 2 (ONE-168):** các hàm thuộc `one_owner` (role chạy migration, đã là chủ mọi bảng), **không** có role BYPASSRLS nào. Policy `tenant_isolation` áp cho mọi role theo `app.organization_id`, nên hàm cần làm việc trong một tổ chức tự đặt `app.organization_id` = đúng tổ chức đó (chỉ trong giao dịch) và chỉ chạm được dòng của tổ chức đó; danh sách tổ chức đọc qua policy `auth_owner` (002). Ít quyền hơn thiết kế cũ và không cần superuser đổi chủ hàm. Ở D5 mục 3, điều kiện trigger audit đổi thành `current_user = one_owner` trong hàm purge cộng `one.purge_org` khớp. Mỗi hàm tự kiểm tra: phiên nền tảng hợp lệ (nhận băm token, kiểm trong DB như D1), bước xác nhận (D6) nếu là thao tác phá hủy, rồi ghi `platform_audit_events`.
 - `one_app` và `one_sync` **không** được EXECUTE hàm `platform_*`. Test âm: gọi từ `one_app` phải bị từ chối; `one_platform` SELECT thẳng bảng tenant phải bị từ chối.
 - Vì sao không cho `one_app` BYPASSRLS hay thêm role `platform` vào web hiện tại: một lỗi ở bất kỳ route nào của API tenant khi đó thành lộ dữ liệu mọi khách. Với hàm SECURITY DEFINER, bề mặt nguy hiểm thu lại còn vài hàm có thể review từng dòng.
 
@@ -60,7 +60,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
    - người dùng **chỉ** thuộc tổ chức này: xóa `sessions`, `user_credentials`, `users` của họ;
    - người dùng thuộc thêm tổ chức khác: chỉ xóa membership ở tổ chức này và thu hồi phiên đang trỏ vào nó; tài khoản giữ nguyên;
    - dòng `organizations` xóa hẳn; `platform_audit_events` chỉ giữ id tổ chức (uuid, không khóa ngoại), không giữ tên/mã.
-3. Nhật ký: trigger append-only của `audit_events` chỉ cho DELETE khi trong giao dịch có `set_config('one.purge_org', <id>, true)` do hàm purge đặt **và** `OLD.organization_id` khớp id đó **và** `current_user = one_platform_owner`. Mọi role khác, mọi tổ chức khác vẫn bị chặn. Bản ghi về việc purge nằm ở `platform_audit_events` (append-only, không bao giờ purge, chỉ id + số dòng đã xóa theo nhóm).
+3. Nhật ký: trigger append-only của `audit_events` chỉ cho DELETE khi trong giao dịch có `set_config('one.purge_org', <id>, true)` do hàm purge đặt **và** `OLD.organization_id` khớp id đó **và** `current_user = one_owner` (xem D2). Vì `one_owner` cũng là role chạy migration, PR 6 thêm điều kiện chặt hơn ngay trong trigger: tổ chức `OLD.organization_id` phải có `deleted_at` từ 30 ngày trở lên. Mọi role khác, mọi tổ chức khác vẫn bị chặn. Bản ghi về việc purge nằm ở `platform_audit_events` (append-only, không bao giờ purge, chỉ id + số dòng đã xóa theo nhóm).
 4. Không có xóa hẳn tự động.
 
 ### D6. Xác nhận 2 bước cho thao tác phá hủy (reset, xóa, xóa hẳn, đặt lại mật khẩu)
@@ -86,7 +86,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 | PR | Nội dung | Phụ thuộc |
 | --- | --- | --- |
 | 1 | ONE-108 (#237): cấp/hủy phiên tenant qua hàm SECURITY DEFINER, thu quyền ghi `sessions` của `one_app` | — |
-| 2 | Role `one_platform`/`one_platform_owner`: thêm vào `infra/init-roles.sh` (DB mới) + script `python -m provision_platform` chạy một lần bằng `one_bootstrap` cho máy đang chạy (ghi ONBOARDING, biến mật khẩu mới trong `.env`); test tạo role bằng `TEST_ADMIN_DATABASE_URL` như `test_sync`. Migration (chạy bằng `one_owner`) chỉ tạo bảng `platform_admins`, `platform_sessions`, `platform_audit_events`, mã xác nhận, hàm, và GRANT khi role đã có. CLI tạo quản trị viên; `tenant_tables.py` + test xếp nhóm | 1 |
+| 2 | Role `one_platform` (không còn `one_platform_owner`, xem D2): thêm vào `infra/init-roles.sh` (DB mới) + script `python -m provision_platform` chạy một lần bằng `one_bootstrap` cho máy đang chạy (ghi ONBOARDING, biến mật khẩu mới trong `.env`); test tạo role bằng `TEST_ADMIN_DATABASE_URL` như `test_sync`. Migration (chạy bằng `one_owner`) chỉ tạo bảng `platform_admins`, `platform_sessions`, `platform_audit_events`, mã xác nhận, hàm, và GRANT khi role đã có. CLI tạo quản trị viên; `tenant_tables.py` + test xếp nhóm | 1 |
 | 3 | Service `admin` + mạng riêng (D3) + trang: đăng nhập TOTP, danh sách, tạo, sửa, tạm ngưng/mở lại, đặt lại mật khẩu chủ; người dùng tự đổi mật khẩu; test quét `pg_proc` lọc status | 2 |
 | 4 | Sao lưu mã hóa + tải file + CLI giải mã (chạy trên máy anh) | 2 |
 | 5 | Làm sạch dữ liệu | 4 |

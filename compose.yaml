@@ -10,6 +10,7 @@ services:
       ONE_APP_PASSWORD: ${ONE_APP_PASSWORD}
       ONE_SYNC_PASSWORD: ${ONE_SYNC_PASSWORD:-}
       ONE_AUTH_PASSWORD: ${ONE_AUTH_PASSWORD:-}
+      ONE_PLATFORM_PASSWORD: ${ONE_PLATFORM_PASSWORD:-}
     volumes:
       - one_pgdata:/var/lib/postgresql/data
       - ./infra/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
