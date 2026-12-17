@@ -136,6 +136,7 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    py backup.py open khoa-sao-luu-one.txt ten-file.onebk ten-file.jsonl
    ```
    File không có mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong. Khôi phục vào tổ chức mới làm sau (ADR-0008 D8).
+   **Làm sạch dữ liệu** (ONE-177): trang tổ chức, gõ lại mã tổ chức + mã 6 số mới. Hệ thống sao lưu trước rồi xóa dữ liệu kinh doanh (đơn, khách, Việc, báo giá, tin gửi đi, số liệu đồng bộ…); giữ tổ chức, tài khoản, agent, chính sách, ngân sách, nguồn dữ liệu, lịch sử việc của agent, nhật ký. Cần `ONE_BACKUP_PUBLIC_KEY`. Tối đa 2 lần/24 giờ; tổ chức có sổ cái tiền của ONE không làm sạch được.
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 

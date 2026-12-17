@@ -287,6 +287,9 @@ ERRORS = {
     "platform:totp_reused": "Mã 6 số đã dùng rồi, đợi mã mới.",
     "platform:totp_step": "Mã 6 số đã hết hạn, nhập mã mới.",
     "platform:backup_not_started": "Phiên sao lưu đã hết hạn, bấm sao lưu lại.",
+    "platform:backup_first": "Chưa có bản sao lưu mới của tổ chức này.",
+    "platform:has_ledger": "Tổ chức có sổ cái tiền (hóa đơn, thu, chi, vốn) của ONE: không làm sạch được.",
+    "platform:reset_blocked": "Làm sạch bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
 }
 
 
@@ -448,7 +451,7 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
-{backups_section(org, csrf)}<p><a href="/">Về danh sách</a></p>""", status=status)
+{backups_section(org, csrf)}{reset_section(org, csrf) if not deleted else ""}<p><a href="/">Về danh sách</a></p>""", status=status)
 
 
 def owners_section(token, org, csrf):
@@ -471,6 +474,25 @@ def owners_section(token, org, csrf):
 nơi. Mỗi mã 6 số chỉ dùng được một lần (đăng nhập hoặc một lần đặt lại).</p><ul>{body}</ul>"""
 
 
+def totp_step(admin, data):
+    """The TOTP step of the signed-in admin's fresh code (D6), or None (counted as a failed sign-in). The database
+    checks the step again (newer than the last one used, within one step of its clock). PlatformAuthError: no key."""
+    key = platform_auth.key_from_env()
+    with engine().begin() as c:
+        row = c.execute(text("SELECT * FROM platform_login_lookup(:e)"), {"e": admin["email"]}).mappings().first()
+    step = None
+    if row and row["admin_id"] == admin["admin_id"]:
+        try:
+            step = platform_auth.matched_step(platform_auth.open_secret(key, row["admin_id"], row["totp_ciphertext"]),
+                                              data.get("code", "").strip()[:12])
+        except platform_auth.PlatformAuthError:
+            logger.error("platform_totp_unreadable")
+    if step is None:
+        with engine().begin() as c:
+            c.execute(text("SELECT platform_login_failed(:a)"), {"a": admin["admin_id"]})
+    return step
+
+
 @app.post("/org/{org_id}/owner-password")
 async def owner_password(request: Request, org_id: str):
     admin, token = signed_in(request)
@@ -487,21 +509,10 @@ async def owner_password(request: Request, org_id: str):
     except ValueError:
         return bad_request()
     try:
-        key = platform_auth.key_from_env()
+        step = totp_step(admin, data)
     except platform_auth.PlatformAuthError:
         return unavailable()
-    with engine().begin() as c:
-        row = c.execute(text("SELECT * FROM platform_login_lookup(:e)"), {"e": admin["email"]}).mappings().first()
-    step = None
-    if row and row["admin_id"] == admin["admin_id"]:
-        try:
-            step = platform_auth.matched_step(platform_auth.open_secret(key, row["admin_id"], row["totp_ciphertext"]),
-                                              data.get("code", "").strip()[:12])
-        except platform_auth.PlatformAuthError:
-            logger.error("platform_totp_unreadable")
     if step is None:
-        with engine().begin() as c:
-            c.execute(text("SELECT platform_login_failed(:a)"), {"a": admin["admin_id"]})
         return org_page(admin, token, org, error="Mã 6 số không đúng.", status=401)
     password = new_owner_password()
     try:
@@ -624,17 +635,17 @@ def write_backup(token, org_id, public_key):
             writer.line({"format": backup.FORMAT, "organization_id": str(org_id), "slug": begin.slug,
                          "backup_id": str(begin.backup_id), "created_at": stamp, "tables": tables,
                          "key_id": backup.key_id(public_key)})
-            for table in tables:
-                n = 0
-                with engine().connect() as c:
+            # One REPEATABLE READ transaction for every table: the backup is one point in time (review #373 Info).
+            with engine().connect().execution_options(isolation_level="REPEATABLE READ") as c, c.begin():
+                for table in tables:
+                    n = 0
                     result = c.execution_options(stream_results=True, yield_per=500).execute(
                         text("SELECT * FROM platform_backup_rows(:h, :o, :t) AS r(row)"),
                         {"h": digest(token), "o": org_id, "t": table})
                     for (row,) in result:
                         writer.line({"t": table, "r": row})
                         n += 1
-                    c.rollback()
-                counts[table] = n
+                    counts[table] = n
             writer.line({"end": True, "rows": counts})
             writer.close()
             out.flush()
@@ -684,3 +695,52 @@ def org_backup_download(request: Request, org_id: str, name: str):
         return page("Không thấy", f'{header(admin, token)}<p class="err">Không thấy file.</p>', 404)
     logger.info("platform_backup_downloaded")
     return FileResponse(os.path.join(backup_dir(org["id"]), name), media_type="application/octet-stream", filename=name)
+
+
+# ONE-177 (ADR-0008 D9): reset = backup first, then empty the business data (tenant_tables.RESET) in the database.
+def reset_section(org, csrf):
+    return f"""<h3>Làm sạch dữ liệu</h3><p>Xóa dữ liệu kinh doanh của tổ chức (đơn, khách, Việc, báo giá, tin gửi đi,
+số liệu đồng bộ…). Giữ: tổ chức, tài khoản, agent, chính sách, ngân sách, nguồn dữ liệu (lần đồng bộ sau kéo lại), lịch sử
+việc của agent và nhật ký. Hệ thống <strong>tự sao lưu trước</strong>. Tối đa 2 lần mỗi 24 giờ.</p>
+<form method="post" action="/org/{org['id']}/reset" autocomplete="off"><input type="hidden" name="csrf" value="{csrf}">
+<label>Gõ lại mã <code>{html.escape(org['slug'])}</code> <input name="slug" required maxlength="40"></label>
+<label>Mã 6 số mới trên ứng dụng xác thực <input name="code" inputmode="numeric" pattern="[0-9]{{6}}" required
+ maxlength="6"></label><button type="submit">Sao lưu rồi làm sạch</button></form>"""
+
+
+@app.post("/org/{org_id}/reset")
+async def org_reset(request: Request, org_id: str):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return bad_request()
+    org = find_org(token, org_id)
+    if org is None or org["deleted_at"] is not None:
+        return page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    typed = data.get("slug", "").strip().lower()[:60]
+    if typed != org["slug"]:
+        return org_page(admin, token, org, error=ERRORS["platform:confirm"], status=409)
+    try:
+        public_key = backup.public_key_from_env()
+        step = totp_step(admin, data)
+    except backup.BackupError:
+        return org_page(admin, token, org, error="Chưa cấu hình ONE_BACKUP_PUBLIC_KEY: không sao lưu được nên không làm sạch.",
+                        status=503)
+    except platform_auth.PlatformAuthError:
+        return unavailable()
+    if step is None:
+        return org_page(admin, token, org, error="Mã 6 số không đúng.", status=401)
+    try:
+        name, _ = write_backup(token, org["id"], public_key)
+        with engine().begin() as c:
+            rows = c.scalar(text("SELECT platform_org_reset(:h, :o, :s, :step)"),
+                            {"h": digest(token), "o": org["id"], "s": typed, "step": step})
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    logger.info("platform_org_reset")
+    return org_page(admin, token, org, notice=f"Đã sao lưu ({name}) rồi làm sạch {rows:,} dòng dữ liệu kinh doanh.")
