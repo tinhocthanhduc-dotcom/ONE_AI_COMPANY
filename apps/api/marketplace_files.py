@@ -123,8 +123,25 @@ def quantity(value):
     return int(number) if float(number).is_integer() else number
 
 
-def timestamp(value):
-    """'2026-12-01 10:23', '01/12/2026 10:23:45' (day first), '12/01/2026 10:23:45 AM' (US, month first) ->
+SLASH_DATE = re.compile(r"\s*(\d{1,2})/(\d{1,2})/\d{4}")
+
+
+def month_first(values, english):
+    """Whether a/b/yyyy dates of one column are month first: a part above 12 or a 12-hour clock settles it, else the
+    language of the headers (an English export is US month first, a Vietnamese one day first). Review #350 L2."""
+    for value in values:
+        m = SLASH_DATE.match(str(value or ""))
+        if not m:
+            continue
+        if re.search(r"(?i)[ap]m\s*$", str(value)) or int(m.group(2)) > 12:
+            return True
+        if int(m.group(1)) > 12:
+            return False
+    return english
+
+
+def timestamp(value, us=False):
+    """'2026-12-01 10:23', '01/12/2026 10:23:45' (day first), '12/01/2026 10:23:45 AM' or us=True (month first) ->
     'YYYY-MM-DD HH:MM:SS' or a datetime as is."""
     if value is None or value == "":
         return None
@@ -142,8 +159,8 @@ def timestamp(value):
         a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         hh, mm, ss = int(m.group(4) or 0), int(m.group(5) or 0), int(m.group(6) or 0)
         ampm = (m.group(7) or "").lower()
-        # A 12-hour clock means the US layout (month first); otherwise Vietnamese (day first).
-        mo, d = (a, b) if ampm else (b, a)
+        # A 12-hour clock or an English export means the US layout (month first); otherwise Vietnamese (day first).
+        mo, d = (a, b) if ampm or us else (b, a)
         if mo > 12 and d <= 12:
             mo, d = d, mo
         if ampm == "pm" and hh < 12:
@@ -204,6 +221,7 @@ def to_orders(rows, template, org, env=None):
     if any(key not in cols for key in REQUIRED) or not ({"line_total", "order_total"} & set(cols)):
         raise TemplateMismatch("missing column")
     channel, platform = TEMPLATES[template], PLATFORM[template]
+    english = norm(cols["ordered_at"][0]) == norm("Created Time")
 
     def cell(row, key):
         for header in cols.get(key, ()):
@@ -212,6 +230,7 @@ def to_orders(rows, template, org, env=None):
                 return value
         return None
 
+    us = month_first((cell(r, "ordered_at") for r in rows[:MAX_ORDERS]), english)
     orders, errors = {}, []
     for row in rows:
         raw_id = _text(cell(row, "order_id"), 60)
@@ -219,7 +238,7 @@ def to_orders(rows, template, org, env=None):
             # Blank lines, TikTok's description line and footers are not orders.
             continue
         try:
-            ordered_at = timestamp(cell(row, "ordered_at"))
+            ordered_at = timestamp(cell(row, "ordered_at"), us)
             qty = quantity(cell(row, "quantity")) or 0
             line_total = money(cell(row, "line_total"))
             unit = money(cell(row, "unit_price"))

@@ -3,6 +3,8 @@ import marketplace_files as mf
 import pytest
 from sqlalchemy import text
 from test_auth import context  # noqa: F401  (fixture)
+from test_biz_metrics import mctx  # noqa: F401  (fixture)
+from test_repurchase085 import rctx  # noqa: F401  (fixture)
 from test_sync import runs, sync_engine, yctx  # noqa: F401  (fixtures)
 from test_uploads import new_source, run, upload, workbook
 
@@ -148,3 +150,38 @@ def test_onboard_takes_the_sales_model():
     assert "san TMDT" in onboard.format_summary({"name": "S", "slug": "s", "organization_id": "1", "owner_email": "a@x",
                                                  "policy_version": 1, "agents": {}, "budget_month": "2026-12-01",
                                                  "monthly_limit_minor": 1, "sales_model": "marketplace"})
+
+
+def test_marketplace_buyers_get_no_call_or_message_case(rctx):  # noqa: F811
+    """Review #350 M1: a buyer read from a marketplace export cannot be contacted outside the marketplace."""
+    from test_repurchase085 import open_due, seed
+    seed(rctx)
+    with rctx["admin"].begin() as c:
+        c.execute(text("""UPDATE data_sources SET kind='xlsx_upload', config='{"template": "shopee_orders"}'
+          WHERE organization_id=:a"""), rctx)
+    assert open_due(rctx) == 0
+    with rctx["admin"].begin() as c:
+        c.execute(text("UPDATE data_sources SET config='{}' WHERE organization_id=:a"), rctx)
+    assert open_due(rctx) == 2
+
+
+def test_buyer_hash_differs_between_organizations_and_platforms():
+    """Review #350 L1."""
+    a = mf.buyer_id("Buyer_One", "org-a", "shopee", KEY)
+    assert a == mf.buyer_id(" buyer_one ", "org-a", "shopee", KEY)
+    assert a != mf.buyer_id("buyer_one", "org-b", "shopee", KEY) and a != mf.buyer_id("buyer_one", "org-a", "tiktok_shop", KEY)
+    assert mf.buyer_id("buyer_one", "org-a", "shopee", {}) is None and mf.buyer_id("***", "org-a", "shopee", KEY) is None
+
+
+def test_dates_without_am_pm_follow_the_file():
+    """Review #350 L2: '12/01/2026 10:23' is 12 January in a Vietnamese file and 1 December in an English TikTok file
+    (US month first); a day above 12 anywhere in the column settles it."""
+    en = ["Order ID", "Created Time", "Quantity", "Order Amount"]
+    vi = ["ID đơn hàng", "Thời gian tạo", "Số lượng", "Số tiền đơn hàng"]
+    row = ["579000000000000001", "12/01/2026 10:23", "1", "1000"]
+    assert mf.to_orders(as_rows(en, [row]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"
+    assert mf.to_orders(as_rows(vi, [row]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-01-12 10:23:00"
+    later = ["579000000000000002", "25/11/2026 08:00", "1", "1000"]
+    assert mf.to_orders(as_rows(en, [row, later]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-01-12 10:23:00"
+    us = ["579000000000000003", "11/25/2026 08:00", "1", "1000"]
+    assert mf.to_orders(as_rows(vi, [row, us]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"
