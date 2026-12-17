@@ -233,8 +233,13 @@ Khách không có phần mềm bán hàng, dữ liệu là file xuất đơn c�
 2. Người chủ vào **Nguồn dữ liệu → Đơn hàng Shopee / TikTok Shop**, chọn file xuất đơn (Excel hoặc CSV, tối đa 5 MB) và bấm **Tải lên và đồng bộ**. Lần đầu ONE tự tạo nguồn, các lần sau dùng lại. Không phải khai báo cột: ONE nhận tên cột tiếng Việt và tiếng Anh của Seller Center.
    - Shopee: Kênh Người Bán → Đơn hàng → Tất cả → chọn khoảng ngày → Xuất.
    - TikTok Shop: Seller Center → Đơn hàng → Quản lý đơn hàng → Xuất đơn hàng (Excel hoặc CSV).
-3. Một file thành đơn hàng (kèm dòng hàng), sản phẩm theo SKU và khách theo **mã băm tên tài khoản người mua** (cần `ONE_CONTACT_HASH_KEY`, mục "Bật sổ đồng ý nhận tin"; thiếu khóa thì đơn vẫn vào nhưng không đếm được khách mua lại). Không lưu tên, số điện thoại, địa chỉ người nhận. Đơn của file cũ vẫn giữ khi tải file tháng sau. Trạng thái sàn được quy về: hoàn thành, đã hủy, trả hàng (không tính doanh thu), đang xử lý.
+3. Một file thành đơn hàng (kèm dòng hàng), sản phẩm theo SKU và khách theo **mã băm tên tài khoản người mua** (cần `ONE_CONTACT_HASH_KEY`, mục "Bật sổ đồng ý nhận tin"; thiếu khóa thì đơn vẫn vào nhưng không đếm được khách mua lại). Tên, số điện thoại, địa chỉ người nhận chỉ lưu dạng niêm phong (bước 5). Đơn của file cũ vẫn giữ khi tải file tháng sau. Trạng thái sàn được quy về: hoàn thành, đã hủy, trả hàng (không tính doanh thu), đang xử lý.
 4. File sai mẫu (thiếu cột Mã đơn hàng, Ngày đặt hàng hoặc Số lượng) báo lỗi rõ ở trang Nguồn dữ liệu, không ghi gì.
+5. **Người nhận (ONE-167, một lần cho mỗi máy chủ).** Tên, SĐT, địa chỉ người nhận như file xuất được niêm phong khi đồng bộ; chỉ owner xem từng đơn ở **Đơn hàng → Xem** (mỗi lần xem được ghi lại, tối đa 100 đơn/24 giờ) và xóa được (đã xóa thì tải lại file không hiện lại). Tạo cặp khóa riêng rồi thêm vào `.env`:
+   ```
+   mkdir -m 700 one-keys && docker compose run --rm --user "$(id -u)" -v "$PWD/one-keys":/out api python -m secret_box keygen-recipient /out/keys.txt && cat one-keys/keys.txt >> .env && shred -u one-keys/keys.txt && rmdir one-keys && docker compose up -d --wait
+   ```
+   Sao lưu `ONE_RECIPIENT_PRIVATE_KEY` riêng, ngoài bản sao lưu DB; mất khóa là không mở được người nhận đã lưu. Không có khóa thì ONE bỏ qua người nhận (đơn vẫn vào). Không gửi thông tin này cho AI; nhắn khách ngoài sàn có thể trái chính sách của Shopee / TikTok Shop.
 
 ## Bật sổ đồng ý nhận tin (ONE-052)
 

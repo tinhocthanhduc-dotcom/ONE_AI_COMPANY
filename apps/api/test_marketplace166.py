@@ -49,11 +49,12 @@ def test_shopee_rows_group_into_orders_with_lines_products_and_hashed_buyer():
         ("M1-DEN", 2, 180000, 360000), ("G1", 1, 35000, 35000)]
     assert {p["external_id"]: p["name"] for p in first["products"]} == {"M1-DEN": "Mực in 12A (Đen)", "G1": "Giấy A4"}
     assert out[1]["status"] == "cancelled" and out[2]["status"] == "open"
-    # Same buyer (case and spaces ignored) on two orders, a different one on the other; no name, phone or address kept.
+    # Same buyer (case and spaces ignored) on two orders, a different one on the other; the username is not kept.
     assert out[0]["customer_external_id"] == out[2]["customer_external_id"] != out[1]["customer_external_id"]
-    blob = repr(out)
-    for secret in ("buyer_one", "Nguyễn", "******89", "Đường"):
-        assert secret not in blob
+    assert "buyer_one" not in repr(out)
+    # ONE-167: the recipient travels with the order (sync seals it); the address is not repeated with its province.
+    assert first["recipient"] == {"name": "Nguyễn Văn A", "phone": "******89", "address": "12 Đường X, TP. Hồ Chí Minh"}
+    assert "recipient" not in first["customer"]
 
 
 def test_tiktok_english_export_skips_description_line_and_reads_us_dates():
@@ -185,3 +186,114 @@ def test_dates_without_am_pm_follow_the_file():
     assert mf.to_orders(as_rows(en, [row, later]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-01-12 10:23:00"
     us = ["579000000000000003", "11/25/2026 08:00", "1", "1000"]
     assert mf.to_orders(as_rows(vi, [row, us]), "tiktok_orders", "o", KEY)[0]["ordered_at"] == "2026-12-01 10:23:00"
+
+
+def test_recipient_is_sealed_opened_by_owner_and_erased_for_good(yctx, monkeypatch):  # noqa: F811
+    import secret_box
+    public, private = secret_box.generate_keypair()
+    monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)
+    monkeypatch.setenv("ONE_RECIPIENT_PUBLIC_KEY", public)
+    monkeypatch.setenv("ONE_RECIPIENT_PRIVATE_KEY", private)
+    source = new_source(yctx, {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+                               "config": {"template": "shopee_orders"}})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        stored = c.execute(text("SELECT sealed FROM biz_order_recipients WHERE organization_id=:a"), yctx).scalars().all()
+        order = c.scalar(text("SELECT id FROM biz_orders WHERE organization_id=:a AND external_id='2412170ABCDEF'"), yctx)
+        audit_before = c.scalar(text("SELECT count(*) FROM audit_events WHERE action='order.recipient_view'"))
+    assert len(stored) == 3
+    for blob in stored:
+        assert "Nguyễn".encode() not in bytes(blob) and b"Hanoi" not in bytes(blob)
+    client = yctx["client"]
+    listing = client.get("/org/orders?days=30").json()["orders"]
+    assert all(o["has_recipient"] for o in listing) and "Nguyễn" not in str(listing)
+    got = client.get(f"/org/orders/{order}/recipient")
+    assert got.status_code == 200
+    assert got.json() == {"order_id": str(order), "code": "2412170ABCDEF", "name": "Nguyễn Văn A", "phone": "******89",
+                          "address": "12 Đường X, TP. Hồ Chí Minh"}
+    with yctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM audit_events WHERE action='order.recipient_view'")) == audit_before + 1
+    # Without the private key the API cannot open it.
+    monkeypatch.delenv("ONE_RECIPIENT_PRIVATE_KEY")
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 503
+    monkeypatch.setenv("ONE_RECIPIENT_PRIVATE_KEY", private)
+    # Owner erases it; then it is gone, and uploading the same file again does not bring it back (review M1).
+    assert client.delete(f"/org/orders/{order}/recipient").status_code == 200
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 404
+    assert client.delete(f"/org/orders/{order}/recipient").status_code == 404
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE source_files SET sha256=repeat('0', 64) WHERE source_id=:s"), {"s": source["id"]})
+        c.execute(text("UPDATE sync_runs SET created_at = created_at - interval '2 hours' WHERE source_id=:s"),
+                  {"s": source["id"]})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        kept = c.execute(text("""SELECT sealed IS NULL AND key_id IS NULL AND erased_at IS NOT NULL
+          FROM biz_order_recipients WHERE order_id=:o"""), {"o": order}).scalar_one()
+    assert kept is True
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 404
+    erased = next(o for o in client.get("/org/orders?days=30").json()["orders"] if o["id"] == str(order))
+    assert erased["has_recipient"] is False
+
+
+def test_recipient_owner_only_and_capped_per_day(yctx, monkeypatch):  # noqa: F811
+    """Review L1/L2: an admin cannot open recipients; the owner opens at most VIEWS_PER_DAY in 24 hours."""
+    import order_recipients
+    import secret_box
+    from test_auth import sign_in
+    public, private = secret_box.generate_keypair()
+    monkeypatch.setenv("ONE_CONTACT_HASH_KEY", "k" * 40)
+    monkeypatch.setenv("ONE_RECIPIENT_PUBLIC_KEY", public)
+    monkeypatch.setenv("ONE_RECIPIENT_PRIVATE_KEY", private)
+    source = new_source(yctx, {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+                               "config": {"template": "shopee_orders"}})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        order = c.scalar(text("SELECT id FROM biz_orders WHERE organization_id=:a AND external_id='2412170ABCDEF'"), yctx)
+    client = yctx["client"]
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 200
+    with yctx["admin"].begin() as c:
+        c.execute(text("UPDATE memberships SET role='admin' WHERE id=:mo"), {"mo": yctx["member_owner"]})
+    try:
+        sign_in(yctx)
+        assert client.get(f"/org/orders/{order}/recipient").status_code == 403
+        assert client.delete(f"/org/orders/{order}/recipient").status_code == 403
+    finally:
+        with yctx["admin"].begin() as c:
+            c.execute(text("UPDATE memberships SET role='owner' WHERE id=:mo"), {"mo": yctx["member_owner"]})
+    sign_in(yctx)
+    with yctx["admin"].begin() as c:
+        for _ in range(order_recipients.VIEWS_PER_DAY - 1):
+            c.execute(text("""INSERT INTO audit_events(id, organization_id, actor_type, actor_id, action)
+              VALUES (gen_random_uuid(), :a, 'user', :o, 'order.recipient_view')"""),
+                      {"a": yctx["a"], "o": yctx["owner"]})
+    assert client.get(f"/org/orders/{order}/recipient").status_code == 429
+
+
+def test_recipient_not_kept_without_key(yctx, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("ONE_RECIPIENT_PUBLIC_KEY", raising=False)
+    source = new_source(yctx, {"kind": "xlsx_upload", "entity": "orders", "name": "Đơn Shopee", "source_ref": None,
+                               "config": {"template": "shopee_orders"}})
+    assert upload(yctx, source, workbook([SHOPEE_HEAD, *SHOPEE_ROWS])).status_code == 201
+    assert run(yctx) == {"succeeded": 1}
+    with yctx["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM biz_order_recipients WHERE organization_id=:a"), yctx) == 0
+    run_info = yctx["client"].get(f"/org/data-sources/{source['id']}").json()["last_run"]
+    assert run_info["rows_written"] == 3
+
+
+def test_api_opens_only_recipients_never_source_or_channel_secrets():
+    """ONE-167: the API now holds one private key, ONE_RECIPIENT_PRIVATE_KEY; it still cannot open data source or
+    channel secrets (NC-034-02 keeps open_sealed out of main.py)."""
+    import pathlib
+    here = pathlib.Path(__file__).parent
+    module = (here / "order_recipients.py").read_text()
+    assert "open_sealed" in module and "ONE_RECIPIENT_PRIVATE_KEY" in module
+    for name in ("main.py", "order_recipients.py"):
+        body = (here / name).read_text()
+        assert "ONE_SECRETS_PRIVATE_KEY" not in body and "ONE_CHANNEL_PRIVATE_KEY" not in body, name
+    compose = (here.parent.parent / "compose.yaml").read_text()
+    api = compose.split("\n  api:\n", 1)[1].split("\n  sync:\n", 1)[0]
+    assert "ONE_RECIPIENT_PRIVATE_KEY" in api and "ONE_SECRETS_PRIVATE_KEY" not in api and "ONE_CHANNEL_PRIVATE_KEY" not in api

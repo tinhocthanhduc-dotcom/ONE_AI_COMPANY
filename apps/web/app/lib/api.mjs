@@ -53,7 +53,7 @@ export function allowedPatch(path) {
 
 // ONE-035: DELETE only a data source, and raw file upload only to a source's upload endpoint.
 // ONE-046: and the WordPress channel connection (owner).
-const DELETE_PATH = new RegExp(`^/org/(data-sources/${ID}|channels/wordpress|channels/facebook|channels/brevo|channels/web-form)$`);
+const DELETE_PATH = new RegExp(`^/org/(data-sources/${ID}|orders/${ID}/recipient|channels/wordpress|channels/facebook|channels/brevo|channels/web-form)$`);
 const UPLOAD_PATH = new RegExp(`^/org/data-sources/${ID}/upload$`);
 export const MAX_UPLOAD_BYTES = 5_000_000; // must match file_reader.MAX_FILE_BYTES in the API
 
