@@ -5,10 +5,10 @@
 // ONE-166: pages a business that sells only on Shopee / TikTok Shop does not use (/me says sales_model "marketplace"):
 // they need a sales app, customer contacts (the marketplace hides them), debts, contracts or calls to customers.
 // Its pages stay: orders, revenue, sales figures, marketing, agents, data sources (Shopee / TikTok file).
-// ONE-170: the stock book is for shops whose sales software keeps no stock (marketplace sellers); a business with
-// its own software keeps stock there (its inventory reaches ONE through a data source).
+// ONE-170/171: the stock book and the profit after marketplace fees are for shops whose sales software keeps no stock
+// (marketplace sellers); a business with its own software keeps stock there (its inventory reaches ONE as a source).
 export const HIDDEN_FOR_SALES_MODEL = {
-  "": new Set(["/stock"]),
+  "": new Set(["/stock", "/profit"]),
   marketplace: new Set(["/effect", "/inquiries", "/quotes", "/contracts", "/repurchase", "/new-customers", "/support",
     "/reviews", "/messages", "/prospects", "/consents", "/app-work", "/apps"]),
 };
@@ -25,7 +25,7 @@ export function navGroups(role, ledger = false, salesModel = "") {
     { title: "Việc & duyệt", icon: "check", open: true, items: [canGive && ["/my", "Việc của tôi"], admin && ["/cases", "Tất cả việc"], ["/approvals", "Chờ duyệt"], role === "owner" && ["/ai-staff", "AI làm thay"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     // ONE-116: Kinh doanh = the path from a question to money (inquiry → quote → order → contract → revenue);
     // Khách hàng = customers already won; finding new customers is Marketing. Shared by every client of ONE.
-    { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/stock", "Kho hàng"], admin && ["/revenue", "Doanh thu tháng"]] },
+    { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/stock", "Kho hàng"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/profit", "Lãi thật"]] },
     { title: "Khách hàng", icon: "people", items: [admin && ["/repurchase", "Khách cũ mua lại"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/support", "Chăm sóc khách"], admin && ["/reviews", "Đánh giá & giới thiệu"], admin && ["/messages", "Tin gửi đi"]] },
     { title: "Marketing", icon: "megaphone", items: [admin && ["/channel-board", "Số liệu theo kênh"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Agent & app", icon: "bot", items: [canGive && ["/tasks/new", "Giao việc cho agent"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"], admin && ["/app-work", "Giao việc cho app"], admin && ["/costs", "Chi phí AI"]] },

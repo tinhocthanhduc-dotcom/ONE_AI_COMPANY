@@ -24,7 +24,7 @@ HISTORY = frozenset({"audit_events", "usage_ledger", "budget_reservations"})
 BUSINESS = frozenset({
     "ad_plans", "ad_spend", "agent_reports", "app_briefs", "app_inquiries", "app_outbox", "app_results", "app_reviews",
     "app_tasks", "approvals", "autonomy_sends", "bank_transactions", "biz_contracts", "biz_conversations",
-    "biz_customers", "biz_equipment", "biz_ink_calls", "biz_inventory", "biz_order_lines", "biz_order_recipients",
+    "biz_customers", "biz_equipment", "biz_ink_calls", "biz_inventory", "biz_order_fees", "biz_order_lines", "biz_order_recipients",
     "biz_orders",
     "biz_post_metrics", "biz_products", "biz_quotes", "biz_receipts", "biz_receivables", "biz_reviews",
     "biz_search_terms", "biz_service_tickets", "bulk_email_recipients", "case_drafts", "case_events", "case_quotes",

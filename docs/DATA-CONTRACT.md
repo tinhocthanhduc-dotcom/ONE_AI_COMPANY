@@ -1170,3 +1170,12 @@ Founder 17/12/2026: shop chỉ bán Shopee / TikTok Shop (`sales_model = "market
 - **API** (admin+): `GET /org/stock` → `{as_of, summary, items[], recent[]}` (tối đa 2.000 SKU); `POST /org/stock/moves` `{kind, moved_on, note, lines[{sku, name, quantity, unit_cost_minor}]}`. Audit `stock.moves` chỉ ghi loại, số dòng, tổng số lượng (không SKU, tên, ghi chú).
 - **Web**: trang Kho hàng (menu Kinh doanh), chỉ hiện với cách bán "Chỉ bán trên sàn"; dán danh sách từ Excel (SKU, số lượng, giá vốn, tên).
 - Rollback: ẩn menu; downgrade 093 từ chối khi sổ kho có dòng.
+
+## 114. Lãi thật sau phí sàn (ONE-171) — E2 (migration 094, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 17/12/2026: "báo cáo lãi thật sau phí sàn (lấy từ file Doanh thu của sàn)".
+
+- **Phí theo đơn** (`biz_order_fees`, service sync ghi, one_app chỉ đọc, đi theo đơn): `basis = 'estimate'` từ file đơn (Shopee ghi Phí cố định, Phí Dịch Vụ, Phí xử lý giao dịch trên mỗi đơn, lặp mỗi dòng → đọc một lần); `basis = 'settled'` từ file Doanh thu / Bảng sao kê của sàn (kèm tiền sàn trả, ngày thanh toán) — đọc file này làm ở PR sau khi có file thật. Chỉ số tiền, phần `parts` theo loại phí (fixed, service, payment, commission, affiliate, shipping, other), không tên khách.
+- **Báo cáo** (`profit.py`, tính bằng code): theo tháng (giờ doanh nghiệp), đơn không hủy/trả. Lãi = doanh thu − phí sàn (settled ưu tiên, không có thì estimate, không có cả hai thì đếm "đơn chưa có phí") − giá vốn (SL × giá vốn bình quân của SKU trong sổ kho §113, không có thì giá vốn sản phẩm đồng bộ; SL chưa có giá vốn được đếm, không đoán). Theo kênh và theo sản phẩm (50 sản phẩm doanh thu cao nhất, phí đơn chia theo tỷ lệ doanh thu dòng).
+- **API**: `GET /org/profit?month=YYYY-MM` (admin+, mặc định tháng hiện tại). **Web**: trang Lãi thật (menu Kinh doanh, chỉ với cách bán "Chỉ bán trên sàn").
+- Rollback: ẩn menu; downgrade 094 từ chối khi có dòng phí.
