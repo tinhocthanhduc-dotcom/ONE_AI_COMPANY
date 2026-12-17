@@ -64,9 +64,18 @@ def test_nc_002_02_select_other_tenant(orgs):
 
 def test_nc_002_03_cross_tenant_fk_rejected(orgs):
     _, b, unit, user, app = orgs
+    sql = "INSERT INTO memberships(id,organization_id,user_id,business_unit_id,role,status) VALUES (:id,:org,:user,:unit,'viewer','active')"
+    # ONE-108: one_app cannot write memberships at all; the composite FK is checked with the migration role in the tenant.
     with pytest.raises(DBAPIError) as exc, tenant_transaction(app, TenantContext(b)) as c:
-        c.execute(text("INSERT INTO memberships(id,organization_id,user_id,business_unit_id,role,status) VALUES (:id,:org,:user,:unit,'viewer','active')"), {"id": uuid4(), "org": b, "user": user, "unit": unit})
-    assert exc.value.orig.sqlstate == "23503"
+        c.execute(text(sql), {"id": uuid4(), "org": b, "user": user, "unit": unit})
+    assert exc.value.orig.sqlstate == "42501"
+    owner = create_engine(os.environ["MIGRATION_DATABASE_URL"])
+    try:
+        with pytest.raises(DBAPIError) as exc, tenant_transaction(owner, TenantContext(b)) as c:
+            c.execute(text(sql), {"id": uuid4(), "org": b, "user": user, "unit": unit})
+        assert exc.value.orig.sqlstate == "23503"
+    finally:
+        owner.dispose()
     with tenant_transaction(app, TenantContext(b)) as c:
         assert c.scalar(text("SELECT count(*) FROM memberships")) == 0
 

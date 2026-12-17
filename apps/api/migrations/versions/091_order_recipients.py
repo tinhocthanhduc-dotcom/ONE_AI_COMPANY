@@ -11,8 +11,8 @@ who received each order, as the marketplace export shows it (phones are often ma
 """
 from alembic import op
 
-revision = "090_order_recipients"
-down_revision = "089_zns_followups"
+revision = "091_order_recipients"
+down_revision = "090_session_functions"
 branch_labels = None
 depends_on = None
 
