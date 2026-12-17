@@ -87,7 +87,7 @@ Hiện trạng liên quan (code `main` @ db6b081):
 | --- | --- | --- |
 | 1 | ONE-108 (#237): cấp/hủy phiên tenant qua hàm SECURITY DEFINER, thu quyền ghi `sessions` của `one_app` | — |
 | 2 | Role `one_platform` (không còn `one_platform_owner`, xem D2): thêm vào `infra/init-roles.sh` (DB mới) + script `python -m provision_platform` chạy một lần bằng `one_bootstrap` cho máy đang chạy (ghi ONBOARDING, biến mật khẩu mới trong `.env`); test tạo role bằng `TEST_ADMIN_DATABASE_URL` như `test_sync`. Migration (chạy bằng `one_owner`) chỉ tạo bảng `platform_admins`, `platform_sessions`, `platform_audit_events`, mã xác nhận, hàm, và GRANT khi role đã có. CLI tạo quản trị viên; `tenant_tables.py` + test xếp nhóm | 1 |
-| 3 | Service `admin` + mạng riêng (D3) + trang: đăng nhập TOTP, danh sách, tạo, sửa, tạm ngưng/mở lại, đặt lại mật khẩu chủ; người dùng tự đổi mật khẩu; test quét `pg_proc` lọc status | 2 |
+| 3 | **Chia 3a/3b khi làm (ONE-169):** 3a = service `admin` + mạng riêng + đăng nhập TOTP (mỗi mã chỉ mở một phiên: DB nhớ bước 30 giây đã dùng) + danh sách; 3b = phần còn lại. Service `admin` + mạng riêng (D3) + trang: đăng nhập TOTP, danh sách, tạo, sửa, tạm ngưng/mở lại, đặt lại mật khẩu chủ; người dùng tự đổi mật khẩu; test quét `pg_proc` lọc status | 2 |
 | 4 | Sao lưu mã hóa + tải file + CLI giải mã (chạy trên máy anh) | 2 |
 | 5 | Làm sạch dữ liệu | 4 |
 | 6 | Xóa / khôi phục / xóa hẳn sau 30 ngày | 4 |
@@ -116,5 +116,6 @@ Mỗi PR có test âm: `one_app`/`one_sync` gọi hàm nền tảng bị từ ch
 ## Rủi ro còn lại
 - Máy chủ bị chiếm quyền root thì mọi lớp trên đều vô nghĩa; thiết kế này chỉ giảm thiệt hại khi một tiến trình ứng dụng bị chiếm.
 - **Service `admin` bị chiếm** (khác với web/api bị chiếm): DB không tự kiểm được TOTP, và băm mật khẩu tính ở service. Kẻ chiếm `admin` tự làm được bước 1 và 2 của D6, đặt được mật khẩu chủ mọi tổ chức (tức vào web của mọi khách), tạm ngưng, làm sạch, đánh dấu xóa. Xác nhận 2 bước chỉ chống bấm nhầm, không chống trường hợp này. Hàng rào còn lại nằm trong DB: purge luôn chờ ≥ 30 ngày tính từ `deleted_at` (không rút ngắn được qua hàm); trần mỗi ngày trong hàm DB (ví dụ ≤ 5 lần đặt lại mật khẩu chủ, ≤ 2 làm sạch, ≤ 2 xóa); làm sạch/xóa luôn tự sao lưu trước; mọi thao tác phá hủy gửi email báo Founder (kênh ngoài) để phát hiện sớm. Vì vậy `admin` phải là service nhỏ nhất có thể, không đọc input từ Internet (D3).
+- **Hàm DB tin service `admin` (review #355):** DB không giữ mật khẩu rõ hay khóa TOTP, nên `platform_session_issue` không tự kiểm được mật khẩu/mã; ai có `ADMIN_DATABASE_URL` (mật khẩu role `one_platform`) gọi thẳng được hàm này để tự cấp phiên cho bất kỳ quản trị viên nào, hoặc gọi `platform_login_failed` để khóa họ 15 phút. Chống dùng lại mã (ONE-169) chỉ có tác dụng khi service trung thực. Vì vậy mật khẩu `one_platform` và `ONE_PLATFORM_TOTP_KEY` chỉ nằm trong `.env` và service `admin`, và mọi thao tác vẫn ghi `platform_audit_events`.
 - Writer và reviewer cùng loại model (GOVERNANCE mục F): reviewer phải chạy lại test âm và probe thật.
 - Mất khóa riêng sao lưu = mất khả năng mở các bản sao lưu cũ.
