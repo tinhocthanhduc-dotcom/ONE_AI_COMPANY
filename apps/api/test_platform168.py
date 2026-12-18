@@ -29,7 +29,10 @@ FUNCTIONS = ("platform_login_lookup(text)", "platform_login_failed(uuid)", "plat
              # ONE-176
              "platform_backup_begin(bytea,uuid)", "platform_backup_rows(bytea,uuid,text)",
              # ONE-177
-             "platform_org_reset(bytea,uuid,text,bigint)")
+             "platform_org_reset(bytea,uuid,text,bigint)",
+             # ONE-178
+             "platform_org_delete(bytea,uuid,text,bigint)", "platform_org_restore(bytea,uuid,text)",
+             "platform_org_purge(bytea,uuid,text,bigint)")
 
 
 @pytest.fixture

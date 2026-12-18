@@ -10,6 +10,7 @@
   inside a transaction that recorded a 'platform.org_reset' event for that organization (the definer function above).
   one_owner-owned functions are the only writers of platform_audit_events, so no other role or function can open it.
 """
+import migration_sql
 from alembic import op
 
 revision = "102_platform_org_reset"
@@ -129,12 +130,8 @@ def grant_function(functions):
 
 
 def upgrade():
-    tables = ", ".join(f"'{t}'" for t in RESET_TABLES)
-    op.execute(f"""
-    -- The tables a reset empties (tenant_tables.RESET). Internal: not granted to anyone.
-    CREATE FUNCTION platform_reset_tables() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT ARRAY[{tables}]::text[] $$;
-    REVOKE ALL ON FUNCTION platform_reset_tables() FROM PUBLIC;
-    """)
+    # The tables a reset empties (tenant_tables.RESET). Internal: not granted to anyone.
+    op.execute(migration_sql.reset_tables_function(RESET_TABLES))
     op.execute(FORBID_NEW)
     op.execute(DRAFTS.replace("{wipe}", WIPE))
     op.execute(OUTBOX.replace("{wipe}", WIPE))

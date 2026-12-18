@@ -137,6 +137,7 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    ```
    File không có mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong. Khôi phục vào tổ chức mới làm sau (ADR-0008 D8).
    **Làm sạch dữ liệu** (ONE-177): trang tổ chức, gõ lại mã tổ chức + mã 6 số mới. Hệ thống sao lưu trước rồi xóa dữ liệu kinh doanh (đơn, khách, Việc, báo giá, tin gửi đi, số liệu đồng bộ…); giữ tổ chức, tài khoản, agent, chính sách, ngân sách, nguồn dữ liệu, lịch sử việc của agent, nhật ký. Cần `ONE_BACKUP_PUBLIC_KEY`. Tối đa 2 lần/24 giờ; tổ chức có sổ cái tiền của ONE không làm sạch được.
+   **Xóa / khôi phục / xóa hẳn** (ONE-178): nút "Sao lưu rồi xóa" (gõ lại mã + mã 6 số) tạm ngưng và đánh dấu xóa, đăng xuất mọi người, dữ liệu còn nguyên; "Khôi phục" bỏ đánh dấu (tổ chức vẫn tạm ngưng tới khi bấm Mở lại). "Xóa hẳn" chỉ hiện sau 30 ngày: xóa vĩnh viễn dữ liệu, nhật ký, tài khoản chỉ thuộc tổ chức đó và cả các bản sao lưu trên máy chủ, nên tải bản cần giữ về trước.
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 
