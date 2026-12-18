@@ -16,9 +16,11 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from urllib.parse import parse_qs
 from uuid import UUID
@@ -288,8 +290,11 @@ ERRORS = {
     "platform:totp_step": "Mã 6 số đã hết hạn, nhập mã mới.",
     "platform:backup_not_started": "Phiên sao lưu đã hết hạn, bấm sao lưu lại.",
     "platform:backup_first": "Chưa có bản sao lưu mới của tổ chức này.",
-    "platform:has_ledger": "Tổ chức có sổ cái tiền (hóa đơn, thu, chi, vốn) của ONE: không làm sạch được.",
+    "platform:has_ledger": "Tổ chức có sổ cái tiền (hóa đơn, thu, chi, vốn) của ONE: không làm sạch hay xóa được.",
+    "platform:client_active": "ONE còn gói đang tính tiền tổ chức này: kết thúc gói trong sổ cái trước.",
     "platform:reset_blocked": "Làm sạch bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
+    "platform:purge_wait": "Chưa đủ 30 ngày kể từ lúc xóa: chưa xóa hẳn được.",
+    "platform:purge_blocked": "Xóa hẳn bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
 }
 
 
@@ -440,7 +445,7 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
                if target == "suspended" else "Khách dùng lại bình thường, lịch chạy tiếp từ lần sau.")
     csrf = csrf_for(token)
     deleted = org["deleted_at"] is not None
-    actions = "<p class=\"muted\">Tổ chức đã bị đánh dấu xóa.</p>" if deleted else f"""
+    actions = deleted_section(org, csrf) if deleted else f"""
 <h3>Đổi tên</h3><form method="post" action="/org/{org['id']}/rename"><input type="hidden" name="csrf" value="{csrf}">
 <input name="name" required maxlength="200" value="{html.escape(org['name'])}"> <button type="submit">Lưu</button></form>
 <h3>{verb}</h3><p>{explain}</p>
@@ -451,7 +456,7 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
-{backups_section(org, csrf)}{reset_section(org, csrf) if not deleted else ""}<p><a href="/">Về danh sách</a></p>""", status=status)
+{backups_section(org, csrf)}{reset_section(org, csrf) + delete_section(org, csrf) if not deleted else ""}<p><a href="/">Về danh sách</a></p>""", status=status)
 
 
 def owners_section(token, org, csrf):
@@ -744,3 +749,113 @@ async def org_reset(request: Request, org_id: str):
         return org_page(admin, token, org, error=message, status=409)
     logger.info("platform_org_reset")
     return org_page(admin, token, org, notice=f"Đã sao lưu ({name}) rồi làm sạch {rows:,} dòng dữ liệu kinh doanh.")
+
+
+# ONE-178 (ADR-0008 D5): delete (mark + suspend, backup first), restore, purge after 30 days.
+PURGE_WAIT = timedelta(days=30)
+
+
+def confirm_fields(org, with_code=True):
+    code = ("""<label>Mã 6 số mới trên ứng dụng xác thực <input name="code" inputmode="numeric" pattern="[0-9]{6}"
+ required maxlength="6"></label>""" if with_code else "")
+    return f"""<label>Gõ lại mã <code>{html.escape(org['slug'])}</code> <input name="slug" required maxlength="40"></label>{code}"""
+
+
+def delete_section(org, csrf):
+    return f"""<h3>Xóa tổ chức</h3><p>Hệ thống <strong>tự sao lưu trước</strong>, rồi tạm ngưng và đánh dấu xóa: không ai đăng
+nhập được, dữ liệu còn nguyên, khôi phục được. Sau 30 ngày mới xóa hẳn được. Tối đa 2 lần mỗi 24 giờ.</p>
+<form method="post" action="/org/{org['id']}/delete" autocomplete="off"><input type="hidden" name="csrf" value="{csrf}">
+{confirm_fields(org)}<button type="submit">Sao lưu rồi xóa</button></form>"""
+
+
+def deleted_section(org, csrf):
+    ready = org["deleted_at"] + PURGE_WAIT
+    purge = (f"""<h3>Xóa hẳn</h3><p>Xóa vĩnh viễn mọi dữ liệu, nhật ký, tài khoản chỉ thuộc tổ chức này và <strong>cả các bản
+sao lưu trên máy chủ</strong> (tải bản cần giữ về trước). Không hoàn tác được.</p>
+<form method="post" action="/org/{org['id']}/purge" autocomplete="off"><input type="hidden" name="csrf" value="{csrf}">
+{confirm_fields(org)}<button type="submit">Xóa hẳn</button></form>""" if datetime.now(UTC) >= ready else
+             f"<p class=\"muted\">Xóa hẳn được từ {when(ready)}.</p>")
+    return f"""<p class="err">Tổ chức đã bị xóa lúc {when(org['deleted_at'])} (đang tạm ngưng, dữ liệu còn nguyên).</p>
+<h3>Khôi phục</h3><p>Bỏ đánh dấu xóa; tổ chức vẫn tạm ngưng tới khi anh bấm Mở lại.</p>
+<form method="post" action="/org/{org['id']}/restore" autocomplete="off"><input type="hidden" name="csrf" value="{csrf}">
+{confirm_fields(org, with_code=False)}<button type="submit">Khôi phục</button></form>{purge}"""
+
+
+async def destructive(request, org_id, deleted):
+    """(admin, token, org, data, step) after CSRF, slug and TOTP checks, or (None, response)."""
+    admin, token = signed_in(request)
+    if admin is None:
+        return None, token
+    data = await read_form(request)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
+        return None, bad_request()
+    org = find_org(token, org_id)
+    if org is None or (org["deleted_at"] is not None) != deleted:
+        return None, page("Không thấy", f'{header(admin, token)}<p class="err">{ERRORS["platform:not_found"]}</p>', 404)
+    if data.get("slug", "").strip().lower()[:60] != org["slug"]:
+        return None, org_page(admin, token, org, error=ERRORS["platform:confirm"], status=409)
+    try:
+        step = totp_step(admin, data)
+    except platform_auth.PlatformAuthError:
+        return None, unavailable()
+    if step is None:
+        return None, org_page(admin, token, org, error="Mã 6 số không đúng.", status=401)
+    return (admin, token, org, step), None
+
+
+@app.post("/org/{org_id}/delete")
+async def org_delete(request: Request, org_id: str):
+    try:
+        public_key = backup.public_key_from_env()
+    except backup.BackupError:
+        public_key = None
+    ok, response = await destructive(request, org_id, deleted=False)
+    if ok is None:
+        return response
+    admin, token, org, step = ok
+    if public_key is None:
+        return org_page(admin, token, org, error="Chưa cấu hình ONE_BACKUP_PUBLIC_KEY: không sao lưu được nên không xóa.",
+                        status=503)
+    try:
+        name, _ = write_backup(token, org["id"], public_key)
+        with engine().begin() as c:
+            c.execute(text("SELECT platform_org_delete(:h, :o, :s, :step)"),
+                      {"h": digest(token), "o": org["id"], "s": org["slug"], "step": step})
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    logger.info("platform_org_deleted")
+    return org_page(admin, token, find_org(token, org_id),
+                    notice=f"Đã sao lưu ({name}) rồi xóa. Khôi phục được; xóa hẳn được sau 30 ngày.")
+
+
+@app.post("/org/{org_id}/restore")
+async def org_restore(request: Request, org_id: str):
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_restore(:h, :o, :s)"),
+                  {"h": h, "o": org, "s": data.get("slug", "").strip().lower()[:60]})
+    return await org_action(request, org_id, call, "Đã khôi phục. Tổ chức vẫn tạm ngưng: bấm Mở lại khi khách dùng tiếp.")
+
+
+@app.post("/org/{org_id}/purge")
+async def org_purge(request: Request, org_id: str):
+    ok, response = await destructive(request, org_id, deleted=True)
+    if ok is None:
+        return response
+    admin, token, org, step = ok
+    try:
+        with engine().begin() as c:
+            rows = c.scalar(text("SELECT platform_org_purge(:h, :o, :s, :step)"),
+                            {"h": digest(token), "o": org["id"], "s": org["slug"], "step": step})
+    except DBAPIError as exc:
+        message = db_error(exc)
+        if message is None:
+            raise
+        return org_page(admin, token, org, error=message, status=409)
+    shutil.rmtree(backup_dir(org["id"]), ignore_errors=True)
+    logger.info("platform_org_purged")
+    return page("Đã xóa hẳn", f"""{header(admin, token)}<h2>Đã xóa hẳn tổ chức</h2>
+<p>Đã xóa {rows:,} dòng dữ liệu và các bản sao lưu trên máy chủ. Nhật ký quản trị chỉ giữ id tổ chức.</p>
+<p><a href="/">Về danh sách</a></p>""")
