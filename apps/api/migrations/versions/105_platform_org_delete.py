@@ -9,7 +9,13 @@
   D6; at most 2 in 24 hours. Deletes every row with that organization_id in every public table except platform_*
   (audit_events included), children before parents; the people who belong to no other organization (users,
   user_credentials, sessions); the other members keep their account and lose this membership and the sessions that
-  point to it; then the organizations row. platform_audit_events keeps the id and row counts, never the name or slug.
+  point to it; then the organizations row. The purge events keep the id and row counts, not the name or slug; the
+  slug stays only in the 'platform.org_create' event of ONE-173 (platform_audit_events is append-only).
+- ONE's own books keep a purged customer (Founder 18/12): ledger_customers.client_org_id becomes NULL on purge
+  (ON DELETE SET NULL; name, tax code, invoices stay), ledger_expenses.source_org_id keeps the old id with no foreign
+  key. Delete and purge refuse ('platform:client_active') while ONE still bills that organization: a subscription of a
+  linked customer with no end month or one ending this month or later (Asia/Ho_Chi_Minh). To see those rows of the ONE
+  organization, one_owner gets SELECT policies limited to linked customers and their subscriptions.
 - platform_wipe_allowed(org): what the append-only guards ask before letting a DELETE through: only one_owner, only in
   the transaction of a 'platform.org_reset' (ONE-177) or of a 'platform.org_purge' of that organization, and for a
   purge only when the organization's deleted_at is 30 days old. autonomy_rules_guard now asks it too (purge only:
@@ -94,6 +100,31 @@ PREAMBLE = """
       IF v_last IS NOT NULL AND p_step <= v_last THEN RAISE EXCEPTION 'platform:totp_reused'; END IF;
       UPDATE public.platform_admins SET totp_last_step = p_step, updated_at = now() WHERE id = v_admin;
       PERFORM set_config('app.organization_id', p_org::text, true);"""
+CLIENT_ACTIVE = """
+      IF EXISTS (SELECT 1 FROM public.ledger_subscriptions s JOIN public.ledger_customers c
+          ON c.organization_id = s.organization_id AND c.id = s.customer_id
+          WHERE c.client_org_id = p_org AND (s.end_month IS NULL
+            OR s.end_month >= date_trunc('month', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)) THEN
+        RAISE EXCEPTION 'platform:client_active';
+      END IF;"""
+LEDGER_LINKS = """
+    ALTER TABLE ledger_customers DROP CONSTRAINT ledger_customers_client_org_id_fkey,
+      ADD CONSTRAINT ledger_customers_client_org_id_fkey FOREIGN KEY (client_org_id)
+        REFERENCES organizations(id) ON DELETE SET NULL;
+    ALTER TABLE ledger_expenses DROP CONSTRAINT ledger_expenses_source_org_id_fkey;
+    CREATE POLICY platform_linked_customer ON ledger_customers FOR SELECT TO one_owner USING (client_org_id IS NOT NULL);
+    CREATE POLICY platform_linked_subscription ON ledger_subscriptions FOR SELECT TO one_owner
+      USING (EXISTS (SELECT 1 FROM ledger_customers c WHERE c.organization_id = ledger_subscriptions.organization_id
+        AND c.id = ledger_subscriptions.customer_id AND c.client_org_id IS NOT NULL));
+    """
+LEDGER_LINKS_DOWN = """
+    DROP POLICY platform_linked_subscription ON ledger_subscriptions;
+    DROP POLICY platform_linked_customer ON ledger_customers;
+    ALTER TABLE ledger_expenses ADD CONSTRAINT ledger_expenses_source_org_id_fkey FOREIGN KEY (source_org_id)
+      REFERENCES organizations(id) NOT VALID;
+    ALTER TABLE ledger_customers DROP CONSTRAINT ledger_customers_client_org_id_fkey,
+      ADD CONSTRAINT ledger_customers_client_org_id_fkey FOREIGN KEY (client_org_id) REFERENCES organizations(id);
+    """
 DECLARE = """
       v_admin uuid := public.platform_session_admin(p_session);
       v_now bigint := floor(extract(epoch FROM clock_timestamp()) / 30)::bigint;
@@ -135,6 +166,7 @@ def upgrade():
           AND o.deleted_at IS NOT NULL AND o.deleted_at <= now() - interval '30 days');
     END $$;
     """)
+    op.execute(LEDGER_LINKS)
     op.execute(FORBID.replace("{wipe}", WIPE))
     op.execute(m102.DRAFTS.replace("{wipe}", WIPE))
     op.execute(m102.OUTBOX.replace("{wipe}", WIPE))
@@ -158,7 +190,7 @@ def upgrade():
          OR EXISTS (SELECT 1 FROM public.ledger_expenses WHERE organization_id = p_org)
          OR EXISTS (SELECT 1 FROM public.ledger_capital WHERE organization_id = p_org) THEN
         RAISE EXCEPTION 'platform:has_ledger';
-      END IF;
+      END IF;{CLIENT_ACTIVE}
       IF public.platform_recent('platform.org_delete') >= 2 THEN RAISE EXCEPTION 'platform:daily_limit'; END IF;
       UPDATE public.organizations SET status = 'suspended', deleted_at = now(), updated_at = now() WHERE id = p_org;
       UPDATE public.sessions SET revoked_at = now() WHERE active_organization_id = p_org AND revoked_at IS NULL;
@@ -205,7 +237,7 @@ def upgrade():
       SELECT slug, deleted_at INTO v_slug, v_deleted FROM public.organizations WHERE id = p_org FOR UPDATE;
       IF NOT FOUND OR v_deleted IS NULL THEN RAISE EXCEPTION 'platform:not_found'; END IF;
       IF p_typed_slug IS DISTINCT FROM v_slug THEN RAISE EXCEPTION 'platform:confirm'; END IF;
-      IF v_deleted > now() - interval '30 days' THEN RAISE EXCEPTION 'platform:purge_wait'; END IF;
+      IF v_deleted > now() - interval '30 days' THEN RAISE EXCEPTION 'platform:purge_wait'; END IF;{CLIENT_ACTIVE}
       IF public.platform_recent('platform.org_purge') >= 2 THEN RAISE EXCEPTION 'platform:daily_limit'; END IF;
       -- Opens the append-only guards for this organization, in this transaction only (platform_wipe_allowed).
       INSERT INTO public.platform_audit_events(admin_id, action, organization_id, metadata)
@@ -256,3 +288,4 @@ def downgrade():
     op.execute(m102.OUTBOX.replace("{wipe}", m102.WIPE))
     op.execute(AUTONOMY.replace("{wipe}", ""))
     op.execute("DROP FUNCTION platform_wipe_allowed(uuid);")
+    op.execute(LEDGER_LINKS_DOWN)

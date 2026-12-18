@@ -12,6 +12,7 @@ from test_admin169 import EMAIL, admin, client, code, csrf, login, setup  # noqa
 from test_admin173 import create, ctx, org_id  # noqa: F401  (fixture)
 from test_admin176 import keys  # noqa: F401  (fixture)
 
+LEDGER = ("ledger_subscriptions", "ledger_expenses", "ledger_capital", "ledger_customers", "ledger_plans")
 SEEDED = ("app_outbox", "case_drafts", "case_events", "cases", "connected_apps", "data_sources", "goals")
 PEOPLE = ("chu@admin173.invalid", "chu2@admin173.invalid", "nv@admin173.invalid")
 
@@ -36,6 +37,8 @@ def world(ctx):  # noqa: F811
     with ctx["engine"].begin() as db:
         db.execute(text("SET LOCAL session_replication_role = replica"))
         orgs = db.execute(text("SELECT id FROM organizations WHERE slug LIKE 'admin173-%'")).scalars().all()
+        for table in LEDGER:
+            db.execute(text(f"DELETE FROM {table} WHERE organization_id = ANY(:o)"), {"o": orgs})
         for table in SEEDED + ("sessions",):
             column = "active_organization_id" if table == "sessions" else "organization_id"
             db.execute(text(f"DELETE FROM {table} WHERE {column} = ANY(:o)"), {"o": orgs})
@@ -152,8 +155,77 @@ def test_nc_178_03_purge_after_30_days(world, keys):  # noqa: F811
         purge = db.execute(text("SELECT metadata FROM platform_audit_events WHERE organization_id=:o "
                                 "AND action LIKE 'platform.org_purge%'"), {"o": a}).all()
         assert len(purge) == 2 and "admin173" not in str(purge)
+        # Review #379 L2: the slug is left only in the creation event (ONE-173), which is append-only.
+        kept = db.execute(text("SELECT DISTINCT action FROM platform_audit_events WHERE organization_id=:o "
+                               "AND metadata::text LIKE '%admin173-a%'"), {"o": a}).scalars().all()
+        assert kept == ["platform.org_create"]
     assert counts(engine, b)["cases"] == 1
     assert not os.path.exists(admin_app.backup_dir(a))
+
+
+def ledger_rows(engine, house, client, end_month):
+    """ONE's books kept by `house`: a customer linked to `client`, its subscription, an imported AI cost of `client`."""
+    ids = {k: uuid4() for k in ("plan", "customer", "sub", "expense")}
+    with engine.begin() as db:
+        db.execute(text("SET LOCAL session_replication_role = replica"))
+        p = {"h": house, "c": client, "end": end_month, **ids,
+             "u": db.scalar(text("SELECT user_id FROM memberships WHERE organization_id=:o AND role='owner'"), {"o": house})}
+        db.execute(text("""INSERT INTO ledger_plans(id, organization_id, code, name, monthly_price_minor, created_by)
+          VALUES (:plan, :h, 'GOI1', 'Gói 1', 100000, :u)"""), p)
+        db.execute(text("""INSERT INTO ledger_customers(id, organization_id, name, tax_code, client_org_id, created_by)
+          VALUES (:customer, :h, 'Khách A 178', '0101010101', :c, :u)"""), p)
+        db.execute(text("""INSERT INTO ledger_subscriptions(id, organization_id, customer_id, plan_id, monthly_price_minor,
+            start_month, end_month, created_by)
+          VALUES (:sub, :h, :customer, :plan, 100000, '2026-01-01', CAST(:end AS date), :u)"""), p)
+        db.execute(text("""INSERT INTO ledger_expenses(id, organization_id, category, amount_minor, spent_on, description,
+            source, source_org_id, period_month, created_by)
+          VALUES (:expense, :h, 'ai', 5, '2026-01-31', 'AI cost 2026-01', 'cost_report', :c, '2026-01-01', :u)"""), p)
+    return ids
+
+
+def set_end(engine, sub, end_month):
+    with engine.begin() as db:
+        db.execute(text("SET LOCAL session_replication_role = replica"))
+        db.execute(text("UPDATE ledger_subscriptions SET end_month = CAST(:e AS date) WHERE id=:s"), {"e": end_month, "s": sub})
+
+
+def test_nc_178_06_ledger_money_and_billed_client(world, keys):  # noqa: F811
+    """Review #379 M1 (Founder 18/12: keep ONE's books, drop the link) and L1 (has_ledger had no test)."""
+    c, a, b, engine = world["client"], world["a"], world["b"], world["engine"]
+    with engine.begin() as db:
+        db.execute(text("SET LOCAL session_replication_role = replica"))
+        owner = db.scalar(text("SELECT user_id FROM memberships WHERE organization_id=:o AND role='owner'"), {"o": a})
+        db.execute(text("""INSERT INTO ledger_capital(id, organization_id, kind, amount_minor, occurred_on, created_by)
+          VALUES (gen_random_uuid(), :o, 'contribution', 1, '2026-01-01', :u)"""), {"o": a, "u": owner})
+    response = post(c, a, "delete", "admin173-a", code(world["secret"], 1))
+    assert response.status_code == 409 and "sổ cái tiền" in response.text
+    with engine.begin() as db:
+        db.execute(text("SET LOCAL session_replication_role = replica"))
+        db.execute(text("DELETE FROM ledger_capital WHERE organization_id=:o"), {"o": a})
+    # B keeps ONE's books here and still bills A: neither delete nor purge while the subscription runs.
+    ids = ledger_rows(engine, b, a, None)
+    rewind(engine)
+    response = post(c, a, "delete", "admin173-a", code(world["secret"], 1))
+    assert response.status_code == 409 and "kết thúc gói" in response.text
+    set_end(engine, ids["sub"], "2026-01-01")
+    rewind(engine)
+    assert post(c, a, "delete", "admin173-a", code(world["secret"], 1)).status_code == 200
+    age(engine, a, 31)
+    set_end(engine, ids["sub"], None)
+    rewind(engine)
+    response = post(c, a, "purge", "admin173-a", code(world["secret"], 1))
+    assert response.status_code == 409 and "kết thúc gói" in response.text
+    set_end(engine, ids["sub"], "2026-01-01")
+    rewind(engine)
+    response = post(c, a, "purge", "admin173-a", code(world["secret"], 1))
+    assert response.status_code == 200 and "Đã xóa hẳn" in response.text
+    with engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM organizations WHERE id=:o"), {"o": a}) == 0
+        customer = db.execute(text("SELECT name, tax_code, client_org_id FROM ledger_customers WHERE id=:i"),
+                              {"i": ids["customer"]}).one()
+        assert (customer.name, customer.tax_code, customer.client_org_id) == ("Khách A 178", "0101010101", None)
+        assert db.scalar(text("SELECT source_org_id FROM ledger_expenses WHERE id=:i"), {"i": ids["expense"]}) == a
+        assert db.scalar(text("SELECT count(*) FROM ledger_subscriptions WHERE id=:i"), {"i": ids["sub"]}) == 1
 
 
 def db_call(ctx, sql, params):  # noqa: F811
