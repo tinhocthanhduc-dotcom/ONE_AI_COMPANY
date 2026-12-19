@@ -137,3 +137,16 @@ def test_nc_186_06_decided_final_items_append_only(rctx):
         c.execute(text("DELETE FROM request_items WHERE request_id=:id"), {"id": rid})
     with pytest.raises(DBAPIError), tenant_transaction(engine(), TenantContext(rctx["a"])) as c:
         c.execute(text("UPDATE owner_requests SET title='x' WHERE id=:id"), {"id": rid})
+
+
+def test_nc_186_07_nothing_done_cannot_be_accepted(rctx):
+    """Review #391 L1: all Việc cancelled, none done -> 409, the request stays open."""
+    client = sign_in(rctx)
+    r = client.post("/org/requests", json=body(items=[{"department": "sales", "title": "Gọi khách"}]))
+    rid, ids = r.json()["id"], r.json()["cases"]
+    with rctx["admin"].begin() as c:
+        c.execute(text("""UPDATE cases SET status='cancelled', step_due_at=NULL, next_check_at=NULL, closed_at=now(),
+            version=version+1 WHERE id = ANY(:ids)"""), {"ids": ids})
+    refused = client.post(f"/org/requests/{rid}/decide", json={"verdict": "accept"})
+    assert refused.status_code == 409 and refused.json()["detail"] == "nothing_done"
+    assert client.get(f"/org/requests/{rid}").json()["request"]["status"] == "open"

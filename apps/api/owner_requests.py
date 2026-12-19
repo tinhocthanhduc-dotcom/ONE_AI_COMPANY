@@ -4,7 +4,7 @@ The owner (or an admin) states what he wants, the expected result and a deadline
 departments: each item is one case of the "Việc giao tay" process (the department does it, the person who asked
 accepts it), given to the least loaded staff of that department when nobody is named. The request's progress is the
 share of its Việc done. When none is open any more the request waits for the owner's decision:
-- accept: the request is closed as done;
+- accept: the request is closed as done (at least one of its Việc done, none open);
 - redo: one more round, with at least one new Việc and a note on what is missing;
 - cancel: the request and its open Việc are cancelled.
 Decided requests are final (trigger). Nothing is sent outside and no model is called. Admin+ (titles may name
@@ -267,6 +267,8 @@ def decide(request_id: UUID, data: Decide, request: Request):
                 raise HTTPException(422, "items")
             if n["open"] or not n["total"]:
                 raise HTTPException(409, "items_open")
+            if not n["done"]:  # every Việc was cancelled: nothing to accept (review #391 L1); redo or cancel
+                raise HTTPException(409, "nothing_done")
             c.execute(text("""UPDATE owner_requests SET status='accepted', decision_note=:note, decided_by=:by,
                 decided_at=now(), updated_at=now(), version=version+1 WHERE id=:id"""),
                       {"note": note, "by": s["user_id"], "id": request_id})
