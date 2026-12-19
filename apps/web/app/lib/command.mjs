@@ -48,6 +48,8 @@ export function departmentRows(cc) {
     open: int(d.open) ?? 0,
     overdue: int(d.overdue) ?? 0,
     exception: int(d.exception) ?? 0,
+    // ONE-198 (A4): late but still followed by ONE (reminder, CEO), apart from those already waiting for the owner.
+    late: int(d.late) ?? Math.max((int(d.overdue) ?? 0) - (int(d.exception) ?? 0), 0),
     done: int(d.done_month) ?? 0,
     percent: pct(d.percent),
     href: `/cases?view=open&department=${d.key}`,

@@ -1288,3 +1288,11 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
 - **Bản tin sáng** thêm `day_plan {today, yesterday}`, mỗi cái `{request_id, status, total, open, done, overdue, ceo}` hoặc null. Tin Zalo và web /brief thêm dòng "Kế hoạch hôm nay: N Việc CEO đã chia" (hoặc lý do chưa chia) và "Kế hoạch hôm qua: x/y Việc xong, … còn mở (… quá hạn)"; web có link sang yêu cầu.
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
+
+## 129. Trang Hôm nay tách "đang trễ" khỏi "chờ chủ" (ONE-198, A4) — E2 (không migration)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): "Tiến độ theo phòng ban" ghi "37 quá hạn · 37 chờ chủ" cho cùng 37 Việc (Việc chờ chủ giữ hạn cũ nên luôn quá hạn).
+
+- `GET /org/command-center`: `cases.late` và `departments[].late` = Việc quá hạn **chưa** tới chủ (ONE còn nhắc hoặc đã báo CEO). `overdue` giữ nguyên (mọi Việc quá hạn, khớp trang Việc `view=overdue`). Phòng xếp theo chờ chủ, rồi đang trễ, rồi số đang mở.
+- Web: dòng phòng ban ghi "N đang trễ · M chờ chủ"; thanh tiến độ đỏ khi có một trong hai. API cũ không có `late` → web lấy `overdue − exception`.
+- Rollback: revert PR.
