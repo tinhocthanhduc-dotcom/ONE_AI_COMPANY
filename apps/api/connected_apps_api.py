@@ -15,7 +15,8 @@
 - GET /ext/v1/content-plan?month=YYYY-MM&channel=video|zalo_oa, POST /ext/v1/content-plan/{id}/accept: key with
   scope content.read (ONE-156, Zalo OA posts ONE-159); the month's planned videos or OA posts and which record of the
   app took each (content_plan.for_app). POST .../{id}/skip and .../{id}/unskip {app_ref}: the app that took the item
-  marks it skipped or planned again (content_plan.app_set_status); any other app or reference gets 404.
+  marks it skipped or planned again (content_plan.app_set_status); any other app or reference gets 404, restoring an
+  item the owner skipped gets 409 owner_skipped (ONE-188).
 - GET /ext/v1/morning-brief: key with scope reports.read (ONE-158); today's stored morning brief as one Zalo text that
   the sales app sends to the company's directors (briefing.zalo_text), 404 not_ready before 07:45.
 - POST /ext/v1/reviews: key with scope reviews.write (ONE-160); the Google reviews the app read (app_reviews.record).
@@ -476,7 +477,8 @@ def _app_content_status(item_id, app, data, status):
         try:
             status = content_plan.app_set_status(c, org, app, item_id, data.app_ref, status, connected_apps.EXT_ID_RE)
         except content_plan.Refused as error:
-            raise HTTPException(404 if str(error) == "not_found" else 422, str(error)) from None
+            code = {"not_found": 404, "owner_skipped": 409}.get(str(error), 422)
+            raise HTTPException(code, str(error)) from None
         connected_apps.touch(c, app["app_id"])
         return {"id": str(item_id), "status": status}
 
