@@ -1288,3 +1288,12 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
 - **Bản tin sáng** thêm `day_plan {today, yesterday}`, mỗi cái `{request_id, status, total, open, done, overdue, ceo}` hoặc null. Tin Zalo và web /brief thêm dòng "Kế hoạch hôm nay: N Việc CEO đã chia" (hoặc lý do chưa chia) và "Kế hoạch hôm qua: x/y Việc xong, … còn mở (… quá hạn)"; web có link sang yêu cầu.
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
+
+## 130. Việc bán hàng chờ chủ không ai xử lý tự đóng; nhiều Việc chờ chủ thì ngừng mở mới (ONE-199, A5) — E2 (không migration)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2 có Việc mời mua lại, chào khách lớn nằm ở chờ chủ 7–9 ngày, không ai làm, trong khi ONE vẫn mở thêm Việc mới.
+
+- `cases.expire_owner_idle(process)`: Việc của quy trình **mua lại (P1), gọi lại khách lâu không mua, chào khách lớn** đang chờ chủ (mức 3) mà không có sự kiện nào trong `OWNER_IDLE` = 3 ngày → đóng `not_needed`, ghi chú "Chờ chủ 3 ngày không ai xử lý, ONE tự đóng để mở Việc mới", nháp AI còn chờ thành `stale`. Việc có tin đang ở app (queued/claimed) để yên. Audit `case.expire {process, count}`. Chạy đầu mỗi lượt mở Việc của các quy trình đó. Thu nợ, báo giá, khách hỏi **không** tự đóng.
+- `cases.owner_backlog`: còn từ `OWNER_BACKLOG` = 5 Việc chờ chủ của một quy trình thì lượt đó không mở Việc mới của quy trình ấy.
+- Khách của Việc tự đóng sẽ được xét lại theo thời gian chờ (cool-down) sẵn có của từng quy trình.
+- Rollback: revert PR (Việc đã đóng giữ `not_needed`).

@@ -172,6 +172,8 @@ def _room(conn, process_key, per_day, max_open, now):
     opened_today = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND created_at >= :since"),
                                {"p": process_key, "since": day_start})
     open_now = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND status='open'"), {"p": process_key})
+    if cases.owner_backlog(conn, process_key) >= cases.OWNER_BACKLOG:  # ONE-199 (A5)
+        return 0
     return min(per_day - int(opened_today), max_open - int(open_now))
 
 
@@ -284,6 +286,8 @@ def open_due(conn, org, now=None):
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     today = now.astimezone(ZoneInfo(biz_metrics._timezone(conn))).date()
     opened = {WINBACK: 0, UPSELL: 0}
+    for key in (UPSELL, WINBACK):  # ONE-199 (A5): idle cases waiting for the owner close first
+        cases.expire_owner_idle(conn, org, key, now)
     # Upsell first: a big customer is worth more, and is then busy for the win-back pass.
     room = _room(conn, UPSELL, UPSELL_PER_DAY, UPSELL_MAX_OPEN, now)
     split = effect.Splitter(conn, org, UPSELL, now)

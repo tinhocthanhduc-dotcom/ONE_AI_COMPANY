@@ -363,6 +363,38 @@ def tick(conn, org, row, now):
     return kind
 
 
+# ONE-199 (A5): a sales case that reached the owner and then saw nothing for OWNER_IDLE closes by itself; while
+# OWNER_BACKLOG or more of one process wait for the owner, no new ones of it open.
+OWNER_IDLE = timedelta(days=3)
+OWNER_BACKLOG = 5
+
+
+def owner_backlog(conn, process_key):
+    """Open cases of this process waiting for the owner (escalation 3)."""
+    return int(conn.scalar(text("""SELECT count(*) FROM cases WHERE process_key=:p AND status='open'
+      AND escalation >= 3"""), {"p": process_key}))
+
+
+def expire_owner_idle(conn, org, process_key, now, *, outcome="not_needed", limit=MAX_PER_PASS):
+    """Close cases of this process that wait for the owner and had no event for OWNER_IDLE (nobody acted on them).
+    A case whose AI message sits with the sending app is left alone; its pending drafts go stale. Returns the count."""
+    rows = conn.execute(text("""SELECT c.* FROM cases c WHERE c.process_key=:p AND c.status='open' AND c.escalation >= 3
+        AND NOT EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = c.id AND e.created_at >= :since)
+        AND NOT EXISTS (SELECT 1 FROM app_outbox o WHERE o.case_id = c.id AND o.status IN ('queued', 'claimed'))
+      ORDER BY c.step_due_at, c.id LIMIT :n FOR UPDATE OF c SKIP LOCKED"""),
+                        {"p": process_key, "since": now - OWNER_IDLE, "n": limit}).mappings().all()
+    days = OWNER_IDLE.days
+    for row in rows:
+        conn.execute(text("UPDATE case_drafts SET status='stale', decided_at=now() WHERE case_id=:c AND status='pending'"),
+                     {"c": row["id"]})
+        advance(conn, org, row, processes.DONE, actor_type="system", outcome_code=outcome, now=now,
+                note=f"Chờ chủ {days} ngày không ai xử lý, ONE tự đóng để mở Việc mới")
+    if rows:
+        audit.record(conn, org, "case.expire", actor_type="system", target_type="organization", target_id=org,
+                     metadata={"process": process_key, "count": len(rows)})
+    return len(rows)
+
+
 DUE = """status='open' AND ((step_due_at <= :now AND escalation < 3) OR next_check_at <= :now)"""
 
 
