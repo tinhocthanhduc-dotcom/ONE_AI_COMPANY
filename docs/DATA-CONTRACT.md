@@ -1288,3 +1288,12 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
 - **Bản tin sáng** thêm `day_plan {today, yesterday}`, mỗi cái `{request_id, status, total, open, done, overdue, ceo}` hoặc null. Tin Zalo và web /brief thêm dòng "Kế hoạch hôm nay: N Việc CEO đã chia" (hoặc lý do chưa chia) và "Kế hoạch hôm qua: x/y Việc xong, … còn mở (… quá hạn)"; web có link sang yêu cầu.
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
+
+## 127. Việc của app phòng ban quá hạn không báo lên chủ (ONE-196, A2) — E2 (không migration; không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 31 Việc Marketing là việc chờ của app (§87, `app_task`), 20 trong số đó đã thành "chờ chủ" vì quá hạn của app; chỉ app mới đóng được Việc này.
+
+- `processes.Step.escalate` (mặc định `True`). Bước `app_task.do` đặt `False`: quá hạn thì **không** nhắc, không báo CEO, không thành chờ chủ; Việc vẫn hiện quá hạn (hạn do app gửi) và đóng khi app báo đã xử lý, như cũ. Các quy trình khác không đổi.
+- Lượt Việc (`cases.run_due`) bỏ các bước này khỏi danh sách đến hạn (`processes.quiet_steps()`), nên Việc app quá hạn không chiếm lượt của Việc khác; bước có kiểm dữ liệu vẫn được kiểm.
+- Tự lành: mỗi lần app đồng bộ, Việc của app còn trong danh sách mà đang có mức leo thang > 0 được đưa về 0, kèm một ghi chú trên Việc. 20 Việc đang chờ chủ trên Z2 sẽ về sau lần đồng bộ kế tiếp của app (mỗi giờ).
+- Rollback: revert PR (Việc quá hạn lại leo thang từ lượt sau).
