@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { CHANNEL_LABELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PLATFORMS, STATE_LABELS, postLink, validMonth, vnMonth } from "../lib/contentplan.mjs";
+import { CHANNEL_LABELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -139,7 +139,7 @@ export default async function ContentPlan({ searchParams }) {
                 <td>{CHANNEL_LABELS[i.channel] || text(i.channel)}</td>
                 <td>{text(i.topic)}{i.keyword ? <div>từ khóa: {text(i.keyword)}</div> : null}{i.channel === "video" ? videoTopic(i) : i.channel === "zalo_oa" ? oaTopic(i) : null}</td>
                 <td><code>{text(i.campaign)}</code></td>
-                <td>{STATE_LABELS[i.state] || text(i.state)}{postLink(i.post_url) ? <div><a href={postLink(i.post_url)} target="_blank" rel="noopener noreferrer nofollow">xem bài</a></div> : null}</td>
+                <td>{STATE_LABELS[i.state] || text(i.state)}{postLink(i.post_url) ? <div><a href={postLink(i.post_url)} target="_blank" rel="noopener noreferrer nofollow">xem bài</a></div> : null}{statsText(i.app_stats) ? <div>{statsText(i.app_stats)}</div> : null}</td>
                 <td>{i.channel === "video" ? videoCell(i.video, i.state) : i.channel === "zalo_oa" ? oaCell(i.zalo_oa, i.state) : i.channel === "facebook_page" ? (facebookCell(i.facebook) || (i.went_out_on ? "chưa có số (cần nguồn Facebook Page)" : "—")) : searchCell(i.search)}</td>
                 <td>{number(i.orders_with_code)} đơn · {formatVnd(i.revenue_with_code_minor)}</td>
                 {admin ? (

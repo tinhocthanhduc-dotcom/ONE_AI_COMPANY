@@ -18,6 +18,7 @@ import inquiries  # noqa: F401  (registers the inquiry process)
 import month_plan  # noqa: F401  (registers the month plan process, ONE-183)
 import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import one_lead_cases  # noqa: F401  (registers the lead process of ONE)
+import plan_daily  # noqa: F401  (registers the late plan item process, ONE-191)
 import processes
 import prospects  # noqa: F401  (registers the prospect process)
 import quote_p2

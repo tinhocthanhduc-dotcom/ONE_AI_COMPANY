@@ -142,3 +142,14 @@ export function workLines(work) {
   return out;
 }
 
+
+// ONE-191: the morning brief's line on the day before (counts only), or null when nothing was planned, posted or late.
+export function yesterdayLine(y) {
+  if (!y || typeof y !== "object") return null;
+  const n = (k) => (Number.isInteger(y[k]) && y[k] > 0 ? y[k] : 0);
+  if (!n("planned") && !n("posted") && !n("late")) return null;
+  let line = `Hôm qua: kế hoạch ${n("planned")} bài, đã đăng ${n("posted")}`;
+  if (n("late")) line += `, ${n("late")} bài trễ`;
+  if (n("views")) line += `, +${n("views").toLocaleString("vi-VN")} lượt xem`;
+  return `${line}, ${n("inquiries")} khách hỏi`;
+}

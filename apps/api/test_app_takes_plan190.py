@@ -116,7 +116,8 @@ def test_nc_190_03_one_and_the_app_never_both_make_the_same_post(pctx):
                                                      json={"app_ref": ref}, headers=head)
             assert took(web1, "BAI-1").status_code == 409  # ONE's live post holds it
             assert took(web2, "BAI-2").status_code == 200
-        assert prepare_wp(ctx["admin2"], ctx, plan_item_id=web2).status_code == 409  # the app holds it
+        held = prepare_wp(ctx["admin2"], ctx, plan_item_id=web2, title="Bài khác cho mục 2")  # not a duplicate
+        assert held.status_code == 409 and held.json()["detail"] == "Plan item taken by an app"  # review #399 L1
     finally:
         with ctx["admin"].begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
