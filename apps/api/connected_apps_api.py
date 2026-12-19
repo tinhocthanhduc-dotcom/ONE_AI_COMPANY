@@ -19,6 +19,8 @@
   item the owner skipped gets 409 owner_skipped (ONE-188).
   ONE-190: channel may also be wordpress or facebook_page; POST .../{id}/posted {app_ref, url?} (content_plan.mark_posted):
   the app that took the item says it posted it, with the https link when it has one.
+- POST /ext/v1/content-plan/stats {day, items: [{id, app_ref, metrics}]}: key with scope results.write (ONE-191); the
+  app's running totals of today or yesterday for the plan items it took (plan_daily.record), one row per item and day.
 - GET /ext/v1/morning-brief: key with scope reports.read (ONE-158); today's stored morning brief as one Zalo text that
   the sales app sends to the company's directors (briefing.zalo_text), 404 not_ready before 07:45.
 - POST /ext/v1/reviews: key with scope reviews.write (ONE-160); the Google reviews the app read (app_reviews.record).
@@ -46,6 +48,7 @@ import briefing
 import connected_apps
 import content_plan
 import kpis
+import plan_daily
 import processes
 import review_asks
 from client_ip import client_ip
@@ -157,6 +160,12 @@ class ContentPosted(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_ref: str = Field(min_length=1, max_length=80)
     url: str | None = Field(default=None, min_length=9, max_length=500)  # None: posted without a link
+
+
+class PlanStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: date
+    items: list[dict] = Field(max_length=plan_daily.MAX_ITEMS)
 
 
 class BriefState(BaseModel):
@@ -509,6 +518,24 @@ def app_posted_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)
             raise HTTPException(code, str(error)) from None
         connected_apps.touch(c, app["app_id"])
         return {"id": str(item_id), "posted_at": posted_at.isoformat()}
+
+
+async def _stats_body(request: Request, app: Annotated[dict, Depends(_results_app)]):
+    return await _body(request, PlanStats)
+
+
+@router.post("/ext/v1/content-plan/stats")
+@access("public")
+def app_plan_stats(app: Annotated[dict, Depends(_results_app)], data: Annotated[PlanStats, Depends(_stats_body)]):
+    org = app["organization_id"]
+    today = _org_today(org)
+    with _tx(org) as c:
+        try:
+            saved, ignored = plan_daily.record(c, org, app, data.day, today, data.items)
+        except plan_daily.Refused as error:
+            raise HTTPException(422, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+        return {"day": data.day.isoformat(), "saved": saved, "ignored": ignored}
 
 
 @router.post("/ext/v1/content-plan/{item_id}/skip")

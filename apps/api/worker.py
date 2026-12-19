@@ -37,6 +37,7 @@ import outbound_email
 import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
+import plan_daily
 import product_agent
 import prospects
 import quote_p2  # noqa: F401  (registers the quote process for the case tick)
@@ -608,6 +609,10 @@ def main():
                     month_plan.run_topup(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("top-up plan failed for organization %s", org)
+                try:  # ONE-191: a Việc for each content plan item whose day passed without a post
+                    plan_daily.run_late(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("late plan items failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

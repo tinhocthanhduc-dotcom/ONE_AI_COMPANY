@@ -118,3 +118,13 @@ export function openItems(items, channel) {
   const open = new Set(["planned", "failed", "rejected", "expired"]);
   return (Array.isArray(items) ? items : []).filter((i) => i?.channel === channel && i?.status === "planned" && open.has(i?.state) && isUuid(i?.id));
 }
+
+// ONE-191: the app's last daily totals of an item, e.g. "120 lượt xem · 4 cảm xúc (19/12)"; null when none.
+const STAT_VI = [["views", "lượt xem"], ["reactions", "cảm xúc"], ["comments", "bình luận"], ["shares", "chia sẻ"], ["clicks", "lượt bấm"]];
+export function statsText(s) {
+  if (!s || typeof s !== "object") return null;
+  const parts = STAT_VI.filter(([k]) => Number.isInteger(s[k]) && s[k] >= 0).map(([k, label]) => `${s[k].toLocaleString("vi-VN")} ${label}`);
+  if (!parts.length) return null;
+  const day = typeof s.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.day) ? ` (${s.day.slice(8, 10)}/${s.day.slice(5, 7)})` : "";
+  return parts.join(" · ") + day;
+}

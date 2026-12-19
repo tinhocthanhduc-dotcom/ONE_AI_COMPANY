@@ -455,6 +455,10 @@ def _items(c, first):
       ORDER BY m.external_id, m.synced_at DESC"""), {"ids": post_ids}).mappings()} if post_ids else {}
     videos = _video_results(c, [r for r in rows if r["channel"] == "video" and r["app_id"] is not None])
     oa = _oa_results(c, [r for r in rows if r["channel"] == "zalo_oa" and r["app_id"] is not None])
+    # ONE-191: the app's last daily totals for each item it took.
+    stats = {r["item_id"]: {"day": r["day"].isoformat(), **r["metrics"]} for r in c.execute(text("""SELECT DISTINCT ON
+        (item_id) item_id, day, metrics FROM content_item_stats WHERE item_id = ANY(:ids)
+      ORDER BY item_id, day DESC"""), {"ids": [r["id"] for r in rows if r["app_id"] is not None]}).mappings()}
     last_day = c.scalar(text("""SELECT max(day) FROM biz_search_terms t
       WHERE t.source_id IN (SELECT ds.id FROM data_sources ds WHERE ds.deleted_at IS NULL)"""))
     out = []
@@ -479,7 +483,8 @@ def _items(c, first):
                  "facebook": _engagement(engagement.get(post["post_id"])) if post and r["channel"] == "facebook_page" and went_out
                  else None,
                  "video": videos.get(r["id"]) if r["channel"] == "video" else None,
-                 "zalo_oa": oa.get(r["id"]) if r["channel"] == "zalo_oa" else None}
+                 "zalo_oa": oa.get(r["id"]) if r["channel"] == "zalo_oa" else None,
+                 "app_stats": stats.get(r["id"])}
         out.append(item)
     return out
 
