@@ -120,3 +120,7 @@ export function briefAction(f) {
 }
 
 export const BRIEF_STATUS = { draft: "Nháp", sent: "Đã gửi, chờ app nhận", accepted: "App đã nhận", cancelled: "Đã hủy" };
+// ONE-181: where the app's record stands (the app reports it) and ONE's verdict once the brief is over.
+export const BRIEF_APP_STATE = { planning: "App đang lập kế hoạch", running: "Đang chạy", paused: "Tạm dừng", ended: "App báo đã kết thúc",
+  reviewed: "App đã đánh giá" };
+export const BRIEF_OUTCOME = { met: "Đạt", partly: "Đạt một phần", missed: "Không đạt", no_goal: "Không đặt mục tiêu", not_taken: "App chưa nhận" };

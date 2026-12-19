@@ -12,6 +12,7 @@ import agent_staff
 import audit
 import auditor_agent
 import bank_feed
+import brief_review
 import briefing
 import cases
 import ceo_agent
@@ -255,6 +256,7 @@ BILLING_EVERY = 3600  # seconds between two passes of ONE's own billing round (O
 INQUIRY_MATCH_EVERY = 600  # seconds between two first-order matching passes (ONE-099)
 PROSPECTS_EVERY = 900  # seconds between two passes opening call/visit cases (ONE-100)
 REVIEW_ASKS_EVERY = 900  # seconds between two passes opening review/referral asks (ONE-101)
+BRIEF_REVIEW_EVERY = 3600  # seconds between two passes giving verdicts on finished app briefs (ONE-181)
 
 
 AGENT_RUNNERS = {
@@ -388,6 +390,10 @@ def main():
     next_billing = 0.0
     # ONE-082 (ADR-0007 C04): the CEO's morning brief (07:45) and end-of-day wrap-up (17:30), code only.
     briefs_enabled = os.environ.get("BRIEFS_ENABLED", "1") == "1"
+    # ONE-181: verdicts on the work handed to apps + a "Xem kết quả chiến dịch" case for the owner; internal only,
+    # BRIEF_REVIEW_ENABLED=0 turns it off.
+    brief_review_enabled = cases_enabled and os.environ.get("BRIEF_REVIEW_ENABLED", "1") == "1"
+    next_brief_review = 0.0
     # ONE-139: departments the owner handed to AI; internal only (drafts for the owner), AGENT_STAFF_ENABLED=0 stops it.
     agent_staff_enabled = cases_enabled and os.environ.get("AGENT_STAFF_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -563,6 +569,19 @@ def main():
                         agent_staff.run(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("agent staff pass failed for organization %s", org)
+        if brief_review_enabled and time.monotonic() >= next_brief_review:
+            next_brief_review = time.monotonic() + BRIEF_REVIEW_EVERY
+            try:
+                review_orgs = brief_review.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("brief review discovery failed")
+                review_orgs = []
+            for org in review_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        brief_review.run(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("brief review pass failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

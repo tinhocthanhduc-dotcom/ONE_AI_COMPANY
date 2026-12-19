@@ -43,7 +43,11 @@ METRIC_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 RESULT_KIND_RE = re.compile(r"[a-z][a-z0-9_]{0,29}")
 MONTH_RE = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 BRIEF_COLUMNS = """b.id, b.app_id, b.kind, b.title, b.products, b.note, b.goal_inquiries, b.goal_orders, b.budget_minor,
-  b.start_on, b.due_on, b.status, b.app_ref, b.sent_at, b.accepted_at, b.cancelled_at, b.created_at"""
+  b.start_on, b.due_on, b.status, b.app_ref, b.sent_at, b.accepted_at, b.cancelled_at, b.created_at, b.app_state,
+  b.app_state_at, b.outcome, b.outcome_at, b.outcome_metrics"""
+# ONE-181: where the app's own record stands, as the app reports it (POST /ext/v1/briefs/{id}/state).
+APP_STATES = ("planning", "running", "paused", "ended", "reviewed")
+APP_DONE_STATES = ("ended", "reviewed")
 Invalid = connected_apps.Invalid
 
 
@@ -126,10 +130,11 @@ def send(conn, org, brief_id, *, user_id):
 
 
 def cancel(conn, org, brief_id, *, user_id):
-    """Any state but cancelled -> cancelled (final). The app stops seeing it; what it already made stays in the app."""
+    """Any state but cancelled -> cancelled (final). The app stops seeing it; what it already made stays in the app.
+    A brief ONE already gave its verdict (ONE-181) is over and cannot be cancelled any more."""
     before = conn.scalar(text("""UPDATE app_briefs n SET status='cancelled', cancelled_at=now(), updated_at=now(),
         version=n.version+1 FROM app_briefs o WHERE n.id=:id AND o.id=n.id AND n.status <> 'cancelled'
-        RETURNING o.status"""), {"id": brief_id})
+        AND n.outcome IS NULL RETURNING o.status"""), {"id": brief_id})
     if before is None:
         return None
     audit.record(conn, org, "app_brief.cancel", actor_id=user_id, target_type="app_brief", target_id=brief_id,
@@ -237,6 +242,27 @@ def accept(conn, org, app, brief_id, app_ref):
     audit.record(conn, org, "app_brief.accept", actor_type="system", target_type="app_brief", target_id=brief_id,
                  metadata={"app_id": str(app["app_id"])})
     return "accepted"
+
+
+def set_app_state(conn, org, app, brief_id, state):
+    """ONE-181: the app says where its record for an accepted brief stands. Repeating the same state is a no-op.
+    Returns the state, or raises Invalid: 'state', 'not_found' (not this app's brief), 'conflict' (not accepted)."""
+    if state not in APP_STATES:
+        raise Invalid("state")
+    row = conn.execute(text("SELECT status, app_state FROM app_briefs WHERE id=:id AND app_id=:app FOR UPDATE"),
+                       {"id": brief_id, "app": app["app_id"]}).mappings().first()
+    if row is None or row["status"] == "draft":
+        raise Invalid("not_found")
+    if row["status"] != "accepted":
+        raise Invalid("conflict")
+    if row["app_state"] == state:
+        return state
+    conn.execute(text("""UPDATE app_briefs SET app_state=:s, app_state_at=now(), updated_at=now(), version=version+1
+        WHERE id=:id"""), {"s": state, "id": brief_id})
+    connected_apps.touch(conn, app["app_id"])
+    audit.record(conn, org, "app_brief.state", actor_type="system", target_type="app_brief", target_id=brief_id,
+                 metadata={"app_id": str(app["app_id"]), "from": row["app_state"], "to": state})
+    return state
 
 
 def _metrics(raw):
