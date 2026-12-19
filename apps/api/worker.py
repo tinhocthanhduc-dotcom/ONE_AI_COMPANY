@@ -27,6 +27,7 @@ import marketing_agent
 import messenger_intake
 import model_catalog
 import model_input
+import month_plan
 import one_billing
 import one_lead_cases
 import operations_agent
@@ -257,6 +258,7 @@ INQUIRY_MATCH_EVERY = 600  # seconds between two first-order matching passes (ON
 PROSPECTS_EVERY = 900  # seconds between two passes opening call/visit cases (ONE-100)
 REVIEW_ASKS_EVERY = 900  # seconds between two passes opening review/referral asks (ONE-101)
 BRIEF_REVIEW_EVERY = 3600  # seconds between two passes giving verdicts on finished app briefs (ONE-181)
+AUTO_PLAN_EVERY = 3600  # seconds between two checks for a plan ONE makes by itself (ONE-183)
 
 
 AGENT_RUNNERS = {
@@ -394,6 +396,10 @@ def main():
     # BRIEF_REVIEW_ENABLED=0 turns it off.
     brief_review_enabled = cases_enabled and os.environ.get("BRIEF_REVIEW_ENABLED", "1") == "1"
     next_brief_review = 0.0
+    # ONE-183: next month's plan from the 25th and each Monday the week's work (a case for the owner); internal only,
+    # AUTO_PLAN_ENABLED=0 turns it off.
+    auto_plan_enabled = cases_enabled and os.environ.get("AUTO_PLAN_ENABLED", "1") == "1"
+    next_auto_plan = 0.0
     # ONE-139: departments the owner handed to AI; internal only (drafts for the owner), AGENT_STAFF_ENABLED=0 stops it.
     agent_staff_enabled = cases_enabled and os.environ.get("AGENT_STAFF_ENABLED", "1") == "1"
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
@@ -582,6 +588,22 @@ def main():
                         brief_review.run(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("brief review pass failed for organization %s", org)
+        if auto_plan_enabled and time.monotonic() >= next_auto_plan:
+            next_auto_plan = time.monotonic() + AUTO_PLAN_EVERY
+            try:
+                plan_orgs = month_plan.organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("auto plan discovery failed")
+                plan_orgs = []
+            for org in plan_orgs:
+                try:
+                    month_plan.run(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("month plan failed for organization %s", org)
+                try:
+                    month_plan.run_week(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("week plan failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

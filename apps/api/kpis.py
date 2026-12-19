@@ -353,8 +353,10 @@ def _window(base):
     return {"from": base["from"], "to": base["to"]}
 
 
-def split(conn, org, month, base, *, actor_id, request=None):
-    """Write formula targets for `month`; rows the owner set by hand are kept. Returns (written, kept_owner)."""
+def split(conn, org, month, base, *, actor_id, request=None, auto=False):
+    """Write formula targets for `month`; rows the owner set by hand are kept. Returns (written, kept_owner).
+    `auto` (ONE-183): the worker's month plan ran it; the rows still carry the owner in set_by (a member is required),
+    the audit event says the system did it."""
     goals = {k: v["target_minor"] for k, v in goals_of(conn, month).items()}
     if not goals:
         raise KpiError("no_goals")
@@ -376,7 +378,8 @@ def split(conn, org, month, base, *, actor_id, request=None):
             updated_at = now(), version = version + 1
           WHERE month = :m AND kpi_key = :key AND source = 'formula' AND basis->>'rule' IS DISTINCT FROM 'unset'"""),
           {"m": month, "key": item["kpi"], "basis": _json({"rule": "unset", "reason": item["reason"]}), "by": actor_id})
-    audit.record(conn, org, "kpi.split", actor_id=actor_id, target_type="month", request=request,
+    audit.record(conn, org, "kpi.split", actor_type="system" if auto else "user", actor_id=None if auto else actor_id,
+                 target_type="month", request=request,
                  metadata={"month": month.isoformat()[:7], "written": written, "kept_owner": kept,
                            "skipped": [i["kpi"] for i in missing], "goals": sorted(goals)})
     return written, kept, missing

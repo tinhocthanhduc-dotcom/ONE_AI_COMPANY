@@ -150,7 +150,7 @@ def _withdraw(conn, month, key, user_id, rule, actor_id):
       {"m": month, "k": key, "u": user_id, "basis": _json({"rule": rule}), "rule": rule, "by": actor_id})
 
 
-def split(conn, org, month, seller_history, *, actor_id, request=None):
+def split(conn, org, month, seller_history, *, actor_id, request=None, auto=False):
     """Share the department targets of `month` among the people of the department. Returns a summary per KPI."""
     department_targets = kpis.targets_of(conn, month)
     people = department_people(conn, org, SPLIT_DEPARTMENT)
@@ -186,7 +186,8 @@ def split(conn, org, month, seller_history, *, actor_id, request=None):
             if row.source == "formula" and user_id not in share_people:
                 _withdraw(conn, month, key, user_id, "left", actor_id)
         summary[key] = {"people": len(amounts), "kept_owner": len(owner_set), "history": used_history}
-    audit.record(conn, org, "kpi.split_people", actor_id=actor_id, target_type="month", request=request,
+    audit.record(conn, org, "kpi.split_people", actor_type="system" if auto else "user",
+                 actor_id=None if auto else actor_id, target_type="month", request=request,
                  metadata={"month": month.isoformat()[:7], "department": SPLIT_DEPARTMENT, "summary": summary})
     return summary
 
