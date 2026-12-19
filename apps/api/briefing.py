@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import biz_metrics
 import cases_api
+import daily_plan
 import kpis
 import ledger
 import one_billing
@@ -132,6 +133,7 @@ def morning(conn, org, day):
         "next_actions": _actions(facts),
         "work_today": work,
         "yesterday": plan_daily.yesterday(conn, day),  # ONE-191
+        "day_plan": daily_plan.status(conn, day),  # ONE-192: today's plan and how yesterday's went
     }
 
 
@@ -293,6 +295,7 @@ def zalo_text(document):
     y = plan_daily.yesterday_line(document.get("yesterday"))
     if y:
         lines.append(y)
+    lines += daily_plan.status_lines(document.get("day_plan"))
     actions = document.get("next_actions") or []
     if actions:
         lines.append("Nên làm hôm nay:")

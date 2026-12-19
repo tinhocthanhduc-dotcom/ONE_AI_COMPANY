@@ -149,7 +149,35 @@ export function yesterdayLine(y) {
   const n = (k) => (Number.isInteger(y[k]) && y[k] > 0 ? y[k] : 0);
   if (!n("planned") && !n("posted") && !n("late")) return null;
   let line = `Hôm qua: kế hoạch ${n("planned")} bài, đã đăng ${n("posted")}`;
-  if (n("late")) line += `, ${n("late")} bài trễ`;
+  if (n("late")) line += `, ${n("late")} bài trễ chưa đăng (tính đến nay)`;
   if (n("views")) line += `, +${n("views").toLocaleString("vi-VN")} lượt xem`;
   return `${line}, ${n("inquiries")} khách hỏi`;
+}
+
+const CEO_VI = {
+  asked: "CEO đang chia việc", planning: "CEO đang chia việc",
+  no_ceo: "chưa có agent CEO hoạt động: anh tự chia ở trang Giao việc",
+  budget: "agent CEO hết hạn mức chi phí: anh tự chia ở trang Giao việc", too_many: "đã hỏi CEO quá nhiều lần",
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// ONE-192: the day plan lines of the morning brief ([{text, href}]); same words as the Zalo text.
+export function dayPlanLines(s) {
+  if (!s || typeof s !== "object") return [];
+  const n = (o, k) => (Number.isInteger(o?.[k]) && o[k] > 0 ? o[k] : 0);
+  const href = (o) => (typeof o?.request_id === "string" && UUID.test(o.request_id) ? `/requests/${o.request_id}` : null);
+  const out = [];
+  const t = s.today;
+  if (t && typeof t === "object") {
+    out.push({ text: n(t, "total") ? `Kế hoạch hôm nay: ${n(t, "total")} Việc CEO đã chia`
+      : `Kế hoạch hôm nay: ${CEO_VI[t.ceo] || "chưa chia Việc"}`, href: href(t) });
+  }
+  const y = s.yesterday;
+  if (y && typeof y === "object" && n(y, "total")) {
+    let line = `Kế hoạch hôm qua: ${n(y, "done")}/${n(y, "total")} Việc xong`;
+    if (n(y, "open")) line += `, ${n(y, "open")} còn mở`;
+    if (n(y, "overdue")) line += ` (${n(y, "overdue")} quá hạn)`;
+    out.push({ text: line, href: href(y) });
+  }
+  return out;
 }

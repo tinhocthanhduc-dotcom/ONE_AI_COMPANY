@@ -6,7 +6,7 @@ import { statsText } from "./app/lib/contentplan.mjs";
 
 test("yesterday line", () => {
   assert.equal(yesterdayLine({ planned: 3, posted: 1, late: 2, views: 1200, inquiries: 4 }),
-    "Hôm qua: kế hoạch 3 bài, đã đăng 1, 2 bài trễ, +1.200 lượt xem, 4 khách hỏi");
+    "Hôm qua: kế hoạch 3 bài, đã đăng 1, 2 bài trễ chưa đăng (tính đến nay), +1.200 lượt xem, 4 khách hỏi");
   assert.equal(yesterdayLine({ planned: 2, posted: 2, late: 0, views: 0, inquiries: 0 }), "Hôm qua: kế hoạch 2 bài, đã đăng 2, 0 khách hỏi");
   assert.equal(yesterdayLine({ planned: 0, posted: 0, late: 0, views: 5 }), null);
   assert.equal(yesterdayLine(null), null);
