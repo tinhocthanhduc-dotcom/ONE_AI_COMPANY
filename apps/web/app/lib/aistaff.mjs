@@ -31,9 +31,11 @@ export const OPS = {
     return ["/org/agent-staff/departments", { department, enabled: on === "1" }, on === "1" ? "ai_on" : "ai_off"];
   },
   decide: (f) => {
-    const decision = oneOf(f, "decision", ["sent", "skip"]);
+    const decision = oneOf(f, "decision", ["sent", "skip", "zalo"]);
     const ids = f.getAll("id");
     if (!decision || ids.length === 0 || ids.length > MAX_DECIDE || !ids.every(isUuid) || new Set(ids).size !== ids.length) return null;
+    // ONE-195 (A1): the ticked messages go through the app's Zalo at once (saved text); the others stay here.
+    if (decision === "zalo") return ["/org/agent-staff/drafts/zalo", { ids }, "ai_zalo_many"];
     return ["/org/agent-staff/drafts/decide", { ids, decision }, decision === "sent" ? "ai_sent" : "ai_skip"];
   },
   // ONE-146: the owner rewrites one message, or has AI write it again from today's data.
@@ -76,3 +78,12 @@ export const OPS = {
   },
   stop_all: () => ["/org/autonomy/stop-all", {}, "auto_stopped"],
 };
+
+// ONE-195 (A1): after "Gửi qua Zalo các tin đã chọn", say when some messages stayed with the owner.
+export function zaloManyOk(ok, body) {
+  if (ok !== "ai_zalo_many") return ok;
+  const skipped = body && typeof body === "object" && body.skipped && typeof body.skipped === "object" ? body.skipped : {};
+  const left = Object.values(skipped).reduce((a, v) => a + (Number.isInteger(v) && v > 0 ? v : 0), 0);
+  if (!left) return ok;
+  return Number.isInteger(body.queued) && body.queued > 0 ? "ai_zalo_some" : "ai_zalo_none";
+}
