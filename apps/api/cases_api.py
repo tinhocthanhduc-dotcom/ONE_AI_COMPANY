@@ -9,6 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 import ads  # noqa: F401  (registers the ad plan process)
+import biz_metrics
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import connected_apps  # noqa: F401  (registers the app task process, ONE-114)
@@ -31,7 +32,7 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter(prefix="/org/cases")
 MAX_LIST = 200
 MAX_DUE = timedelta(days=366)
-VIEWS = ("open", "overdue", "exceptions", "closed", "all")
+VIEWS = ("open", "overdue", "exceptions", "closed", "all", "accept", "unassigned", "waiting", "doing", "done_month")
 
 
 def access(role):
@@ -201,7 +202,31 @@ VIEW_FILTER = {
     "exceptions": "c.status = 'open' AND c.escalation >= 3",
     "closed": "c.status <> 'open'",
     "all": "TRUE",
+    # ONE-185 (CEO Command Center): one list per state counted there (command_center.state_of). The step keys come
+    # from the process registry, so these filter on "process.step" pairs passed as a parameter.
+    "accept": "c.status = 'open' AND c.escalation < 3 AND (c.process_key || '.' || c.step_key) = ANY(:accept)",
+    "waiting": "c.status = 'open' AND c.escalation < 3 AND NOT (c.process_key || '.' || c.step_key) = ANY(:accept)"
+               " AND (c.process_key || '.' || c.step_key) = ANY(:system)",
+    "unassigned": "c.status = 'open' AND c.escalation < 3 AND c.assignee_type IS NULL"
+                  " AND NOT (c.process_key || '.' || c.step_key) = ANY(:accept)"
+                  " AND NOT (c.process_key || '.' || c.step_key) = ANY(:system)",
+    "doing": "c.status = 'open' AND c.escalation < 3 AND c.assignee_type IS NOT NULL"
+             " AND NOT (c.process_key || '.' || c.step_key) = ANY(:accept)"
+             " AND NOT (c.process_key || '.' || c.step_key) = ANY(:system)",
+    "done_month": "c.status = 'done' AND c.closed_at >= (date_trunc('month', now() AT TIME ZONE :tz) AT TIME ZONE :tz)",
 }
+
+
+def step_keys():
+    """("process.step" of acceptance steps, of steps the system does), from the registry (command_center.state_of)."""
+    accept, system = [], []
+    for p in processes.REGISTRY.values():
+        for s in p.steps:
+            if s.assign_to == "creator":
+                accept.append(f"{p.key}.{s.key}")
+            elif s.level in ("A", "A+"):
+                system.append(f"{p.key}.{s.key}")
+    return sorted(accept), sorted(system)
 
 
 def _case(row):
@@ -214,10 +239,14 @@ def _case(row):
 
 @router.get("")
 @access("admin")
-def list_cases(request: Request, view: str = "open"):
+def list_cases(request: Request, view: str = "open", department: str | None = None):
     if view not in VIEWS:
         raise HTTPException(422, "Invalid view")
+    if department is not None and department not in processes.DEPARTMENTS:
+        raise HTTPException(422, "Invalid department")
+    accept, system = step_keys()
     with _tx(request.state.session["organization_id"]) as c:
+        tz = biz_metrics._timezone(c)
         counts = dict(c.execute(text("""SELECT count(*) FILTER (WHERE status='open') AS open,
             count(*) FILTER (WHERE status='open' AND step_due_at < now()) AS overdue,
             count(*) FILTER (WHERE status='open' AND escalation = 2) AS escalated,
@@ -225,8 +254,10 @@ def list_cases(request: Request, view: str = "open"):
             count(*) FILTER (WHERE status='done' AND closed_at >= now() - interval '7 days') AS done_7d
           FROM cases""")).mappings().one())
         rows = c.execute(text(f"""SELECT {CASE_COLUMNS} FROM cases c WHERE {VIEW_FILTER[view]}
+          AND (CAST(:department AS text) IS NULL OR c.department = :department)
           ORDER BY (c.status = 'open') DESC, c.escalation DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id
-          LIMIT :limit"""), {"limit": MAX_LIST}).mappings().all()
+          LIMIT :limit"""), {"limit": MAX_LIST, "department": department, "accept": accept, "system": system,
+                             "tz": tz}).mappings().all()
         people = [{"id": str(r["user_id"]), "name": r["display_name"], "role": r["role"]} for r in c.execute(text("""
           SELECT user_id, display_name, role FROM org_member_directory() WHERE active AND role = ANY(:roles)
           ORDER BY display_name, user_id LIMIT 200"""), {"roles": list(cases.ASSIGNABLE_ROLES)}).mappings()]
@@ -234,7 +265,7 @@ def list_cases(request: Request, view: str = "open"):
             "SELECT id, role_key FROM agents WHERE status='active' ORDER BY role_key, id LIMIT 200")).mappings()]
     manual = [{"key": p.key, "title": p.title} for p in processes.REGISTRY.values() if p.manual_create]
     departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items()]
-    return {"view": view, "counts": counts, "cases": [_case(r) for r in rows], "people": people, "agents": agents,
+    return {"view": view, "department": department, "counts": counts, "cases": [_case(r) for r in rows], "people": people, "agents": agents,
             "processes": manual, "departments": departments}
 
 

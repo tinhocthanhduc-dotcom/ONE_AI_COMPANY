@@ -5,6 +5,15 @@ import { amount } from "./goals.mjs";
 import { quoteBody } from "./quote.mjs";
 
 export const VIEWS = { open: "Đang mở", overdue: "Quá hạn", exceptions: "Chờ chủ", closed: "Đã đóng", all: "Tất cả" };
+// ONE-185: lists opened from the CEO Command Center (home page); shown as a chip only while selected.
+export const STATE_VIEWS = { accept: "Chờ nghiệm thu", unassigned: "Chưa giao", doing: "Đang làm",
+  waiting: "Hệ thống đang chờ", done_month: "Xong tháng này" };
+const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
+
+// "?department=sales" from the home page, or "" (the API checks the key).
+export function department(raw) {
+  return typeof raw === "string" && DEPARTMENT.test(raw) ? raw : "";
+}
 export const LEVELS = { A: "Tự làm", "A+": "Tự làm theo quy tắc", B: "Chủ duyệt", C: "Chủ làm", person: "Người làm" };
 export const ESCALATION = { 0: "", 1: "Đã nhắc", 2: "Đã báo CEO", 3: "Chờ chủ xử lý" };
 export const EVENT_KINDS = { created: "Tạo", step: "Chuyển bước", note: "Ghi chú", assign: "Giao", reminder: "Nhắc (quá hạn)",
@@ -134,6 +143,6 @@ export function backTo(f) {
 }
 
 export function view(raw) {
-  return typeof raw === "string" && Object.hasOwn(VIEWS, raw) ? raw : "open";
+  return typeof raw === "string" && (Object.hasOwn(VIEWS, raw) || Object.hasOwn(STATE_VIEWS, raw)) ? raw : "open";
 }
 

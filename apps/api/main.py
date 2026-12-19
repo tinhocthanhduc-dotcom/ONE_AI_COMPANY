@@ -24,6 +24,7 @@ import business_profile
 import cases_api
 import ceo_agent
 import channels_api
+import command_center
 import connected_apps_api
 import consents_api
 import content_plan
@@ -1545,6 +1546,8 @@ app.router.routes.extend(einvoice_api.router.routes)
 # ONE-073 (ADR-0007 C01): cases ("Việc") moving through processes defined in code.
 app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
+# ONE-185 (CC1): CEO Command Center, the whole company on the home page.
+app.router.routes.extend(command_center.router.routes)
 app.router.routes.extend(contracts_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)

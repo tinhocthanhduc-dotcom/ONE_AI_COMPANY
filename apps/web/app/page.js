@@ -4,6 +4,7 @@ import { apiOnline } from "./health.mjs";
 import { SESSION_COOKIE, isUuid } from "./lib/api.mjs";
 import { FLAG_LABELS } from "./lib/board.mjs";
 import { BRAND_NAME } from "./lib/brand.mjs";
+import { commandCenter, departmentRows, doneLine, goalView, needRows, stateTiles } from "./lib/command.mjs";
 import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
 import { Nav } from "./lib/messages.js";
 import { formatVnd, text } from "./lib/report.mjs";
@@ -24,12 +25,17 @@ async function Today() {
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
   const canGive = admin || role === "operator"; // POST /org/tasks is operator+
-  const [pending, tasks, board, brief] = await Promise.all([
+  const [pending, tasks, board, brief, center] = await Promise.all([
     load("/org/approvals?status=pending&limit=100"),
     load("/org/tasks?limit=8&order=desc"),
     admin ? load("/org/board/weekly") : Promise.resolve(null),
     admin ? load("/org/briefs?kind=morning") : Promise.resolve(null), // ONE-082
+    admin ? load("/org/command-center") : Promise.resolve(null), // ONE-185 CEO Command Center
   ]);
+  const cc = commandCenter(center);
+  const needs = needRows(cc);
+  const depts = departmentRows(cc);
+  const goal = goalView(cc);
   const morning = brief?.status === 200 && brief.body?.brief && typeof brief.body.brief === "object" ? brief.body.brief : null;
   const briefActions = Array.isArray(morning?.next_actions) ? morning.next_actions.slice(0, 5) : [];
   const approvals = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : null;
@@ -48,6 +54,80 @@ async function Today() {
         </div>
         {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
       </div>
+
+      {admin ? (
+        cc ? (
+          <>
+            <section className="facts" aria-label="Toàn bộ việc của công ty">
+              {stateTiles(cc).map((t) => (
+                <Link key={t.key} href={t.href} className="fact">
+                  <span className="fact-label">{t.label}</span>
+                  <span className={t.tone ? `fact-value ${t.tone}` : "fact-value"}>{t.value ?? "–"}</span>
+                  <span className="fact-note">{t.note}</span>
+                </Link>
+              ))}
+            </section>
+            <p className="row-meta">{doneLine(cc)} · <Link href="/cases?view=done_month">Xem việc đã xong</Link></p>
+          </>
+        ) : <p role="alert">Không tải được bảng điều hành (mã {center?.status}).</p>
+      ) : null}
+
+      {admin && cc ? (
+        <div className="home-cols">
+          <section className="panel home-main" aria-labelledby="h-needs">
+            <div className="panel-head"><h2 id="h-needs">Cần anh/chị xử lý</h2><Link href="/cases?view=exceptions">Việc chờ chủ</Link></div>
+            <p className="row-meta">{approvals ? approvals.length : "–"} việc chờ duyệt · {Number.isInteger(cc.needs_you_total) ? cc.needs_you_total : "–"} Việc chờ chủ hoặc chờ nghiệm thu</p>
+            {needs.length === 0 ? <p className="empty">Không có Việc nào chờ anh/chị. Việc chạy tốt hệ thống tự theo dõi.</p> : (
+              <ul className="rows">
+                {needs.map((n) => (
+                  <li key={n.id} className="row">
+                    <div className="row-text">
+                      <span className="row-meta">{n.state}{n.meta ? ` · ${n.meta}` : ""}{n.overdue ? " · quá hạn" : ""}</span>
+                      <Link href={`/cases/${n.id}`} className="row-title">{n.title}</Link>
+                    </div>
+                    <Link href={`/cases/${n.id}`} className={n.danger ? "btn" : "btn btn-quiet"}>Mở</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <div className="home-side">
+            <section className="panel" aria-labelledby="h-goal">
+              <div className="panel-head"><h2 id="h-goal">Mục tiêu tháng {goal?.month ? goal.month.slice(5, 7) : ""}</h2><Link href="/goals">Mục tiêu & KPI</Link></div>
+              {!goal ? <p className="empty">Không tải được mục tiêu.</p> : (
+                <>
+                  {goal.hasGoal ? (
+                    <>
+                      <p><strong>{goal.revenue}</strong> / {goal.target} doanh thu{goal.percent !== null ? ` · đạt ${goal.percent}%` : ""}</p>
+                      {goal.percent !== null ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.min(goal.percent, 100)}%` }} className={goal.behindGoal ? "meter-bar warn" : "meter-bar"} /></span> : null}
+                      {goal.projected ? <p className="row-meta">Ước cả tháng {goal.projected}{goal.behindGoal ? " · đang chậm so với mục tiêu" : ""}</p> : null}
+                    </>
+                  ) : <p className="empty">Doanh thu tháng này {goal.revenue}. Chưa đặt mục tiêu doanh thu: <Link href="/goals">đặt ở trang Mục tiêu</Link>.</p>}
+                  <p className="row-meta">KPI đúng hướng {goal.onTrack} · chậm {goal.behindCount} · công nợ quá hạn {goal.debt}</p>
+                  {goal.behind.length ? <ul className="alerts">{goal.behind.map((k) => <li key={k.key}>{k.title}{k.dept ? ` (${k.dept})` : ""}</li>)}</ul> : null}
+                </>
+              )}
+            </section>
+            <section className="panel" aria-labelledby="h-depts">
+              <div className="panel-head"><h2 id="h-depts">Tiến độ theo phòng ban</h2><Link href="/cases">Tất cả việc</Link></div>
+              {depts.length === 0 ? <p className="empty">Chưa có Việc nào tháng này.</p> : (
+                <ul className="rows compact">
+                  {depts.map((d) => (
+                    <li key={d.key} className="row">
+                      <div className="row-text">
+                        <Link href={d.href} className="row-title">{d.name}</Link>
+                        <span className="row-meta">Xong {d.done}/{d.done + d.open}{d.overdue ? ` · ${d.overdue} quá hạn` : ""}{d.exception ? ` · ${d.exception} chờ chủ` : ""}</span>
+                        {d.percent !== null ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.min(d.percent, 100)}%` }} className={d.overdue ? "meter-bar warn" : "meter-bar"} /></span> : null}
+                      </div>
+                      <span className="row-meta">{d.percent !== null ? `${d.percent}%` : "–"}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : null}
 
       <section className="facts" aria-label="Tóm tắt">
         <Link href="/approvals" className="fact">

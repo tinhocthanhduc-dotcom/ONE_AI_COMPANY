@@ -1190,3 +1190,12 @@ Founder 18/12/2026: "khách phản hồi khó dùng, làm giao diện trực qua
 - **`GET /org/stock`** thêm mỗi SKU `sale_price_minor`, `margin_minor` (giá bán − giá vốn), `below_cost`; summary `below_cost`.
 - **Web**: bảng Kho hàng có nút Sửa từng dòng (tên, tồn, giá vốn, giá bán; Enter lưu, Esc hủy), "+ Thêm sản phẩm", lọc "Bán dưới giá vốn"; dán Excel gấp vào "Nhập nhiều dòng".
 - Rollback: downgrade 104 từ chối khi có dòng; web cũ vẫn dùng được sổ kho.
+
+## 117. CEO Command Center trên trang Hôm nay (ONE-185, CC1) — E2 (không migration; chỉ đọc, ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 chọn "CC1 ngay, CC2 sau L2" sau phân tích bản ChatGPT "Thiết kế dashboard điều hành": mở một trang thấy toàn bộ việc, ai làm, tiến độ, việc chờ, tỉ lệ hoàn thành, quản lý theo ngoại lệ.
+
+- **`GET /org/command-center`** (admin+, một snapshot REPEATABLE READ): `cases` đếm mọi Việc đang mở theo đúng một trạng thái (`exception` quá hạn 3 lần chờ chủ → `accept` bước nghiệm thu của người giao → `waiting` bước hệ thống làm/chờ mức A/A+ → `unassigned` chưa ai phụ trách → `doing`), `overdue` đếm thêm, `done_month` xong từ đầu tháng (giờ theo hồ sơ), `percent` = xong / (xong + đang mở); `departments` cùng số theo phòng, phòng nhiều quá hạn lên đầu; `approvals_pending` (chưa hết hạn); `needs_you` ≤ 8 Việc chờ chủ + Việc chờ chính người đang xem nghiệm thu, `needs_you_total`; `goals` doanh thu tháng so mục tiêu chủ đặt (`kpis.build`), số KPI đúng hướng/chậm, ≤ 5 KPI chậm, công nợ quá hạn. % việc xong và % mục tiêu tách riêng (xong nhiều việc chưa chắc đạt mục tiêu).
+- **`GET /org/cases`** thêm `view` = `accept | unassigned | waiting | doing | done_month` (cùng quy tắc trạng thái, bước lấy từ danh sách quy trình trong code) và `department=<khóa phòng>` (422 nếu lạ) để mỗi con số trên trang Hôm nay mở đúng danh sách.
+- **Web**: trang Hôm nay của admin/owner thêm hàng 6 ô trạng thái (bấm → danh sách Việc), dòng "xong tháng này", khung "Cần anh/chị xử lý", "Mục tiêu tháng", "Tiến độ theo phòng ban" (bấm → Việc của phòng). Operator/viewer giữ trang cũ.
+- Rollback: revert PR; không có dữ liệu mới.
