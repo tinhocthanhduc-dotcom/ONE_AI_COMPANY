@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { AssigneeOptions } from "../lib/caseviews.js";
-import { ESCALATION, LEVELS, VIEWS, view as pickView } from "../lib/cases.mjs";
+import { ESCALATION, LEVELS, STATE_VIEWS, VIEWS, department as pickDepartment, view as pickView } from "../lib/cases.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS } from "../lib/forms.mjs";
@@ -14,10 +14,11 @@ export const dynamic = "force-dynamic";
 
 // ONE-073 (ADR-0007 D2): work items that follow a process step by step until a result.
 export default async function Cases({ searchParams }) {
-  const { ok, error, view: raw } = await searchParams;
+  const { ok, error, view: raw, department: rawDept } = await searchParams;
   const current = pickView(raw);
+  const dept = pickDepartment(rawDept);
   const me = await load("/me");
-  const data = await load(`/org/cases?view=${current}`);
+  const data = await load(`/org/cases?view=${current}${dept ? `&department=${dept}` : ""}`);
   const body = data.status === 200 && data.body && typeof data.body === "object" ? data.body : {};
   const counts = body.counts || {};
   const rows = Array.isArray(body.cases) ? body.cases.filter((c) => isUuid(c?.id)) : [];
@@ -34,7 +35,9 @@ export default async function Cases({ searchParams }) {
       {data.status === 200 ? (
         <>
           <p>Đang mở <strong>{Number(counts.open) || 0}</strong> · quá hạn {Number(counts.overdue) || 0} · đã báo CEO {Number(counts.escalated) || 0} · <strong>chờ chủ {Number(counts.exceptions) || 0}</strong> · xong 7 ngày qua {Number(counts.done_7d) || 0}</p>
-          <nav aria-label="Lọc Việc" className="chips filter">{Object.entries(VIEWS).map(([k, v]) => <Link key={k} href={`/cases?view=${k}`} className="chip" aria-current={k === current ? "true" : undefined}>{v}</Link>)}</nav>
+          <nav aria-label="Lọc Việc" className="chips filter">{Object.entries(VIEWS).map(([k, v]) => <Link key={k} href={`/cases?view=${k}`} className="chip" aria-current={k === current && !dept ? "true" : undefined}>{v}</Link>)}
+            {STATE_VIEWS[current] ? <span className="chip" aria-current="true">{STATE_VIEWS[current]}</span> : null}
+            {dept ? <span className="chip" aria-current="true">Phòng {text(departments.find((d) => d.key === dept)?.name) || dept} · <Link href={`/cases?view=${current}`}>bỏ lọc</Link></span> : null}</nav>
           {rows.length === 0 ? <p>Không có Việc nào.</p> : (
             <table>
               <thead><tr><th>Việc</th><th>Quy trình · bước</th><th>Phòng</th><th>Phụ trách</th><th>Hạn bước</th><th>Trạng thái</th></tr></thead>

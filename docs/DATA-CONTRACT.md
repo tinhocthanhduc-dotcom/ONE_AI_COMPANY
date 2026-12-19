@@ -1201,6 +1201,15 @@ Founder 19/12/2026: "ONE là bộ não chính, các app chỉ là công cụ; ON
 - Yêu cầu đã có kết luận không hủy được nữa (409). Yêu cầu "App chưa nhận" (not_taken) rời danh sách của app và app không nhận được nữa (409, review #382 L1). `GET /org/app-briefs` trả thêm `app_state`, `outcome`, `outcome_metrics`; trang Giao việc cho app hiện "Kết quả: …".
 - Rollback: downgrade 106 từ chối khi đã có trạng thái app hoặc kết luận; app cũ không gọi đường mới vẫn chạy như trước (chỉ chấm theo ngày hạn).
 
+## 117. CEO Command Center trên trang Hôm nay (ONE-185, CC1) — E2 (không migration; chỉ đọc, ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 chọn "CC1 ngay, CC2 sau L2" sau phân tích bản ChatGPT "Thiết kế dashboard điều hành": mở một trang thấy toàn bộ việc, ai làm, tiến độ, việc chờ, tỉ lệ hoàn thành, quản lý theo ngoại lệ.
+
+- **`GET /org/command-center`** (admin+, một snapshot REPEATABLE READ): `cases` đếm mọi Việc đang mở theo đúng một trạng thái (`exception` quá hạn 3 lần chờ chủ → `accept` bước nghiệm thu của người giao → `waiting` bước hệ thống làm/chờ mức A/A+ → `unassigned` chưa ai phụ trách → `doing`), `overdue` đếm thêm, `done_month` xong từ đầu tháng (giờ theo hồ sơ), `percent` = xong / (xong + đang mở); `departments` cùng số theo phòng, phòng nhiều quá hạn lên đầu; `approvals_pending` (chưa hết hạn); `needs_you` ≤ 8 Việc chờ chủ + Việc chờ chính người đang xem nghiệm thu, `needs_you_total`; `goals` doanh thu tháng so mục tiêu chủ đặt (`kpis.build`), số KPI đúng hướng/chậm, ≤ 5 KPI chậm, công nợ quá hạn. % việc xong và % mục tiêu tách riêng (xong nhiều việc chưa chắc đạt mục tiêu).
+- **`GET /org/cases`** thêm `view` = `accept | unassigned | waiting | doing | done_month` (cùng quy tắc trạng thái, bước lấy từ danh sách quy trình trong code) và `department=<khóa phòng>` (422 nếu lạ) để mỗi con số trên trang Hôm nay mở đúng danh sách.
+- **Web**: trang Hôm nay của admin/owner thêm hàng 6 ô trạng thái (bấm → danh sách Việc), dòng "xong tháng này", khung "Cần anh/chị xử lý", "Mục tiêu tháng", "Tiến độ theo phòng ban" (bấm → Việc của phòng). Operator/viewer giữ trang cũ.
+- Rollback: revert PR; không có dữ liệu mới.
+
 ## 118. ONE tự lập kế hoạch tháng và chia việc tuần (ONE-183) — E2 (migration 107, bảng mới; ONE không gửi ra ngoài, không gọi model)
 
 Founder 19/12/2026: vòng lặp ONE giao việc → app làm → kết quả về → ONE giao tiếp; "đầu tháng ONE lập kế hoạch, mỗi thứ Hai chia ra việc trong tuần" (anh đồng ý 19/12 18:13 VN).
