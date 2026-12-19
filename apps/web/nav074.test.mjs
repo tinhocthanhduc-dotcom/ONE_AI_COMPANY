@@ -7,11 +7,12 @@ const hrefs = (role, ledger = false) => navGroups(role, ledger).flatMap((g) => g
 
 // The flat menu before ONE-074, per role: the grouped menu must show exactly the same links (plus "/").
 // ONE-073 added "/cases" (Việc) and ONE-079 "/goals" (Mục tiêu & KPI) for admin/owner.
+// ONE-186 added "/requests" (Yêu cầu giao phòng ban) for admin/owner.
 // ONE-077: "/tasks/new" only for operator and up (POST /org/tasks is operator+).
 // ONE-081: "/my" (Việc của tôi) for operator and up; "/staff" (Nhân viên) for admin/owner. ONE-082: "/brief".
 const OLD_ALL = ["/tasks", "/approvals", "/agents", "/profile"];
 const OLD_OPERATOR = [...OLD_ALL, "/tasks/new", "/my"];
-const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/effect", "/brief", "/board", "/cases", "/goals", "/inquiries", "/quotes", "/orders", "/repurchase", "/prospects", "/reviews", "/ads", "/new-customers", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support", "/app-work", "/messages", "/channel-board"];
+const OLD_ADMIN = [...OLD_OPERATOR, "/costs", "/metrics", "/effect", "/brief", "/board", "/requests", "/cases", "/goals", "/inquiries", "/quotes", "/orders", "/repurchase", "/prospects", "/reviews", "/ads", "/new-customers", "/revenue", "/contracts", "/staff", "/sources", "/schedules", "/outbound", "/channels", "/content-plan", "/consents", "/support", "/app-work", "/messages", "/channel-board"];
 const OLD_LEDGER = ["/ledger", "/one-leads", "/einvoice"];
 
 test("NC-074-01 grouped menu keeps the old visibility per role and ledger flag", () => {
@@ -70,7 +71,7 @@ test("NC-135-01 menu groups in working order; each page in exactly one group; gr
   assert.deepEqual(groups.map((g) => g.title), ["Điều hành", "Việc & duyệt", "Kinh doanh", "Khách hàng", "Marketing", "Agent & app", "Công ty ONE", "Thiết lập"]);
   const of = (title) => groups.find((g) => g.title === title).items.map((i) => i.href);
   assert.deepEqual(of("Điều hành"), ["/", "/brief", "/board", "/goals", "/metrics", "/effect"]);
-  assert.deepEqual(of("Việc & duyệt"), ["/my", "/cases", "/approvals", "/ai-staff", "/outbound"]);
+  assert.deepEqual(of("Việc & duyệt"), ["/my", "/requests", "/cases", "/approvals", "/ai-staff", "/outbound"]);
   assert.deepEqual(of("Agent & app"), ["/tasks/new", "/tasks", "/agents", "/schedules", "/app-work", "/costs"]);
   assert.deepEqual(of("Thiết lập"), ["/profile", "/staff", "/sources", "/apps", "/setup"]);
   const all = groups.flatMap((g) => g.items.map((i) => i.href));

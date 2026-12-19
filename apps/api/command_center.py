@@ -22,6 +22,7 @@ from datetime import timedelta
 import biz_metrics
 import cases_api  # imports every module that registers a process; step_keys()
 import kpis
+import owner_requests
 import processes
 from fastapi import APIRouter, Request
 from sqlalchemy import text
@@ -158,6 +159,8 @@ def build(conn, org, user_id, today=None):
         "cases": totals, "departments": departments, "approvals_pending": approvals,
         "needs_you": _needs(conn, user_id), "needs_you_total": totals["exception"] + _accept_mine(conn, user_id),
         "goals": goals,
+        # ONE-186 (CC2): the owner's requests whose Việc are all closed, waiting for his decision.
+        "requests_review": dict(zip(("total", "items"), owner_requests.review_waiting(conn), strict=True)),
         "done_since": (today - timedelta(days=today.day - 1)).isoformat(),
     }
 

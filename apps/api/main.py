@@ -50,6 +50,7 @@ import new_customer_fee_api
 import one_leads_api
 import order_recipients
 import outbound_api
+import owner_requests
 import profit_api
 import prospects_api
 import revenue_trend
@@ -1548,6 +1549,8 @@ app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
 # ONE-185 (CC1): CEO Command Center, the whole company on the home page.
 app.router.routes.extend(command_center.router.routes)
+# ONE-186 (CC2): the owner's requests to departments, split into Việc.
+app.router.routes.extend(owner_requests.router.routes)
 app.router.routes.extend(contracts_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)

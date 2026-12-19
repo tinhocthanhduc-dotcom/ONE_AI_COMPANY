@@ -4,7 +4,7 @@ import { apiOnline } from "./health.mjs";
 import { SESSION_COOKIE, isUuid } from "./lib/api.mjs";
 import { FLAG_LABELS } from "./lib/board.mjs";
 import { BRAND_NAME } from "./lib/brand.mjs";
-import { commandCenter, departmentRows, doneLine, goalView, needRows, stateTiles } from "./lib/command.mjs";
+import { commandCenter, departmentRows, doneLine, goalView, needRows, requestRows, stateTiles } from "./lib/command.mjs";
 import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
 import { Nav } from "./lib/messages.js";
 import { formatVnd, text } from "./lib/report.mjs";
@@ -36,6 +36,7 @@ async function Today() {
   const needs = needRows(cc);
   const depts = departmentRows(cc);
   const goal = goalView(cc);
+  const reqs = requestRows(cc);
   const morning = brief?.status === 200 && brief.body?.brief && typeof brief.body.brief === "object" ? brief.body.brief : null;
   const briefActions = Array.isArray(morning?.next_actions) ? morning.next_actions.slice(0, 5) : [];
   const approvals = pending.status === 200 && Array.isArray(pending.body) ? pending.body.filter((r) => isUuid(r?.id)) : null;
@@ -75,10 +76,19 @@ async function Today() {
       {admin && cc ? (
         <div className="home-cols">
           <section className="panel home-main" aria-labelledby="h-needs">
-            <div className="panel-head"><h2 id="h-needs">Cần anh/chị xử lý</h2><Link href="/cases?view=exceptions">Việc chờ chủ</Link></div>
-            <p className="row-meta">{approvals ? approvals.length : "–"} việc chờ duyệt · {Number.isInteger(cc.needs_you_total) ? cc.needs_you_total : "–"} Việc chờ chủ hoặc chờ nghiệm thu</p>
-            {needs.length === 0 ? <p className="empty">Không có Việc nào chờ anh/chị. Việc chạy tốt hệ thống tự theo dõi.</p> : (
+            <div className="panel-head"><h2 id="h-needs">Cần anh/chị xử lý</h2><Link href="/requests">Yêu cầu giao phòng ban</Link></div>
+            <p className="row-meta">{approvals ? approvals.length : "–"} việc chờ duyệt · {Number.isInteger(cc.needs_you_total) ? cc.needs_you_total : "–"} Việc chờ chủ hoặc chờ nghiệm thu · {reqs.total} yêu cầu chờ nghiệm thu</p>
+            {needs.length === 0 && reqs.rows.length === 0 ? <p className="empty">Không có Việc nào chờ anh/chị. Việc chạy tốt hệ thống tự theo dõi.</p> : (
               <ul className="rows">
+                {reqs.rows.map((q) => (
+                  <li key={q.id} className="row">
+                    <div className="row-text">
+                      <span className="row-meta">Yêu cầu giao phòng ban · đã xong hết, chờ nghiệm thu</span>
+                      <Link href={`/requests/${q.id}`} className="row-title">{q.title}</Link>
+                    </div>
+                    <Link href={`/requests/${q.id}`} className="btn">Nghiệm thu</Link>
+                  </li>
+                ))}
                 {needs.map((n) => (
                   <li key={n.id} className="row">
                     <div className="row-text">
