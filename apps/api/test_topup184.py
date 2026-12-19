@@ -135,3 +135,13 @@ def test_nc_184_06_topup_uses_the_channels_of_the_month_and_learns_from_views(ct
         with ctx["admin"].begin() as conn:
             conn.execute(text("SET LOCAL session_replication_role = replica"))
             conn.execute(text("DELETE FROM content_item_stats WHERE organization_id=:a"), ctx)
+
+
+def test_nc_184_07_a_channel_with_only_skipped_items_is_not_in_use(ctx):
+    # Review #406 L2.
+    target(ctx, 5)
+    plan_item(ctx, date(2026, 12, 10), "video")
+    with ctx["admin"].begin() as conn:
+        conn.execute(text("UPDATE content_plan_items SET status='skipped' WHERE organization_id=:a"), ctx)
+    summary = month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)
+    assert summary["channels"] == ["facebook_page"] and {r["channel"] for r in added(ctx)} == {"facebook_page"}

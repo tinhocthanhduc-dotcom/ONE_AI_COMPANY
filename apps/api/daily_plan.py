@@ -117,8 +117,9 @@ def facts(c, org, today, tomorrow, tz):
     out["carry"] = [r.title for r in c.execute(text("""SELECT k.title FROM auto_plans p
         JOIN request_items i ON i.organization_id = p.organization_id
           AND i.request_id = CAST(p.summary->>'request_id' AS uuid)
+        JOIN owner_requests r ON r.organization_id = i.organization_id AND r.id = i.request_id
         JOIN cases k ON k.organization_id = i.organization_id AND k.id = i.case_id
-      WHERE p.kind = :k AND p.period_start <= :today AND k.status = 'open'
+      WHERE p.kind = :k AND p.period_start <= :today AND r.status = 'open' AND k.status = 'open'
       ORDER BY k.step_due_at NULLS LAST, k.id LIMIT :n"""), {"k": KIND, "today": today, "n": MAX_CARRY})]
     return out
 
@@ -311,7 +312,10 @@ def apply(engine, org, now=None):
                 made += len(ids)
         except HTTPException as error:  # e.g. a department nobody can take: the owner splits it by hand
             LOGGER.warning("day plan %s not applied: %s", request_id, error.detail)
-            with tenant_transaction(engine, TenantContext(org)) as c:  # the owner sees why (review #403 I3)
+            with tenant_transaction(engine, TenantContext(org)) as c:  # the owner sees why (review #403 I3), once
+                if c.scalar(text("""SELECT EXISTS (SELECT 1 FROM audit_events WHERE action = 'auto_plan.day_not_applied'
+                    AND target_id = :r)"""), {"r": request_id}):
+                    continue
                 audit.record(c, org, "auto_plan.day_not_applied", actor_type="system", target_type="owner_request",
                              target_id=request_id, metadata={"reason": str(error.detail)[:60]})
     return made
