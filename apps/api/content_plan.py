@@ -384,10 +384,9 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
             values["platforms"] = [p for p in PLATFORMS if p in data.platforms]
         if data.broadcast is not None:
             values["broadcast"] = data.broadcast
-        if values["status"] == "skipped" and values["broadcast"]:
-            if data.broadcast:
-                raise HTTPException(422, "Skipped item cannot be a broadcast")
-            values["broadcast"] = False  # skipping a post frees its broadcast place
+        if values["status"] == "skipped" and data.broadcast:
+            raise HTTPException(422, "Skipped item cannot be a broadcast")
+        settle_status(values)
         if values["broadcast"] and not row["broadcast"]:
             # Under the lock above, every earlier marking has committed, so this count is the one that decides.
             marked = c.scalar(text("""SELECT count(*) FROM content_plan_items
@@ -559,6 +558,38 @@ def accept(c, org, app, item_id, app_ref, ext_id_re):
     audit.record(c, org, "content_plan.app_accept", actor_type="system", target_type="content_plan_item",
                  target_id=item_id, metadata={"app_id": str(app["app_id"])})
     return "accepted"
+
+
+def settle_status(values):
+    """What else changes with the status, for the owner's Bỏ qua (change_item) and the app's skip alike: skipping a
+    Zalo OA post frees its broadcast place. Restoring does not bring the broadcast back; the owner marks it again."""
+    if values["status"] == "skipped":
+        values["broadcast"] = False
+
+
+def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re):
+    """The app that took a video or Zalo OA item marks it skipped (its user dropped the video) or planned again.
+    Only that app, with the same reference, sees the item here: any other case is 'not_found', so an app learns
+    nothing about another app's items. Same status again is a no-op. ONE-182 (app PR DICH-VU-SEO #218)."""
+    if status not in ("skipped", "planned"):
+        raise ValueError(status)
+    if not isinstance(app_ref, str) or not ext_id_re.fullmatch(app_ref):
+        raise Refused("app_ref")
+    row = c.execute(text("""SELECT channel, status, broadcast, app_id, app_ref FROM content_plan_items
+      WHERE id=:id FOR UPDATE"""), {"id": item_id}).mappings().first()
+    if (row is None or row["channel"] not in APP_CHANNELS or row["app_id"] != app["app_id"]
+            or row["app_ref"] != app_ref):
+        raise Refused("not_found")
+    if row["status"] == status:
+        return status
+    values = {"status": status, "broadcast": row["broadcast"]}
+    settle_status(values)
+    c.execute(text("""UPDATE content_plan_items SET status=:status, broadcast=:broadcast, updated_at=now()
+      WHERE id=:id"""), values | {"id": item_id})
+    audit.record(c, org, "content_plan.app_skip" if status == "skipped" else "content_plan.app_unskip",
+                 actor_type="system", target_type="content_plan_item", target_id=item_id,
+                 metadata={"app_id": str(app["app_id"]), "app_ref": app_ref})
+    return status
 
 
 def _state(item, post):
