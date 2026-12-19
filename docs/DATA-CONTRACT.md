@@ -1288,3 +1288,14 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
 - **Bản tin sáng** thêm `day_plan {today, yesterday}`, mỗi cái `{request_id, status, total, open, done, overdue, ceo}` hoặc null. Tin Zalo và web /brief thêm dòng "Kế hoạch hôm nay: N Việc CEO đã chia" (hoặc lý do chưa chia) và "Kế hoạch hôm qua: x/y Việc xong, … còn mở (… quá hạn)"; web có link sang yêu cầu.
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
+
+## 128. AI soạn tin xin đánh giá; Việc xin đánh giá quá 5 ngày tự đóng (ONE-197, A3) — E2 (không migration; ONE không tự gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 20 Việc "Xin đánh giá" (§81) nằm ở chờ chủ ~8 ngày, đúng bằng trần `MAX_OPEN` = 20 nên không mở thêm Việc mới.
+
+- **Mẫu AI làm thay** `review_ask.ask` (§98): cảm ơn khách vừa mua, hỏi có hài lòng không, xin đánh giá theo link đánh giá của tổ chức (Xin đánh giá › cài đặt), nhờ giới thiệu người cần máy in/mực. Điền bằng code (tên khách, tên cửa hàng, link); không có link hoặc không có tên khách → Việc giao chủ như cũ. Chủ duyệt từng tin (Đã gửi / Gửi qua Zalo §103, §126); mã khách cho app lấy từ `review_asks.customer_id`.
+- **Đã gửi** (bấm tay hoặc app báo `sent`) = ghi kết quả `asked` như người làm điền form (§81 `record`), Việc đóng `asked`. Khách trả lời đánh giá/giới thiệu thì vào khách hỏi như mọi tin nhắn khác.
+- **Giao việc khi mở:** có nhân viên Bán hàng → giao người ít việc nhất như cũ; không có nhân viên mà AI làm thay đang bật cho Bán hàng → để trống cho agent; còn lại → chủ.
+- **Tự đóng:** mỗi lượt mở Việc, Việc xin đánh giá còn mở quá `STALE_DAYS` = 5 ngày (tính từ lúc mở) → `review_asks.result = not_needed`, ghi chú "Quá 5 ngày chưa hỏi được khách, ONE tự đóng", nháp AI còn chờ thành `stale`, Việc đóng `not_needed`. Việc có tin đang ở app (queued/claimed) để yên. Audit `review_ask.expire {count}`. Chỗ trống của trần 20 được dùng cho đơn mới.
+- Web: chip loại tin "Xin đánh giá" ở Tin chờ gửi.
+- Rollback: revert PR (Việc đã tự đóng giữ nguyên kết quả `not_needed`).

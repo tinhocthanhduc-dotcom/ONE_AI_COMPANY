@@ -8,7 +8,7 @@ export const PARTS = [
 ];
 
 // Kind of a prepared message, from its template key ("collect.remind1" → Nhắc nợ).
-export const DRAFT_KINDS = { collect: "Nhắc nợ", repurchase: "Mời mua lại", quote: "Nhắc báo giá" };
+export const DRAFT_KINDS = { collect: "Nhắc nợ", repurchase: "Mời mua lại", quote: "Nhắc báo giá", review_ask: "Xin đánh giá" };
 
 export function draftKind(d) {
   const key = typeof d?.template === "string" ? d.template.split(".")[0] : "";

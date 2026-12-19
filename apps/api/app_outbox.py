@@ -58,6 +58,9 @@ def _customer_code(conn, row, source_id):
           AND {biz_metrics._LIVE.format(t="r")}"""), {"id": row["subject_ref"]})
     elif row["subject_type"] == "customer" and row["subject_ref"]:
         customer = row["subject_ref"]
+    elif row["subject_type"] == "review_ask" and row["subject_ref"]:  # ONE-197 (A3)
+        customer = conn.scalar(text("SELECT customer_id FROM review_asks WHERE id = CAST(:id AS uuid)"),
+                               {"id": row["subject_ref"]})
     else:
         customer = None
     if customer is None:

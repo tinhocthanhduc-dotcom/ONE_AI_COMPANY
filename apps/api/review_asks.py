@@ -46,6 +46,9 @@ LOOK_BACK_DAYS = 14  # older orders are too late to ask about
 COOL_DOWN_DAYS = 180  # one customer is asked at most twice a year
 PER_DAY = 10
 MAX_OPEN = 20
+# ONE-197 (A3): a review ask nobody made within STALE_DAYS closes by itself (not_needed), so stale asks neither wait
+# for the owner nor fill MAX_OPEN. One whose AI message sits with the sending app is left alone.
+STALE_DAYS = 5
 MAX_LIST = 500
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 # ONE-164: ZNS follow-up after a repair.
@@ -146,6 +149,7 @@ def _not_cancelled(col):
 def open_due(conn, org, now=None):
     """Open today's cases: up to PER_DAY a day and MAX_OPEN open; first orders first, then the largest."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    expire_stale(conn, org, now)
     day_start = datetime.combine(now.astimezone(VN).date(), datetime.min.time(), tzinfo=VN)
     opened_today = conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND created_at >= :since"),
                                {"p": PROCESS_KEY, "since": day_start})
@@ -167,6 +171,8 @@ def open_due(conn, org, now=None):
           AND NOT EXISTS (SELECT 1 FROM review_asks r WHERE r.order_id = o.id)
         ORDER BY o.customer_id, o.ordered_at DESC, o.id) pick
       ORDER BY first_order DESC, total_minor DESC NULLS LAST, ordered_at DESC, id LIMIT :limit"""), params).mappings().all()
+    import agent_staff  # imported late: agent_staff imports this module lazily too
+    ai_sales = "sales" in agent_staff.enabled(conn)
     opened = 0
     for r in rows:
         inquiry = conn.scalar(text("""SELECT id FROM inquiries WHERE customer_id = :c AND phone IS NOT NULL
@@ -179,12 +185,35 @@ def open_due(conn, org, now=None):
                      {"id": ask_id, "org": org, "c": r["customer_id"], "code": (r["code"] or "")[:100], "name": name,
                       "o": r["id"], "at": r["ordered_at"], "total": max(int(r["total_minor"] or 0), 0),
                       "first": r["first_order"], "inq": inquiry})
-        who = cases.suggest_assignee(conn, org, "sales") or inquiries._owner(conn, org)
+        # ONE-197: with "AI làm thay" on for sales and no staff, the case stays unassigned so the agent writes it.
+        who = cases.suggest_assignee(conn, org, "sales") or (None if ai_sales else inquiries._owner(conn, org))
         cases.open_case(conn, org, REVIEW_ASK, title=f"Xin đánh giá: {name or r['code'] or 'khách'}"[:200],
                         assignee_type="user" if who else None, assignee_id=who,
                         subject_type=SUBJECT, subject_ref=str(ask_id))
         opened += 1
     return opened
+
+
+def expire_stale(conn, org, now):
+    """ONE-197: open review asks older than STALE_DAYS close as not_needed (the customer was not asked in time)."""
+    rows = conn.execute(text("""SELECT c.*, a.id AS ask_id FROM cases c
+      JOIN review_asks a ON a.id = CAST(c.subject_ref AS uuid) AND a.result = 'pending'
+      WHERE c.process_key = :p AND c.subject_type = :s AND c.status = 'open' AND c.created_at < :before
+        AND NOT EXISTS (SELECT 1 FROM app_outbox o WHERE o.case_id = c.id AND o.status IN ('queued', 'claimed'))
+      ORDER BY c.created_at, c.id LIMIT :n FOR UPDATE OF c, a SKIP LOCKED"""),
+                        {"p": PROCESS_KEY, "s": SUBJECT, "before": now - timedelta(days=STALE_DAYS),
+                         "n": MAX_LIST}).mappings().all()
+    note = f"Quá {STALE_DAYS} ngày chưa hỏi được khách, ONE tự đóng"
+    for row in rows:
+        conn.execute(text("""UPDATE review_asks SET result='not_needed', result_note=:note, result_at=:now,
+            updated_at=now(), version=version+1 WHERE id=:id"""), {"note": note, "now": now, "id": row["ask_id"]})
+        conn.execute(text("""UPDATE case_drafts SET status='stale', decided_at=now() WHERE case_id=:c
+          AND status='pending'"""), {"c": row["id"]})
+        cases.advance(conn, org, row, DONE, actor_type="system", note=note, outcome_code="not_needed", now=now)
+    if rows:
+        audit.record(conn, org, "review_ask.expire", actor_type="system", target_type="organization", target_id=org,
+                     metadata={"count": len(rows)})
+    return len(rows)
 
 
 def due_organizations(engine):
