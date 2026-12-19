@@ -8,8 +8,8 @@ skipped itself; an item the owner skipped on ONE stays skipped until the owner r
 """
 from alembic import op
 
-revision = "110_content_skipped_by_app"
-down_revision = "109_owner_requests"
+revision = "111_content_skipped_by_app"
+down_revision = "110_request_plan"
 branch_labels = None
 depends_on = None
 

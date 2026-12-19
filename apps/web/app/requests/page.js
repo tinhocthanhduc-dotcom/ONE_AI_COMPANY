@@ -51,8 +51,9 @@ export default async function Requests({ searchParams }) {
               <p><label>Yêu cầu <input name="title" required maxLength={200} size={60} placeholder="Ví dụ: Tăng doanh thu dịch vụ máy in tháng tới" /></label></p>
               <p><label>Kết quả mong muốn<br /><textarea name="result" maxLength={2000} rows={3} cols={70} /></label></p>
               <p><label>Hạn hoàn thành <input type="date" name="due_on" required /></label></p>
-              <ItemRows departments={departments} />
-              <p><small>Mỗi dòng có chữ thành một Việc «Việc giao tay» của phòng đó, giao người ít việc nhất của phòng (chưa có ai thì để trống); hạn 17:00 ngày hạn. Email và số điện thoại được che trước khi lưu.</small></p>
+              <p><label><input type="checkbox" name="ceo_plan" /> Để agent CEO đề xuất cách chia việc (tốn phí model)</label></p>
+              <ItemRows departments={departments} briefApp={body.brief_app === true} required={false} />
+              <p><small>Mỗi dòng có chữ thành một Việc «Việc giao tay» của phòng đó, giao người ít việc nhất của phòng (chưa có ai thì để trống); hạn 17:00 ngày hạn. Nhờ agent CEO thì có thể để trống các dòng: đề xuất hiện ở trang yêu cầu, anh/chị sửa rồi mới tạo Việc. Email và số điện thoại được che trước khi lưu.</small></p>
               <button type="submit">Gửi yêu cầu</button>
             </form>
           </section>

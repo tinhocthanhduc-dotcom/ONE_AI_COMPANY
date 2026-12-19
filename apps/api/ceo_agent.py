@@ -3,6 +3,8 @@
 ONE-083 (ADR-0007 C04 PR2): subtasks may go to every department agent (not only research); each role gets the
 brief in the one text field its own parser reads (note/focus/question), and Finance/Auditor the last 30 days.
 A task input {"brief": "morning"|"evening"} runs ceo_brief instead: a short summary of the day's brief.
+ONE-189: a task input {"request_id": ...} (made only by /org/requests) runs request_plan: a proposed split of an
+owner request into Việc, stored for the owner to edit.
 
 The model has no tools. Its plan is untrusted data: validated against a strict schema,
 redacted, stored as an append-only agent report, and turned into one pending approval per
@@ -23,6 +25,7 @@ import briefing
 import business_profile
 import ceo_brief
 import model_input
+import request_plan
 from model_gateway import (
     ClaimedRun,
     FakeProviderModel,
@@ -150,6 +153,8 @@ def synthetic_plan(goal):
 
 
 def run_ceo(engine, context: ClaimedRun, clean_input, adapter=None):
+    if request_plan.wanted(clean_input):
+        return request_plan.run(engine, context, clean_input, adapter)
     if ceo_brief.wanted(clean_input):
         return ceo_brief.run(engine, context, clean_input, adapter)
     goal = clean_input.get("goal") if isinstance(clean_input, dict) else None
