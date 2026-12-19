@@ -106,8 +106,9 @@ def test_nc_188_01_app_restores_only_what_it_skipped(vctx):
         assert c.scalar(text("SELECT skipped_by_app FROM content_plan_items WHERE id=:id"), {"id": item}) is False
 
 
-def test_nc_188_02_only_video_and_oa_items_whatever_the_row_says():
-    """Review #385 L2: the channel check stands on its own, not only on the database rule that keeps app_id off posts."""
+def test_nc_188_02_only_plan_channels_whatever_the_row_says():
+    """Review #385 L2: the channel check stands on its own, not only on the database rules. Since ONE-190 an app may
+    take a website or Facebook item too, so only a channel outside the plan's channels is refused here."""
     import connected_apps
     import content_plan
     import pytest
@@ -119,7 +120,7 @@ def test_nc_188_02_only_video_and_oa_items_whatever_the_row_says():
             return self
 
         def first(self):
-            return {"channel": "wordpress", "status": "planned", "broadcast": False, "skipped_by_app": False,
+            return {"channel": "email", "status": "planned", "broadcast": False, "skipped_by_app": False,
                     "app_id": app_id, "app_ref": "VID-12"}
 
     class Conn:

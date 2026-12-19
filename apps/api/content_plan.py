@@ -15,6 +15,11 @@ script skill. The video is made outside ONE and posted by the marketing app: the
 key that has `content.read` (for_app), says which of its records took each one (accept), and reports `posts_video`
 and `video_views` for that record through /ext/v1/results; the item shows those figures.
 
+ONE-190 (DATA-CONTRACT §122, L4 M1): a connected app with `content.read` may also take website and Facebook items
+(for_app with channel wordpress / facebook_page); ONE prepares no post of its own for an item an app took, and an item
+with a live ONE post cannot be taken. The app that took an item reports when and where it posted it (mark_posted):
+the item shows "posted" with the link.
+
 ONE-159 (DATA-CONTRACT §108): Zalo OA posts (`oa_per_week`) work the same way. An OA item has the video texts but no
 platforms, and the owner marks up to MAX_BROADCASTS of a month's OA items as broadcasts (`oa_broadcasts` when the plan
 is made, `broadcast` on an item). The marketing app reads them with channel=zalo_oa, posts and broadcasts what the
@@ -43,6 +48,7 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter(prefix="/org/content-plan")
 CHANNELS = ("wordpress", "facebook_page", "video", "zalo_oa")
 APP_CHANNELS = ("video", "zalo_oa")  # made and posted by a connected app, which reads and takes them
+# ONE-190 (L4 M1): an app may take an item of any channel; a website or Facebook item it took gets no post from ONE.
 PLATFORMS = ("tiktok", "reels", "shorts", "facebook")
 DEFAULT_PLATFORMS = ["tiktok", "reels", "shorts"]
 ACTION_TYPES = {"wordpress": "outbound.wordpress", "facebook_page": "outbound.facebook_page"}
@@ -64,7 +70,8 @@ PRODUCT_DAYS = 90
 TOPIC_SOURCES = 10
 MEASURE_DAYS = (7, 30)
 COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, product, key_message, cta, platforms, "
-           "app_id, app_ref, accepted_at, broadcast, created_at, updated_at")
+           "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, created_at, updated_at")
+POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 GENERIC = {"wordpress": "Bài giới thiệu cửa hàng và dịch vụ", "facebook_page": "Tin ngắn về cửa hàng và dịch vụ",
@@ -456,10 +463,12 @@ def _items(c, first):
         state, went_out = _state(r, post)
         sold = orders.get(r["campaign"])
         item = {k: (str(v) if isinstance(v, UUID) else v) for k, v in r.items()}
-        if r["channel"] in APP_CHANNELS:
-            # ONE-156/159: a video or OA post is made and posted in the marketing app; its state here is whether an
-            # app took it.
-            state = "skipped" if r["status"] == "skipped" else ("in_app" if r["app_id"] else "planned")
+        if r["channel"] in APP_CHANNELS or r["app_id"] is not None:
+            # ONE-156/159/190: an item an app took (or a video / OA post, which only an app makes) is made and posted
+            # in the app; its state here is whether an app took it and whether the app said it posted it.
+            state = ("skipped" if r["status"] == "skipped" else "posted" if r["posted_at"]
+                     else "in_app" if r["app_id"] else "planned")
+            went_out = r["posted_at"].astimezone(UTC).date() if r["posted_at"] else None
         if r["channel"] == "video":
             item["script_brief"] = script_brief(item)
         item |= {"state": state, "went_out_on": went_out,
@@ -511,17 +520,19 @@ APP_KEYS = ("id", "planned_on", "topic", "product", "keyword", "key_message", "c
             "status", "app_ref", "script_brief")
 OA_APP_KEYS = ("id", "planned_on", "topic", "product", "keyword", "key_message", "cta", "campaign", "status",
                "app_ref", "broadcast")
+POST_APP_KEYS = ("id", "planned_on", "topic", "keyword", "campaign", "status", "app_ref")
 
 
 def for_app(c, app, first, channel="video"):
     """Video (or, ONE-159, Zalo OA) items of one month for the app: every item, skipped ones too (so the app can
     stop what it made), with `app_ref` only when this app took it. Code computes the script brief; nothing about
     customers."""
-    if channel not in APP_CHANNELS:
+    if channel not in CHANNELS:
         raise ValueError(channel)
     rows = c.execute(text(f"""SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND channel=:ch
       ORDER BY planned_on, id"""), {"m": first, "ch": channel}).mappings().all()
-    keys = APP_KEYS if channel == "video" else OA_APP_KEYS
+    keys = {"video": APP_KEYS, "zalo_oa": OA_APP_KEYS}.get(channel, POST_APP_KEYS)
+    live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
     out = []
     for r in rows:
         item = {k: (str(v) if isinstance(v, UUID) else v) for k, v in r.items()}
@@ -529,8 +540,23 @@ def for_app(c, app, first, channel="video"):
             item["script_brief"] = script_brief(item)
         if r["app_id"] != app["app_id"]:
             item["app_ref"] = None
-        out.append({k: item[k] for k in keys} | {"taken_by_other_app": r["app_id"] not in (None, app["app_id"])})
+        # ONE-190: a website / Facebook item ONE already prepared a live post for is "taken" by ONE itself.
+        other = r["app_id"] not in (None, app["app_id"]) or (r["app_id"] is None and r["id"] in live)
+        out.append({k: item[k] for k in keys} | {"taken_by_other_app": other})
     return out
+
+
+def has_live_posts(c, item_ids):
+    """Ids of the items (of those given) with a live post ONE prepared: a pending approval not yet expired, or an
+    approved one whose send did not fail. One live post per item (outbound_api.plan_item)."""
+    if not item_ids:
+        return set()
+    return set(c.execute(text("""SELECT DISTINCT (a.action_payload->'source'->>'plan_item_id')::uuid FROM approvals a
+        LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
+        WHERE a.action_payload->'source'->>'plan_item_id' = ANY(:items) AND a.action_payload->>'op' = 'publish'
+          AND ((a.status = 'pending' AND a.expires_at > now())
+               OR (a.status = 'approved' AND coalesce(o.status, 'pending') <> 'failed'))"""),
+                          {"items": [str(i) for i in item_ids]}).scalars())
 
 
 class Refused(Exception):
@@ -544,7 +570,7 @@ def accept(c, org, app, item_id, app_ref, ext_id_re):
         raise Refused("app_ref")
     row = c.execute(text("""SELECT channel, status, app_id, app_ref FROM content_plan_items WHERE id=:id FOR UPDATE"""),
                     {"id": item_id}).mappings().first()
-    if row is None or row["channel"] not in APP_CHANNELS:
+    if row is None or row["channel"] not in CHANNELS:
         raise Refused("not_found")
     if row["app_id"] == app["app_id"] and row["app_ref"] == app_ref:
         return "accepted"
@@ -552,6 +578,8 @@ def accept(c, org, app, item_id, app_ref, ext_id_re):
         raise Refused("conflict")
     if row["status"] == "skipped":
         raise Refused("skipped")
+    if row["channel"] in ACTION_TYPES and has_live_posts(c, [item_id]):
+        raise Refused("conflict")  # ONE-190: ONE already prepared this website / Facebook post
     if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE app_id=:app AND app_ref=:ref)"),
                 {"app": app["app_id"], "ref": app_ref}):
         raise Refused("conflict")
@@ -581,7 +609,7 @@ def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re):
         raise Refused("app_ref")
     row = c.execute(text("""SELECT channel, status, broadcast, skipped_by_app, app_id, app_ref FROM content_plan_items
       WHERE id=:id FOR UPDATE"""), {"id": item_id}).mappings().first()
-    if (row is None or row["channel"] not in APP_CHANNELS or row["app_id"] != app["app_id"]
+    if (row is None or row["channel"] not in CHANNELS or row["app_id"] != app["app_id"]
             or row["app_ref"] != app_ref):
         raise Refused("not_found")
     if row["status"] == status:
@@ -596,6 +624,32 @@ def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re):
                  actor_type="system", target_type="content_plan_item", target_id=item_id,
                  metadata={"app_id": str(app["app_id"]), "app_ref": app_ref})
     return status
+
+
+def mark_posted(c, org, app, item_id, app_ref, url, ext_id_re):
+    """ONE-190: the app that took an item says it posted it, with the public link when it has one (None: posted by
+    hand without a link). The first report sets the time; a later one may only add or correct the link. Nothing new
+    (same link, or no link) is a no-op. Only the taking app with the same reference sees
+    the item ('not_found' otherwise); a skipped item is refused ('skipped')."""
+    if not isinstance(app_ref, str) or not ext_id_re.fullmatch(app_ref):
+        raise Refused("app_ref")
+    if url is not None and (not isinstance(url, str) or not POST_URL.fullmatch(url)):
+        raise Refused("url")
+    row = c.execute(text("""SELECT status, app_id, app_ref, posted_at, post_url FROM content_plan_items
+      WHERE id=:id FOR UPDATE"""), {"id": item_id}).mappings().first()
+    if row is None or row["app_id"] != app["app_id"] or row["app_ref"] != app_ref:
+        raise Refused("not_found")
+    if row["status"] == "skipped":
+        raise Refused("skipped")
+    if row["posted_at"] is not None and url in (None, row["post_url"]):
+        return row["posted_at"]
+    posted_at = c.scalar(text("""UPDATE content_plan_items SET posted_at = coalesce(posted_at, now()),
+      post_url = coalesce(:url, post_url), updated_at=now() WHERE id=:id RETURNING posted_at"""),
+                         {"url": url, "id": item_id})
+    audit.record(c, org, "content_plan.app_posted", actor_type="system", target_type="content_plan_item",
+                 target_id=item_id, metadata={"app_id": str(app["app_id"]), "app_ref": app_ref,
+                                              "first": row["posted_at"] is None})
+    return posted_at
 
 
 def _state(item, post):

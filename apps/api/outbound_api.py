@@ -17,6 +17,7 @@ from uuid import UUID
 import audit
 import campaign
 import consents
+import content_plan
 import one_outreach
 import outbound_brevo as bulk
 import outbound_email
@@ -335,18 +336,16 @@ def plan_item(c, item_id, channel):
     or HTTPException. The item lock serialises two posts prepared from the same item."""
     if item_id is None:
         return None, campaign.new_code()
-    row = c.execute(text("""SELECT id, channel, campaign, status FROM content_plan_items WHERE id=:id FOR UPDATE"""),
-                    {"id": item_id}).mappings().first()
+    row = c.execute(text("""SELECT id, channel, campaign, status, app_id FROM content_plan_items WHERE id=:id
+      FOR UPDATE"""), {"id": item_id}).mappings().first()
     if row is None:
         raise HTTPException(404, "Not found")
     if row["channel"] != channel or row["status"] != "planned":
         raise HTTPException(409, "Plan item not open for this channel")
+    if row["app_id"] is not None:
+        raise HTTPException(409, "Plan item taken by an app")  # ONE-190: the app makes and posts it
     # One live post per item: a pending or approved one blocks another; a rejected or failed one does not.
-    if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM approvals a
-        LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
-        WHERE a.action_payload->'source'->>'plan_item_id' = :item AND a.action_payload->>'op' = 'publish'
-          AND ((a.status = 'pending' AND a.expires_at > now())
-               OR (a.status = 'approved' AND coalesce(o.status, 'pending') <> 'failed')))"""), {"item": str(item_id)}):
+    if content_plan.has_live_posts(c, [row["id"]]):
         raise HTTPException(409, "Plan item already has a post")
     return str(row["id"]), row["campaign"]
 

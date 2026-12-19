@@ -99,7 +99,7 @@ def test_nc_156_03_app_reads_month_videos_with_content_read_only(vctx):
     assert vctx["client"].get(f"/ext/v1/content-plan?month={next_month()}&channel=video").status_code == 401
     other = connect(vctx, scopes=["briefs.read"], name="App khác")
     assert read(vctx, other["key"]).status_code == 401
-    assert read(vctx, made["key"], channel="wordpress").status_code == 422
+    assert read(vctx, made["key"], channel="tiktok").status_code == 422  # wordpress is allowed since ONE-190
     assert read(vctx, made["key"], month="2020-01").status_code == 422
     assert read(vctx, made["key"], month="2027-13").status_code == 422
     sign_in(vctx).post(f"/org/apps/{made['id']}/revoke")
@@ -191,12 +191,13 @@ def test_nc_157_01_video_topic_and_keyword_are_masked_for_the_app(vctx):
     assert kept["topic"] == "Mực 12A giá tốt"
 
 
-def test_nc_157_02_app_cannot_take_a_post_item(vctx):
+def test_nc_157_02_app_takes_a_post_item_since_one_190(vctx):
+    # ONE-157 refused website / Facebook items; ONE-190 (founder 19/12/2026, L4 M1) lets the app take them.
     items = make_plan(vctx, video=1, web=1, fb=1)
     made = connect(vctx, scopes=VIDEO_APP)
     for channel in ("wordpress", "facebook_page"):
         item = next(i for i in items if i["channel"] == channel)
-        assert accept(vctx, made["key"], item["id"], f"P-{channel}").status_code == 404
+        assert accept(vctx, made["key"], item["id"], f"P-{channel}").status_code == 200
     with vctx["admin"].connect() as c:
         assert c.scalar(text("SELECT count(*) FROM content_plan_items WHERE app_id IS NOT NULL AND organization_id=:a"),
-                        vctx) == 0
+                        vctx) == 2
