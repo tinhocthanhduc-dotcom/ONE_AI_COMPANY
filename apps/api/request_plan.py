@@ -14,7 +14,7 @@ the run checks that key, so a task typed by hand cannot make the agent read a re
 import asyncio
 import json
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import agent_output
 import agent_store
@@ -90,6 +90,15 @@ def parse_input(clean_input):
         return UUID(clean_input["request_id"])
     except (TypeError, ValueError, AttributeError) as exc:
         raise ValueError("request_id must be a uuid") from exc
+
+
+def new_request_id():
+    """A request id that the model input redaction leaves as it is. A uuid whose digits look like a phone number or a
+    12-digit number would reach the CEO task masked and the task would fail (ONE-192; seen as a random test failure)."""
+    while True:
+        value = uuid4()
+        if not model_input._is_r_value(str(value)):
+            return value
 
 
 def task_key(request_id, n):

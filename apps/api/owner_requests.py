@@ -262,7 +262,7 @@ def create_request(data: RequestCreate, request: Request):
     result, h2 = support.mask(data.result)
     if not title:
         raise HTTPException(422, "title")
-    request_id = uuid4()
+    request_id = request_plan.new_request_id()
     with biz_metrics.snapshot_transaction(_engine(), TenantContext(org)) as c:
         tz = biz_metrics._timezone(c)
     today = datetime.now(ZoneInfo(tz)).date()

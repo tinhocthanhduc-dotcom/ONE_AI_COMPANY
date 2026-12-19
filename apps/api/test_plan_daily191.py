@@ -150,7 +150,7 @@ def test_nc_191_03_morning_brief_tells_yesterday(dctx):
     assert got == {"day": y.isoformat(), "planned": 3, "posted": 1, "late": 2, "views": 90, "inquiries": got["inquiries"]}
     assert doc["yesterday"]["views"] == 90
     line = plan_daily.yesterday_line(got)
-    assert line.startswith("Hôm qua: kế hoạch 3 bài, đã đăng 1, 2 bài trễ, +90 lượt xem")
+    assert line.startswith("Hôm qua: kế hoạch 3 bài, đã đăng 1, 2 bài trễ chưa đăng (tính đến nay), +90 lượt xem")
     assert line in briefing.zalo_text(doc | {"day": today().isoformat()})
     assert plan_daily.yesterday_line({"planned": 0, "posted": 0, "late": 0}) is None
 
@@ -162,3 +162,30 @@ def test_nc_191_04_schema_keeps_known_figures_only(dctx):
         c.execute(text("""INSERT INTO content_item_stats(id, organization_id, item_id, app_id, day, metrics)
           VALUES (gen_random_uuid(), :o, :i, :app, current_date, '{"phone": 1}'::jsonb)"""),
                   {"o": dctx["a"], "i": iid, "app": made["id"]})
+
+
+def test_nc_191_05_items_with_a_live_one_post_do_not_hide_late_items(dctx):
+    # Review #401 L1: more items with a live ONE post than one pass looks at must not hide a truly late item.
+    t = today()
+    held = [item(dctx, t - timedelta(days=5), topic=f"ONE đã soạn {n}") for n in range(plan_daily.LATE_PER_RUN * 3 + 1)]
+    late = item(dctx, t - timedelta(days=1), topic="Trễ thật")
+    try:
+        with dctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            for iid in held:
+                c.execute(text("""INSERT INTO approvals(id, organization_id, task_id, action_type, action_payload,
+                    action_hash, policy_version_id, requested_by_type, requested_by, expires_at)
+                  VALUES (:id, :a, :id, 'outbound.facebook', CAST(:p AS jsonb), repeat('0', 64), :id, 'user', :o,
+                    now() + interval '1 day')"""),
+                          {"id": uuid4(), "a": dctx["a"], "o": dctx["owner"],
+                           "p": f'{{"op": "publish", "source": {{"plan_item_id": "{iid}"}}}}'})
+        assert plan_daily.run_late(engine(), dctx["a"], now=datetime.now(VN)) == 1
+        with dctx["admin"].begin() as c:
+            refs = c.execute(text("""SELECT subject_ref FROM cases WHERE organization_id=:a
+              AND process_key='plan_late'"""), dctx).scalars().all()
+        assert refs == [late]
+    finally:
+        with dctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("""DELETE FROM approvals WHERE organization_id=:a
+              AND action_payload->'source'->>'plan_item_id' IS NOT NULL"""), dctx)

@@ -551,17 +551,22 @@ def for_app(c, app, first, channel="video"):
     return out
 
 
+# A live post ONE prepared for an item: a pending approval not yet expired, or an approved one whose send did not
+# fail. `{item}` is the SQL text of the item id as text. Shared by has_live_posts and plan_daily.run_late (review #401).
+LIVE_POST_SQL = """EXISTS (SELECT 1 FROM approvals a
+    LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
+    WHERE a.action_payload->'source'->>'plan_item_id' = {item} AND a.action_payload->>'op' = 'publish'
+      AND ((a.status = 'pending' AND a.expires_at > now())
+           OR (a.status = 'approved' AND coalesce(o.status, 'pending') <> 'failed')))"""
+
+
 def has_live_posts(c, item_ids):
-    """Ids of the items (of those given) with a live post ONE prepared: a pending approval not yet expired, or an
-    approved one whose send did not fail. One live post per item (outbound_api.plan_item)."""
+    """Ids of the items (of those given) with a live post ONE prepared. One live post per item
+    (outbound_api.plan_item)."""
     if not item_ids:
         return set()
-    return set(c.execute(text("""SELECT DISTINCT (a.action_payload->'source'->>'plan_item_id')::uuid FROM approvals a
-        LEFT JOIN outbound_actions o ON o.organization_id = a.organization_id AND o.approval_id = a.id
-        WHERE a.action_payload->'source'->>'plan_item_id' = ANY(:items) AND a.action_payload->>'op' = 'publish'
-          AND ((a.status = 'pending' AND a.expires_at > now())
-               OR (a.status = 'approved' AND coalesce(o.status, 'pending') <> 'failed'))"""),
-                          {"items": [str(i) for i in item_ids]}).scalars())
+    return set(c.execute(text(f"""SELECT x.id FROM unnest(CAST(:items AS uuid[])) AS x(id)
+        WHERE {LIVE_POST_SQL.format(item="x.id::text")}"""), {"items": [str(i) for i in item_ids]}).scalars())
 
 
 class Refused(Exception):

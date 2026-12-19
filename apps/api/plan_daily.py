@@ -130,18 +130,18 @@ def run_late(engine, org, now=None):
         if owner is None:
             return 0
         today = _local_now(c, now).date()
-        rows = c.execute(text("""SELECT i.id, i.channel, i.planned_on, i.topic, i.app_id FROM content_plan_items i
+        # Items with a live ONE post are left out in SQL, before the limit (review #401 L1: filtering after the limit
+        # let enough of them hide every truly late item).
+        rows = c.execute(text(f"""SELECT i.id, i.channel, i.planned_on, i.topic, i.app_id FROM content_plan_items i
           WHERE i.status = 'planned' AND i.posted_at IS NULL AND i.planned_on < :today AND i.planned_on >= :since
             AND NOT EXISTS (SELECT 1 FROM cases k WHERE k.process_key = :p AND k.subject_type = :s
                             AND k.subject_ref = i.id::text)
+            AND NOT {content_plan.LIVE_POST_SQL.format(item="i.id::text")}
           ORDER BY i.planned_on, i.id LIMIT :n"""),
                          {"today": today, "since": today - timedelta(days=LATE_DAYS), "p": PROCESS_KEY, "s": SUBJECT,
-                          "n": LATE_PER_RUN * 3}).mappings().all()
-        live = content_plan.has_live_posts(c, [r["id"] for r in rows])
+                          "n": LATE_PER_RUN}).mappings().all()
         opened = 0
         for r in rows:
-            if r["id"] in live or opened >= LATE_PER_RUN:
-                continue
             who = ("App Marketing đã nhận nhưng chưa báo đăng." if r["app_id"] is not None
                    else "Chưa app nào nhận, ONE cũng chưa soạn bài cho mục này.")
             title = f"Bài trễ kế hoạch: {CHANNEL_VI.get(r['channel'], r['channel'])} {r['planned_on']:%d/%m} – {r['topic']}"
@@ -175,7 +175,7 @@ def yesterday_line(y):
         return None
     line = f"Hôm qua: kế hoạch {y['planned']} bài, đã đăng {y['posted']}"
     if y.get("late"):
-        line += f", {y['late']} bài trễ"
+        line += f", {y['late']} bài trễ chưa đăng (tính đến nay)"
     if y.get("views"):
         line += ", +" + f"{y['views']:,}".replace(",", ".") + " lượt xem"
     return line + f", {y.get('inquiries', 0)} khách hỏi"

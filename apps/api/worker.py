@@ -19,6 +19,7 @@ import ceo_agent
 import collections_p6
 import connected_apps  # noqa: F401  (registers the app task process)
 import customer_care_agent
+import daily_plan
 import engineering_agent
 import finance_agent
 import inquiries
@@ -613,6 +614,14 @@ def main():
                     plan_daily.run_late(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("late plan items failed for organization %s", org)
+                try:  # ONE-192: from 20:00 the plan of tomorrow; the CEO's split becomes Việc without waiting
+                    daily_plan.run_evening(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("day plan failed for organization %s", org)
+                try:
+                    daily_plan.apply(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("day plan split failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)
