@@ -1254,3 +1254,14 @@ Founder 19/12/2026 trả lời "tự đề xuất" cho câu hỏi agent CEO có 
 - **Không tự tạo gì**: đề xuất chỉ nằm trong báo cáo. `GET /org/requests/{id}` trả `plan` {task_id, state, rationale, items, round, used} và `brief_app`; trang yêu cầu hiện đề xuất và **điền sẵn** vào các dòng Việc, chủ sửa/xóa rồi bấm "Tạo các Việc này" (`POST /{id}/items` như cũ). `used` = đã thêm Việc sau đề xuất → trang thôi điền sẵn (tránh tạo trùng).
 - **Brief nháp cho app**: mỗi Việc Marketing có `app_brief: true` (form: ô "Brief nháp cho app Marketing") cũng tạo một **yêu cầu chiến dịch NHÁP** (§93) cho app đang hoạt động đầu tiên có quyền `briefs.read`: tiêu đề = Việc, ghi chú "Từ yêu cầu giao phòng ban: …", từ hôm nay đến hạn yêu cầu, mục tiêu và ngân sách 0. Chủ vẫn sửa/gửi ở trang Giao việc cho app. Không có app → 409 `no_brief_app` (không tạo gì); `app_brief` ở phòng khác → 422.
 - Rollback: downgrade 110 từ chối khi đã có báo cáo `request_plan`.
+
+## 122. App Marketing nhận đủ kế hoạch nội dung của ONE và báo đã đăng (ONE-190, L4 M1) — E2 (migration 112, cột mới + đổi ràng buộc; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 (thẻ "Làm M1 → M2 → M3"): "ONE lên kế hoạch riêng và gửi cho app triển khai + đo kết quả mỗi ngày", không đụng chiến dịch của app.
+
+- `GET /ext/v1/content-plan?channel=` nhận thêm `wordpress` và `facebook_page` (quyền `content.read`). Mục bài web/Facebook gửi app: `id, planned_on, topic, keyword, campaign, status, app_ref, taken_by_other_app` (không dữ liệu khách). Mục ONE đã soạn bài đăng đang sống (chờ duyệt chưa hết hạn, hoặc đã duyệt mà gửi chưa lỗi) hiện `taken_by_other_app: true`.
+- `POST /ext/v1/content-plan/{id}/accept`: app nhận được mục mọi kênh. Mục web/Facebook ONE đã có bài đăng đang sống → 409. Ngược lại, mục app đã nhận thì ONE không soạn bài đăng riêng (`outbound_api.plan_item` trả 409 "Plan item taken by an app").
+- `POST /ext/v1/content-plan/{id}/posted {app_ref, url?}`: chỉ app đã nhận, đúng `app_ref` (khác → 404); mục bỏ qua → 409; link phải là `https://…` không khoảng trắng/ngoặc, ≤ 500 ký tự (sai → 422). Không có `url` (đăng tay không có link) vẫn được. Lần đầu ghi `posted_at = now()`; lần sau chỉ thêm/sửa link, giữ thời điểm; không có gì mới (cùng link hoặc không link) → không đổi, không audit. Audit `content_plan.app_posted {app_id, app_ref, first}`.
+- `content_plan_items.posted_at`, `post_url` (migration 112): link cần thời điểm, chỉ mục app đã nhận mới có. Ràng buộc `app_check` bỏ giới hạn kênh video/zalo_oa.
+- Lịch nội dung (`GET /org/content-plan`, web /content-plan): mục app đã nhận có trạng thái `in_app` ("app Marketing đã nhận") hoặc `posted` ("app Marketing đã đăng", ngày đăng, link "xem bài" chỉ khi là https).
+- Rollback: downgrade 112 từ chối khi đã có mục app báo đăng hoặc mục web/Facebook app đã nhận.

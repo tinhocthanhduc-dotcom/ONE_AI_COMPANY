@@ -26,7 +26,13 @@ export const STATE_LABELS = {
   rejected: "chủ từ chối",
   expired: "hết hạn duyệt",
   in_app: "app Marketing đã nhận",
+  posted: "app Marketing đã đăng",
 };
+
+// ONE-190: the public link of a post the app reported; only a plain https link is shown (the API checks it too).
+export function postLink(url) {
+  return typeof url === "string" && url.length <= 500 && /^https:\/\/[^\s<>"]+$/.test(url) ? url : null;
+}
 
 export function validMonth(value) {
   return typeof value === "string" && MONTH.test(value);

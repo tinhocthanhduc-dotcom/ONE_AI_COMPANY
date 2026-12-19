@@ -17,6 +17,8 @@
   app took each (content_plan.for_app). POST .../{id}/skip and .../{id}/unskip {app_ref}: the app that took the item
   marks it skipped or planned again (content_plan.app_set_status); any other app or reference gets 404, restoring an
   item the owner skipped gets 409 owner_skipped (ONE-188).
+  ONE-190: channel may also be wordpress or facebook_page; POST .../{id}/posted {app_ref, url?} (content_plan.mark_posted):
+  the app that took the item says it posted it, with the https link when it has one.
 - GET /ext/v1/morning-brief: key with scope reports.read (ONE-158); today's stored morning brief as one Zalo text that
   the sales app sends to the company's directors (briefing.zalo_text), 404 not_ready before 07:45.
 - POST /ext/v1/reviews: key with scope reviews.write (ONE-160); the Google reviews the app read (app_reviews.record).
@@ -149,6 +151,12 @@ class BriefCreate(BaseModel):
 class BriefAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_ref: str = Field(min_length=1, max_length=80)
+
+
+class ContentPosted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    app_ref: str = Field(min_length=1, max_length=80)
+    url: str | None = Field(default=None, min_length=9, max_length=500)  # None: posted without a link
 
 
 class BriefState(BaseModel):
@@ -440,7 +448,7 @@ async def _content_accept_body(request: Request, app: Annotated[dict, Depends(_c
 @access("public")
 def app_read_content_plan(app: Annotated[dict, Depends(_content_app)],
                           month: str = Query(min_length=7, max_length=7),
-                          channel: Literal["video", "zalo_oa"] = Query()):
+                          channel: Literal["wordpress", "facebook_page", "video", "zalo_oa"] = Query()):
     org = app["organization_id"]
     this_month = _org_today(org).replace(day=1)
     try:
@@ -481,6 +489,26 @@ def _app_content_status(item_id, app, data, status):
             raise HTTPException(code, str(error)) from None
         connected_apps.touch(c, app["app_id"])
         return {"id": str(item_id), "status": status}
+
+
+async def _content_posted_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
+    return await _body(request, ContentPosted)
+
+
+@router.post("/ext/v1/content-plan/{item_id}/posted")
+@access("public")
+def app_posted_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)],
+                       data: Annotated[ContentPosted, Depends(_content_posted_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            posted_at = content_plan.mark_posted(c, org, app, item_id, data.app_ref, data.url,
+                                                 connected_apps.EXT_ID_RE)
+        except content_plan.Refused as error:
+            code = {"not_found": 404, "skipped": 409}.get(str(error), 422)
+            raise HTTPException(code, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+        return {"id": str(item_id), "posted_at": posted_at.isoformat()}
 
 
 @router.post("/ext/v1/content-plan/{item_id}/skip")
