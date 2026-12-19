@@ -78,3 +78,55 @@ def test_nc_182_03_skipping_an_oa_post_frees_its_broadcast_like_the_owner(vctx):
     assert status(vctx, made["key"], oa["id"], "OA-1", "unskip").json()["status"] == "planned"
     got = seen(vctx, made["key"], "zalo_oa")[oa["id"]]
     assert got["status"] == "planned" and got["broadcast"] is False  # the owner marks it again if wanted
+
+
+def test_nc_188_01_app_restores_only_what_it_skipped(vctx):
+    """ONE-188 (founder 19/12/2026): an item the owner skipped on ONE stays skipped until the owner restores it."""
+    videos = [i for i in make_plan(vctx, video=1) if i["channel"] == "video"]
+    made = connect(vctx, scopes=VIDEO_APP)
+    item = videos[0]["id"]
+    assert accept(vctx, made["key"], item, "VID-12").status_code == 200
+    assert sign_in(vctx).post(f"/org/content-plan/items/{item}", json={"status": "skipped"}).status_code == 200
+    r = status(vctx, made["key"], item, "VID-12", "unskip")
+    assert r.status_code == 409 and r.json()["detail"] == "owner_skipped"
+    assert seen(vctx, made["key"])[item]["status"] == "skipped"
+    assert status(vctx, made["key"], item, "VID-12").json()["status"] == "skipped"  # skip again: still a no-op
+    assert status(vctx, made["key"], item, "VID-12", "unskip").status_code == 409  # and still the owner's skip
+    # The owner restores it; then the app skips and restores it itself.
+    assert sign_in(vctx).post(f"/org/content-plan/items/{item}", json={"status": "planned"}).status_code == 200
+    assert status(vctx, made["key"], item, "VID-12").json()["status"] == "skipped"
+    # The owner editing the topic of an item the app skipped keeps it the app's skip.
+    assert sign_in(vctx).post(f"/org/content-plan/items/{item}", json={"topic": "Video mới"}).status_code == 200
+    assert status(vctx, made["key"], item, "VID-12", "unskip").json()["status"] == "planned"
+    # The owner skipping an item the app skipped makes it the owner's skip.
+    assert status(vctx, made["key"], item, "VID-12").status_code == 200
+    assert sign_in(vctx).post(f"/org/content-plan/items/{item}", json={"status": "skipped"}).status_code == 200
+    assert status(vctx, made["key"], item, "VID-12", "unskip").status_code == 409
+    with vctx["admin"].begin() as c:
+        assert c.scalar(text("SELECT skipped_by_app FROM content_plan_items WHERE id=:id"), {"id": item}) is False
+
+
+def test_nc_188_02_only_video_and_oa_items_whatever_the_row_says():
+    """Review #385 L2: the channel check stands on its own, not only on the database rule that keeps app_id off posts."""
+    import connected_apps
+    import content_plan
+    import pytest
+
+    app_id = uuid4()
+
+    class Rows:
+        def mappings(self):
+            return self
+
+        def first(self):
+            return {"channel": "wordpress", "status": "planned", "broadcast": False, "skipped_by_app": False,
+                    "app_id": app_id, "app_ref": "VID-12"}
+
+    class Conn:
+        def execute(self, *_args, **_kwargs):
+            return Rows()
+
+    for wanted in ("skipped", "planned"):
+        with pytest.raises(content_plan.Refused, match="not_found"):
+            content_plan.app_set_status(Conn(), uuid4(), {"app_id": app_id}, uuid4(), "VID-12", wanted,
+                                        connected_apps.EXT_ID_RE)
