@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
-import { AUTO, DEPARTMENTS, MAX_BODY, ZALO_STATE } from "../lib/aistaff.mjs";
+import { AUTO, DEPARTMENTS, MAX_BODY, MAX_DECIDE, ZALO_STATE } from "../lib/aistaff.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead } from "../lib/PageParts.js";
@@ -59,6 +59,8 @@ export default async function AiStaff({ searchParams }) {
   const counts = { drafts: drafts.length, calls: calls.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
   const part = pickPart(one(params?.xem), counts);
   const { kinds, kind, shown } = pickKind(drafts, one(params?.loai));
+  // ONE-195 (A1): "Chọn tất cả" ticks every message shown (at most MAX_DECIDE); the owner still reads and unticks.
+  const all = one(params?.chon) === "tat-ca";
   // ONE-153: one app holds "Gửi Zalo"; a message it holds (queued/claimed) is not marked sent by hand meanwhile.
   const zaloApp = typeof body?.zalo_app === "string" && body.zalo_app ? body.zalo_app : null;
   const hints = {
@@ -97,19 +99,22 @@ export default async function AiStaff({ searchParams }) {
                 <form method="post" action="/actions/ai-staff" className="ai-drafts">
                   <input type="hidden" name="op" value="decide" />
                   <div className="bulk-bar">
-                    <span>Đánh dấu nhiều tin cùng lúc (tối đa 50), rồi bấm:</span>
+                    <span>Đánh dấu nhiều tin cùng lúc (tối đa {MAX_DECIDE}), rồi bấm: {all
+                      ? <a href={partHref("drafts", kind)}>Bỏ chọn tất cả</a>
+                      : <a href={`${partHref("drafts", kind)}&chon=tat-ca`}>Chọn tất cả</a>}</span>
                     <div className="bulk-actions">
-                      <button type="submit" name="decision" value="sent" className="btn">Đã gửi các tin đã chọn</button>
+                      {zaloApp ? <button type="submit" name="decision" value="zalo" className="btn" title={`App ${zaloApp} gửi qua Zalo Bot đúng tin đã lưu`}>Gửi qua Zalo các tin đã chọn</button> : null}
+                      <button type="submit" name="decision" value="sent" className={zaloApp ? "btn btn-quiet" : "btn"}>Đã gửi các tin đã chọn</button>
                       <button type="submit" name="decision" value="skip" className="btn btn-quiet">Tôi tự làm các Việc đã chọn</button>
                     </div>
                   </div>
                   <ul className="my-cards">
-                    {shown.map((d) => {
+                    {shown.map((d, i) => {
                       const g = groupOf(d, now);
                       const text0 = typeof d.body === "string" ? d.body : "";
                       return (
                         <li key={d.id} className="my-card draft-card">
-                          <input type="checkbox" name="id" value={d.id} className="draft-check" aria-label={`Chọn tin: ${text(d.case_title)}`} />
+                          <input type="checkbox" name="id" value={d.id} className="draft-check" defaultChecked={all && i < MAX_DECIDE && !inApp(d)} aria-label={`Chọn tin: ${text(d.case_title)}`} />
                           <div className="draft-main">
                             <div className="my-card-top">
                               <span className="row-meta"><span className="kind-pill">{draftKindLabel(draftKind(d))}</span> {text(d.department_name)} · {text(d.step_title)}{d.edited ? " · anh/chị đã sửa" : ""}</span>
@@ -157,7 +162,7 @@ export default async function AiStaff({ searchParams }) {
                   <Hidden id={`skip-${d.id}`} op="decide"><input type="hidden" name="decision" value="skip" /><input type="hidden" name="id" value={d.id} /></Hidden>
                 </span>
               ))}
-              {shown.length ? <p><small>Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay. Tôi tự làm: Việc về Việc của tôi, tin này bỏ.{zaloApp ? ` Gửi qua Zalo: app ${zaloApp} gửi đúng tin này qua Zalo Bot cho khách đã gắn Zalo; gửi xong Việc tự sang bước kế, khách chưa gắn Zalo thì tin quay lại anh/chị.` : ""}</small></p> : null}
+              {shown.length ? <p><small>{zaloApp ? "Gửi qua Zalo các tin đã chọn: gửi đúng tin đã lưu (sửa trong ô thì bấm Lưu bản sửa trước); tin không gửi được vẫn ở lại đây. " : ""}Soạn lại: AI viết lại theo số nợ, ngày mới nhất (ví dụ khách vừa trả một phần); bản anh/chị sửa sẽ bị thay. Tôi tự làm: Việc về Việc của tôi, tin này bỏ.{zaloApp ? ` Gửi qua Zalo: app ${zaloApp} gửi đúng tin này qua Zalo Bot cho khách đã gắn Zalo; gửi xong Việc tự sang bước kế, khách chưa gắn Zalo thì tin quay lại anh/chị.` : ""}</small></p> : null}
             </section>
           ) : null}
 

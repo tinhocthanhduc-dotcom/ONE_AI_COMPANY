@@ -1289,6 +1289,15 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
 
+## 126. Gửi qua Zalo nhiều tin AI soạn cùng lúc (ONE-195, A1) — E2 (không migration; ONE không tự gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5 sau khi rà 3 phòng): trên Z2, 36/80 Việc chờ chủ là tin AI đã soạn (27 nhắc nợ, 9 mời mua lại) nằm ~8 ngày vì nút Gửi qua Zalo (§103) chỉ gửi từng tin.
+
+- `POST /org/agent-staff/drafts/zalo` `{ids: [uuid, 1–50, không trùng]}` (owner). Mỗi id được chủ **tick riêng** trên `/ai-staff` = duyệt đúng tin đó (GOVERNANCE dòng 7, duyệt từng việc; không phải A+). Gửi **chữ đã lưu** của nháp (như ô xem trước); sửa trong ô thì phải Lưu bản sửa trước.
+- Mỗi tin đi qua đúng `app_outbox.queue` của §103 trong savepoint riêng: tin không gửi được (`no_customer`, `paused`, `queued`, `limit`, nháp đã xử lý/không còn, Việc đã sang bước khác) bị bỏ qua, ở lại với chủ; các tin khác vẫn xếp hàng. Không có app gửi / app chưa gắn nguồn khách → cả yêu cầu 409 (`no_app`, `many_apps`, `no_source`). Danh sách sai → 422 `ids`.
+- Trả `{queued, skipped: {lý do: số}}`. Web báo "đã giao", "giao một phần" hoặc "không tin nào giao được". Audit: mỗi tin `app_outbox.queue` như cũ + một dòng `app_outbox.queue_many {queued, skipped, reasons}` (chỉ số và mã lý do).
+- Web `/ai-staff` › Tin chờ gửi: nút "Gửi qua Zalo các tin đã chọn" (chỉ khi có app gửi), link "Chọn tất cả" (`?chon=tat-ca`, tick sẵn tối đa 50 tin đang hiện, trừ tin app đang giữ; chủ vẫn xem và bỏ tick được).
+- Rollback: revert PR; đường gửi từng tin §103 không đổi.
 ## 127. Việc của app phòng ban quá hạn không báo lên chủ (ONE-196, A2) — E2 (không migration; không gửi ra ngoài, không gọi model)
 
 Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 31 Việc Marketing là việc chờ của app (§87, `app_task`), 20 trong số đó đã thành "chờ chủ" vì quá hạn của app; chỉ app mới đóng được Việc này.
