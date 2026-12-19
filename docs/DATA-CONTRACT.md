@@ -1190,3 +1190,13 @@ Founder 18/12/2026: "khách phản hồi khó dùng, làm giao diện trực qua
 - **`GET /org/stock`** thêm mỗi SKU `sale_price_minor`, `margin_minor` (giá bán − giá vốn), `below_cost`; summary `below_cost`.
 - **Web**: bảng Kho hàng có nút Sửa từng dòng (tên, tồn, giá vốn, giá bán; Enter lưu, Esc hủy), "+ Thêm sản phẩm", lọc "Bán dưới giá vốn"; dán Excel gấp vào "Nhập nhiều dòng".
 - Rollback: downgrade 104 từ chối khi có dòng; web cũ vẫn dùng được sổ kho.
+
+## 116. Chấm kết quả việc ONE giao cho app (ONE-181) — E2 (migration 106, cột mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026: "ONE là bộ não chính, các app chỉ là công cụ; ONE giao việc, app thực hiện và trả thông tin về, ONE phân tích và giao việc tiếp theo, thành vòng lặp". Đây là bước "phân tích" cho yêu cầu chiến dịch (§93).
+
+- **`POST /ext/v1/briefs/{id}/state`** `{state}` (khóa có quyền `briefs.read`): app báo bản ghi của nó cho một yêu cầu **đã nhận** đang ở đâu: `planning`, `running`, `paused`, `ended`, `reviewed`. Gửi lại cùng trạng thái = không đổi. Nháp/không phải của app → 404, chưa nhận → 409, giá trị lạ → 422. Lưu `app_briefs.app_state`, `app_state_at`; audit `app_brief.state`.
+- **Chấm (worker, mỗi giờ, `BRIEF_REVIEW_ENABLED=0` tắt):** yêu cầu đã gửi/đã nhận, chưa có kết luận, và đã xong: quá hạn `due_on` 3 ngày (giờ Việt Nam; chờ số liệu muộn) hoặc app báo `ended`/`reviewed` đã 6 giờ. Tỷ lệ = nhỏ nhất của khách hỏi/mục tiêu và đơn/mục tiêu (chỉ mục tiêu > 0), từ số app gắn với yêu cầu: ≥ 100% `met` (Đạt), ≥ 50% `partly` (Đạt một phần), còn lại `missed` (Không đạt); không đặt mục tiêu → `no_goal`; gửi mà app không nhận → `not_taken`. Lưu `outcome`, `outcome_at`, `outcome_metrics` (khách hỏi, đơn, doanh thu, bài, mục tiêu, tỷ lệ %) **một lần** (trigger chặn sửa). Audit `app_brief.verdict`.
+- Mỗi kết luận mở một **Việc "Xem kết quả chiến dịch"** (process `brief_review`, phòng Chủ, giao chủ, hạn 3 ngày, Xong là đóng) với dòng tóm tắt số. Bước sau của vòng lặp (L2/L3) đọc các kết luận này để chọn việc giao tiếp.
+- Yêu cầu đã có kết luận không hủy được nữa (409). `GET /org/app-briefs` trả thêm `app_state`, `outcome`, `outcome_metrics`; trang Giao việc cho app hiện "Kết quả: …".
+- Rollback: downgrade 106 từ chối khi đã có trạng thái app hoặc kết luận; app cũ không gọi đường mới vẫn chạy như trước (chỉ chấm theo ngày hạn).

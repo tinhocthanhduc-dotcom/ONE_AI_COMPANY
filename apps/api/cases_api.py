@@ -9,6 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 import ads  # noqa: F401  (registers the ad plan process)
+import brief_review  # noqa: F401  (registers the brief review process, ONE-181)
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import connected_apps  # noqa: F401  (registers the app task process, ONE-114)

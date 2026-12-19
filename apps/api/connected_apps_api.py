@@ -7,6 +7,8 @@
 - /org/app-briefs (ONE-121, admin+): work handed to an app (app_briefs): list with results, suggest, create, send, cancel.
   Only the owner sends a brief that carries a budget (ONE-125); an admin may draft one.
 - GET /ext/v1/briefs, POST /ext/v1/briefs/{id}/accept: key with scope briefs.read; the app's sent briefs.
+- POST /ext/v1/briefs/{id}/state: key with scope briefs.read (ONE-181); where the app's record for an accepted brief
+  stands (planning, running, paused, ended, reviewed). "ended" lets ONE give its verdict without waiting for the due day.
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/inquiries: key with scope inquiries.write (ONE-127); new inquiries of the app's channels
   (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
@@ -145,6 +147,11 @@ class BriefCreate(BaseModel):
 class BriefAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_ref: str = Field(min_length=1, max_length=80)
+
+
+class BriefState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: Literal[app_briefs.APP_STATES]
 
 
 class ResultItem(BaseModel):
@@ -366,6 +373,10 @@ async def _accept_body(request: Request, app: Annotated[dict, Depends(_briefs_ap
     return await _body(request, BriefAccept)
 
 
+async def _state_body(request: Request, app: Annotated[dict, Depends(_briefs_app)]):
+    return await _body(request, BriefState)
+
+
 async def _result_body(request: Request, app: Annotated[dict, Depends(_results_app)]):
     return await _body(request, ResultSync)
 
@@ -385,6 +396,19 @@ def app_accept_brief(brief_id: UUID, app: Annotated[dict, Depends(_briefs_app)],
     with _tx(org) as c:
         try:
             return {"id": str(brief_id), "status": app_briefs.accept(c, org, app, brief_id, data.app_ref)}
+        except app_briefs.Invalid as error:
+            code = {"not_found": 404, "conflict": 409}.get(str(error), 422)
+            raise HTTPException(code, str(error)) from None
+
+
+@router.post("/ext/v1/briefs/{brief_id}/state")
+@access("public")
+def app_brief_state(brief_id: UUID, app: Annotated[dict, Depends(_briefs_app)],
+                    data: Annotated[BriefState, Depends(_state_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            return {"id": str(brief_id), "state": app_briefs.set_app_state(c, org, app, brief_id, data.state)}
         except app_briefs.Invalid as error:
             code = {"not_found": 404, "conflict": 409}.get(str(error), 422)
             raise HTTPException(code, str(error)) from None
