@@ -93,3 +93,10 @@ export function goalView(cc) {
     hasDebt: int(g.receivables_overdue_minor) > 0,
   };
 }
+
+// ONE-186: the owner's requests whose Việc are all closed, waiting for his decision.
+export function requestRows(cc) {
+  const r = cc?.requests_review;
+  const rows = Array.isArray(r?.items) ? r.items.filter((x) => isUuid(x?.id)) : [];
+  return { total: int(r?.total) ?? 0, rows: rows.map((x) => ({ id: x.id, title: text(x.title) || "(không tên)" })) };
+}

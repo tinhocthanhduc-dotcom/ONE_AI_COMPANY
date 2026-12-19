@@ -74,6 +74,12 @@ const OKS = {
   consent_withdrawn: "Đã ghi rút đồng ý. Người này sẽ không bao giờ nằm trong lô gửi.",
   consent_erased: "Đã xóa địa chỉ và tên; chỉ giữ dấu để không liên hệ lại.",
   case_created: "Đã tạo Việc.",
+  // ONE-186: the owner's requests to departments
+  request_created: "Đã gửi yêu cầu. Mỗi dòng thành một Việc cho phòng ban, xong hết thì anh/chị nghiệm thu.",
+  request_items: "Đã thêm Việc vào yêu cầu.",
+  request_accept: "Đã nghiệm thu yêu cầu.",
+  request_redo: "Đã giao lại: thêm vòng mới với các Việc vừa nhập.",
+  request_cancel: "Đã hủy yêu cầu và các Việc còn mở.",
   case_moved: "Đã chuyển bước.",
   case_promised: "Đã ghi lời hứa trả. Việc chờ tới ngày khách hứa rồi tự kiểm tra tiền về.",
   app_scopes: "Đã đổi quyền của app. Khóa giữ nguyên.",
