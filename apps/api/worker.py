@@ -604,6 +604,10 @@ def main():
                     month_plan.run_week(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("week plan failed for organization %s", org)
+                try:  # ONE-184: one extra draft brief when the marketing inquiries KPI is behind
+                    month_plan.run_topup(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("top-up plan failed for organization %s", org)
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

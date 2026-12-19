@@ -22,6 +22,12 @@ month into the week's work and opens one "Việc tuần này" case for the owner
 - the work handed to each app that runs this week (sent or accepted briefs), and the drafts still waiting to be sent;
 - how many open cases fall due this week.
 
+ONE-184 (DATA-CONTRACT §119), from Wednesday TOPUP_HOUR, at most once a week: when the month's marketing inquiries KPI
+is behind (projected below target), ONE drafts one extra brief for each active app that may read briefs ("giao bù"):
+goal = the shortfall (target - projected), from today to the end of the month (at least TOPUP_MIN_DAYS), topic = the
+first suggestion not already briefed this month, ranked by what ONE-181's verdicts taught: topics of briefs that met
+their goal first, topics of briefs that missed it in the last LEARN_DAYS last. A draft only; one "Giao bù" case.
+
 Internal only: nothing is sent outside, no model is called; figures and counts only in the summary.
 """
 import json
@@ -45,6 +51,11 @@ from tenant import TenantContext, tenant_transaction
 PLAN_DAY = 25
 WEEK_HOUR = 7
 WEEK_PROCESS_KEY = "week_plan"
+TOPUP_PROCESS_KEY = "topup_plan"
+TOPUP_WEEKDAY = 2  # Wednesday: the first half of the week shows whether the month is on track
+TOPUP_HOUR = 9
+TOPUP_MIN_DAYS = 7
+LEARN_DAYS = 90
 CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
 PROCESS_KEY = "month_plan"
 SUBJECT = "auto_plan"
@@ -63,6 +74,14 @@ WEEK_PLAN = processes.register(Process(
     steps=(
         Step("review", "Chủ xem việc tuần này: chỉ tiêu tuần, nội dung, việc giao app", "owner", "person",
              timedelta(days=2), (DONE,)),
+    ),
+))
+
+
+TOPUP_PLAN = processes.register(Process(
+    key=TOPUP_PROCESS_KEY, version=1, title="Giao bù khi chậm chỉ tiêu", outcomes=("completed", "not_needed"),
+    steps=(
+        Step("review", "Chủ xem yêu cầu giao bù, gửi cho app hoặc bỏ", "owner", "person", timedelta(days=2), (DONE,)),
     ),
 ))
 
@@ -285,6 +304,90 @@ def run_week(engine, org, now=None):
                      metadata={"week": summary["week"], "targets": len(summary["targets"]),
                                "content": sum(summary["content"].values()), "apps": len(summary["apps"]),
                                "drafts": summary["drafts"], "cases_due": summary["cases_due"]})
+    return summary
+
+
+TOPUP_PREFIX = "giao bù: "
+
+
+def _norm(value):
+    return " ".join((value or "").lower().split()).removeprefix(TOPUP_PREFIX)
+
+
+def rank(suggestions, past):
+    """Suggestions reordered by past verdicts: topics (products, else title) of briefs that met first, missed last;
+    suggestions already briefed this month (same title) are dropped. `past`: [{title, products, outcome, this_month}]."""
+    used = {_norm(p["title"]) for p in past if p["this_month"]}
+    score = {}
+    for p in past:
+        if p["outcome"] is None:
+            continue
+        value = {"met": 2, "partly": 1, "missed": -1}.get(p["outcome"], 0)
+        for key in {_norm(p["products"]), _norm(p["title"])} - {""}:
+            score[key] = max(score.get(key, value), value)
+
+    def weight(s):
+        return score.get(_norm(s["products"]), score.get(_norm(s["title"]), 0))
+
+    fresh = [s for s in suggestions if _norm(s["title"]) not in used]
+    return sorted(fresh, key=lambda s: -weight(s))
+
+
+def run_topup(engine, org, now=None):
+    """Draft one extra brief per app when the marketing inquiries KPI is behind. Returns the summary or None."""
+    owner, tz = _owner(engine, org)
+    if owner is None:
+        return None
+    local = (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz))
+    today = local.date()
+    monday = today - timedelta(days=today.weekday())
+    if today.weekday() < TOPUP_WEEKDAY or (today.weekday() == TOPUP_WEEKDAY and local.hour < TOPUP_HOUR):
+        return None
+    if _done(engine, org, "topup", monday):
+        return None
+    first = today.replace(day=1)
+    with biz_metrics.snapshot_transaction(engine, TenantContext(org)) as c:
+        view = kpis.build(c, org, first, today)
+    k = next((x for x in view["kpis"] if x["key"] == "marketing.inquiries"), None)
+    if k is None or k["status"] != "behind" or k["projected"] is None:
+        return None
+    shortfall = k["target"] - k["projected"]
+    month_end = kpis.last_day(first)
+    due = max(month_end, today + timedelta(days=TOPUP_MIN_DAYS - 1))
+    keywords, products, _today = content_plan.topic_sources(engine, org)
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        past = [dict(r) | {"this_month": r["start_on"] >= first} for r in c.execute(text("""SELECT title, products,
+            outcome, start_on FROM app_briefs WHERE status <> 'cancelled'
+            AND (start_on >= :first OR (outcome IS NOT NULL AND outcome_at >= now() - make_interval(days => :d)))"""),
+            {"first": first, "d": LEARN_DAYS}).mappings()]
+        options = rank(app_briefs.suggestions(keywords, products, first, today, shortfall), past)
+        apps = c.execute(text("""SELECT id FROM connected_apps WHERE status = 'active' AND 'briefs.read' = ANY(scopes)
+          ORDER BY created_at, id""")).scalars().all()
+        made = []
+        if options:
+            pick = options[0] | {"title": f"Giao bù: {options[0]['title']}"[:app_briefs.MAX_TITLE],
+                                 "goal_inquiries": min(shortfall, app_briefs.MAX_GOAL), "start_on": today,
+                                 "due_on": due}
+            for app_id in apps:
+                made.append(app_briefs.create(c, org, app_id, pick, user_id=owner)["id"])
+        summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
+                   "actual": k["actual"], "shortfall": shortfall, "brief_drafts": len(made)}
+        plan_id = uuid4()
+        note = (f"Khách hỏi tháng này dự phóng {k['projected']}/{k['target']} (thiếu {shortfall}). "
+                + (f"ONE đã soạn {len(made)} yêu cầu NHÁP \"{pick['title']}\" (mục tiêu {pick['goal_inquiries']} "
+                   f"khách hỏi, đến {due:%d/%m}): anh xem và bấm Gửi ở trang Giao việc cho app."
+                   if made else "Chưa có chủ đề gợi ý mới hoặc chưa có app nhận việc: anh tự giao thêm."))
+        case_id, _created = cases.open_case(c, org, TOPUP_PLAN, title=f"Giao bù: khách hỏi chậm (tuần {monday:%d/%m})",
+                                            assignee_type="user", assignee_id=owner, subject_type=SUBJECT,
+                                            subject_ref=str(plan_id), note=note[:1000])
+        inserted = c.execute(text("""INSERT INTO auto_plans(id, organization_id, kind, period_start, summary, case_id)
+          VALUES (:id, :org, 'topup', :p, CAST(:s AS jsonb), :case) ON CONFLICT DO NOTHING RETURNING id"""),
+                             {"id": plan_id, "org": org, "p": monday, "s": json.dumps(summary, sort_keys=True),
+                              "case": case_id}).scalar()
+        if inserted is None:
+            raise RuntimeError("top-up made twice")
+        audit.record(c, org, "auto_plan.topup", actor_type="system", target_type="auto_plan", target_id=plan_id,
+                     metadata=summary)
     return summary
 
 

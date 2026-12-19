@@ -40,6 +40,7 @@ ACTIONS = {
     "debt_behind": "Công nợ quá hạn vượt mức anh/chị đặt: giao Finance/Sales soạn tin nhắc nợ để duyệt.",
     "no_goals": "Tháng này chưa có mục tiêu: đặt ở trang Mục tiêu & KPI để CEO chia chỉ tiêu cho các phòng.",
     "approvals": "Có {n} việc chờ duyệt: xem trang Chờ duyệt.",
+    "brief_drafts": "Có {n} yêu cầu nháp cho app chờ anh gửi: trang Giao việc cho app.",
     "overdue": "Có {n} Việc quá hạn: nhắc người phụ trách hoặc dời hạn.",
     # ONE-091: only in the ONE organization
     "one_leads_late": "Có {n} lead mới của ONE quá 24 giờ chưa trả lời: mở trang Lead ONE.",
@@ -80,7 +81,7 @@ def _headline(month_view):
 
 def _actions(facts):
     order = ["exceptions", "escalated", "one_leads_late", "one_overdue", "one_drafts", "unassigned", "revenue_behind",
-             "debt_behind", "no_goals", "approvals", "overdue"]
+             "debt_behind", "no_goals", "approvals", "brief_drafts", "overdue"]
     out = []
     for key in order:
         n = facts.get(key)
@@ -102,6 +103,7 @@ def morning(conn, org, day):
       FROM cases c WHERE c.status = 'open' AND c.step_due_at >= now() AND c.step_due_at < {_NEXT}
       GROUP BY 1, 2, 3 ORDER BY n DESC, 1, 3 NULLS LAST LIMIT 50"""), p).mappings().all()
     approvals = int(conn.scalar(text("SELECT count(*) FROM approvals WHERE status = 'pending'")))
+    work = apps_today(conn, day)
     behind = [{k: x[k] for k in ("key", "title", "unit", "actual", "projected", "target")}
               for x in month_view["kpis"] if x["status"] == "behind"]
     counts = {"exceptions": _count(conn, "c.status = 'open' AND c.escalation >= 3"),
@@ -112,7 +114,8 @@ def morning(conn, org, day):
     behind_keys = {b["key"] for b in behind}
     facts = counts | {"revenue_behind": "sales.revenue" in behind_keys,
                       "debt_behind": "finance.receivables_overdue" in behind_keys,
-                      "no_goals": all(g["target_minor"] is None for g in month_view["goals"])}
+                      "no_goals": all(g["target_minor"] is None for g in month_view["goals"]),
+                      "brief_drafts": work["brief_drafts"]}
     # ONE-091 (plan O6): the ONE organization also sees its own business (subscriptions, invoices, leads).
     one = one_billing.brief_facts(conn, day) if org is not None and org == ledger.house_org_id() else None
     if one is not None:
@@ -126,7 +129,44 @@ def morning(conn, org, day):
         "today": [{"department": r["department"], "assignee_type": r["assignee_type"], "who": r["who"], "cases": int(r["n"])}
                   for r in today],
         "next_actions": _actions(facts),
+        "work_today": work,
     }
+
+
+def apps_today(conn, day):
+    """ONE-184: today's work by the plan: content items planned today by channel, and per app the briefs that start,
+    run and end today; drafts still waiting for the owner. Counts only."""
+    content = {r.channel: int(r.n) for r in conn.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
+      WHERE planned_on = :day AND status = 'planned' GROUP BY channel ORDER BY channel"""), {"day": day})}
+    apps = [{"name": r["name"], "starting": int(r["starting"]), "running": int(r["running"]), "ending": int(r["ending"])}
+            for r in conn.execute(text("""SELECT a.name,
+        count(*) FILTER (WHERE b.start_on = :day) AS starting,
+        count(*) FILTER (WHERE b.start_on <= :day AND b.due_on >= :day) AS running,
+        count(*) FILTER (WHERE b.due_on = :day) AS ending
+      FROM connected_apps a JOIN app_briefs b ON b.organization_id = a.organization_id AND b.app_id = a.id
+      WHERE a.status = 'active' AND b.status IN ('sent', 'accepted') AND b.start_on <= :day AND b.due_on >= :day
+      GROUP BY a.id, a.name ORDER BY a.name LIMIT 10"""), {"day": day}).mappings()]
+    drafts = int(conn.scalar(text("SELECT count(*) FROM app_briefs WHERE status = 'draft'")))
+    return {"content": content, "apps": apps, "brief_drafts": drafts}
+
+
+CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
+
+
+def work_lines(work):
+    """Lines of today's work for the Zalo text (ONE-184); [] when nothing is planned today."""
+    lines = []
+    if work.get("content"):
+        lines.append("Nội dung hôm nay: " + ", ".join(f"{n} {CHANNEL_VI.get(ch, ch)}"
+                                                      for ch, n in sorted(work["content"].items())))
+    for app in (work.get("apps") or [])[:3]:
+        parts = [f"{app['running']} chiến dịch đang chạy"]
+        if app.get("starting"):
+            parts.append(f"{app['starting']} bắt đầu")
+        if app.get("ending"):
+            parts.append(f"{app['ending']} hết hạn hôm nay")
+        lines.append(f"{app['name']}: " + ", ".join(parts))
+    return ["Việc hôm nay:"] + [f"- {x}" for x in lines] if lines else []
 
 
 def evening(conn, org, day):
@@ -246,6 +286,7 @@ def zalo_text(document):
     if behind:
         lines.append("KPI chậm: " + "; ".join(f"{b.get('title')} {_figure(b.get('unit'), b.get('actual'))}"
                                                f"/{_figure(b.get('unit'), b.get('target'))}" for b in behind[:4]))
+    lines += work_lines(document.get("work_today") or {})
     actions = document.get("next_actions") or []
     if actions:
         lines.append("Nên làm hôm nay:")
