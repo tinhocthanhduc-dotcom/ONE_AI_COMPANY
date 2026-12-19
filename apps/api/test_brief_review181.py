@@ -133,6 +133,11 @@ def test_nc_181_04_sent_but_never_taken_and_open_briefs(ctx):
     assert ctx["a"] in brief_review.due_organizations(engine())
     assert run(ctx) == 1
     assert brief_row(ctx, never["id"])["outcome"] == "not_taken"
+    # Review #382 L1: the app no longer sees a brief ONE judged not taken, and cannot take it any more.
+    headers = as_app(ctx, made["key"])
+    assert never["id"] not in [b["id"] for b in ctx["client"].get("/ext/v1/briefs", headers=headers).json()["briefs"]]
+    assert ctx["client"].post(f"/ext/v1/briefs/{never['id']}/accept", json={"app_ref": "C-9"},
+                              headers=headers).status_code == 409
     for b in (recent, running, draft):
         assert brief_row(ctx, b["id"])["outcome"] is None
     [case] = review_cases(ctx)
@@ -175,4 +180,4 @@ def test_nc_181_07_downgrade_refuses_to_drop_verdicts(ctx):
                 "brief states or verdicts would be lost")
     assert raised == [expected]
     with ctx["admin"].begin() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "106_brief_outcome"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "107_auto_plans"

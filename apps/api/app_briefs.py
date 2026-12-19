@@ -211,10 +211,12 @@ def suggestions(keywords, products, first, today, inquiries_target):
 # ---- the app's side (key with briefs.read / results.write) -------------------------------------------------------
 
 def for_app(conn, app):
-    """Sent and accepted briefs of this app, until APP_LIST_DAYS after their due day, and (ONE-134) the ones cancelled
+    """Sent and accepted briefs of this app, until APP_LIST_DAYS after their due day (a sent brief ONE already judged
+    "not_taken" is over and leaves the list, review #382 L1), and (ONE-134) the ones cancelled
     after they were sent, for APP_LIST_DAYS after the cancel, so the app can stop what it made for them."""
     rows = conn.execute(text(f"""SELECT {BRIEF_COLUMNS} FROM app_briefs b
-      WHERE b.app_id = :app AND ((b.status IN ('sent', 'accepted') AND b.due_on >= current_date - :days)
+      WHERE b.app_id = :app AND ((b.status IN ('sent', 'accepted') AND b.due_on >= current_date - :days
+          AND NOT (b.status = 'sent' AND b.outcome IS NOT NULL))
         OR (b.status = 'cancelled' AND b.sent_at IS NOT NULL AND b.cancelled_at >= now() - make_interval(days => :days)))
       ORDER BY b.sent_at, b.id LIMIT 200"""), {"app": app["app_id"], "days": APP_LIST_DAYS}).mappings().all()
     connected_apps.touch(conn, app["app_id"])
@@ -228,13 +230,13 @@ def accept(conn, org, app, brief_id, app_ref):
     Returns the new status, or raises Invalid: 'not_found' (not this app's sent brief), 'conflict'."""
     if not isinstance(app_ref, str) or not connected_apps.EXT_ID_RE.fullmatch(app_ref):
         raise Invalid("app_ref")
-    row = conn.execute(text("SELECT status, app_ref FROM app_briefs WHERE id=:id AND app_id=:app FOR UPDATE"),
-                       {"id": brief_id, "app": app["app_id"]}).mappings().first()
+    row = conn.execute(text("""SELECT status, app_ref, outcome FROM app_briefs WHERE id=:id AND app_id=:app
+      FOR UPDATE"""), {"id": brief_id, "app": app["app_id"]}).mappings().first()
     if row is None or row["status"] == "draft":
         raise Invalid("not_found")
     if row["status"] == "accepted" and row["app_ref"] == app_ref:
         return "accepted"
-    if row["status"] != "sent":
+    if row["status"] != "sent" or row["outcome"] is not None:  # review #382 L1: ONE already judged it not taken
         raise Invalid("conflict")
     conn.execute(text("""UPDATE app_briefs SET status='accepted', app_ref=:ref, accepted_at=now(), updated_at=now(),
         version=version+1 WHERE id=:id"""), {"ref": app_ref, "id": brief_id})
