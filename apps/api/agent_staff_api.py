@@ -52,7 +52,7 @@ class Edit(BaseModel):
 
 ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422, "queued": 409,
           "no_app": 409, "many_apps": 409, "no_source": 409, "no_customer": 409, "limit": 429, "not_queued": 409,
-          "paused": 409}
+          "paused": 409, "ids": 422}
 
 
 def _draft_op(fn, request, draft_id, *args):
@@ -138,6 +138,26 @@ def send_zalo(draft_id: UUID, request: Request, body: ZaloSend | None = None):
     except (agent_staff.DraftError, app_outbox.OutboxError) as e:
         raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
     return {"result": "queued", "id": str(outbox_id)}
+
+
+class ZaloMany(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[UUID] = Field(min_length=1, max_length=agent_staff.MAX_DECIDE)
+
+
+@router.post("/org/agent-staff/drafts/zalo")
+@access("owner")
+def send_zalo_many(body: ZaloMany, request: Request):
+    """ONE-195 (A1): the owner sends the ticked drafts through the sending app's Zalo in one go (saved text).
+    Drafts that cannot go stay with him; the answer counts them by reason."""
+    s = request.state.session
+    if len(set(body.ids)) != len(body.ids):
+        raise HTTPException(422, "ids")
+    try:
+        with _tx(s["organization_id"]) as c:
+            return app_outbox.queue_many(c, s["organization_id"], body.ids, user_id=s["user_id"], request=request)
+    except app_outbox.OutboxError as e:
+        raise HTTPException(ERRORS.get(e.code, 409), e.code) from None
 
 
 @router.post("/org/agent-staff/drafts/{draft_id}/zalo-cancel")
