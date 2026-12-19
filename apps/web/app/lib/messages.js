@@ -76,7 +76,9 @@ const OKS = {
   case_created: "Đã tạo Việc.",
   // ONE-186: the owner's requests to departments
   request_created: "Đã gửi yêu cầu. Mỗi dòng thành một Việc cho phòng ban, xong hết thì anh/chị nghiệm thu.",
-  request_items: "Đã thêm Việc vào yêu cầu.",
+  request_created_plan: "Đã gửi yêu cầu. Agent CEO đang đề xuất cách chia việc: tải lại trang sau ít phút để xem và tạo Việc.",
+  request_plan: "Đã nhờ agent CEO đề xuất cách chia việc: tải lại trang sau ít phút.",
+  request_items: "Đã thêm Việc vào yêu cầu. Brief nháp cho app (nếu có) chờ anh/chị gửi ở trang Giao việc cho app.",
   request_accept: "Đã nghiệm thu yêu cầu.",
   request_redo: "Đã giao lại: thêm vòng mới với các Việc vừa nhập.",
   request_cancel: "Đã hủy yêu cầu và các Việc còn mở.",

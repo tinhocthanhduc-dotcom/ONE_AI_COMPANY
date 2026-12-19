@@ -20,9 +20,10 @@ function optional(f, name, max) {
   return field(f, name, max);
 }
 
-// Rows item_department_<n> / item_title_<n>, n = 0..FORM_ROWS-1. Empty titles are skipped; a title without a valid
-// department (or the other way round with a title) makes the whole form invalid (null).
-export function items(f, rows = FORM_ROWS) {
+// Rows item_department_<n> / item_title_<n>, n = 0..rows-1. Empty titles are skipped; a title without a valid
+// department (or the other way round with a title) makes the whole form invalid (null). ONE-189: a ticked
+// item_brief_<n> asks for a draft brief to the marketing app, only on a Marketing row (else the form is invalid).
+export function items(f, rows = MAX_ITEMS) {
   const out = [];
   for (let i = 0; i < rows; i += 1) {
     const title = f.get(`item_title_${i}`);
@@ -30,7 +31,9 @@ export function items(f, rows = FORM_ROWS) {
     const t = field(f, `item_title_${i}`, 200);
     const d = f.get(`item_department_${i}`);
     if (!t || typeof d !== "string" || !DEPARTMENT.test(d)) return null;
-    out.push({ department: d, title: t });
+    const brief = f.get(`item_brief_${i}`) === "on";
+    if (brief && d !== "marketing") return null;
+    out.push(brief ? { department: d, title: t, app_brief: true } : { department: d, title: t });
   }
   return out.length <= MAX_ITEMS ? out : null;
 }
@@ -41,8 +44,15 @@ export const OPS = {
     const result = optional(f, "result", 2000);
     const due = f.get("due_on");
     const list = items(f);
-    if (!title || result === null || typeof due !== "string" || !DAY.test(due) || !list || list.length === 0) return null;
-    return ["/org/requests", { title, result, due_on: due, items: list }, "request_created"];
+    const ceo = f.get("ceo_plan") === "on"; // ONE-189: the CEO agent proposes the split (model cost)
+    if (!title || result === null || typeof due !== "string" || !DAY.test(due) || !list || (list.length === 0 && !ceo)) return null;
+    const body = { title, result, due_on: due, items: list };
+    if (ceo) body.ceo_plan = true;
+    return ["/org/requests", body, ceo ? "request_created_plan" : "request_created"];
+  },
+  plan: (f) => {
+    const id = uuid(f, "request_id");
+    return id ? [`/org/requests/${id}/plan`, {}, "request_plan"] : null;
   },
   add: (f) => {
     const id = uuid(f, "request_id");
@@ -84,4 +94,23 @@ export function progress(r) {
 // dd/mm/yyyy for an ISO day, "" otherwise.
 export function vnDay(iso) {
   return typeof iso === "string" && DAY.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
+}
+
+const WORKING = new Set(["draft", "ready", "running", "review", "changes"]);
+const PLAN_ITEM_KEYS = new Set(["department", "title", "why", "app_brief"]);
+
+// ONE-189: the CEO agent's proposal on the request page. state: none (never asked), working, failed (the run ended
+// without a proposal), used (Việc were added after it: no pre-fill, no double create), ready. Items keep only well-formed rows (department key, title, why, app_brief).
+export function planView(plan) {
+  if (!plan || typeof plan !== "object") return { state: "none", items: [], rationale: "" };
+  const list = Array.isArray(plan.items) ? plan.items.filter((i) => i && typeof i === "object"
+    && typeof i.department === "string" && DEPARTMENT.test(i.department) && typeof i.title === "string" && i.title.trim()
+    && Object.keys(i).every((k) => PLAN_ITEM_KEYS.has(k))).slice(0, MAX_ITEMS) : [];
+  const items = list.map((i) => ({ department: i.department, title: i.title.slice(0, 200),
+    why: typeof i.why === "string" ? i.why : "", app_brief: i.app_brief === true && i.department === "marketing" }));
+  const rationale = typeof plan.rationale === "string" ? plan.rationale : "";
+  if (WORKING.has(plan.state)) return { state: "working", items: [], rationale: "" };
+  if (items.length === 0) return { state: "failed", items: [], rationale: "" };
+  if (plan.used === true) return { state: "used", items: [], rationale }; // Việc already created after it
+  return { state: "ready", items, rationale };
 }

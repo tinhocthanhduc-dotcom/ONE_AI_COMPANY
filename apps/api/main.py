@@ -53,6 +53,7 @@ import outbound_api
 import owner_requests
 import profit_api
 import prospects_api
+import request_plan
 import revenue_trend
 import review_asks_api
 import sales_pages
@@ -605,7 +606,7 @@ ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations",
                                     "customer_care"})
 # ONE-083: the CEO's summary of the daily brief is read from the brief (sales, debt, case figures): admin+ like /org/briefs.
 ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering", "customer_care",
-                           "ceo_brief")
+                           "ceo_brief", "request_plan")
 
 
 @app.post("/org/tasks")
@@ -613,7 +614,8 @@ ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy"
 def create_task(data: TaskCreate, request: Request, response: Response,
                 idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
     # ONE-039: keys of scheduled tasks are the scheduler's alone, so no one can take a schedule's slot ahead of it.
-    if idempotency_key.startswith(scheduler.KEY_PREFIX):
+    # ONE-189: keys of request plan tasks are the request API's alone (the run checks the key).
+    if idempotency_key.startswith((scheduler.KEY_PREFIX, request_plan.KEY_PREFIX)):
         raise HTTPException(422, "Invalid idempotency key")
     if (data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None)
         or (data.assignee_type == "agent") != (data.agent_id is not None)):
@@ -647,6 +649,9 @@ def create_task(data: TaskCreate, request: Request, response: Response,
             # ONE-083: a CEO brief summary reads the daily brief, which is admin+ (/org/briefs).
             if agent_role == "ceo" and "brief" in payload["input"] and ROLES[s["role"]] < ROLES["admin"]:
                 raise HTTPException(403, "Forbidden")
+            # ONE-189: a request plan task is made by /org/requests only.
+            if agent_role == "ceo" and "request_id" in payload["input"]:
+                raise HTTPException(422, "Invalid input")
         if data.assignee_type == "user" and data.assignee_id is not None and not c.scalar(text("SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id=:id AND status='active' AND deleted_at IS NULL)"), {"id": data.assignee_id}):
             raise HTTPException(422, "Invalid assignee")
         row = c.execute(text("""INSERT INTO tasks(id,organization_id,business_unit_id,title,input,assignee_type,assignee_id,agent_id,created_by,idempotency_key,request_hash,priority,due_at)
