@@ -1213,3 +1213,11 @@ Founder 19/12/2026: vòng lặp ONE giao việc → app làm → kết quả v�
   4. Mở Việc **"Duyệt kế hoạch tháng MM/YYYY"** (process `month_plan`, phòng Chủ, giao chủ, hạn 4 ngày) với tóm tắt.
 - **Việc tuần** (thứ Hai từ 07:00, một lần mỗi tuần): Việc **"Việc tuần DD/MM"** (process `week_plan`, hạn 2 ngày) gồm: chỉ tiêu tuần = phần còn thiếu của từng KPI dòng chảy có chỉ tiêu × số ngày tuần này còn trong tháng / số ngày còn lại của tháng (làm tròn lên); số mục nội dung lên lịch trong tuần theo kênh; mỗi app: yêu cầu đang chạy và hết hạn trong tuần; số yêu cầu nháp chờ gửi; số Việc tới hạn trong tuần.
 - Rollback: downgrade 107 từ chối khi đã có dòng `auto_plans`; tắt bằng `AUTO_PLAN_ENABLED=0`.
+
+## 119. Việc hôm nay trong bản tin sáng + giao bù khi khách hỏi chậm (ONE-184) — E2 (migration 108, đổi ràng buộc; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 (vòng lặp L3): "mỗi sáng ra danh sách việc hôm nay (cho anh và từng app)", ONE tự giao việc tiếp khi chậm.
+
+- **Bản tin sáng** thêm `work_today`: `content` (số mục nội dung lên lịch hôm nay theo kênh, trạng thái planned), `apps` (mỗi app đang hoạt động: yêu cầu đã gửi/đã nhận chưa có kết luận đang chạy, bắt đầu hôm nay, hết hạn hôm nay; tối đa 10 app), `brief_drafts` (số yêu cầu nháp chờ chủ gửi). Việc "Nên làm" thêm câu `brief_drafts`. Tin Zalo bản tin sáng (§107) thêm mục "Việc hôm nay". Web /brief hiện "Việc hôm nay theo kế hoạch". Chỉ đếm, không dữ liệu khách.
+- **Giao bù** (worker mỗi giờ, từ thứ Tư 09:00, một lần mỗi tuần; `auto_plans` loại `topup`, kỳ = thứ Hai của tuần; tắt chung `AUTO_PLAN_ENABLED=0`): KPI `marketing.inquiries` tháng này "chậm" (dự phóng < chỉ tiêu) và tháng đã qua ít nhất 7 ngày (dự phóng đầu tháng chưa đáng tin) → các app `briefs.read` đang hoạt động nhận **yêu cầu NHÁP** "Giao bù: …", phần thiếu (chỉ tiêu − dự phóng) **chia đều** cho các app (app nào được 0 thì không soạn), từ hôm nay đến cuối tháng (ít nhất 7 ngày). Chủ đề = gợi ý đầu tiên chưa giao trong tháng, xếp theo kết luận §116 của 90 ngày qua: chủ đề từng **Đạt** lên trước, từng **Không đạt** xuống cuối. Mở Việc `topup_plan` "Giao bù: khách hỏi chậm (tuần DD/MM)" cho chủ. Chỉ nháp: chủ bấm Gửi.
+- Rollback: downgrade 108 từ chối khi đã có dòng `topup`; `AUTO_PLAN_ENABLED=0` tắt.

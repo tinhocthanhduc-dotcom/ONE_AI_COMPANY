@@ -124,3 +124,21 @@ export const BRIEF_STATUS = { draft: "Nháp", sent: "Đã gửi, chờ app nhậ
 export const BRIEF_APP_STATE = { planning: "App đang lập kế hoạch", running: "Đang chạy", paused: "Tạm dừng", ended: "App báo đã kết thúc",
   reviewed: "App đã đánh giá" };
 export const BRIEF_OUTCOME = { met: "Đạt", partly: "Đạt một phần", missed: "Không đạt", no_goal: "Không đặt mục tiêu", not_taken: "App chưa nhận" };
+
+// ONE-184: today's work by the plan (content per channel, each app's briefs), counts only.
+const WORK_CHANNEL_VI = { wordpress: "bài web", facebook_page: "bài Facebook", video: "video", zalo_oa: "bài Zalo OA" };
+export function workLines(work) {
+  if (!work || typeof work !== "object") return [];
+  const out = [];
+  const content = work.content && typeof work.content === "object" ? Object.entries(work.content).filter(([, n]) => Number.isInteger(n) && n > 0) : [];
+  if (content.length) out.push("Nội dung: " + content.sort().map(([ch, n]) => `${n} ${WORK_CHANNEL_VI[ch] || String(ch)}`).join(", "));
+  for (const a of Array.isArray(work.apps) ? work.apps.slice(0, 10) : []) {
+    if (!a || typeof a !== "object") continue;
+    const parts = [`${Number(a.running) || 0} chiến dịch đang chạy`];
+    if (Number(a.starting)) parts.push(`${Number(a.starting)} bắt đầu`);
+    if (Number(a.ending)) parts.push(`${Number(a.ending)} hết hạn hôm nay`);
+    out.push(`${String(a.name || "App")}: ${parts.join(", ")}`);
+  }
+  return out;
+}
+
