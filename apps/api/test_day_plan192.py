@@ -71,10 +71,10 @@ def test_nc_192_01_evening_plan_ceo_split_becomes_viec(dctx, monkeypatch):
         made = c.execute(text("""SELECT k.department, k.title, k.created_by, k.step_due_at FROM request_items i
           JOIN cases k ON k.id = i.case_id WHERE i.request_id = :r ORDER BY k.department"""),
                          {"r": req["id"]}).mappings().all()
-        brief = c.execute(text("SELECT status FROM app_briefs WHERE organization_id=:a"), ctx).scalar_one()
+        briefs = c.scalar(text("SELECT count(*) FROM app_briefs WHERE organization_id=:a"), ctx)
         actors = c.execute(text("""SELECT actor_type, metadata->>'source' FROM audit_events WHERE target_id=:r
           AND action='request.items'"""), {"r": req["id"]}).all()
-    assert [m["department"] for m in made] == ["marketing", "sales"] and brief == "draft"  # outside: still a draft
+    assert [m["department"] for m in made] == ["marketing", "sales"] and briefs == 0  # ONE-193: no campaign brief
     assert all(m["step_due_at"].astimezone(VN).date() == tomorrow for m in made)
     assert actors == [("system", "day_plan")]
     s = status(ctx, tomorrow)
@@ -95,6 +95,19 @@ def test_nc_192_01_evening_plan_ceo_split_becomes_viec(dctx, monkeypatch):
     assert "Kế hoạch hôm nay: 1/2 Việc xong, 1 còn mở" in later["result"]
     assert "- Chạy chiến dịch mực in" in later["result"]
     assert daily_plan.status_lines(status(ctx, tomorrow + timedelta(days=1)))[-1].startswith("Kế hoạch hôm qua: 1/2")
+    # Review #403 L1: once its last Việc is done, the plan is closed as accepted the next evening.
+    with ctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("""UPDATE cases SET status='done', closed_at=now(), step_due_at=NULL, next_check_at=NULL
+          WHERE id IN (SELECT case_id FROM request_items WHERE request_id=:r)"""), {"r": req["id"]})
+    third = daily_plan.run_evening(engine(), ctx["a"], now=EVENING + timedelta(days=2))
+    assert third["closed"] >= 1
+    done = day_request(ctx, tomorrow)
+    assert done["status"] == "accepted" and done["decision_note"] == daily_plan.CLOSE_NOTE
+    with ctx["admin"].connect() as c:
+        made_by = c.execute(text("""SELECT actor_type, metadata->>'source' FROM audit_events WHERE target_id=:r
+          AND action='request.create'"""), {"r": req["id"]}).all()
+    assert made_by == [("system", "day_plan")]  # review #403 I4
 
 
 def test_nc_192_02_sample_proposal_of_the_fake_model_is_never_applied(dctx, monkeypatch):
@@ -159,3 +172,25 @@ def test_nc_192_05_downgrade_refuses_to_lose_day_plans(dctx):
     raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]
     assert result.returncode != 0
     assert raised == ["sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) day plans would be lost"]
+
+
+def test_nc_192_06_result_is_masked_and_older_open_viec_carried(dctx, monkeypatch):
+    ctx = dctx
+    # Review #403 L2: phone numbers and emails never reach the request (nor the CEO's prompt).
+    monkeypatch.setattr(daily_plan, "result_text", lambda f: "Gọi lại 0912345678, mail khach@example.com. "
+                        + " | ".join(f["carry"]))
+    daily_plan.run_evening(engine(), ctx["a"], now=EVENING)
+    req = day_request(ctx, TODAY + timedelta(days=1))
+    assert "0912345678" not in req["result"] and "khach@example.com" not in req["result"]
+    # Review #403 I2: a Việc still open from an older day plan is carried into later plans too.
+    with ctx["admin"].connect() as c:
+        owner = c.scalar(text("SELECT created_by FROM owner_requests WHERE id=:r"), {"r": req["id"]})
+    with tenant_transaction(engine(), TenantContext(ctx["a"])) as c:
+        import owner_requests
+        owner_requests._add_items(c, ctx["a"], req["id"], 1, [owner_requests.Item(department="sales",
+                                  title="Việc cũ còn dở")], owner_requests._due_at(TODAY + timedelta(days=1),
+                                                                                    "Asia/Ho_Chi_Minh"), owner)
+    daily_plan.run_evening(engine(), ctx["a"], now=EVENING + timedelta(days=1))
+    third = daily_plan.run_evening(engine(), ctx["a"], now=EVENING + timedelta(days=2))
+    assert third["carry"] == 1
+    assert "Việc cũ còn dở" in day_request(ctx, TODAY + timedelta(days=3))["result"]
