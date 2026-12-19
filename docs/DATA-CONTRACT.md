@@ -1200,3 +1200,16 @@ Founder 19/12/2026: "ONE là bộ não chính, các app chỉ là công cụ; ON
 - Mỗi kết luận mở một **Việc "Xem kết quả chiến dịch"** (process `brief_review`, phòng Chủ, giao chủ, hạn 3 ngày, Xong là đóng) với dòng tóm tắt số. Bước sau của vòng lặp (L2/L3) đọc các kết luận này để chọn việc giao tiếp.
 - Yêu cầu đã có kết luận không hủy được nữa (409). `GET /org/app-briefs` trả thêm `app_state`, `outcome`, `outcome_metrics`; trang Giao việc cho app hiện "Kết quả: …".
 - Rollback: downgrade 106 từ chối khi đã có trạng thái app hoặc kết luận; app cũ không gọi đường mới vẫn chạy như trước (chỉ chấm theo ngày hạn).
+
+## 118. ONE tự lập kế hoạch tháng và chia việc tuần (ONE-183) — E2 (migration 107, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026: vòng lặp ONE giao việc → app làm → kết quả về → ONE giao tiếp; "đầu tháng ONE lập kế hoạch, mỗi thứ Hai chia ra việc trong tuần" (anh đồng ý 19/12 18:13 VN).
+
+- **`auto_plans`** (một dòng mỗi tổ chức, loại `month`/`week`, kỳ; chỉ thêm, không sửa/xóa): kế hoạch ONE đã tự lập, tóm tắt (chỉ số và đếm, không dữ liệu khách), Việc đã mở. Hàm `auto_plan_organizations()` cho worker.
+- **Kế hoạch tháng** (worker mỗi giờ, từ ngày 25 theo múi giờ hồ sơ DN, một lần cho tháng sau; `AUTO_PLAN_ENABLED=0` tắt):
+  1. Có mục tiêu tháng sau → tự **Chia chỉ tiêu** (như nút của chủ: công thức + phần từng NV bán hàng; chỉ tiêu chủ đặt tay giữ nguyên). `set_by` vẫn là chủ (cột bắt buộc thành viên), audit `kpi.split`/`kpi.split_people` ghi `actor_type=system`. Chưa có mục tiêu → không tự đặt (mục tiêu tiền là quyết định của chủ), ghi vào Việc.
+  2. Tháng sau chưa có lịch nội dung → lập theo **nhịp của lần lập tay gần nhất** (số bài/tuần từng kênh trong audit `content_plan.create`), audit ghi `auto: true`, `actor_type=system`. Chưa từng lập tay → bỏ qua.
+  3. Mỗi app đang hoạt động có quyền `briefs.read` chưa có yêu cầu bắt đầu trong tháng sau → tối đa 3 **yêu cầu NHÁP** từ gợi ý (hàng bán chạy, từ khóa), chia chỉ tiêu khách hỏi Marketing. Chỉ nháp: chủ xem và bấm Gửi.
+  4. Mở Việc **"Duyệt kế hoạch tháng MM/YYYY"** (process `month_plan`, phòng Chủ, giao chủ, hạn 4 ngày) với tóm tắt.
+- **Việc tuần** (thứ Hai từ 07:00, một lần mỗi tuần): Việc **"Việc tuần DD/MM"** (process `week_plan`, hạn 2 ngày) gồm: chỉ tiêu tuần = phần còn thiếu của từng KPI dòng chảy có chỉ tiêu × số ngày tuần này còn trong tháng / số ngày còn lại của tháng (làm tròn lên); số mục nội dung lên lịch trong tuần theo kênh; mỗi app: yêu cầu đang chạy và hết hạn trong tuần; số yêu cầu nháp chờ gửi; số Việc tới hạn trong tuần.
+- Rollback: downgrade 107 từ chối khi đã có dòng `auto_plans`; tắt bằng `AUTO_PLAN_ENABLED=0`.
