@@ -7,22 +7,33 @@ share of its Việc done. When none is open any more the request waits for the o
 - accept: the request is closed as done (at least one of its Việc done, none open);
 - redo: one more round, with at least one new Việc and a note on what is missing;
 - cancel: the request and its open Việc are cancelled.
-Decided requests are final (trigger). Nothing is sent outside and no model is called. Admin+ (titles may name
-customers); titles and texts are masked like case notes.
+Decided requests are final (trigger). Nothing is sent outside. Admin+ (titles may name customers); titles and texts
+are masked like case notes.
+
+ONE-189 (Founder 19/12/2026 "tự đề xuất", DATA-CONTRACT §121): the owner may ask the CEO agent to propose the split
+(`ceo_plan` on create, or POST /{id}/plan later, e.g. for the next round). That makes one CEO task (model cost, budget
+checked); its proposal (request_plan.py) is shown on the request page, and no Việc is opened until the owner edits it
+and creates them. A Marketing Việc with `app_brief` also writes a DRAFT brief for the marketing app (app_briefs):
+the owner still sends it from "Giao việc cho app".
 """
+import hashlib
+import json
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import app_briefs
 import audit
 import biz_metrics
+import budget
 import cases
 import cases_api
 import processes
+import request_plan
 import support
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -33,6 +44,9 @@ MAX_AHEAD = timedelta(days=366)
 DUE_HOUR = time(17, 0)  # an item's deadline: the request's day, end of office hours, business time zone
 MAX_LIST = 100
 STAGES = ("running", "review", "accepted", "cancelled")
+PLAN_PRIORITY = 5
+PLAN_OPEN_STATES = ("draft", "ready", "running", "blocked", "review", "changes")  # = scheduler.OPEN_STATES
+MAX_PLANS = 20
 
 
 def access(role):
@@ -56,6 +70,13 @@ class Item(BaseModel):
     department: Literal[tuple(processes.DEPARTMENTS)]
     title: str = Field(min_length=1, max_length=200)
     assignee: cases_api.Assignee | None = None  # none: the department's least loaded staff, else nobody
+    app_brief: bool = False  # ONE-189: a Marketing Việc may also write a draft brief for the marketing app
+
+    @model_validator(mode="after")
+    def brief_only_for_marketing(self):
+        if self.app_brief and self.department != "marketing":
+            raise ValueError("app_brief is only for a marketing item")
+        return self
 
 
 class RequestCreate(BaseModel):
@@ -63,7 +84,14 @@ class RequestCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     result: str = Field(default="", max_length=2000)
     due_on: date
-    items: list[Item] = Field(min_length=1, max_length=MAX_ITEMS)
+    items: list[Item] = Field(default_factory=list, max_length=MAX_ITEMS)
+    ceo_plan: bool = False  # ONE-189: ask the CEO agent to propose the split (the items may then be empty)
+
+    @model_validator(mode="after")
+    def items_or_plan(self):
+        if not self.items and not self.ceo_plan:
+            raise ValueError("give items or ask the CEO for a plan")
+        return self
 
 
 class ItemsAdd(BaseModel):
@@ -99,9 +127,18 @@ def _check_due(due_on, today):
         raise HTTPException(422, "due_on")
 
 
-def _add_items(c, org, request_id, rnd, items, due_at, user_id):
-    """One manual case per item, linked to the request. Returns (case ids, masked values)."""
-    ids, hits = [], 0
+def _brief_app(c):
+    return c.scalar(text("""SELECT id FROM connected_apps WHERE status='active' AND 'briefs.read' = ANY(scopes)
+      ORDER BY created_at, id LIMIT 1"""))
+
+
+def _add_items(c, org, request_id, rnd, items, due_at, user_id, request_title=""):
+    """One manual case per item, linked to the request; a draft app brief for each `app_brief` item (ONE-189).
+    Returns (case ids, masked values, brief ids)."""
+    ids, hits, briefs = [], 0, []
+    app_id = _brief_app(c) if any(i.app_brief for i in items) else None
+    if any(i.app_brief for i in items) and app_id is None:
+        raise HTTPException(409, "no_brief_app")
     for item in items:
         title, h = _clean(item.title)
         hits += h
@@ -121,7 +158,44 @@ def _add_items(c, org, request_id, rnd, items, due_at, user_id):
           VALUES (:id, :org, :req, :case, :round)"""), {"id": uuid4(), "org": org, "req": request_id, "case": case_id,
                                                        "round": rnd})
         ids.append(str(case_id))
-    return ids, hits
+        if item.app_brief:
+            today = datetime.now(due_at.tzinfo).date()
+            data = {"title": title, "note": f"Từ yêu cầu giao phòng ban: {request_title}", "start_on": today,
+                    "due_on": max(due_at.date(), today)}
+            try:
+                briefs.append(app_briefs.create(c, org, app_id, data, user_id=user_id)["id"])
+            except app_briefs.Invalid as error:
+                raise HTTPException(422, f"brief_{error}") from None
+    return ids, hits, briefs
+
+
+def _start_plan(c, org, request_id, user_id):
+    """One CEO task proposing the split (request_plan.py). 409 when no active CEO agent, its budget is used up, a
+    proposal is still being made, or the request asked too many times."""
+    agent = c.scalar(text("SELECT id FROM agents WHERE role_key='ceo' AND status='active' ORDER BY created_at, id LIMIT 1"))
+    if agent is None:
+        raise HTTPException(409, "no_ceo")
+    key = f"{request_plan.KEY_PREFIX}{request_id}:%"
+    asked = c.execute(text("""SELECT count(*) AS n, count(*) FILTER (WHERE state = ANY(:open)) AS open
+      FROM tasks WHERE idempotency_key LIKE :key"""), {"key": key, "open": list(PLAN_OPEN_STATES)}).mappings().one()
+    if asked["open"]:
+        raise HTTPException(409, "planning")
+    if asked["n"] >= MAX_PLANS:
+        raise HTTPException(409, "too_many")
+    if not budget.available(c, org, agent):
+        raise HTTPException(409, "budget")
+    task_key = request_plan.task_key(request_id, asked["n"] + 1)
+    task_input = {"request_id": str(request_id)}
+    task_id = uuid4()
+    c.execute(text("""INSERT INTO tasks(id, organization_id, title, input, state, assignee_type, agent_id, created_by,
+        idempotency_key, request_hash, priority)
+      VALUES (:id, :org, 'CEO đề xuất chia việc cho một yêu cầu', CAST(:input AS jsonb), 'ready', 'agent', :agent, :by,
+        :key, :hash, :priority)"""),
+              {"id": task_id, "org": org, "input": json.dumps(task_input), "agent": agent, "by": user_id,
+               "key": task_key, "hash": hashlib.sha256(task_key.encode()).hexdigest(), "priority": PLAN_PRIORITY})
+    audit.record(c, org, "task.create", actor_id=user_id, target_type="task", target_id=task_id,
+                 metadata={"source": "request_plan", "request_id": str(request_id), "agent_id": str(agent)})
+    return str(task_id)
 
 
 def _counts(c, request_id=None):
@@ -171,11 +245,12 @@ def list_requests(request: Request):
         rows = c.execute(text(f"""SELECT {COLUMNS} FROM owner_requests
           ORDER BY (status = 'open') DESC, due_on, created_at DESC, id LIMIT :limit"""), {"limit": MAX_LIST}).mappings().all()
         counts = _counts(c)
+        brief_app = _brief_app(c) is not None
     out = [_summary(r, counts.get(r["id"])) for r in rows]
     order = {"review": 0, "running": 1, "accepted": 2, "cancelled": 3}
     out.sort(key=lambda r: (order[r["stage"]], r["due_on"]))
     departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items()]
-    return {"requests": out, "departments": departments, "max_items": MAX_ITEMS}
+    return {"requests": out, "departments": departments, "max_items": MAX_ITEMS, "brief_app": brief_app}
 
 
 @router.post("", status_code=201)
@@ -197,11 +272,14 @@ def create_request(data: RequestCreate, request: Request):
           VALUES (:id, :org, :title, :result, :due, :by)"""),
                   {"id": request_id, "org": org, "title": title[:200], "result": result, "due": data.due_on,
                    "by": s["user_id"]})
-        ids, h3 = _add_items(c, org, request_id, 1, data.items, _due_at(data.due_on, tz), s["user_id"])
+        ids, h3, briefs = _add_items(c, org, request_id, 1, data.items, _due_at(data.due_on, tz), s["user_id"],
+                                     title[:200])
+        plan_task = _start_plan(c, org, request_id, s["user_id"]) if data.ceo_plan else None
         audit.record(c, org, "request.create", actor_id=s["user_id"], target_type="owner_request", target_id=request_id,
                      metadata={"items": len(ids), "departments": sorted({i.department for i in data.items}),
-                               "due_on": data.due_on.isoformat()})
-    return {"id": str(request_id), "cases": ids, "masked_values": h1 + h2 + h3}
+                               "due_on": data.due_on.isoformat(), "ceo_plan": data.ceo_plan, "briefs": len(briefs)})
+    return {"id": str(request_id), "cases": ids, "briefs": briefs, "plan_task": plan_task,
+            "masked_values": h1 + h2 + h3}
 
 
 def _load(c, request_id, lock=False):
@@ -221,9 +299,27 @@ def get_request(request_id: UUID, request: Request):
         items = c.execute(text(f"""SELECT i.round, {cases_api.CASE_COLUMNS} FROM request_items i
           JOIN cases c ON c.organization_id = i.organization_id AND c.id = i.case_id
           WHERE i.request_id = :id ORDER BY i.round, c.created_at, c.id"""), {"id": request_id}).mappings().all()
+        plan = request_plan.latest(c, request_id)
+        brief_app = _brief_app(c) is not None
     departments = [{"key": k, "name": v} for k, v in processes.DEPARTMENT_NAMES.items()]
     return {"request": _summary(row, n), "cases": [cases_api._case(r) | {"round": r["round"]} for r in items],
-            "departments": departments, "max_items": MAX_ITEMS}
+            "departments": departments, "max_items": MAX_ITEMS, "plan": plan, "brief_app": brief_app}
+
+
+@router.post("/{request_id}/plan", status_code=201)
+@access("admin")
+def ask_plan(request_id: UUID, request: Request):
+    """Ask the CEO agent (again) to propose the split, e.g. for the next round (ONE-189)."""
+    s = request.state.session
+    org = s["organization_id"]
+    with _tx(org) as c:
+        row = _load(c, request_id, lock=True)
+        if row["status"] != "open":
+            raise HTTPException(409, "closed")
+        task_id = _start_plan(c, org, request_id, s["user_id"])
+        audit.record(c, org, "request.plan", actor_id=s["user_id"], target_type="owner_request", target_id=request_id,
+                     metadata={"task_id": task_id})
+    return {"id": str(request_id), "plan_task": task_id}
 
 
 def _tz(org):
@@ -244,10 +340,11 @@ def add_items(request_id: UUID, data: ItemsAdd, request: Request):
         total = _counts(c, request_id).get(request_id, {"total": 0})["total"]
         if total + len(data.items) > MAX_ITEMS * MAX_ROUNDS:
             raise HTTPException(409, "too_many")
-        ids, hits = _add_items(c, org, request_id, row["rounds"], data.items, _due_at(row["due_on"], tz), s["user_id"])
+        ids, hits, briefs = _add_items(c, org, request_id, row["rounds"], data.items, _due_at(row["due_on"], tz),
+                                       s["user_id"], row["title"])
         audit.record(c, org, "request.items", actor_id=s["user_id"], target_type="owner_request", target_id=request_id,
-                     metadata={"items": len(ids)})
-    return {"id": str(request_id), "cases": ids, "masked_values": hits}
+                     metadata={"items": len(ids), "briefs": len(briefs)})
+    return {"id": str(request_id), "cases": ids, "briefs": briefs, "masked_values": hits}
 
 
 @router.post("/{request_id}/decide")
@@ -283,7 +380,8 @@ def decide(request_id: UUID, data: Decide, request: Request):
             rnd = row["rounds"] + 1
             c.execute(text("""UPDATE owner_requests SET rounds=:r, decision_note=:note, updated_at=now(),
                 version=version+1 WHERE id=:id"""), {"r": rnd, "note": note, "id": request_id})
-            created, h = _add_items(c, org, request_id, rnd, data.items, _due_at(row["due_on"], tz), s["user_id"])
+            created, h, _briefs = _add_items(c, org, request_id, rnd, data.items, _due_at(row["due_on"], tz),
+                                             s["user_id"], row["title"])
             hits += h
         else:
             if data.items:

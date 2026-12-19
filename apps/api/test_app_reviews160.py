@@ -209,7 +209,7 @@ def test_nc_160_09_downgrade_refuses_to_drop_reviews(vctx):
                          capture_output=True, text=True)
     assert out.returncode != 0 and "would be lost" in out.stderr
     with vctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "109_owner_requests"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "110_request_plan"
 
 
 def test_nc_163_01_old_unanswered_review_listed_and_approvable(vctx):
