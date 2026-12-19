@@ -1191,6 +1191,16 @@ Founder 18/12/2026: "khách phản hồi khó dùng, làm giao diện trực qua
 - **Web**: bảng Kho hàng có nút Sửa từng dòng (tên, tồn, giá vốn, giá bán; Enter lưu, Esc hủy), "+ Thêm sản phẩm", lọc "Bán dưới giá vốn"; dán Excel gấp vào "Nhập nhiều dòng".
 - Rollback: downgrade 104 từ chối khi có dòng; web cũ vẫn dùng được sổ kho.
 
+## 116. Chấm kết quả việc ONE giao cho app (ONE-181) — E2 (migration 106, cột mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026: "ONE là bộ não chính, các app chỉ là công cụ; ONE giao việc, app thực hiện và trả thông tin về, ONE phân tích và giao việc tiếp theo, thành vòng lặp". Đây là bước "phân tích" cho yêu cầu chiến dịch (§93).
+
+- **`POST /ext/v1/briefs/{id}/state`** `{state}` (khóa có quyền `briefs.read`): app báo bản ghi của nó cho một yêu cầu **đã nhận** đang ở đâu: `planning`, `running`, `paused`, `ended`, `reviewed`. Gửi lại cùng trạng thái = không đổi. Nháp/không phải của app → 404, chưa nhận → 409, giá trị lạ → 422. Lưu `app_briefs.app_state`, `app_state_at`; audit `app_brief.state`.
+- **Chấm (worker, mỗi giờ, `BRIEF_REVIEW_ENABLED=0` tắt):** yêu cầu đã gửi/đã nhận, chưa có kết luận, và đã xong: quá hạn `due_on` 3 ngày (giờ Việt Nam; chờ số liệu muộn) hoặc app báo `ended`/`reviewed` đã 6 giờ. Tỷ lệ = nhỏ nhất của khách hỏi/mục tiêu và đơn/mục tiêu (chỉ mục tiêu > 0), từ số app gắn với yêu cầu: ≥ 100% `met` (Đạt), ≥ 50% `partly` (Đạt một phần), còn lại `missed` (Không đạt); không đặt mục tiêu → `no_goal`; gửi mà app không nhận → `not_taken`. Lưu `outcome`, `outcome_at`, `outcome_metrics` (khách hỏi, đơn, doanh thu, bài, mục tiêu, tỷ lệ %) **một lần** (trigger chặn sửa). Audit `app_brief.verdict`.
+- Mỗi kết luận mở một **Việc "Xem kết quả chiến dịch"** (process `brief_review`, phòng Chủ, giao chủ, hạn 3 ngày, Xong là đóng) với dòng tóm tắt số. Bước sau của vòng lặp (L2/L3) đọc các kết luận này để chọn việc giao tiếp.
+- Yêu cầu đã có kết luận không hủy được nữa (409). Yêu cầu "App chưa nhận" (not_taken) rời danh sách của app và app không nhận được nữa (409, review #382 L1). `GET /org/app-briefs` trả thêm `app_state`, `outcome`, `outcome_metrics`; trang Giao việc cho app hiện "Kết quả: …".
+- Rollback: downgrade 106 từ chối khi đã có trạng thái app hoặc kết luận; app cũ không gọi đường mới vẫn chạy như trước (chỉ chấm theo ngày hạn).
+
 ## 117. CEO Command Center trên trang Hôm nay (ONE-185, CC1) — E2 (không migration; chỉ đọc, ONE không gửi ra ngoài, không gọi model)
 
 Founder 19/12/2026 chọn "CC1 ngay, CC2 sau L2" sau phân tích bản ChatGPT "Thiết kế dashboard điều hành": mở một trang thấy toàn bộ việc, ai làm, tiến độ, việc chờ, tỉ lệ hoàn thành, quản lý theo ngoại lệ.
@@ -1199,3 +1209,16 @@ Founder 19/12/2026 chọn "CC1 ngay, CC2 sau L2" sau phân tích bản ChatGPT "
 - **`GET /org/cases`** thêm `view` = `accept | unassigned | waiting | doing | done_month` (cùng quy tắc trạng thái, bước lấy từ danh sách quy trình trong code) và `department=<khóa phòng>` (422 nếu lạ) để mỗi con số trên trang Hôm nay mở đúng danh sách.
 - **Web**: trang Hôm nay của admin/owner thêm hàng 6 ô trạng thái (bấm → danh sách Việc), dòng "xong tháng này", khung "Cần anh/chị xử lý", "Mục tiêu tháng", "Tiến độ theo phòng ban" (bấm → Việc của phòng). Operator/viewer giữ trang cũ.
 - Rollback: revert PR; không có dữ liệu mới.
+
+## 118. ONE tự lập kế hoạch tháng và chia việc tuần (ONE-183) — E2 (migration 107, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026: vòng lặp ONE giao việc → app làm → kết quả về → ONE giao tiếp; "đầu tháng ONE lập kế hoạch, mỗi thứ Hai chia ra việc trong tuần" (anh đồng ý 19/12 18:13 VN).
+
+- **`auto_plans`** (một dòng mỗi tổ chức, loại `month`/`week`, kỳ; chỉ thêm, không sửa/xóa): kế hoạch ONE đã tự lập, tóm tắt (chỉ số và đếm, không dữ liệu khách), Việc đã mở. Hàm `auto_plan_organizations()` cho worker.
+- **Kế hoạch tháng** (worker mỗi giờ, từ ngày 25 theo múi giờ hồ sơ DN, một lần cho tháng sau; `AUTO_PLAN_ENABLED=0` tắt):
+  1. Có mục tiêu tháng sau → tự **Chia chỉ tiêu** (như nút của chủ: công thức + phần từng NV bán hàng; chỉ tiêu chủ đặt tay giữ nguyên). `set_by` vẫn là chủ (cột bắt buộc thành viên), audit `kpi.split`/`kpi.split_people` ghi `actor_type=system`. Chưa có mục tiêu → không tự đặt (mục tiêu tiền là quyết định của chủ), ghi vào Việc.
+  2. Tháng sau chưa có lịch nội dung → lập theo **nhịp của lần lập tay gần nhất** (số bài/tuần từng kênh trong audit `content_plan.create`), audit ghi `auto: true`, `actor_type=system`. Chưa từng lập tay → bỏ qua.
+  3. Mỗi app đang hoạt động có quyền `briefs.read` chưa có yêu cầu bắt đầu trong tháng sau → tối đa 3 **yêu cầu NHÁP** từ gợi ý (hàng bán chạy, từ khóa), chia chỉ tiêu khách hỏi Marketing. Chỉ nháp: chủ xem và bấm Gửi.
+  4. Mở Việc **"Duyệt kế hoạch tháng MM/YYYY"** (process `month_plan`, phòng Chủ, giao chủ, hạn 4 ngày) với tóm tắt.
+- **Việc tuần** (thứ Hai từ 07:00, một lần mỗi tuần): Việc **"Việc tuần DD/MM"** (process `week_plan`, hạn 2 ngày) gồm: chỉ tiêu tuần = phần còn thiếu của từng KPI dòng chảy có chỉ tiêu × số ngày tuần này còn trong tháng / số ngày còn lại của tháng (làm tròn lên); số mục nội dung lên lịch trong tuần theo kênh; mỗi app: yêu cầu đang chạy và hết hạn trong tuần; số yêu cầu nháp chờ gửi; số Việc tới hạn trong tuần.
+- Rollback: downgrade 107 từ chối khi đã có dòng `auto_plans`; tắt bằng `AUTO_PLAN_ENABLED=0`.

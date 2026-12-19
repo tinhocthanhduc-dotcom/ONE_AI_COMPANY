@@ -10,10 +10,12 @@ from uuid import UUID
 
 import ads  # noqa: F401  (registers the ad plan process)
 import biz_metrics
+import brief_review  # noqa: F401  (registers the brief review process, ONE-181)
 import cases
 import collections_p6  # noqa: F401  (registers the collect process)
 import connected_apps  # noqa: F401  (registers the app task process, ONE-114)
 import inquiries  # noqa: F401  (registers the inquiry process)
+import month_plan  # noqa: F401  (registers the month plan process, ONE-183)
 import one_billing  # noqa: F401  (registers ONE's own billing processes)
 import one_lead_cases  # noqa: F401  (registers the lead process of ONE)
 import processes

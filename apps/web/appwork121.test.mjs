@@ -59,3 +59,9 @@ test("NC-134-W1 product box suggests the organisation's product names", async ()
   assert.match(page, /name="products"[^>]*list=\{PRODUCT_LIST\}/);
   assert.match(page, /products=\{products\}/);
 });
+
+test("NC-181-W1 labels for the app's state and ONE's verdict", async () => {
+  const { BRIEF_APP_STATE, BRIEF_OUTCOME } = await import("./app/lib/apps.mjs");
+  assert.deepEqual(Object.keys(BRIEF_APP_STATE), ["planning", "running", "paused", "ended", "reviewed"]);
+  assert.deepEqual(Object.keys(BRIEF_OUTCOME), ["met", "partly", "missed", "no_goal", "not_taken"]);
+});

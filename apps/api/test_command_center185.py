@@ -42,7 +42,7 @@ def seed(ctx):
     add(ctx, a, "manual", "check", "sales", assignee=me, title="Nghiệm thu báo giá")  # accept, mine
     add(ctx, a, "manual", "check", "sales", assignee=ctx["viewer"])           # accept, not mine
     add(ctx, a, "manual", "do", "finance", assignee=me, escalation=3, due=late, title="Thu nợ kẹt")  # exception
-    add(ctx, a, "manual", "do", "sales", status="done", closed=NOW - timedelta(minutes=5))           # done this month
+    add(ctx, a, "manual", "do", "sales", status="done", closed=datetime.now(UTC))                    # done this month
     add(ctx, a, "manual", "do", "sales", status="cancelled", closed=NOW - timedelta(minutes=5))      # not counted
     add(ctx, ctx["b"], "manual", "do", "sales", escalation=3)                 # other tenant
 

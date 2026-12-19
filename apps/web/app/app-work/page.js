@@ -1,5 +1,5 @@
 import { isUuid } from "../lib/api.mjs";
-import { BRIEF_STATUS } from "../lib/apps.mjs";
+import { BRIEF_APP_STATE, BRIEF_OUTCOME, BRIEF_STATUS } from "../lib/apps.mjs";
 import { validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { formatVnd, number, text } from "../lib/report.mjs";
@@ -91,12 +91,12 @@ export default async function AppWork({ searchParams }) {
                       <td><small>{text(b.start_on)} → {text(b.due_on)}</small></td>
                       <td><small>{[progress(b.results, n(b.goal_inquiries), "inquiries", "Khách hỏi"), progress(b.results, n(b.goal_orders), "orders", "Đơn"),
                         n(b.results?.posts) ? `${n(b.results.posts)} bài` : null, n(b.results?.revenue_minor) ? formatVnd(b.results.revenue_minor) : null].filter(Boolean).join(" · ") || "Chưa có số"}</small></td>
-                      <td>{BRIEF_STATUS[b.status] || text(b.status)}{b.app_ref ? <><br /><small>Mã trong app: {text(b.app_ref)}</small></> : null}</td>
+                      <td>{b.outcome ? <strong>Kết quả: {BRIEF_OUTCOME[b.outcome] || text(b.outcome)}</strong> : (BRIEF_STATUS[b.status] || text(b.status))}{b.app_state && !b.outcome ? <><br /><small>{BRIEF_APP_STATE[b.app_state] || text(b.app_state)}</small></> : null}{b.app_ref ? <><br /><small>Mã trong app: {text(b.app_ref)}</small></> : null}</td>
                       <td>
                         {b.status === "draft" ? (
                           <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="send" /><input type="hidden" name="brief_id" value={b.id} /><button type="submit">Gửi cho app</button></form>
                         ) : null}
-                        {b.status !== "cancelled" ? (
+                        {b.status !== "cancelled" && !b.outcome ? (
                           <details>
                             <summary>Hủy</summary>
                             <form method="post" action="/actions/app-briefs"><input type="hidden" name="op" value="cancel" /><input type="hidden" name="brief_id" value={b.id} />

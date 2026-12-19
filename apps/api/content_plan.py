@@ -302,26 +302,36 @@ def create_plan(data: PlanCreate, request: Request):
                         data.video_per_week, data.oa_per_week, data.oa_broadcasts)
     if not items:
         raise HTTPException(422, "No days left in this month")
+    cadence = {k: getattr(data, k) for k in CADENCE}
     with _tx(org) as c:
-        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
-        if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m)"), {"m": first}):
+        if not insert_plan(c, org, first, items, cadence, len(keywords), len(products), user_id=s["user_id"],
+                           request=request):
             raise HTTPException(409, "Plan exists")
-        for item in items:
-            c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
-              campaign,product,key_message,cta,platforms,broadcast,created_by)
-              VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,:broadcast,:by)"""),
-              {"id": uuid4(), "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
-               "t": item["topic"], "k": item["keyword"], "code": campaign.new_code(), "by": s["user_id"],
-               "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
-               "platforms": item.get("platforms"), "broadcast": item.get("broadcast", False)})
-        audit.record(c, org, "content_plan.create", actor_id=s["user_id"], target_type="content_plan", target_id=None,
-                     request=request, metadata={"month": data.month, "items": len(items),
-                                                "web_per_week": data.web_per_week,
-                                                "facebook_per_week": data.facebook_per_week,
-                                                "video_per_week": data.video_per_week,
-                                                "oa_per_week": data.oa_per_week, "oa_broadcasts": data.oa_broadcasts,
-                                                "keywords": len(keywords), "products": len(products)})
         return {"month": data.month, "items": _items(c, first)}
+
+
+CADENCE = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week", "oa_broadcasts")
+
+
+def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False):
+    """Insert a month's items unless that month has a plan already (False). `cadence` (CADENCE keys) goes to the audit
+    event, where ONE-183 reads it back to plan the next month the same way; `auto` marks a plan the worker made."""
+    c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
+    if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m)"), {"m": first}):
+        return False
+    for item in items:
+        c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
+          campaign,product,key_message,cta,platforms,broadcast,created_by)
+          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,:broadcast,:by)"""),
+          {"id": uuid4(), "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
+           "t": item["topic"], "k": item["keyword"], "code": campaign.new_code(), "by": user_id,
+           "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
+           "platforms": item.get("platforms"), "broadcast": item.get("broadcast", False)})
+    audit.record(c, org, "content_plan.create", actor_type="system" if auto else "user",
+                 actor_id=None if auto else user_id, target_type="content_plan", target_id=None, request=request,
+                 metadata={"month": first.isoformat()[:7], "items": len(items), **cadence, "keywords": keywords,
+                           "products": products, **({"auto": True} if auto else {})})
+    return True
 
 
 @router.post("/items/{item_id}")

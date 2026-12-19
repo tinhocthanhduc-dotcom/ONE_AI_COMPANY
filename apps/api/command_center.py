@@ -20,7 +20,7 @@ Admin+ only (titles of Việc and sales figures).
 from datetime import timedelta
 
 import biz_metrics
-import cases_api  # noqa: F401  (imports every module that registers a process)
+import cases_api  # imports every module that registers a process; step_keys()
 import kpis
 import processes
 from fastapi import APIRouter, Request
@@ -105,9 +105,10 @@ def _needs(conn, user_id):
     """Việc waiting for the owner, then those waiting for this person's acceptance; most urgent first."""
     rows = conn.execute(text("""SELECT id, title, process_key, step_key, department, escalation, step_due_at,
         coalesce(step_due_at < now(), false) AS overdue
-      FROM cases WHERE status = 'open' AND (escalation >= 3 OR (assignee_type = 'user' AND assignee_id = :me))
+      FROM cases WHERE status = 'open' AND (escalation >= 3 OR (assignee_type = 'user' AND assignee_id = :me
+        AND (process_key || '.' || step_key) = ANY(:accept)))
       ORDER BY escalation DESC, step_due_at NULLS LAST, id LIMIT :scan"""),
-                        {"me": user_id, "scan": MAX_SCAN}).mappings()
+                        {"me": user_id, "scan": MAX_SCAN, "accept": cases_api.step_keys()[0]}).mappings()
     out = []
     for r in rows:
         state = state_of(r["process_key"], r["step_key"], unassigned=False, escalation=r["escalation"])
