@@ -23,8 +23,8 @@ month into the week's work and opens one "Việc tuần này" case for the owner
 - how many open cases fall due this week.
 
 ONE-184 (DATA-CONTRACT §119), from Wednesday TOPUP_HOUR, at most once a week: when the month's marketing inquiries KPI
-is behind (projected below target), ONE drafts one extra brief for each active app that may read briefs ("giao bù"):
-goal = the shortfall (target - projected), from today to the end of the month (at least TOPUP_MIN_DAYS), topic = the
+is behind (projected below target) and the month is past its TOPUP_MIN_ELAPSED-th day, ONE drafts one extra brief
+for the active apps that may read briefs ("giao bù"): the shortfall (target - projected) shared evenly over them, from today to the end of the month (at least TOPUP_MIN_DAYS), topic = the
 first suggestion not already briefed this month, ranked by what ONE-181's verdicts taught: topics of briefs that met
 their goal first, topics of briefs that missed it in the last LEARN_DAYS last. A draft only; one "Giao bù" case.
 
@@ -55,6 +55,7 @@ TOPUP_PROCESS_KEY = "topup_plan"
 TOPUP_WEEKDAY = 2  # Wednesday: the first half of the week shows whether the month is on track
 TOPUP_HOUR = 9
 TOPUP_MIN_DAYS = 7
+TOPUP_MIN_ELAPSED = 7  # the month's projection is too noisy before its 7th day (review #389 L1)
 LEARN_DAYS = 90
 CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
 PROCESS_KEY = "month_plan"
@@ -333,6 +334,12 @@ def rank(suggestions, past):
     return sorted(fresh, key=lambda s: -weight(s))
 
 
+def split_goal(total, n):
+    """`total` shared over `n` apps as evenly as possible, the first apps taking the remainder."""
+    base, extra = divmod(max(total, 0), n)
+    return [base + (1 if i < extra else 0) for i in range(n)]
+
+
 def run_topup(engine, org, now=None):
     """Draft one extra brief per app when the marketing inquiries KPI is behind. Returns the summary or None."""
     owner, tz = _owner(engine, org)
@@ -346,6 +353,8 @@ def run_topup(engine, org, now=None):
     if _done(engine, org, "topup", monday):
         return None
     first = today.replace(day=1)
+    if today.day < TOPUP_MIN_ELAPSED:
+        return None
     with biz_metrics.snapshot_transaction(engine, TenantContext(org)) as c:
         view = kpis.build(c, org, first, today)
     k = next((x for x in view["kpis"] if x["key"] == "marketing.inquiries"), None)
@@ -364,18 +373,21 @@ def run_topup(engine, org, now=None):
         apps = c.execute(text("""SELECT id FROM connected_apps WHERE status = 'active' AND 'briefs.read' = ANY(scopes)
           ORDER BY created_at, id""")).scalars().all()
         made = []
-        if options:
+        pick = None
+        if options and apps:
             pick = options[0] | {"title": f"Giao bù: {options[0]['title']}"[:app_briefs.MAX_TITLE],
-                                 "goal_inquiries": min(shortfall, app_briefs.MAX_GOAL), "start_on": today,
-                                 "due_on": due}
-            for app_id in apps:
-                made.append(app_briefs.create(c, org, app_id, pick, user_id=owner)["id"])
+                                 "start_on": today, "due_on": due}
+            for app_id, goal in zip(apps, split_goal(min(shortfall, app_briefs.MAX_GOAL * len(apps)), len(apps)),
+                                    strict=True):
+                if goal > 0:  # the shortfall is shared, not given whole to every app (review #389 L2)
+                    made.append(app_briefs.create(c, org, app_id, pick | {"goal_inquiries": goal}, user_id=owner)["id"])
         summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
                    "actual": k["actual"], "shortfall": shortfall, "brief_drafts": len(made)}
         plan_id = uuid4()
         note = (f"Khách hỏi tháng này dự phóng {k['projected']}/{k['target']} (thiếu {shortfall}). "
-                + (f"ONE đã soạn {len(made)} yêu cầu NHÁP \"{pick['title']}\" (mục tiêu {pick['goal_inquiries']} "
-                   f"khách hỏi, đến {due:%d/%m}): anh xem và bấm Gửi ở trang Giao việc cho app."
+                + (f"ONE đã soạn {len(made)} yêu cầu NHÁP \"{pick['title']}\" (tổng mục tiêu "
+                   f"{min(shortfall, app_briefs.MAX_GOAL * len(apps))} khách hỏi, chia đều cho các app, đến "
+                   f"{due:%d/%m}): anh xem và bấm Gửi ở trang Giao việc cho app."
                    if made else "Chưa có chủ đề gợi ý mới hoặc chưa có app nhận việc: anh tự giao thêm."))
         case_id, _created = cases.open_case(c, org, TOPUP_PLAN, title=f"Giao bù: khách hỏi chậm (tuần {monday:%d/%m})",
                                             assignee_type="user", assignee_id=owner, subject_type=SUBJECT,

@@ -48,6 +48,9 @@ def test_nc_184_01_rank_by_past_verdicts():
             {"title": "y", "products": "A", "outcome": "missed", "this_month": False},
             {"title": "Giao bù: Đẩy bán: B", "products": "B", "outcome": None, "this_month": True}]
     assert [x["products"] for x in month_plan.rank(s, past)] == ["C", "A"]  # B already briefed this month
+    s.append({"title": "Đẩy bán: D", "products": "D"})  # never briefed: neutral, ahead of a missed topic
+    assert [x["products"] for x in month_plan.rank(s, past)] == ["C", "D", "A"]
+    assert month_plan.split_goal(61, 2) == [31, 30] and month_plan.split_goal(1, 3) == [1, 0, 0]
 
 
 def test_nc_184_02_topup_when_inquiries_behind_once_a_week(ctx):
@@ -86,3 +89,21 @@ def test_nc_184_04_morning_brief_lists_today_work(ctx):
                                          "- App marketing: 1 chiến dịch đang chạy, 1 bắt đầu, 1 hết hạn hôm nay"]
     assert briefing.work_lines({"content": {}, "apps": [], "brief_drafts": 0}) == []
     assert briefing._actions({"brief_drafts": 2})[0]["text"].startswith("Có 2 yêu cầu nháp cho app")
+
+
+def test_nc_184_05_no_topup_in_the_first_days_of_the_month(ctx):
+    target(ctx, 60)
+    connect(ctx)
+    assert month_plan.run_topup(engine(), ctx["a"], now=datetime(2026, 12, 2, 10, tzinfo=VN)) is None  # Wed 02/12
+    assert drafts(ctx) == [] and topup_cases(ctx) == []
+
+
+def test_nc_184_06_shortfall_shared_over_apps_that_read_briefs(ctx):
+    target(ctx, 61)
+    connect(ctx)
+    connect(ctx, name="App thứ hai")
+    connect(ctx, scopes=["tasks.write"], name="App không đọc việc")
+    summary = month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)
+    assert summary["shortfall"] == 61 and summary["brief_drafts"] == 2
+    assert sorted(d["goal_inquiries"] for d in drafts(ctx)) == [30, 31]
+    assert "tổng mục tiêu 61 khách hỏi" in topup_cases(ctx)[0]["note"]

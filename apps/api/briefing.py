@@ -144,7 +144,8 @@ def apps_today(conn, day):
         count(*) FILTER (WHERE b.start_on <= :day AND b.due_on >= :day) AS running,
         count(*) FILTER (WHERE b.due_on = :day) AS ending
       FROM connected_apps a JOIN app_briefs b ON b.organization_id = a.organization_id AND b.app_id = a.id
-      WHERE a.status = 'active' AND b.status IN ('sent', 'accepted') AND b.start_on <= :day AND b.due_on >= :day
+      WHERE a.status = 'active' AND b.status IN ('sent', 'accepted') AND b.outcome IS NULL
+        AND b.start_on <= :day AND b.due_on >= :day
       GROUP BY a.id, a.name ORDER BY a.name LIMIT 10"""), {"day": day}).mappings()]
     drafts = int(conn.scalar(text("SELECT count(*) FROM app_briefs WHERE status = 'draft'")))
     return {"content": content, "apps": apps, "brief_drafts": drafts}
