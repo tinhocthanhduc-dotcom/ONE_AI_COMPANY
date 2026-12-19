@@ -1265,3 +1265,13 @@ Founder 19/12/2026 (thẻ "Làm M1 → M2 → M3"): "ONE lên kế hoạch riên
 - `content_plan_items.posted_at`, `post_url` (migration 112): link cần thời điểm, chỉ mục app đã nhận mới có. Ràng buộc `app_check` bỏ giới hạn kênh video/zalo_oa.
 - Lịch nội dung (`GET /org/content-plan`, web /content-plan): mục app đã nhận có trạng thái `in_app` ("app Marketing đã nhận") hoặc `posted` ("app Marketing đã đăng", ngày đăng, link "xem bài" chỉ khi là https).
 - Rollback: downgrade 112 từ chối khi đã có mục app báo đăng hoặc mục web/Facebook app đã nhận.
+
+## 123. Số liệu mỗi ngày từng mục kế hoạch nội dung, Việc bài trễ, dòng "Hôm qua" (ONE-191, L4 M2) — E2 (migration 113, bảng mới; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 (thẻ "Làm M1 → M2 → M3"): app báo số mỗi ngày, ONE đo và giao tiếp.
+
+- `POST /ext/v1/content-plan/stats {day, items: [{id, app_ref, metrics}]}` (quyền `results.write`): `day` là hôm nay hoặc hôm qua theo giờ tổ chức (khác → 422); tối đa 500 mục (hơn → 422). `metrics` chỉ gồm `views, reactions, comments, shares, clicks`, số nguyên 0…10¹² (số cộng dồn đến lúc báo). Mục không phải của app này, sai `app_ref`, id hỏng hay số sai thì bỏ qua và đếm vào `ignored`, không lỗi. Nhiều dòng cùng mục trong một lần: dòng hợp lệ cuối cùng được tính. Trả `{day, saved, ignored}`; audit `content_plan.app_stats {day, items, ignored}` khi có dòng lưu.
+- Bảng `content_item_stats` (migration 113): một dòng mỗi mục mỗi ngày, lần báo sau trong ngày thay số; CHECK chỉ cho các khóa trên (không chỗ cho dữ liệu khách). RLS theo tổ chức; xóa khi reset nền tảng. Lịch nội dung hiện số mới nhất (`app_stats`).
+- **Việc "Bài trễ kế hoạch"** (process `plan_late`, phòng Marketing, giao chủ, hạn 1 ngày): worker mỗi giờ (cùng lượt kế hoạch tự động, tắt chung `AUTO_PLAN_ENABLED=0`) mở một Việc cho mỗi mục `planned` đã qua ngày (14 ngày gần nhất), chưa được app báo đăng và ONE không có bài đăng đang sống; tối đa 10 Việc mới mỗi lượt. Việc tự đóng (kiểm mỗi giờ) khi app báo đăng (`posted`), mục bị bỏ qua (`skipped`), mục mất (`gone`) hoặc ONE soạn bài cho mục (`one_post`).
+- **Bản tin sáng** thêm `yesterday {day, planned, posted, late, views, inquiries}`: mục kế hoạch hôm qua (trừ bỏ qua), mục app báo đăng hôm qua, Việc bài trễ đang mở, lượt xem tăng hôm qua (số cuối ngày hôm qua trừ số gần nhất trước đó, từng mục), khách hỏi nhận hôm qua. Tin Zalo bản tin sáng và web /brief thêm dòng "Hôm qua: …" khi có kế hoạch, bài đăng hoặc bài trễ.
+- Rollback: downgrade 113 từ chối khi đã có số liệu; `AUTO_PLAN_ENABLED=0` tắt Việc bài trễ.

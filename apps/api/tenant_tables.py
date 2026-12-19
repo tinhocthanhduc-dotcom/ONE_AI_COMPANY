@@ -23,7 +23,7 @@ CONFIG = frozenset({
 HISTORY = frozenset({"audit_events", "usage_ledger", "budget_reservations"})
 BUSINESS = frozenset({
     "ad_plans", "ad_spend", "agent_reports", "app_briefs", "app_inquiries", "app_outbox", "app_results", "app_reviews",
-    "auto_plans",
+    "auto_plans", "content_item_stats",
     "app_tasks", "approvals", "autonomy_sends", "bank_transactions", "biz_contracts", "biz_conversations",
     "biz_customers", "biz_equipment", "biz_ink_calls", "biz_inventory", "biz_order_fees", "biz_order_lines", "biz_order_recipients",
     "biz_orders",

@@ -21,6 +21,7 @@ import cases_api
 import kpis
 import ledger
 import one_billing
+import plan_daily
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -130,6 +131,7 @@ def morning(conn, org, day):
                   for r in today],
         "next_actions": _actions(facts),
         "work_today": work,
+        "yesterday": plan_daily.yesterday(conn, day),  # ONE-191
     }
 
 
@@ -288,6 +290,9 @@ def zalo_text(document):
         lines.append("KPI chậm: " + "; ".join(f"{b.get('title')} {_figure(b.get('unit'), b.get('actual'))}"
                                                f"/{_figure(b.get('unit'), b.get('target'))}" for b in behind[:4]))
     lines += work_lines(document.get("work_today") or {})
+    y = plan_daily.yesterday_line(document.get("yesterday"))
+    if y:
+        lines.append(y)
     actions = document.get("next_actions") or []
     if actions:
         lines.append("Nên làm hôm nay:")
