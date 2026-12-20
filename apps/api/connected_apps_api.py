@@ -41,6 +41,7 @@ from zoneinfo import ZoneInfo
 
 import app_briefs
 import app_inquiries
+import app_notes
 import app_outbox
 import app_reviews
 import biz_metrics
@@ -182,6 +183,14 @@ class ResultItem(BaseModel):
     month: str = Field(min_length=7, max_length=7)
     brief_id: str | None = Field(default=None, max_length=36)
     metrics: dict[str, StrictInt] = Field(max_length=app_briefs.MAX_METRICS)
+
+
+class AppNote(BaseModel):
+    """ONE-206: the app analyst's note of one week (ADR-0009 chỗ 6)."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["week"]
+    period: date
+    text: str = Field(min_length=1, max_length=4000)
 
 
 class ResultSync(BaseModel):
@@ -523,6 +532,24 @@ def app_posted_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)
 
 async def _stats_body(request: Request, app: Annotated[dict, Depends(_results_app)]):
     return await _body(request, PlanStats)
+
+
+async def _note_body(request: Request, app: Annotated[dict, Depends(_results_app)]):
+    return await _body(request, AppNote)
+
+
+@router.post("/ext/v1/notes")
+@access("public")
+def app_note(app: Annotated[dict, Depends(_results_app)], data: Annotated[AppNote, Depends(_note_body)]):
+    org = app["organization_id"]
+    today = _org_today(org)
+    with _tx(org) as c:
+        try:
+            out = app_notes.record(c, org, app, data.kind, data.period, data.text, today)
+        except app_notes.Refused as error:
+            raise HTTPException(422, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+        return out
 
 
 @router.post("/ext/v1/content-plan/stats")
