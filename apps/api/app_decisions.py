@@ -9,7 +9,10 @@ and reports `done` or `failed` with a short code (`report`). Nothing leaves ONE:
   at its last sync and the app still active with "tasks.write". One open decision per item.
 - A decision taken but not reported within RETAKE_MINUTES is offered again (the app restarted mid-way); the app's
   approval is idempotent on its side (an approved post is no longer waiting).
-- The Việc closes as before, when the app stops listing the item.
+- A decision not finished within EXPIRE_HOURS of the owner's press expires (failed "expired"): an app that was down for
+  days must not approve a draft that may have changed since; the owner presses again.
+- The Việc closes as before, when the app stops listing the item. A decision the app took but whose result never came
+  back is then counted done (the item left the app's waiting list), one never taken fails "item_gone".
 """
 import re
 from datetime import timedelta
@@ -20,10 +23,12 @@ import cases
 from sqlalchemy import text
 
 RETAKE_MINUTES = 30
+EXPIRE_HOURS = 24
 TAKE_LIMIT = 20
 ERROR_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 NOTE_ERRORS = {"low_seo": "điểm SEO thấp, cần sửa bài trong app", "not_found": "app không còn thấy việc này",
-               "not_allowed": "app không cho duyệt nhanh việc này", "state": "việc đã đổi trạng thái trong app"}
+               "not_allowed": "app không cho duyệt nhanh việc này", "state": "việc đã đổi trạng thái trong app",
+               "expired": "quá 24 giờ app chưa làm, bấm duyệt lại nếu vẫn muốn"}
 
 
 class Refused(Exception):
@@ -77,6 +82,7 @@ def pending(conn, case_id):
 def take(conn, app, now=None):
     """Decisions for this app to carry out: pending ones, and taken ones not reported within RETAKE_MINUTES."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    expire(conn, app, now)
     rows = conn.execute(text("""SELECT d.id, d.action, t.ext_id, t.kind FROM app_task_decisions d
       JOIN app_tasks t ON t.id = d.task_id
       WHERE d.app_id = :app AND (d.status = 'pending' OR (d.status = 'taken' AND d.taken_at < :stale))
@@ -86,6 +92,20 @@ def take(conn, app, now=None):
         conn.execute(text("UPDATE app_task_decisions SET status='taken', taken_at=:now WHERE id = ANY(:ids)"),
                      {"now": now, "ids": [r["id"] for r in rows]})
     return [{"id": str(r["id"]), "action": r["action"], "item_id": r["ext_id"], "kind": r["kind"]} for r in rows]
+
+
+def expire(conn, app, now):
+    """Fail this app's open decisions pressed more than EXPIRE_HOURS ago, with a note on each Việc still open."""
+    rows = conn.execute(text("""UPDATE app_task_decisions d SET status='failed', error='expired', finished_at=:now
+      FROM app_tasks t WHERE t.id = d.task_id AND d.app_id = :app AND d.status IN ('pending', 'taken')
+        AND d.created_at < :cut RETURNING d.id, d.organization_id, t.case_id"""),
+                        {"app": app["app_id"], "now": now, "cut": now - timedelta(hours=EXPIRE_HOURS)}).mappings().all()
+    for r in rows:
+        case = conn.execute(text("SELECT status, step_key FROM cases WHERE id=:id"), {"id": r["case_id"]}).first()
+        if case is not None and case.status == "open":
+            cases.event(conn, r["organization_id"], r["case_id"], "note", from_step=case.step_key,
+                        note="Duyệt trên ONE đã hết hạn: " + NOTE_ERRORS["expired"])
+    return len(rows)
 
 
 def report(conn, org, app, decision_id, ok, error=None, now=None):

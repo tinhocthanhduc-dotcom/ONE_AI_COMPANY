@@ -267,7 +267,10 @@ def sync(conn, org, app, raw_items, now=None, complete=True):
                           outcome_code="handled_in_app", now=now)
         conn.execute(text("UPDATE app_tasks SET status='closed', closed_at=:now, version=version+1 WHERE id=:id"),
                      {"now": now, "id": row["id"]})
-        # ONE-207: an owner decision the app never took is moot once the item is gone.
+        # ONE-207: once the item is gone, a decision the app took (its result lost) is counted done: the item left the
+        # waiting list; one the app never took is moot.
+        conn.execute(text("""UPDATE app_task_decisions SET status='done', finished_at=:now
+          WHERE task_id=:id AND status='taken'"""), {"now": now, "id": row["id"]})
         conn.execute(text("""UPDATE app_task_decisions SET status='failed', error='item_gone', finished_at=:now
           WHERE task_id=:id AND status='pending'"""), {"now": now, "id": row["id"]})
         closed += 1

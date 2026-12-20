@@ -40,7 +40,7 @@ def test_nc_207_01_owner_approves_app_takes_and_reports(dctx):
     r = owner.post(f"/org/cases/{one}/app-decision", json={"action": "approve"})
     assert r.status_code == 200 and r.json()["status"] == "pending"
     assert sign_in(dctx).post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 409  # one open
-    assert sign_in(dctx, "admin").post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 403
+    assert sign_in(dctx, "viewer").post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 403  # owner only
     taken = ext(dctx, made["key"], "/ext/v1/task-decisions/take").json()["items"]
     assert [(t["item_id"], t["kind"], t["action"]) for t in taken] == [("BAI:1", "BAI", "approve")]
     assert ext(dctx, made["key"], "/ext/v1/task-decisions/take").json()["items"] == []  # taken: not offered again
@@ -95,6 +95,29 @@ def test_nc_207_03_bad_actions_refused(dctx):
     # The app stops allowing it: the button goes.
     assert push(dctx, made["key"], [item(1)]).status_code == 200
     assert sign_in(dctx).get(f"/org/cases/{case_of(dctx, 'BAI:1')}").json()["app_task"]["actions"] == []
+
+
+def test_nc_207_05_expires_after_24h_and_lost_result_counts_done(dctx):
+    made = connect(dctx)
+    assert push(dctx, made["key"], [item(1, actions=["approve"]), item(2, actions=["approve"])]).status_code == 200
+    one, two = case_of(dctx, "BAI:1"), case_of(dctx, "BAI:2")
+    assert sign_in(dctx).post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 200
+    # The app was down for more than a day: the old press is not carried out, the owner sees why.
+    with dctx["admin"].begin() as c:
+        c.execute(text("UPDATE app_task_decisions SET created_at = created_at - interval '25 hours' WHERE organization_id=:a"),
+                  dctx)
+    assert ext(dctx, made["key"], "/ext/v1/task-decisions/take").json()["items"] == []
+    detail = sign_in(dctx).get(f"/org/cases/{one}").json()
+    assert (detail["app_task"]["decision"]["status"], detail["app_task"]["decision"]["error"]) == ("failed", "expired")
+    assert any("hết hạn" in (e["note"] or "") for e in detail["events"])
+    # A decision the app took whose result never came back: the item leaves the list, so it is counted done.
+    assert sign_in(dctx).post(f"/org/cases/{two}/app-decision", json={"action": "approve"}).status_code == 200
+    assert len(ext(dctx, made["key"], "/ext/v1/task-decisions/take").json()["items"]) == 1
+    assert push(dctx, made["key"], [item(1, actions=["approve"])]).status_code == 200
+    with dctx["admin"].connect() as c:
+        got = c.execute(text("""SELECT d.status, d.error FROM app_task_decisions d JOIN app_tasks t ON t.id = d.task_id
+          WHERE t.ext_id = 'BAI:2' AND d.organization_id = :a"""), dctx).all()
+    assert got == [("done", None)]
 
 
 def test_nc_207_04_downgrade_refuses_with_decisions(dctx):

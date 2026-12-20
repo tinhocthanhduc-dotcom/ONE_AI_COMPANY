@@ -23,6 +23,9 @@ test("NC-207-02 button only for the owner, when the app allows it and nothing is
   const failed = appTask(body({ status: "failed", error: "low_seo" }), "owner");
   assert.equal(failed.canApprove, true);
   assert.match(failed.note, /không làm được/);
+  const expired = appTask(body({ status: "failed", error: "expired" }), "owner");
+  assert.equal(expired.canApprove, true);
+  assert.match(expired.note, /hết hạn/);
   assert.deepEqual(appTask({}, "owner"), { canApprove: false, note: "" });
   const page = readFileSync("app/cases/[id]/page.js", "utf8");
   assert.match(page, /c\.status === "open" && app\.canApprove/);

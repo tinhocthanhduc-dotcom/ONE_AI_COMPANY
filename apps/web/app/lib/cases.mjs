@@ -162,6 +162,8 @@ export function appTask(body, role) {
   const d = t.decision && typeof t.decision === "object" ? t.decision : null;
   const open = d && (d.status === "pending" || d.status === "taken");
   const canApprove = role === "owner" && Array.isArray(t.actions) && t.actions.includes("approve") && !open;
-  const note = d && Object.hasOwn(DECISION, d.status) ? DECISION[d.status] + (d.status === "failed" ? " (xem dòng thời gian bên dưới)." : "") : "";
+  const expired = d && d.status === "failed" && d.error === "expired";
+  const note = expired ? "Duyệt trên ONE đã hết hạn: quá 24 giờ app chưa làm. Bấm duyệt lại nếu vẫn muốn."
+    : d && Object.hasOwn(DECISION, d.status) ? DECISION[d.status] + (d.status === "failed" ? " (xem dòng thời gian bên dưới)." : "") : "";
   return { canApprove, note };
 }
