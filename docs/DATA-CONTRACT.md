@@ -1307,3 +1307,11 @@ Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5 sau khi rà 3 phòng): trên
 - Trả `{queued, skipped: {lý do: số}}`. Web báo "đã giao", "giao một phần" hoặc "không tin nào giao được". Audit: mỗi tin `app_outbox.queue` như cũ + một dòng `app_outbox.queue_many {queued, skipped, reasons}` (chỉ số và mã lý do).
 - Web `/ai-staff` › Tin chờ gửi: nút "Gửi qua Zalo các tin đã chọn" (chỉ khi có app gửi), link "Chọn tất cả" (`?chon=tat-ca`, tick sẵn tối đa 50 tin đang hiện, trừ tin app đang giữ; chủ vẫn xem và bỏ tick được).
 - Rollback: revert PR; đường gửi từng tin §103 không đổi.
+## 127. Việc của app phòng ban quá hạn không báo lên chủ (ONE-196, A2) — E2 (không migration; không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 31 Việc Marketing là việc chờ của app (§87, `app_task`), 20 trong số đó đã thành "chờ chủ" vì quá hạn của app; chỉ app mới đóng được Việc này.
+
+- `processes.Step.escalate` (mặc định `True`). Bước `app_task.do` đặt `False`: quá hạn thì **không** nhắc, không báo CEO, không thành chờ chủ; Việc vẫn hiện quá hạn (hạn do app gửi) và đóng khi app báo đã xử lý, như cũ. Các quy trình khác không đổi.
+- Lượt Việc (`cases.run_due`) bỏ các bước này khỏi danh sách đến hạn (`processes.quiet_steps()`), nên Việc app quá hạn không chiếm lượt của Việc khác; bước có kiểm dữ liệu vẫn được kiểm.
+- Tự lành: mỗi lần app đồng bộ, Việc của app còn trong danh sách mà đang có mức leo thang > 0 được đưa về 0, kèm một ghi chú trên Việc. 20 Việc đang chờ chủ trên Z2 sẽ về sau lần đồng bộ kế tiếp của app (mỗi giờ).
+- Rollback: revert PR (Việc quá hạn lại leo thang từ lượt sau).
