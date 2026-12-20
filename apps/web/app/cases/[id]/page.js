@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
-import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES } from "../../lib/cases.mjs";
+import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES, appTask } from "../../lib/cases.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { ROLE_LABELS } from "../../lib/forms.mjs";
 import { appLink } from "../../lib/apps.mjs";
@@ -31,6 +31,7 @@ export default async function CaseDetail({ params, searchParams }) {
   // ONE-114: a Việc from a department app is done (and closed) in the app, never moved here.
   const next = Array.isArray(c?.next) && c?.form !== "app" ? c.next.filter((n) => typeof n?.key === "string" && n.form_only !== true) : [];
   const link = appLink(c?.app_link);
+  const app = appTask(data.body, me.body?.role);
   const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
@@ -81,7 +82,17 @@ export default async function CaseDetail({ params, searchParams }) {
             </>
           ) : null}
           {c.form === "app" ? (
-            <p>{link ? <a className="btn" href={link} target="_blank" rel="noopener noreferrer">Mở việc này trong app</a> : null} <small>Làm trong app phòng ban. Xong ở app thì ONE tự đóng Việc này trong lượt đồng bộ kế tiếp.</small></p>
+            <>
+              {c.status === "open" && app.canApprove ? (
+                <form method="post" action="/actions/cases" className="inline">
+                  <input type="hidden" name="op" value="app_approve" />
+                  <input type="hidden" name="case_id" value={c.id} />
+                  <button type="submit">Duyệt ngay trên ONE</button> <small>App làm đúng như nút duyệt trong app (có thể đăng bài).</small>
+                </form>
+              ) : null}
+              {app.note ? <p role="status">{app.note}</p> : null}
+              <p>{link ? <a className="btn" href={link} target="_blank" rel="noopener noreferrer">Mở việc này trong app</a> : null} <small>Làm trong app phòng ban. Xong ở app thì ONE tự đóng Việc này trong lượt đồng bộ kế tiếp.</small></p>
+            </>
           ) : null}
           {c.status === "open" ? (
             <>

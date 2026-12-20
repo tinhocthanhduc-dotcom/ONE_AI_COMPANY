@@ -74,6 +74,7 @@ const OKS = {
   consent_withdrawn: "Đã ghi rút đồng ý. Người này sẽ không bao giờ nằm trong lô gửi.",
   consent_erased: "Đã xóa địa chỉ và tên; chỉ giữ dấu để không liên hệ lại.",
   case_created: "Đã tạo Việc.",
+  app_decided: "Đã duyệt trên ONE. App sẽ làm ở lượt đồng bộ kế tiếp.",
   // ONE-186: the owner's requests to departments
   request_created: "Đã gửi yêu cầu. Mỗi dòng thành một Việc cho phòng ban, xong hết thì anh/chị nghiệm thu.",
   request_created_plan: "Đã gửi yêu cầu. Agent CEO đang đề xuất cách chia việc: tải lại trang sau ít phút để xem và tạo Việc.",

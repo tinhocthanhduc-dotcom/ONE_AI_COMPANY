@@ -40,6 +40,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import app_briefs
+import app_decisions
 import app_inquiries
 import app_notes
 import app_outbox
@@ -104,6 +105,8 @@ class AppTask(BaseModel):
     due_at: AwareDatetime | None = None
     owner_needed: bool = False
     department: Literal[processes.DEPARTMENTS] | None = None
+    # ONE-207: one-click actions the app allows on this item (the owner presses them on ONE).
+    actions: list[Literal[connected_apps.ACTIONS]] = Field(default_factory=list, max_length=len(connected_apps.ACTIONS))
 
 
 class TaskSync(BaseModel):
@@ -191,6 +194,13 @@ class AppNote(BaseModel):
     kind: Literal["week"]
     period: date
     text: str = Field(min_length=1, max_length=4000)
+
+
+class DecisionResult(BaseModel):
+    """ONE-207: the app's result of an owner decision it took."""
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    error: str | None = Field(default=None, max_length=40)
 
 
 class ResultSync(BaseModel):
@@ -381,6 +391,34 @@ def sync_tasks(app: Annotated[dict, Depends(_tasks_app)], data: Annotated[TaskSy
         except connected_apps.Invalid as error:
             raise HTTPException(422, str(error)) from None
     return counts
+
+
+@router.post("/ext/v1/task-decisions/take")
+@access("public")
+def take_decisions(app: Annotated[dict, Depends(_tasks_app)]):
+    """ONE-207: owner decisions made on ONE for this app's items, to carry out in the app."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        items = app_decisions.take(c, app)
+        connected_apps.touch(c, app["app_id"])
+    return {"items": items}
+
+
+async def _decision_body(request: Request, app: Annotated[dict, Depends(_tasks_app)]):
+    return await _body(request, DecisionResult)
+
+
+@router.post("/ext/v1/task-decisions/{decision_id}/result")
+@access("public")
+def decision_result(decision_id: UUID, app: Annotated[dict, Depends(_tasks_app)],
+                    data: Annotated[DecisionResult, Depends(_decision_body)]):
+    org = app["organization_id"]
+    with _tx(org) as c:
+        try:
+            status = app_decisions.report(c, org, app, decision_id, data.ok, data.error)
+        except app_decisions.Refused as error:
+            raise HTTPException(error.status, error.code) from None
+    return {"id": str(decision_id), "status": status}
 
 
 def _briefs_app(request: Request):
