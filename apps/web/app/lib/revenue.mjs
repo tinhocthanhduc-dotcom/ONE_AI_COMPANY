@@ -60,3 +60,33 @@ export function pushRows(body) {
       lost: Object.keys(LOST).filter((k) => int(lost[k]) > 0).map((k) => `${LOST[k]} ${int(lost[k])}`).join(", ") };
   });
 }
+
+// ONE-205 (ADR-0009 chỗ 2): the management app's P&L of the month, as the app computed it. ONE adds nothing:
+// each line is a figure the app sent; a line the app did not send is left out. Costs are shown as they reduce profit.
+const PL_LINES = [
+  ["revenue_minor", "Doanh thu (chưa VAT)"],
+  ["cost_minor", "Giá vốn", true],
+  ["gross_minor", "Lãi gộp", false, true],
+  ["payroll_minor", "Lương nhân viên", true],
+  ["expenses_minor", "Chi phí", true],
+  ["other_minor", "Hàng hủy, kiểm kê, điều chỉnh", true],
+  ["before_owner_minor", "Lãi trước lương giám đốc", false, true],
+  ["owner_salary_minor", "Lương giám đốc", true],
+  ["net_minor", "Lãi ròng", false, true],
+];
+
+export function plLines(pl) {
+  if (!pl || typeof pl !== "object") return [];
+  return PL_LINES.filter(([key]) => Number.isSafeInteger(pl[key])).map(([key, label, cost, total]) => ({
+    key, label, value: cost ? -pl[key] : pl[key], total: total === true,
+  }));
+}
+
+export function hasAppPl(rows) {
+  return Array.isArray(rows) && rows.some((r) => Number.isSafeInteger(r?.app_gross_minor) || Number.isSafeInteger(r?.app_net_minor));
+}
+
+// "—" when the app sent nothing for that month (not 0: an unknown figure is not a zero profit).
+export function maybeVnd(v) {
+  return Number.isSafeInteger(v) ? vnd(v) : "—";
+}

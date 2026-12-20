@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { month as pickMonth, shiftMonth } from "../lib/goals.mjs";
+import { vnDateTime } from "../lib/datetime.mjs";
 import { vnToday } from "../lib/forms.mjs";
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
-import { barWidth, int, monthLabel, months, movers, pct, pushRows, signed, suggestions, vnd } from "../lib/revenue.mjs";
+import { barWidth, hasAppPl, int, maybeVnd, monthLabel, months, movers, pct, plLines, pushRows, signed, suggestions, vnd } from "../lib/revenue.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,8 @@ export default async function Revenue({ searchParams }) {
   const next = body?.next || {};
   const options = suggestions(next);
   const owner = role === "owner";
+  const appPl = hasAppPl(rows);
+  const lines = plLines(body?.app_pl);
   return (
     <main>
       {nav}
@@ -78,7 +81,7 @@ export default async function Revenue({ searchParams }) {
           <section className="panel rev-block" aria-label="12 tháng gần nhất">
             <div className="panel-head"><h2>12 tháng gần nhất</h2></div>
             <table>
-              <thead><tr><th scope="col">Tháng</th><th scope="col">Doanh thu</th><th scope="col">Đơn</th><th scope="col">Khách</th></tr></thead>
+              <thead><tr><th scope="col">Tháng</th><th scope="col">Doanh thu</th><th scope="col">Đơn</th><th scope="col">Khách</th>{appPl ? <><th scope="col">Lãi gộp (app)</th><th scope="col">Lãi ròng (app)</th></> : null}</tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.month} aria-current={r.month === m ? "true" : undefined}>
@@ -86,12 +89,30 @@ export default async function Revenue({ searchParams }) {
                     <td><span className="meter rev-meter" aria-hidden="true"><span className="meter-bar" style={{ width: `${barWidth(r.revenue_minor, max)}%` }} /></span> {vnd(r.revenue_minor)}</td>
                     <td>{int(r.orders).toLocaleString("vi-VN")}</td>
                     <td>{int(r.customers).toLocaleString("vi-VN")}</td>
+                    {appPl ? <><td>{maybeVnd(r.app_gross_minor)}</td><td>{maybeVnd(r.app_net_minor)}</td></> : null}
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p><small>Từ đơn đã đồng bộ, không tính đơn hủy. Tháng đang chạy chỉ tính tới hôm nay.</small></p>
+            <p><small>Từ đơn đã đồng bộ, không tính đơn hủy. Tháng đang chạy chỉ tính tới hôm nay.{appPl ? " Lãi gộp, lãi ròng lấy nguyên từ màn Lãi lỗ của app quản lý; ONE không tính lại." : ""}</small></p>
           </section>
+
+          {lines.length ? (
+            <section className="panel rev-block" aria-label="Lãi lỗ tháng theo app quản lý">
+              <div className="panel-head"><h2>Lãi lỗ tháng {monthLabel(m)} (theo app quản lý)</h2></div>
+              <table>
+                <tbody>
+                  {lines.map((l) => (
+                    <tr key={l.key}>
+                      <th scope="row">{l.total ? <strong>{l.label}</strong> : l.label}</th>
+                      <td>{l.total ? <strong>{vnd(l.value)}</strong> : vnd(l.value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p><small>Nguồn: app quản lý{vnDateTime(body.app_pl?.as_of) ? `, số lúc ${vnDateTime(body.app_pl.as_of)}` : ""}. Doanh thu ở đây tính theo hàng đã giao và phiếu dịch vụ, nên có thể khác doanh thu theo đơn ở trên. Sửa số thì sửa trong app.</small></p>
+            </section>
+          ) : null}
 
           {pushBody ? (
             <section className="panel rev-block" aria-label="Gọi lại khách cũ và chào khách lớn">

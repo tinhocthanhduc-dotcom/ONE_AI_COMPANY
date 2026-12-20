@@ -1360,3 +1360,14 @@ Founder 20/12/2026 08:27 VN (thẻ "Chỉ tiêu bán hàng từng nhân viên"):
 - `GET /ext/v1/staff-targets?month=YYYY-MM` (khóa app, quyền `targets.read`): `{"month", "items": [{"seller_code", "kpi", "target", "unit", "set_by", "updated_at"}]}`. Chỉ người có `seller_code` (= mã nhân viên trong app, chính là `staff_external_id` của đơn); `set_by` = `split` (CEO chia) hoặc `owner` (chủ sửa tay). Dòng đã rút (người rời phòng, KPI bỏ) đi ra với `target = 0` để app xóa ô. Không tên, không e-mail. Chỉ đọc.
 - Cách đo của hai bên: với nguồn API app (§93) doanh thu đơn ONE nhận đã là **chưa VAT, sau chiết khấu** (`subtotal`), cùng gốc với ô "Doanh thu chưa VAT" của app. Khác còn lại: ONE tính theo ngày đặt đơn, app theo lần giao trừ hàng trả trong tháng; số thực để tính hoa hồng/lương vẫn là số của app.
 - Rollback: bỏ tick quyền trên mọi app → `alembic downgrade 115_app_holds_channel` → revert PR.
+## 133. Lãi gộp, lãi ròng tháng lấy từ app quản lý (ONE-205, ADR-0009 D4 chỗ 2) — E2 (migration 117)
+
+Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): mỗi con số chỉ có một nơi gốc. App quản lý có màn Lãi lỗ tháng (lãi gộp sau giá vốn, rồi trừ lương, chi phí, hàng hủy, kiểm kê, điều chỉnh, lương giám đốc); ONE trước đây tự tính "Lãi gộp" từ đơn có giá vốn, không có lương và chi phí, nên hai nơi ra hai số "lãi".
+
+- Thực thể mới `pl_months`, chỉ nguồn API app (`thanhduc_api`, chế độ `primary`) nạp, như `ink_calls`/`contracts`/`equipment` (§104). Mỗi lượt đồng bộ đọc `GET /one/v1/pl-monthly?month=` cho tháng này và 2 tháng trước (giờ Việt Nam); tháng cũ hơn giữ số lần đọc cuối, không xóa.
+- Bảng `biz_pl_months` (một dòng mỗi tháng, mã ngoài `YYYY-MM`): `revenue`, `cost`, `gross`, `payroll`, `expenses`, `other` (= hàng hủy − kiểm kê + điều chỉnh, đúng cách app trừ), `before_owner`, `owner_salary`, `net`, `cash_net`, `as_of`. Số nguyên đồng, dòng lãi được âm. **Không** giữ tên nhóm chi phí, tên khoản điều chỉnh, lương từng người.
+- KPI: khi tháng có số của app, `sales.gross_profit` lấy lãi gộp của app và có KPI mới `finance.net_profit` ("Lãi ròng"); ghi chú KPI đổi thành "Theo lãi lỗ tháng của app quản lý (ONE không tính lại)", trang Mục tiêu có `profit_source`. Không có số app → như cũ (lãi gộp từ đơn có giá vốn, lãi ròng trống).
+- Trang Doanh thu tháng (`GET /org/revenue`): thêm `app_pl` của tháng và `app_gross_minor`/`app_net_minor` từng tháng trong bảng 12 tháng; web hiện cột "Lãi gộp (app)", "Lãi ròng (app)" và khối "Lãi lỗ tháng (theo app quản lý)" ghi nguồn và giờ số. Tháng app chưa gửi hiện "—", không phải 0.
+- `profit` của ONE (§114, ONE-171) giữ cho shop bán sàn không có app; không đổi.
+- Bật trên Z2: Dữ liệu › thêm nguồn API app, thực thể "Lãi lỗ tháng", chế độ chính, dùng khóa ONE đang có (đã có quyền `one_finance`).
+- Rollback: xóa nguồn `pl_months` → `alembic downgrade 116_targets_read` → revert PR.
