@@ -1,7 +1,7 @@
 import { apiPost } from "../../lib/api.mjs";
 import { errorCode, formAction } from "../../lib/action.mjs";
 import { forwardIpHeader } from "../../lib/clientip.mjs";
-import { OPS } from "../../lib/aistaff.mjs";
+import { OPS, zaloManyOk } from "../../lib/aistaff.mjs";
 
 // ONE-139: turn "AI làm thay" on/off for a department; mark AI-written messages sent (or "I do it myself").
 export const POST = formAction(async ({ form, token, headers }) => {
@@ -12,5 +12,5 @@ export const POST = formAction(async ({ form, token, headers }) => {
   if (!request) return { back, error: "input" };
   const [path, body, ok] = request;
   const r = await apiPost(path, token, body, { headers: forwardIpHeader(headers) });
-  return r.status === 200 || r.status === 201 ? { back, ok } : { back, status: r.status, error: errorCode(r.status) };
+  return r.status === 200 || r.status === 201 ? { back, ok: zaloManyOk(ok, r.body) } : { back, status: r.status, error: errorCode(r.status) };
 });

@@ -70,6 +70,9 @@ class Step:
     # ONE-109: the step is entered only by its own action (e.g. "Chuyển sang báo giá" opens the quote case first),
     # never by a plain "Xong" or an admin's move.
     form_only: bool = False
+    # ONE-196 (A2): an overdue step that does not escalate (no reminder, no CEO, never "waiting for the owner"): the
+    # work lives elsewhere (a department app closes it), so the overdue mark is all ONE shows.
+    escalate: bool = True
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
@@ -145,3 +148,8 @@ def register(process):
 
 def get(key):
     return REGISTRY.get(key)
+
+
+def quiet_steps():
+    """'process.step' keys of steps that never escalate (ONE-196); the case tick leaves them out."""
+    return sorted(f"{p.key}.{st.key}" for p in REGISTRY.values() for st in p.steps if not st.escalate)
