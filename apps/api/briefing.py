@@ -16,6 +16,7 @@ from datetime import date, datetime, time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import app_notes
 import biz_metrics
 import cases_api
 import daily_plan
@@ -134,6 +135,7 @@ def morning(conn, org, day):
         "work_today": work,
         "yesterday": plan_daily.yesterday(conn, day),  # ONE-191
         "day_plan": daily_plan.status(conn, day),  # ONE-192: today's plan and how yesterday's went
+        "app_notes": app_notes.latest(conn, day),  # ONE-206: the apps' weekly analysis notes, in their words
     }
 
 
@@ -296,6 +298,7 @@ def zalo_text(document):
     if y:
         lines.append(y)
     lines += daily_plan.status_lines(document.get("day_plan"))
+    lines += app_notes.lines(document.get("app_notes"))
     actions = document.get("next_actions") or []
     if actions:
         lines.append("Nên làm hôm nay:")

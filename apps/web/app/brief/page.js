@@ -1,4 +1,4 @@
-import { dayPlanLines, workLines, yesterdayLine } from "../lib/apps.mjs";
+import { appNotes, dayPlanLines, workLines, yesterdayLine } from "../lib/apps.mjs";
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { ESCALATION } from "../lib/cases.mjs";
@@ -79,6 +79,7 @@ export default async function Brief({ searchParams }) {
           {!live ? <Summary s={data.body?.summary} /> : null}
           {kind === "morning" && yesterdayLine(b.yesterday) ? (<section className="panel"><h2>Kết quả hôm qua</h2><p>{yesterdayLine(b.yesterday)}</p></section>) : null}
           {kind === "morning" && dayPlanLines(b.day_plan).length ? (<section className="panel"><h2>Kế hoạch ngày</h2><ul>{dayPlanLines(b.day_plan).map((l, i) => <li key={i}>{l.href ? <Link href={l.href}>{l.text}</Link> : l.text}</li>)}</ul></section>) : null}
+          {kind === "morning" && appNotes(b.app_notes).length ? (<section className="panel"><h2>Nhận xét tuần của app</h2>{appNotes(b.app_notes).map((n, i) => <p key={i}><strong>{n.app}</strong> (tuần từ {n.week}): {n.text}</p>)}<p><small>Lời của trợ lý phân tích trong app, ONE giữ nguyên chữ (đã che số điện thoại, email). Số chi tiết xem trong app.</small></p></section>) : null}
           {kind === "morning" && workLines(b.work_today).length ? (<section className="panel"><h2>Việc hôm nay theo kế hoạch</h2><ul>{workLines(b.work_today).map((l, i) => <li key={i}>{l}</li>)}</ul></section>) : null}
           {actions.length ? (<section className="panel"><h2>Nên làm</h2><ol className="actions">{actions.map((a, i) => <li key={i}>{text(a?.text)}</li>)}</ol></section>) : <p>Không có việc cần anh/chị xử lý.</p>}
           {kind === "morning" ? (

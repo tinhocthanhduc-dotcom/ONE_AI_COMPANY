@@ -183,3 +183,12 @@ export function dayPlanLines(s) {
   }
   return out;
 }
+
+// ONE-206 (ADR-0009 chỗ 6): the apps' weekly analysis notes, shown as the app's own words (plain text, never HTML).
+const WEEK = /^\d{4}-\d{2}-\d{2}$/;
+
+export function appNotes(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((n) => n && typeof n.app === "string" && typeof n.text === "string" && n.text.trim() && WEEK.test(n.period))
+    .slice(0, 5).map((n) => ({ app: n.app, text: n.text, week: `${n.period.slice(8, 10)}/${n.period.slice(5, 7)}` }));
+}
