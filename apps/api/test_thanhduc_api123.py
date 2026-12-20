@@ -218,7 +218,9 @@ def test_nc_123_03_errors_and_allowlist(actx, keys):
 def test_nc_123_04_customers_keep_only_hashes(actx, keys):
     src = add(actx, body("customers", mode="primary"))
     assert run(actx, src, FakeApp(), keys) == {"succeeded": 1}
-    got = rows(actx, """SELECT external_id, display_name, segment, phone_hash, tax_hash, to_jsonb(t)::text FROM biz_customers t
+    got = rows(actx, """SELECT external_id, display_name, segment, phone_hash, tax_hash,
+      -- ids and hashes are random hex: "0909" can show up in them by chance, so only the other columns are searched.
+      (to_jsonb(t) - ARRAY['id', 'organization_id', 'source_id', 'phone_hash', 'tax_hash'])::text FROM biz_customers t
       WHERE source_id=:s ORDER BY 1""", s=src["id"])
     assert [g[:3] for g in got] == [("KTD001", "Công ty A", "cong_ty"), ("KTD002", "Anh B", "ca_nhan")]
     # The first valid number of the list is hashed; no number is stored.
