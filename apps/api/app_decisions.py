@@ -52,6 +52,7 @@ def decide(conn, org, case_id, action, user_id):
         raise Refused("not_allowed")
     if row["app_status"] != "active" or not row["can_sync"]:
         raise Refused("app")
+    expire(conn, {"app_id": row["app_id"]}, conn.scalar(text("SELECT clock_timestamp()")))  # app gone quiet: press again
     if conn.scalar(text("""SELECT 1 FROM app_task_decisions WHERE task_id=:t AND status IN ('pending', 'taken')"""),
                    {"t": row["id"]}):
         raise Refused("pending")
@@ -74,6 +75,11 @@ def pending(conn, case_id):
       ORDER BY (d.status IN ('pending', 'taken')) DESC, d.created_at DESC LIMIT 1"""), {"case": case_id}).mappings().first()
     if row is None:
         return None
+    if row["status"] in ("pending", "taken") and row["created_at"] < conn.scalar(
+            text("SELECT clock_timestamp() - make_interval(hours => :h)"), {"h": EXPIRE_HOURS}):
+        # The app stopped calling ONE, so nothing marked it: show it expired; pressing again marks it (decide).
+        return {"action": row["action"], "status": "failed", "error": "expired", "created_at": row["created_at"].isoformat(),
+                "finished_at": None}
     return {"action": row["action"], "status": row["status"], "error": row["error"],
             "created_at": row["created_at"].isoformat(),
             "finished_at": row["finished_at"].isoformat() if row["finished_at"] else None}

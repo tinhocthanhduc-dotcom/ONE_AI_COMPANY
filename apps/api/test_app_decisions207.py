@@ -120,6 +120,24 @@ def test_nc_207_05_expires_after_24h_and_lost_result_counts_done(dctx):
     assert got == [("done", None)]
 
 
+def test_nc_207_06_app_gone_quiet_owner_can_press_again(dctx):
+    made = connect(dctx)
+    assert push(dctx, made["key"], [item(1, actions=["approve"])]).status_code == 200
+    one = case_of(dctx, "BAI:1")
+    assert sign_in(dctx).post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 200
+    with dctx["admin"].begin() as c:
+        c.execute(text("UPDATE app_task_decisions SET created_at = created_at - interval '25 hours' WHERE organization_id=:a"),
+                  dctx)
+    # The app never called ONE again: the page shows it expired and the owner can press again.
+    decision = sign_in(dctx).get(f"/org/cases/{one}").json()["app_task"]["decision"]
+    assert (decision["status"], decision["error"]) == ("failed", "expired")
+    assert sign_in(dctx).post(f"/org/cases/{one}/app-decision", json={"action": "approve"}).status_code == 200
+    with dctx["admin"].connect() as c:
+        got = c.execute(text("SELECT status, error FROM app_task_decisions WHERE organization_id=:a ORDER BY created_at"),
+                        dctx).all()
+    assert got == [("failed", "expired"), ("pending", None)]
+
+
 def test_nc_207_04_downgrade_refuses_with_decisions(dctx):
     made = connect(dctx)
     assert push(dctx, made["key"], [item(1, actions=["approve"])]).status_code == 200
