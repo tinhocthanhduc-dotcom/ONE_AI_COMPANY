@@ -15,6 +15,7 @@ export const SCOPES = {
   "reviews.reply": "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt",
   "sends.log": "Đọc công tắc Tin gửi đi và báo tin đã gửi",
   "channels.public": "App giữ kênh web, Facebook, Messenger, email hàng loạt (ONE không tự đăng/gửi ở các kênh này)",
+  "targets.read": "Đọc chỉ tiêu ONE chia cho từng nhân viên bán hàng (theo mã người bán)",
 };
 // Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158), posting review
 // replies on Google (ONE-160) and holding the public channels (ONE-203) are given on purpose.

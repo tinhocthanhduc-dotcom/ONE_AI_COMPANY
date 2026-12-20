@@ -51,6 +51,7 @@ import kpis
 import plan_daily
 import processes
 import review_asks
+import staff_targets
 from client_ip import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import (
@@ -670,6 +671,26 @@ def app_morning_brief(app: Annotated[dict, Depends(_reports_app)]):
     document = row["document"] if isinstance(row["document"], dict) else json.loads(row["document"])
     return {"day": day.isoformat(), "text": briefing.zalo_text(document)}
 
+
+
+# ---- ONE-204: the targets ONE shared among the sales people, read by the sales app (scope targets.read) ------------
+
+def _targets_app(request: Request):
+    return authenticate(request, "targets.read", "app-targets-ip")
+
+
+@router.get("/ext/v1/staff-targets")
+@access("public")
+def app_staff_targets(app: Annotated[dict, Depends(_targets_app)],
+                      month: Annotated[str, Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]):
+    """Each person's targets of `month` by seller code (ADR-0009 D4 chỗ 1: ONE splits, the sales app writes them in its
+    own KPI table). Read-only; no name or e-mail."""
+    org = app["organization_id"]
+    first = date(int(month[:4]), int(month[5:]), 1)
+    with _tx(org) as c:
+        items = staff_targets.for_app(c, first)
+        connected_apps.touch(c, app["app_id"])
+    return {"month": month, "items": items}
 
 
 # ---- ONE-160: Google reviews the marketing app reads, and the replies the owner approved (reviews.write/.reply) ------

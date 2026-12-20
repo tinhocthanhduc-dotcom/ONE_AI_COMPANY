@@ -329,3 +329,17 @@ def build(conn, org, month, today, *, only=None):
             "split_department_name": processes.DEPARTMENT_NAMES[SPLIT_DEPARTMENT],
             "kpis": [{"key": k.key, "title": k.title, "unit": k.unit, "split": k.split} for k in PEOPLE],
             "people": out}
+
+
+# ---- ONE-204: the sales app reads the targets (ADR-0009 D4 chỗ 1) -------------------------------------------------
+
+def for_app(conn, month):
+    """Targets of `month` of the people who have a seller code, for the connected sales app (scope targets.read).
+    Only the seller code (the person's id in the app), the KPI key, the amount and who set it leave ONE; no name, no
+    e-mail. A withdrawn formula row (person left, KPI unset) goes out as 0 so the app clears its cell. Read-only."""
+    rows = conn.execute(text("""SELECT s.seller_code, t.kpi_key, t.target, t.source, t.updated_at
+      FROM staff_targets t JOIN staff_profiles s ON s.organization_id = t.organization_id AND s.user_id = t.user_id
+      WHERE t.month = :m AND s.seller_code IS NOT NULL ORDER BY lower(s.seller_code), t.kpi_key"""), {"m": month}).all()
+    return [{"seller_code": r.seller_code, "kpi": r.kpi_key, "target": int(r.target), "unit": BY_KEY[r.kpi_key].unit,
+             "set_by": "owner" if r.source == "owner" else "split", "updated_at": r.updated_at.isoformat()}
+            for r in rows if r.kpi_key in BY_KEY]
