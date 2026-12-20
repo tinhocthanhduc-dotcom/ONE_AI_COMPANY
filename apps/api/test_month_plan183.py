@@ -85,35 +85,33 @@ def test_nc_183_02_full_plan_once(ctx):
     summary = run(ctx)
     assert summary["month"] == "2027-01" and summary["goals"] == "set" and summary["targets_written"] >= 1
     assert summary["content"] == "made" and summary["content_items"] > 0
-    assert summary["brief_drafts"] == 3 and summary["apps"] == 1
+    assert "brief_drafts" not in summary  # ONE-193: no campaign brief for the app any more
     assert scalar(ctx, "SELECT count(*) FROM kpi_targets WHERE organization_id=:a AND month='2027-01-01'") >= 1
     assert scalar(ctx, """SELECT count(*) FROM content_plan_items WHERE organization_id=:a AND month='2027-01-01'
       AND channel='wordpress'""") > 0
-    drafts = scalar(ctx, f"""SELECT count(*) FROM app_briefs WHERE organization_id=:a AND app_id='{app['id']}'
-      AND status='draft' AND start_on='2027-01-01'""")
-    assert drafts == 3
+    assert scalar(ctx, f"SELECT count(*) FROM app_briefs WHERE organization_id=:a AND app_id='{app['id']}'") == 0
     assert scalar(ctx, """SELECT actor_type FROM audit_events WHERE organization_id=:a AND action='kpi.split'
       ORDER BY created_at DESC LIMIT 1""") == "system"
     [case] = plan_cases(ctx)
     assert case["title"] == "Duyệt kế hoạch tháng 01/2027" and case["assignee_id"] == ctx["owner"]
-    assert case["department"] == "owner" and "3 yêu cầu chiến dịch NHÁP" in case["note"]
+    assert case["department"] == "owner" and "App Marketing tự nhận các mục lịch nội dung" in case["note"]
     assert run(ctx) is None and len(plan_cases(ctx)) == 1  # once a month
     assert scalar(ctx, "SELECT count(*) FROM auto_plans WHERE organization_id=:a AND kind='month'") == 1
 
 
 def test_nc_183_03_no_goals_no_cadence_asks_owner(ctx):
     summary = run(ctx)
-    assert summary["goals"] == "missing" and summary["content"] == "no_cadence" and summary["brief_drafts"] == 0
+    assert summary["goals"] == "missing" and summary["content"] == "no_cadence"
     assert scalar(ctx, "SELECT count(*) FROM kpi_targets WHERE organization_id=:a") == 0
     [case] = plan_cases(ctx)
     assert "Chưa có mục tiêu" in case["note"] and "chưa có lịch tháng trước" in case["note"]
 
 
-def test_nc_183_04_app_with_a_brief_that_month_gets_no_drafts(ctx):
+def test_nc_183_04_month_plan_drafts_no_campaign_brief_since_one_193(ctx):
     app = connect(ctx)
     make_brief(ctx, app["id"], start_on="2027-01-05", due_on="2027-01-20")
-    assert run(ctx)["brief_drafts"] == 0
-    assert scalar(ctx, "SELECT count(*) FROM app_briefs WHERE organization_id=:a") == 1
+    assert "brief_drafts" not in run(ctx)
+    assert scalar(ctx, "SELECT count(*) FROM app_briefs WHERE organization_id=:a") == 1  # the owner's own brief stays
 
 
 def test_nc_183_05_auto_plans_are_append_only_and_downgrade_refuses(ctx):

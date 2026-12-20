@@ -45,7 +45,8 @@ APP_TASK = processes.register(Process(
     outcomes=("handled_in_app",),
     steps=(
         # The deadline comes from the app (or 24 hours); it moves only when the app reports the item handled.
-        Step("do", "Làm trong app phòng ban", None, "person", None, (DONE,), form="app"),
+        # ONE-196 (A2): an overdue app item does not escalate to the owner; only the app closes it (Founder 19/12).
+        Step("do", "Làm trong app phòng ban", None, "person", None, (DONE,), form="app", escalate=False),
     ),
 ))
 
@@ -218,6 +219,12 @@ def sync(conn, org, app, raw_items, now=None, complete=True):
             conn.execute(text("""UPDATE app_tasks SET kind=:kind, path=:path, owner_needed=:owner, last_seen_at=:now,
                 version=version+1 WHERE id=:id"""),
                          {"kind": item["kind"], "path": item["path"], "owner": item["owner"], "now": now, "id": row["id"]})
+            # ONE-196: items escalated before this change come back from "waiting for the owner".
+            healed = conn.execute(text("""UPDATE cases SET escalation=0, version=version+1
+              WHERE id=:id AND status='open' AND escalation > 0 RETURNING step_key"""), {"id": row["case_id"]}).first()
+            if healed is not None:
+                cases.event(conn, org, row["case_id"], "note", from_step=healed.step_key,
+                            note="Việc của app không báo lên chủ khi quá hạn; app tự đóng khi xử lý xong")
             kept += 1
             continue
         department = item["department"] or app["department"]

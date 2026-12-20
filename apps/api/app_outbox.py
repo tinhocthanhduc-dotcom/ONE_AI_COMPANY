@@ -58,6 +58,9 @@ def _customer_code(conn, row, source_id):
           AND {biz_metrics._LIVE.format(t="r")}"""), {"id": row["subject_ref"]})
     elif row["subject_type"] == "customer" and row["subject_ref"]:
         customer = row["subject_ref"]
+    elif row["subject_type"] == "review_ask" and row["subject_ref"]:  # ONE-197 (A3)
+        customer = conn.scalar(text("SELECT customer_id FROM review_asks WHERE id = CAST(:id AS uuid)"),
+                               {"id": row["subject_ref"]})
     else:
         customer = None
     if customer is None:
@@ -121,6 +124,34 @@ def queue(conn, org, draft_id, *, user_id, body=None, request=None):
     audit.record(conn, org, "app_outbox.queue", actor_id=user_id, request=request, target_type="case",
                  target_id=row["id"], metadata={"template": draft["template_key"], "app_id": str(app["id"])})
     return outbox_id
+
+
+def queue_many(conn, org, draft_ids, *, user_id, request=None):
+    """ONE-195 (A1): the owner ticks several pending drafts and sends them all through the app at once. Each ticked
+    draft is his approval of that one message (GOVERNANCE: outbound approved one by one); the saved text goes, as on
+    the page. A draft that cannot go (no customer code in the app, paused kind, already queued, decided meanwhile,
+    daily limit) is skipped and stays with the owner; the others are queued. No app at all refuses the whole request.
+    Returns {"queued": n, "skipped": {reason: n}}."""
+    if not 1 <= len(draft_ids) <= agent_staff.MAX_DECIDE or len(set(draft_ids)) != len(draft_ids):
+        raise OutboxError("ids")
+    app = sending_app(conn)
+    if app is None:
+        raise OutboxError("no_app")
+    if app["customer_source_id"] is None:
+        raise OutboxError("no_source")
+    queued, skipped = 0, {}
+    for draft_id in draft_ids:
+        try:
+            with conn.begin_nested():
+                queue(conn, org, draft_id, user_id=user_id, request=request)
+            queued += 1
+        except (OutboxError, agent_staff.DraftError, cases.CaseError) as e:
+            code = getattr(e, "code", "failed")
+            skipped[code] = skipped.get(code, 0) + 1
+    audit.record(conn, org, "app_outbox.queue_many", actor_id=user_id, request=request, target_type="connected_app",
+                 target_id=app["id"], metadata={"queued": queued, "skipped": sum(skipped.values()),
+                                                "reasons": sorted(skipped)})
+    return {"queued": queued, "skipped": skipped}
 
 
 def cancel(conn, org, draft_id, *, user_id, request=None):

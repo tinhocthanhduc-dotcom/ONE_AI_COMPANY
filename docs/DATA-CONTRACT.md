@@ -1284,11 +1284,54 @@ Founder 19/12/2026: "ngoài kế hoạch tháng, cuối mỗi ngày ONE phải t
   1. Đóng các kế hoạch ngày trước (đến hôm nay) đã hết Việc mở: có Việc xong → `accepted`, không → `cancelled`; kế hoạch không có Việc nào → `cancelled` ("không có Việc nào được chia"). Audit `request.accept|cancel` actor hệ thống, `source=day_plan`.
   2. Đếm bằng code: Việc xong/trễ/mở mới hôm nay; ngày của kế hoạch nội dung (§123: kế hoạch, app đã đăng, bài trễ, lượt xem, khách hỏi); KPI dòng chảy chưa đạt chỉ tiêu tháng và ngày mai cần bao nhiêu (phần thiếu chia đều cho số ngày còn lại từ mai, làm tròn lên; mai sang tháng mới thì bỏ); nội dung ngày mai theo kênh; Việc tới hạn ngày mai và Việc quá hạn theo phòng; Việc chưa giao; kế hoạch hôm nay xong bao nhiêu và tên các Việc còn mở (≤ 10, để làm tiếp, không tạo trùng).
   3. Ghi thành `result` (≤ 2000 ký tự, che SĐT/email) của một **yêu cầu giao phòng ban** (§120) "Kế hoạch ngày DD/MM", hạn ngày mai, đứng tên chủ, rồi hỏi agent CEO chia việc (§121 `request_plan`). Không có agent CEO / hết hạn mức → yêu cầu không có Việc, lý do ghi ở `auto_plans.summary.ceo` (`no_ceo`, `budget`…). Audit `auto_plan.day {day, ceo, closed, needs, carry}`.
-- **CEO chia → Việc tự tạo** (`daily_plan.apply`, mỗi lượt worker): kế hoạch ngày còn mở từ hôm nay trở đi, chưa có Việc nào, có đề xuất CEO chưa dùng → tạo các Việc của đề xuất (≤ 10, như `POST /{id}/items`: tự giao người ít việc nhất của phòng, hạn 17:00 ngày kế hoạch), không chờ chủ. Việc Marketing có `app_brief` chỉ tạo brief **NHÁP** (gửi app vẫn do chủ). Chỉ đề xuất đầu tiên được tự tạo; vòng sau chủ tự làm ở trang yêu cầu. Đề xuất mẫu của model giả không bao giờ được tạo. Audit `request.items` actor hệ thống, `source=day_plan`.
+- **CEO chia → Việc tự tạo** (`daily_plan.apply`, mỗi lượt worker): kế hoạch ngày còn mở từ hôm nay trở đi, chưa có Việc nào, có đề xuất CEO chưa dùng → tạo các Việc của đề xuất (≤ 10, như `POST /{id}/items`: tự giao người ít việc nhất của phòng, hạn 17:00 ngày kế hoạch), không chờ chủ. Việc Marketing có `app_brief` chỉ tạo brief **NHÁP** (gửi app vẫn do chủ). Chỉ tự tạo khi yêu cầu chưa có Việc nào (lấy đề xuất mới nhất lúc đó); vòng sau chủ tự làm ở trang yêu cầu. Đề xuất mẫu của model giả không bao giờ được tạo. Audit `request.items` actor hệ thống, `source=day_plan`.
 - **Bản tin sáng** thêm `day_plan {today, yesterday}`, mỗi cái `{request_id, status, total, open, done, overdue, ceo}` hoặc null. Tin Zalo và web /brief thêm dòng "Kế hoạch hôm nay: N Việc CEO đã chia" (hoặc lý do chưa chia) và "Kế hoạch hôm qua: x/y Việc xong, … còn mở (… quá hạn)"; web có link sang yêu cầu.
 - Rollback: downgrade 114 từ chối khi đã có kế hoạch ngày; `AUTO_PLAN_ENABLED=0` tắt cả kế hoạch ngày.
 - Kèm theo (review #401, #399): Việc bài trễ bỏ mục ONE có bài đăng đang sống ngay trong SQL, trước giới hạn mỗi lượt (trước đây ≥ 30 mục như vậy che mất mục trễ thật); dòng "Hôm qua" ghi rõ "x bài trễ chưa đăng (tính đến nay)" vì đó là số Việc bài trễ đang mở. Mã yêu cầu giao phòng ban (và kế hoạch ngày) không bao giờ là uuid có dãy số trông như SĐT/số 12 chữ số: bản che dữ liệu đầu vào model sẽ che nó và task CEO hỏng (`request_plan.new_request_id`).
 
+## 125. Kế hoạch tháng và giao bù đổ vào lịch nội dung, thôi soạn chiến dịch cho app (ONE-193, L4 M3) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026: "không muốn đụng tới chiến dịch trên app … ONE lên kế hoạch riêng và gửi cho app triển khai + đo kết quả mỗi ngày" (thẻ "Làm M1 → M2 → M3").
+
+- **Kế hoạch tháng** (§118): bỏ bước 3, không soạn yêu cầu chiến dịch NHÁP cho app nữa; app Marketing tự nhận các mục lịch nội dung (§122) và báo số mỗi ngày (§123). Summary không còn `brief_drafts`/`apps`.
+- **Giao bù** (§119, thứ Tư từ 9:00, một lần/tuần, khi KPI khách hỏi tháng chậm và đã qua ngày 7): thay vì brief nháp, ONE **thêm mục vào lịch nội dung** tháng này (`content_plan.add_items`, audit `content_plan.add {month, items, source: "topup"}` actor hệ thống), từ ngày mai đến cuối tháng, rải đều: 1 mục cho mỗi 5 khách hỏi còn thiếu (tối đa 6), theo lượt các kênh đăng bài tháng đó đang dùng (Facebook, Zalo OA, video; chưa có thì Facebook). Chủ đề: chủ đề của các mục app báo lượt xem cao nhất trong 90 ngày trước, rồi hàng bán chạy, rồi từ khóa; chủ đề đã giao bù trong tháng để sau. Tiêu đề bắt đầu "Giao bù: ". Mục web/Facebook không mang sản phẩm (ràng buộc cũ), chỉ tiêu đề và từ khóa. Summary `{week, target, projected, actual, shortfall, content_items, channels}`; Việc "Giao bù" cho chủ ghi số mục, ngày và kênh; chủ sửa/bỏ ở Lịch nội dung.
+- **Kế hoạch ngày** (§124): Việc CEO chia không bao giờ tạo brief nháp cho app (`app_brief` bỏ qua). Vá review #403: Việc còn mở của MỌI kế hoạch ngày cũ (đến hôm nay) được mang sang; audit `request.create` (hệ thống, `source=day_plan`) khi lập; tạo Việc lỗi → audit `auto_plan.day_not_applied {reason}`.
+- Rollback: revert code (không đổi dữ liệu cũ; mục giao bù đã thêm là mục thường của lịch).
+
+## 126. Gửi qua Zalo nhiều tin AI soạn cùng lúc (ONE-195, A1) — E2 (không migration; ONE không tự gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5 sau khi rà 3 phòng): trên Z2, 36/80 Việc chờ chủ là tin AI đã soạn (27 nhắc nợ, 9 mời mua lại) nằm ~8 ngày vì nút Gửi qua Zalo (§103) chỉ gửi từng tin.
+
+- `POST /org/agent-staff/drafts/zalo` `{ids: [uuid, 1–50, không trùng]}` (owner). Mỗi id được chủ **tick riêng** trên `/ai-staff` = duyệt đúng tin đó (GOVERNANCE dòng 7, duyệt từng việc; không phải A+). Gửi **chữ đã lưu** của nháp (như ô xem trước); sửa trong ô thì phải Lưu bản sửa trước.
+- Mỗi tin đi qua đúng `app_outbox.queue` của §103 trong savepoint riêng: tin không gửi được (`no_customer`, `paused`, `queued`, `limit`, nháp đã xử lý/không còn, Việc đã sang bước khác) bị bỏ qua, ở lại với chủ; các tin khác vẫn xếp hàng. Không có app gửi / app chưa gắn nguồn khách → cả yêu cầu 409 (`no_app`, `many_apps`, `no_source`). Danh sách sai → 422 `ids`.
+- Trả `{queued, skipped: {lý do: số}}`. Web báo "đã giao", "giao một phần" hoặc "không tin nào giao được". Audit: mỗi tin `app_outbox.queue` như cũ + một dòng `app_outbox.queue_many {queued, skipped, reasons}` (chỉ số và mã lý do).
+- Web `/ai-staff` › Tin chờ gửi: nút "Gửi qua Zalo các tin đã chọn" (chỉ khi có app gửi), link "Chọn tất cả" (`?chon=tat-ca`, tick sẵn tối đa 50 tin đang hiện, trừ tin app đang giữ; chủ vẫn xem và bỏ tick được).
+- Rollback: revert PR; đường gửi từng tin §103 không đổi.
+## 127. Việc của app phòng ban quá hạn không báo lên chủ (ONE-196, A2) — E2 (không migration; không gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 31 Việc Marketing là việc chờ của app (§87, `app_task`), 20 trong số đó đã thành "chờ chủ" vì quá hạn của app; chỉ app mới đóng được Việc này.
+
+- `processes.Step.escalate` (mặc định `True`). Bước `app_task.do` đặt `False`: quá hạn thì **không** nhắc, không báo CEO, không thành chờ chủ; Việc vẫn hiện quá hạn (hạn do app gửi) và đóng khi app báo đã xử lý, như cũ. Các quy trình khác không đổi.
+- Lượt Việc (`cases.run_due`) bỏ các bước này khỏi danh sách đến hạn (`processes.quiet_steps()`), nên Việc app quá hạn không chiếm lượt của Việc khác; bước có kiểm dữ liệu vẫn được kiểm.
+- Tự lành: mỗi lần app đồng bộ, Việc của app còn trong danh sách mà đang có mức leo thang > 0 được đưa về 0, kèm một ghi chú trên Việc. 20 Việc đang chờ chủ trên Z2 sẽ về sau lần đồng bộ kế tiếp của app (mỗi giờ).
+- Rollback: revert PR (Việc quá hạn lại leo thang từ lượt sau).
+## 128. AI soạn tin xin đánh giá; Việc xin đánh giá quá 5 ngày tự đóng (ONE-197, A3) — E2 (không migration; ONE không tự gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 20 Việc "Xin đánh giá" (§81) nằm ở chờ chủ ~8 ngày, đúng bằng trần `MAX_OPEN` = 20 nên không mở thêm Việc mới.
+
+- **Mẫu AI làm thay** `review_ask.ask` (§98): cảm ơn khách vừa mua, hỏi có hài lòng không, xin đánh giá theo link đánh giá của tổ chức (Xin đánh giá › cài đặt), nhờ giới thiệu người cần máy in/mực. Điền bằng code (tên khách, tên cửa hàng, link); không có link hoặc không có tên khách → Việc giao chủ như cũ. Chủ duyệt từng tin (Đã gửi / Gửi qua Zalo §103, §126); mã khách cho app lấy từ `review_asks.customer_id`.
+- **Đã gửi** (bấm tay hoặc app báo `sent`) = ghi kết quả `asked` như người làm điền form (§81 `record`), Việc đóng `asked`. Khách trả lời đánh giá/giới thiệu thì vào khách hỏi như mọi tin nhắn khác.
+- **Giao việc khi mở:** có nhân viên Bán hàng → giao người ít việc nhất như cũ; không có nhân viên mà AI làm thay đang bật cho Bán hàng → để trống cho agent; còn lại → chủ.
+- **Tự đóng:** mỗi lượt mở Việc, Việc xin đánh giá còn mở quá `STALE_DAYS` = 5 ngày (tính từ lúc mở) → `review_asks.result = not_needed`, ghi chú "Quá 5 ngày chưa hỏi được khách, ONE tự đóng", nháp AI còn chờ thành `stale`, Việc đóng `not_needed`. Việc có tin đang ở app (queued/claimed) để yên. Audit `review_ask.expire {count}`. Chỗ trống của trần 20 được dùng cho đơn mới.
+- Web: chip loại tin "Xin đánh giá" ở Tin chờ gửi.
+- Rollback: revert PR (Việc đã tự đóng giữ nguyên kết quả `not_needed`).
+## 129. Trang Hôm nay tách "đang trễ" khỏi "chờ chủ" (ONE-198, A4) — E2 (không migration)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): "Tiến độ theo phòng ban" ghi "37 quá hạn · 37 chờ chủ" cho cùng 37 Việc (Việc chờ chủ giữ hạn cũ nên luôn quá hạn).
+
+- `GET /org/command-center`: `cases.late` và `departments[].late` = Việc quá hạn **chưa** tới chủ (ONE còn nhắc hoặc đã báo CEO). `overdue` giữ nguyên (mọi Việc quá hạn, khớp trang Việc `view=overdue`). Phòng xếp theo chờ chủ, rồi đang trễ, rồi số đang mở.
+- Web: dòng phòng ban ghi "N đang trễ · M chờ chủ"; thanh tiến độ đỏ khi có một trong hai. API cũ không có `late` → web lấy `overdue − exception`.
+- Rollback: revert PR.
 ## 130. Việc bán hàng chờ chủ không ai xử lý tự đóng; nhiều Việc chờ chủ thì ngừng mở mới (ONE-199, A5) — E2 (không migration)
 
 Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2 có Việc mời mua lại, chào khách lớn nằm ở chờ chủ 7–9 ngày, không ai làm, trong khi ONE vẫn mở thêm Việc mới.

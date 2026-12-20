@@ -126,8 +126,8 @@ async function Today() {
                     <li key={d.key} className="row">
                       <div className="row-text">
                         <Link href={d.href} className="row-title">{d.name}</Link>
-                        <span className="row-meta">Xong {d.done}/{d.done + d.open}{d.overdue ? ` · ${d.overdue} quá hạn` : ""}{d.exception ? ` · ${d.exception} chờ chủ` : ""}</span>
-                        {d.percent !== null ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.min(d.percent, 100)}%` }} className={d.overdue ? "meter-bar warn" : "meter-bar"} /></span> : null}
+                        <span className="row-meta">Xong {d.done}/{d.done + d.open}{d.late ? ` · ${d.late} đang trễ` : ""}{d.exception ? ` · ${d.exception} chờ chủ` : ""}</span>
+                        {d.percent !== null ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.min(d.percent, 100)}%` }} className={d.late || d.exception ? "meter-bar warn" : "meter-bar"} /></span> : null}
                       </div>
                       <span className="row-meta">{d.percent !== null ? `${d.percent}%` : "–"}</span>
                     </li>

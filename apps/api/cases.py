@@ -351,6 +351,8 @@ def tick(conn, org, row, now):
         row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": row["id"]}).mappings().one()
     if row["step_due_at"] is None or row["step_due_at"] > now or row["escalation"] >= 3:
         return "nothing"
+    if step is not None and not step.escalate:
+        return "nothing"
     level = row["escalation"] + 1
     kind = ESCALATION_KINDS[level]
     # Level 3 waits for the owner: the deadline stays in the past and the case is no longer picked up.
@@ -395,7 +397,9 @@ def expire_owner_idle(conn, org, process_key, now, *, outcome="not_needed", limi
     return len(rows)
 
 
-DUE = """status='open' AND ((step_due_at <= :now AND escalation < 3) OR next_check_at <= :now)"""
+# ONE-196: steps that never escalate (processes.quiet_steps) are only picked for their data check.
+DUE = """status='open' AND ((step_due_at <= :now AND escalation < 3
+  AND NOT (process_key || '.' || step_key) = ANY(:quiet)) OR next_check_at <= :now)"""
 
 
 def run_due(engine, org, now=None):
@@ -409,7 +413,7 @@ def run_due(engine, org, now=None):
             instant = now or conn.scalar(text("SELECT clock_timestamp()"))
             row = conn.execute(text(f"""SELECT * FROM cases WHERE {DUE}
               ORDER BY LEAST(step_due_at, next_check_at) NULLS LAST, id FOR UPDATE SKIP LOCKED LIMIT 1"""),
-                               {"now": instant}).mappings().first()
+                               {"now": instant, "quiet": processes.quiet_steps()}).mappings().first()
             if row is None:
                 return outcomes
             outcomes.append(tick(conn, org, row, instant))

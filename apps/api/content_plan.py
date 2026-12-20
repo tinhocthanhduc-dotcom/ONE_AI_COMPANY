@@ -341,6 +341,27 @@ def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, r
     return True
 
 
+def add_items(c, org, first, items, *, user_id, source):
+    """ONE-193: add items to a month that may already have a plan (ONE's top-up when a KPI is behind). Same columns as
+    insert_plan; the apps take them like any item. Audit `content_plan.add {month, items, source}` (system)."""
+    c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
+    ids = []
+    for item in items:
+        item_id = uuid4()
+        c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
+          campaign,product,key_message,cta,platforms,broadcast,created_by)
+          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,false,:by)"""),
+          {"id": item_id, "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
+           "t": item["topic"][:TOPIC_CHARS], "k": item.get("keyword"), "code": campaign.new_code(), "by": user_id,
+           "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
+           "platforms": item.get("platforms")})
+        ids.append(str(item_id))
+    if ids:
+        audit.record(c, org, "content_plan.add", actor_type="system", target_type="content_plan", target_id=None,
+                     metadata={"month": first.isoformat()[:7], "items": len(ids), "source": source})
+    return ids
+
+
 @router.post("/items/{item_id}")
 @access("admin")
 def change_item(item_id: UUID, data: ItemChange, request: Request):
