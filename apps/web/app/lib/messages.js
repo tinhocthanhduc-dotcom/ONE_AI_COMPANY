@@ -9,7 +9,7 @@ const ERRORS = {
   input: "Dữ liệu nhập chưa hợp lệ.",
   forbidden: "Vai trò của anh/chị không có quyền thao tác này.",
   notfound: "Không tìm thấy dữ liệu.",
-  conflict: "Thao tác xung đột với trạng thái hiện tại (đã làm rồi, hết hạn, hoặc thiếu điều kiện).",
+  conflict: "Thao tác xung đột với trạng thái hiện tại (đã làm rồi, hết hạn, thiếu điều kiện, hoặc kênh này do app phòng ban giữ).",
   session: "Phiên đăng nhập đã hết.",
   api: "API không phản hồi đúng, thử lại sau.",
   file: "File không nhận được: cần file Excel (.xlsx) hoặc CSV UTF-8, tối đa 5 MB, không có macro.",

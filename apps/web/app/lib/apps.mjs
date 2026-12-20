@@ -14,10 +14,11 @@ export const SCOPES = {
   "reviews.write": "Gửi đánh giá Google (không tên người đánh giá)",
   "reviews.reply": "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt",
   "sends.log": "Đọc công tắc Tin gửi đi và báo tin đã gửi",
+  "channels.public": "App giữ kênh web, Facebook, Messenger, email hàng loạt (ONE không tự đăng/gửi ở các kênh này)",
 };
-// Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158) and posting review
-// replies on Google (ONE-160) are given on purpose.
-export const OFF_BY_DEFAULT = ["messages.send", "reports.read", "reviews.reply"];
+// Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158), posting review
+// replies on Google (ONE-160) and holding the public channels (ONE-203) are given on purpose.
+export const OFF_BY_DEFAULT = ["messages.send", "reports.read", "reviews.reply", "channels.public"];
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 

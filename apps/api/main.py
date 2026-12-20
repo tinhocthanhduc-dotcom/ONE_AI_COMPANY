@@ -70,6 +70,7 @@ import thanhduc_api
 import weekly_board
 from approvals import (
     OUTBOUND_CHANNELS,
+    ChannelHeld,
     create_approval,
     current_policy,
     is_valid,
@@ -112,6 +113,12 @@ _rate_lock = threading.Lock()
 async def invalid_request(_request, _exc):
     # Validation errors must never reflect submitted passwords or other PII.
     return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
+
+@app.exception_handler(ChannelHeld)
+async def channel_held_by_app(_request, _exc):
+    # ONE-203 (ADR-0009 D2.3): the organization's connected app posts on this channel; give it a brief instead.
+    return JSONResponse({"detail": "App holds this channel"}, status_code=409)
 
 
 @lru_cache(maxsize=1)

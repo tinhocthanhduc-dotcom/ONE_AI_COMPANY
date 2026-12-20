@@ -3,7 +3,7 @@ worker enables it (ONE-042, ADR-0005)."""
 from uuid import UUID
 
 import audit
-from approvals import OUTBOUND_CHANNELS, is_valid
+from approvals import OUTBOUND_CHANNELS, channel_held, is_valid
 from channels import RejectedDelivery, UnknownDelivery
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
@@ -111,6 +111,11 @@ def deliver(engine, org, action_id, worker_id, channel, *, lease_seconds=300, re
             if current and _active(conn, org):
                 _finish(conn, claimed, "needs_reconciliation", "approval_invalid")
             return "not_sent"
+        if channel_held(conn, approval["action_type"], approval["action_payload"]):
+            # ONE-203 (ADR-0009 D2.3): approved before an app took the channel (scope channels.public); the app stays
+            # the only sender there, so this action ends failed without any call out.
+            _finish(conn, claimed, "failed", "app_holds_channel")
+            return "failed"
         try:
             message_id = channel.send(claimed["execution_key"], approval["action_payload"])
         except RejectedDelivery as exc:

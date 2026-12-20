@@ -174,7 +174,7 @@ def test_nc_155_06_downgrade_refuses_with_data(pctx):  # noqa: F811
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "control group data would be lost" in result.stderr
     with pctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "114_day_plans"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "115_app_holds_channel"
 
 
 def control_row(ctx, customer, process, at=None):
