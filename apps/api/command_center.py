@@ -66,12 +66,12 @@ def percent(part, whole):
 
 
 def _cases(conn, month_start, tz):
-    totals = dict.fromkeys(("open", "overdue", "done_month", *STATES), 0)
+    totals = dict.fromkeys(("open", "overdue", "late", "done_month", *STATES), 0)
     departments = {}
 
     def dept(key):
         return departments.setdefault(key, {"key": key, "name": processes.DEPARTMENT_NAMES.get(key, key), "open": 0,
-                                            "overdue": 0, "done_month": 0, "exception": 0})
+                                            "overdue": 0, "late": 0, "done_month": 0, "exception": 0})
 
     rows = conn.execute(text("""SELECT process_key, step_key, department, assignee_type IS NULL AS unassigned,
         least(escalation, 3) AS escalation, coalesce(step_due_at < now(), false) AS overdue, count(*) AS n
@@ -88,6 +88,9 @@ def _cases(conn, month_start, tz):
         if r["overdue"]:
             totals["overdue"] += n
             d["overdue"] += n
+            if state != "exception":  # ONE-198 (A4): late and still followed by ONE, not yet the owner's
+                totals["late"] += n
+                d["late"] += n
     done = conn.execute(text("""SELECT department, count(*) AS n FROM cases
       WHERE status = 'done' AND closed_at >= (CAST(:m AS date)::timestamp AT TIME ZONE :tz) GROUP BY 1"""),
                         {"m": month_start, "tz": tz}).mappings()
@@ -95,7 +98,7 @@ def _cases(conn, month_start, tz):
         totals["done_month"] += int(r["n"])
         dept(r["department"])["done_month"] += int(r["n"])
     order = {k: i for i, k in enumerate(processes.DEPARTMENTS)}
-    out = sorted(departments.values(), key=lambda d: (-d["overdue"], -d["open"], order.get(d["key"], 99), d["key"]))
+    out = sorted(departments.values(), key=lambda d: (-d["exception"], -d["late"], -d["open"], order.get(d["key"], 99), d["key"]))
     for d in out:
         d["percent"] = percent(d["done_month"], d["done_month"] + d["open"])
     totals["percent"] = percent(totals["done_month"], totals["done_month"] + totals["open"])

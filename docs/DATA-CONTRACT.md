@@ -1325,3 +1325,10 @@ Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 20 Việc "Xin �
 - **Tự đóng:** mỗi lượt mở Việc, Việc xin đánh giá còn mở quá `STALE_DAYS` = 5 ngày (tính từ lúc mở) → `review_asks.result = not_needed`, ghi chú "Quá 5 ngày chưa hỏi được khách, ONE tự đóng", nháp AI còn chờ thành `stale`, Việc đóng `not_needed`. Việc có tin đang ở app (queued/claimed) để yên. Audit `review_ask.expire {count}`. Chỗ trống của trần 20 được dùng cho đơn mới.
 - Web: chip loại tin "Xin đánh giá" ở Tin chờ gửi.
 - Rollback: revert PR (Việc đã tự đóng giữ nguyên kết quả `not_needed`).
+## 129. Trang Hôm nay tách "đang trễ" khỏi "chờ chủ" (ONE-198, A4) — E2 (không migration)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): "Tiến độ theo phòng ban" ghi "37 quá hạn · 37 chờ chủ" cho cùng 37 Việc (Việc chờ chủ giữ hạn cũ nên luôn quá hạn).
+
+- `GET /org/command-center`: `cases.late` và `departments[].late` = Việc quá hạn **chưa** tới chủ (ONE còn nhắc hoặc đã báo CEO). `overdue` giữ nguyên (mọi Việc quá hạn, khớp trang Việc `view=overdue`). Phòng xếp theo chờ chủ, rồi đang trễ, rồi số đang mở.
+- Web: dòng phòng ban ghi "N đang trễ · M chờ chủ"; thanh tiến độ đỏ khi có một trong hai. API cũ không có `late` → web lấy `overdue − exception`.
+- Rollback: revert PR.

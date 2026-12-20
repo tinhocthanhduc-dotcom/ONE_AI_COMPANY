@@ -62,13 +62,14 @@ def test_nc_185_01_states_departments_and_needs(cc):
             "done_month": 1}
     assert t["percent"] == 12  # 1 done / (1 + 7 open)
     sales = next(d for d in body["departments"] if d["key"] == "sales")
-    assert sales == {"key": "sales", "name": "Bán hàng", "open": 4, "overdue": 1, "done_month": 1, "exception": 0,
-                     "percent": 20}
+    assert sales == {"key": "sales", "name": "Bán hàng", "open": 4, "overdue": 1, "late": 1, "done_month": 1,
+                     "exception": 0, "percent": 20}
     finance = next(d for d in body["departments"] if d["key"] == "finance")
-    assert finance["exception"] == 1 and finance["overdue"] == 1
-    # Most overdue first, then most open.
-    assert [d["key"] for d in body["departments"]][:2] in (["sales", "finance"], ["finance", "sales"])
-    assert body["departments"][0]["overdue"] >= body["departments"][-1]["overdue"]
+    # ONE-198 (A4): an overdue Việc waiting for the owner is not counted again as late.
+    assert finance["exception"] == 1 and finance["overdue"] == 1 and finance["late"] == 0
+    assert t["late"] == 1
+    # Waiting for the owner first, then most late, then most open.
+    assert [d["key"] for d in body["departments"]][:2] == ["finance", "sales"]
     # Needs you: the owner's exception first, then the acceptance waiting for this person only.
     assert [(n["title"], n["state"]) for n in body["needs_you"]] == [("Thu nợ kẹt", "exception"),
                                                                     ("Nghiệm thu báo giá", "accept")]
