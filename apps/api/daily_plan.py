@@ -3,7 +3,8 @@
 Founder 19/12/2026: besides the month plan, at the end of each day ONE sums up what the apps reported, plans the next
 day, the CEO splits the work among the departments, and ONE follows the results and adjusts every day. The owner
 chose that the CEO's Việc are created without waiting for him (internal work only; he edits them afterwards). Anything
-sent outside or that spends money still waits for his approval, as before (a marketing item only writes a DRAFT brief).
+sent outside or that spends money still waits for his approval, as before. Since ONE-193 the day plan writes no
+campaign brief for an app at all (the app takes the content plan).
 
 Every evening from EVENING_HOUR (business time zone), once per organization and day (auto_plans kind "day", period =
 tomorrow):
@@ -15,7 +16,7 @@ tomorrow):
 3. Writes them as the `result` of an owner request "Kế hoạch ngày DD/MM" due tomorrow, made in the owner's name, and
    asks the CEO agent to propose the split (request_plan.py, ONE-189). No CEO agent or no budget: the request stays
    without Việc and the summary says why.
-Every worker pass, `apply` turns the CEO's first proposal of an open day plan into Việc (owner_requests._add_items),
+Every worker pass, `apply` turns the CEO's latest proposal of an open day plan that has no Việc yet into Việc (owner_requests._add_items),
 due tomorrow at the request deadline hour. Later rounds stay with the owner. The fake model's sample proposal is never
 applied (local runs without a model would otherwise create a sample Việc every day).
 The morning brief reads `status` for today's and yesterday's plan.
@@ -112,10 +113,13 @@ def facts(c, org, today, tomorrow, tz):
            "unassigned": int(c.scalar(text("SELECT count(*) FROM cases WHERE status = 'open' AND assignee_type IS NULL")))}
     _row, request_id = _plan(c, today)
     out["plan_today"] = status_of(c, request_id) if request_id else None
-    out["carry"] = [r.title for r in c.execute(text("""SELECT k.title FROM request_items i JOIN cases k
-        ON k.organization_id = i.organization_id AND k.id = i.case_id
-      WHERE i.request_id = :r AND k.status = 'open' ORDER BY k.step_due_at NULLS LAST, k.id LIMIT :n"""),
-                                                    {"r": request_id, "n": MAX_CARRY})] if request_id else []
+    # Open Việc of every open day plan up to today, not only today's (review #403 I2): older ones are carried too.
+    out["carry"] = [r.title for r in c.execute(text("""SELECT k.title FROM auto_plans p
+        JOIN request_items i ON i.organization_id = p.organization_id
+          AND i.request_id = CAST(p.summary->>'request_id' AS uuid)
+        JOIN cases k ON k.organization_id = i.organization_id AND k.id = i.case_id
+      WHERE p.kind = :k AND p.period_start <= :today AND k.status = 'open'
+      ORDER BY k.step_due_at NULLS LAST, k.id LIMIT :n"""), {"k": KIND, "today": today, "n": MAX_CARRY})]
     return out
 
 
@@ -239,6 +243,8 @@ def run_evening(engine, org, now=None):
           VALUES (:id, :org, :title, :result, :due, :by)"""),
                   {"id": request_id, "org": org, "title": title_of(tomorrow), "result": result[:MAX_RESULT],
                    "due": tomorrow, "by": owner})
+        audit.record(c, org, "request.create", actor_type="system", target_type="owner_request", target_id=request_id,
+                     metadata={"source": "day_plan", "items": 0, "due_on": tomorrow.isoformat(), "ceo_plan": True})
         try:
             task_id, ceo = owner_requests._start_plan(c, org, request_id, owner), "asked"
         except HTTPException as error:
@@ -260,20 +266,19 @@ def run_evening(engine, org, now=None):
     return summary
 
 
-def _items(proposal, brief_app):
+def _items(proposal):
     items = []
     for i in proposal.get("items") or []:
         try:
-            items.append(owner_requests.Item(department=i["department"], title=str(i["title"])[:200],
-                                             app_brief=bool(i.get("app_brief")) and brief_app
-                                             and i["department"] == "marketing"))
+            # ONE-193: the day plan never drafts a campaign brief for an app (the app takes the content plan instead)
+            items.append(owner_requests.Item(department=i["department"], title=str(i["title"])[:200]))
         except (ValidationError, KeyError, TypeError):
             continue
     return items[:owner_requests.MAX_ITEMS]
 
 
 def apply(engine, org, now=None):
-    """Create the Việc of the CEO's first proposal for each open day plan from today on. Returns how many Việc."""
+    """Create the Việc of the CEO's latest proposal (none taken yet) for each open day plan from today on. Returns how many Việc."""
     with tenant_transaction(engine, TenantContext(org)) as c:
         tz = biz_metrics._timezone(c)
         today = (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz)).date()
@@ -294,7 +299,7 @@ def apply(engine, org, now=None):
                 proposal = request_plan.latest(c, request_id)
                 if not proposal or proposal["used"] or proposal["rationale"] in (None, _SAMPLE_RATIONALE):
                     continue
-                items = _items(proposal, owner_requests._brief_app(c) is not None)
+                items = _items(proposal)
                 if not items:
                     continue
                 ids, _hits, briefs = owner_requests._add_items(c, org, request_id, row["rounds"], items,
@@ -306,4 +311,7 @@ def apply(engine, org, now=None):
                 made += len(ids)
         except HTTPException as error:  # e.g. a department nobody can take: the owner splits it by hand
             LOGGER.warning("day plan %s not applied: %s", request_id, error.detail)
+            with tenant_transaction(engine, TenantContext(org)) as c:  # the owner sees why (review #403 I3)
+                audit.record(c, org, "auto_plan.day_not_applied", actor_type="system", target_type="owner_request",
+                             target_id=request_id, metadata={"reason": str(error.detail)[:60]})
     return made

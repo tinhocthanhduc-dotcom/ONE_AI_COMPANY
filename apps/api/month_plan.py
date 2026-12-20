@@ -9,9 +9,8 @@ time zone), once per organization and month (auto_plans), for the next month:
    goals nothing is invented: money goals are the owner's decision; the plan asks him to set them.
 2. Content: when the month has no content plan, one is made at the cadence of the last plan a person made
    (posts per week per channel, read from its audit event), with the same topics a person would get.
-3. Work for the apps: for each active app that may read briefs and has no brief starting in that month, up to
-   app_briefs.SUGGESTIONS draft briefs from the suggestions (best sellers, search terms), the marketing inquiries
-   target shared among them. Drafts only: the owner reads and sends them (a brief with a budget is the owner's).
+3. Work for the apps: none drafted any more (ONE-193, Founder 19/12/2026: "không đụng tới chiến dịch trên app"); the
+   marketing app takes the content plan's items itself (ONE-190) and reports figures each day (ONE-191).
 4. One "Duyệt kế hoạch tháng" case for the owner with what was done and what is missing.
 
 Each Monday from WEEK_HOUR (same time zone), once per organization and week (auto_plans kind "week"), ONE breaks the
@@ -22,20 +21,20 @@ month into the week's work and opens one "Việc tuần này" case for the owner
 - the work handed to each app that runs this week (sent or accepted briefs), and the drafts still waiting to be sent;
 - how many open cases fall due this week.
 
-ONE-184 (DATA-CONTRACT §119), from Wednesday TOPUP_HOUR, at most once a week: when the month's marketing inquiries KPI
-is behind (projected below target) and the month is past its TOPUP_MIN_ELAPSED-th day, ONE drafts one extra brief
-for the active apps that may read briefs ("giao bù"): the shortfall (target - projected) shared evenly over them, from today to the end of the month (at least TOPUP_MIN_DAYS), topic = the
-first suggestion not already briefed this month, ranked by what ONE-181's verdicts taught: topics of briefs that met
-their goal first, topics of briefs that missed it in the last LEARN_DAYS last. A draft only; one "Giao bù" case.
+ONE-184 (DATA-CONTRACT §119), changed by ONE-193 (§125): from Wednesday TOPUP_HOUR, at most once a week, when the
+month's marketing inquiries KPI is behind (projected below target) and the month is past its TOPUP_MIN_ELAPSED-th
+day, ONE adds extra content plan items ("Giao bù: …") from tomorrow to the month's end: one per TOPUP_PER_ITEM
+inquiries short (at most TOPUP_MAX_ITEMS), on the posting channels the month already uses, topics that the app's
+figures showed most viewed first (LEARN_DAYS). The app takes them like any item. One "Giao bù" case for the owner.
 
 Internal only: nothing is sent outside, no model is called; figures and counts only in the summary.
 """
 import json
+import re
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-import app_briefs
 import audit
 import biz_metrics
 import cases
@@ -146,22 +145,6 @@ def _content(engine, org, owner, month, keywords, products, today):
         return {"content": "made", "content_items": len(items)}
 
 
-def _briefs(engine, org, owner, month, keywords, products, today):
-    made = []
-    with tenant_transaction(engine, TenantContext(org)) as c:
-        target = kpis.targets_of(c, month).get("marketing.inquiries")
-        suggestions = app_briefs.suggestions(keywords, products, month, today, target["target"] if target else 0)
-        apps = c.execute(text("""SELECT a.id FROM connected_apps a WHERE a.status = 'active'
-          AND 'briefs.read' = ANY(a.scopes) AND NOT EXISTS (SELECT 1 FROM app_briefs b WHERE b.app_id = a.id
-            AND b.start_on >= :m AND b.start_on < :next AND b.status <> 'cancelled')
-          ORDER BY a.created_at, a.id"""), {"m": month, "next": kpis.add_months(month, 1)}).scalars().all()
-        for app_id in apps:
-            for s in suggestions:
-                data = s | {"start_on": date.fromisoformat(s["start_on"]), "due_on": date.fromisoformat(s["due_on"])}
-                made.append(app_briefs.create(c, org, app_id, data, user_id=owner)["id"])
-    return {"brief_drafts": len(made), "apps": len(apps) if suggestions else 0}
-
-
 def summary_text(month, s):
     lines = [f"Kế hoạch tháng {month.month:02d}/{month.year} ONE đã lập:"]
     if s.get("goals") == "missing":
@@ -176,11 +159,8 @@ def summary_text(month, s):
                   "exists": "- Lịch nội dung tháng này đã có, giữ nguyên.",
                   "no_cadence": "- Chưa lập lịch nội dung: chưa có lịch tháng trước để theo nhịp."}.get(
                       content, "- Chưa lập lịch nội dung: không còn ngày trống."))
-    if s.get("brief_drafts"):
-        lines.append(f"- Đã soạn {s['brief_drafts']} yêu cầu chiến dịch NHÁP cho app: anh xem và bấm Gửi ở trang "
-                     "Giao việc cho app.")
-    else:
-        lines.append("- Không soạn thêm yêu cầu cho app (app đã có yêu cầu tháng này, hoặc chưa có gợi ý).")
+    lines.append("- App Marketing tự nhận các mục lịch nội dung, đăng và báo số mỗi ngày; ONE không soạn chiến dịch "
+                 "cho app (ONE-193).")
     return "\n".join(lines)[:1000]
 
 
@@ -199,7 +179,6 @@ def run(engine, org, now=None):
     summary |= _targets(engine, org, owner, month, tz)
     keywords, products, _today = content_plan.topic_sources(engine, org)
     summary |= _content(engine, org, owner, month, keywords, products, today)
-    summary |= _briefs(engine, org, owner, month, keywords, products, today)
     with tenant_transaction(engine, TenantContext(org)) as c:
         plan_id = uuid4()
         title = f"Duyệt kế hoạch tháng {month.month:02d}/{month.year}"
@@ -308,40 +287,72 @@ def run_week(engine, org, now=None):
     return summary
 
 
-TOPUP_PREFIX = "giao bù: "
+TOPUP_PREFIX = "Giao bù: "
+TOPUP_PER_ITEM = 5  # inquiries one extra post is counted on to bring, only to size the top-up
+TOPUP_MAX_ITEMS = 6
+TOPUP_CHANNELS = ("facebook_page", "zalo_oa", "video")  # posts the marketing app makes and that bring messages
+
+
+def learned(c, since):
+    """Texts (product, else keyword, else topic) of plan items the app reported figures for since `since`, most viewed
+    first: what worked is topped up first (ONE-193, in place of the brief verdicts of ONE-184)."""
+    return [r.label for r in c.execute(text("""SELECT coalesce(i.product, i.keyword, i.topic) AS label,
+        max(coalesce((s.metrics->>'views')::bigint, 0)) AS views
+      FROM content_plan_items i JOIN content_item_stats s ON s.organization_id = i.organization_id AND s.item_id = i.id
+      WHERE s.day >= :since GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20"""), {"since": since})]
+
+
+def _first_match(label, texts):
+    """Index of the first text that names `label` (case-insensitive), or None."""
+    needle = _norm(label)
+    if not needle:
+        return None
+    word = re.compile(r"(?<!\w)" + re.escape(needle) + r"(?!\w)")
+    return next((n for n, t in enumerate(texts) if word.search(_norm(t))), None)
 
 
 def _norm(value):
-    return " ".join((value or "").lower().split()).removeprefix(TOPUP_PREFIX)
+    return " ".join((value or "").lower().split())
 
 
-def rank(suggestions, past):
-    """Suggestions reordered by past verdicts: topics (products, else title) of briefs that met first, missed last;
-    suggestions already briefed this month (same title) are dropped. `past`: [{title, products, outcome, this_month}]."""
-    used = {_norm(p["title"]) for p in past if p["this_month"]}
-    score = {}
-    for p in past:
-        if p["outcome"] is None:
-            continue
-        value = {"met": 2, "partly": 1, "missed": -1}.get(p["outcome"], 0)
-        for key in {_norm(p["products"]), _norm(p["title"])} - {""}:
-            score[key] = max(score.get(key, value), value)
+def topup_items(first, today, channels, keywords, products, best, used, count):
+    """`count` extra items from tomorrow to the month's end, channels in turn; topics: those the most viewed items named
+    first (`best`), then best sellers, then search terms; topics already topped up this month (named in `used`, the
+    texts of those items) last. [] when no day is left. Website/Facebook items carry no product (schema), only the
+    topic text and, for a search term, the keyword."""
+    last = kpis.last_day(first)
+    days = [today + timedelta(days=n) for n in range(1, (last - today).days + 1)]
+    if not days or count <= 0:
+        return []
+    pool = [("p", p) for p in products] + [("kw", k) for k in keywords]
 
-    def weight(s):
-        return score.get(_norm(s["products"]), score.get(_norm(s["title"]), 0))
+    def order(entry):
+        hit = _first_match(entry[1], best)
+        return (_first_match(entry[1], list(used)) is not None, hit if hit is not None else len(best))
 
-    fresh = [s for s in suggestions if _norm(s["title"]) not in used]
-    return sorted(fresh, key=lambda s: -weight(s))
-
-
-def split_goal(total, n):
-    """`total` shared over `n` apps as evenly as possible, the first apps taking the remainder."""
-    base, extra = divmod(max(total, 0), n)
-    return [base + (1 if i < extra else 0) for i in range(n)]
+    pool.sort(key=order)
+    pool = pool or [("g", None)]
+    items = []
+    for n, day in enumerate(content_plan.spread(days, min(count, len(days)))):
+        channel = channels[n % len(channels)]
+        kind, label = pool[n % len(pool)]
+        item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
+        if kind == "g":
+            item["topic"] = content_plan.GENERIC.get(channel, "Bài giới thiệu cửa hàng và dịch vụ")
+        elif channel == "video":
+            item |= content_plan._video_texts(kind, label)
+        elif channel == "zalo_oa":
+            item |= content_plan._oa_texts(kind, label)
+        else:
+            item["topic"] = f"Giới thiệu sản phẩm: {label}" if kind == "p" else f"Bài về từ khóa: {label}"
+        item["topic"] = (TOPUP_PREFIX + item["topic"])[:content_plan.TOPIC_CHARS]
+        items.append(item)
+    return items
 
 
 def run_topup(engine, org, now=None):
-    """Draft one extra brief per app when the marketing inquiries KPI is behind. Returns the summary or None."""
+    """Add extra content plan items when the marketing inquiries KPI is behind (ONE-193; ONE-184 drafted a campaign
+    brief instead). Returns the summary or None."""
     owner, tz = _owner(engine, org)
     if owner is None:
         return None
@@ -361,34 +372,28 @@ def run_topup(engine, org, now=None):
     if k is None or k["status"] != "behind" or k["projected"] is None:
         return None
     shortfall = k["target"] - k["projected"]
-    month_end = kpis.last_day(first)
-    due = max(month_end, today + timedelta(days=TOPUP_MIN_DAYS - 1))
     keywords, products, _today = content_plan.topic_sources(engine, org)
     with tenant_transaction(engine, TenantContext(org)) as c:
-        past = [dict(r) | {"this_month": r["start_on"] >= first} for r in c.execute(text("""SELECT title, products,
-            outcome, start_on FROM app_briefs WHERE status <> 'cancelled'
-            AND (start_on >= :first OR (outcome IS NOT NULL AND outcome_at >= now() - make_interval(days => :d)))"""),
-            {"first": first, "d": LEARN_DAYS}).mappings()]
-        options = rank(app_briefs.suggestions(keywords, products, first, today, shortfall), past)
-        apps = c.execute(text("""SELECT id FROM connected_apps WHERE status = 'active' AND 'briefs.read' = ANY(scopes)
-          ORDER BY created_at, id""")).scalars().all()
-        made = []
-        pick = None
-        if options and apps:
-            pick = options[0] | {"title": f"Giao bù: {options[0]['title']}"[:app_briefs.MAX_TITLE],
-                                 "start_on": today, "due_on": due}
-            for app_id, goal in zip(apps, split_goal(min(shortfall, app_briefs.MAX_GOAL * len(apps)), len(apps)),
-                                    strict=True):
-                if goal > 0:  # the shortfall is shared, not given whole to every app (review #389 L2)
-                    made.append(app_briefs.create(c, org, app_id, pick | {"goal_inquiries": goal}, user_id=owner)["id"])
+        present = set(c.execute(text("""SELECT DISTINCT channel FROM content_plan_items WHERE month = :m
+          AND status <> 'skipped'"""), {"m": first}).scalars())
+        channels = [ch for ch in TOPUP_CHANNELS if ch in present] or [TOPUP_CHANNELS[0]]
+        used = set(c.execute(text("""SELECT topic FROM content_plan_items WHERE month = :m AND topic LIKE :prefix"""),
+                             {"m": first, "prefix": TOPUP_PREFIX + "%"}).scalars())
+        best = learned(c, today - timedelta(days=LEARN_DAYS))
+        count = min(TOPUP_MAX_ITEMS, -(-shortfall // TOPUP_PER_ITEM))
+        items = topup_items(first, today, channels, keywords, products, best, used, count)
+        ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup")
         summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
-                   "actual": k["actual"], "shortfall": shortfall, "brief_drafts": len(made)}
+                   "actual": k["actual"], "shortfall": shortfall, "content_items": len(ids),
+                   "channels": sorted({i["channel"] for i in items})}
         plan_id = uuid4()
         note = (f"Khách hỏi tháng này dự phóng {k['projected']}/{k['target']} (thiếu {shortfall}). "
-                + (f"ONE đã soạn {len(made)} yêu cầu NHÁP \"{pick['title']}\" (tổng mục tiêu "
-                   f"{min(shortfall, app_briefs.MAX_GOAL * len(apps))} khách hỏi, chia đều cho các app, đến "
-                   f"{due:%d/%m}): anh xem và bấm Gửi ở trang Giao việc cho app."
-                   if made else "Chưa có chủ đề gợi ý mới hoặc chưa có app nhận việc: anh tự giao thêm."))
+                + (f"ONE đã thêm {len(ids)} mục vào lịch nội dung từ {items[0]['planned_on']:%d/%m} đến "
+                   f"{items[-1]['planned_on']:%d/%m} (" + ", ".join(
+                       f"{sum(1 for i in items if i['channel'] == ch)} {CHANNEL_VI.get(ch, ch)}"
+                       for ch in summary["channels"]) + "), chủ đề xem nhiều trước; app Marketing tự nhận và đăng. "
+                   "Anh sửa hoặc bỏ mục ở trang Lịch nội dung."
+                   if ids else "Tháng không còn ngày trống để thêm bài: anh tự giao thêm."))
         case_id, _created = cases.open_case(c, org, TOPUP_PLAN, title=f"Giao bù: khách hỏi chậm (tuần {monday:%d/%m})",
                                             assignee_type="user", assignee_id=owner, subject_type=SUBJECT,
                                             subject_ref=str(plan_id), note=note[:1000])

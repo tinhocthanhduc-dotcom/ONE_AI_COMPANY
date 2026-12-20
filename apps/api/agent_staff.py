@@ -164,6 +164,21 @@ def _quote_follow(conn, row):
             "Quý khách cần điều chỉnh gì cứ báo bên em, bên em sửa ngay.")
 
 
+def _review_ask(conn, row):
+    """ONE-197 (A3): thank a recent buyer, ask for a review (the organization's review link) and a referral. Only with
+    a review link set (Xin đánh giá › cài đặt); otherwise the owner gets the case as before."""
+    import review_asks  # imported late: review_asks -> app_outbox -> agent_staff
+    url = review_asks.review_url(conn)
+    customer = conn.scalar(text("SELECT customer_id FROM review_asks WHERE id = CAST(:id AS uuid)"),
+                           {"id": row["subject_ref"]}) if row["subject_type"] == review_asks.SUBJECT else None
+    name = _clean(_customer(conn, customer), NAME_CHARS) if customer else ""
+    if not url or not name:
+        return None
+    return (f"Dạ chào quý khách {name}, {_business(conn)} cảm ơn quý khách đã mua hàng vừa rồi. Quý khách dùng thấy "
+            f"ổn không ạ? Nếu hài lòng, quý khách giúp bên em một đánh giá tại đây: {url} . Quý khách biết ai cần "
+            "máy in, mực in cứ giới thiệu bên em, bên em cảm ơn nhiều ạ!")
+
+
 TEMPLATES = {
     ("collect", "remind1"): ("collect.remind1", _debt(1)),
     ("collect", "remind2"): ("collect.remind2", _debt(2)),
@@ -173,6 +188,7 @@ TEMPLATES = {
     ("repurchase", "contact"): ("repurchase.contact", _buy_again(1)),
     ("repurchase", "follow_up"): ("repurchase.follow_up", _buy_again(2)),
     ("quote", "follow_up"): ("quote.follow_up", _quote_follow),
+    ("review_ask", "ask"): ("review_ask.ask", _review_ask),  # ONE-197 (A3)
 }
 
 
@@ -462,7 +478,15 @@ def decide(conn, org, draft_id, decision, *, user_id, request=None):
         return "stale"
     process = processes.get(row["process_key"])
     step = process.step(row["step_key"]) if process else None
-    if decision == "sent":
+    if decision == "sent" and row["process_key"] == "review_ask":
+        # ONE-197: the message asked the customer; record it as the person would on the form (closes the case).
+        import review_asks
+        try:
+            review_asks.record(conn, org, row["subject_ref"], "asked", user_id,
+                               note="Đã gửi tin AI soạn: hỏi thăm, xin đánh giá và giới thiệu")
+        except review_asks.Invalid:
+            raise DraftError("step") from None
+    elif decision == "sent":
         following = _following(process, step) if step is not None and step.form is None else None
         if following is None:
             raise DraftError("step")
