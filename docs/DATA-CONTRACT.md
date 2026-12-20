@@ -1380,3 +1380,15 @@ Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): chủ chỉ xe
 - Bản tin sáng: `app_notes` = nhận xét của tuần mới nhất của mỗi app đang hoạt động, nếu ONE nhận trong 8 ngày gần nhất (theo ngày nhận, giờ VN; app gửi nhận xét tuần trước nên không lọc theo `period`); tin Zalo thêm dòng "Nhận xét tuần (tên app): …" (cắt 300 ký tự); web Bản tin sáng có khối "Nhận xét tuần của app", hiện nguyên chữ (văn bản thường).
 - App giữ trang số liệu chi tiết cho người làm; trang Điều hành của app ghi chủ xem điều hành ở ONE khi đã nối.
 - Rollback: `alembic downgrade 117_app_pl_months` (từ chối khi còn nhận xét; xóa bằng tay nếu chắc chắn) → revert PR.
+## 135. Chủ duyệt việc của app ngay trên ONE (ONE-207, ADR-0009 D4 chỗ 7) — E2 (migration 119)
+
+Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): bỏ duyệt hai nơi. Việc chờ của app marketing đã là Việc trên ONE (§87, ONE-114) nhưng chủ phải mở app để bấm duyệt.
+
+- `POST /ext/v1/tasks/sync`: mỗi việc có thêm `actions` (tùy chọn, mặc định `[]`), tập con của `["approve"]`: thao tác một chạm app cho phép trên việc đó (hôm nay app chỉ gửi cho bài nháp chủ được duyệt nhanh). Làm mới mỗi lượt đồng bộ; giá trị lạ → 422.
+- `POST /org/cases/{id}/app-decision` `{"action": "approve"}` (**chỉ chủ**, vì duyệt có thể làm app đăng bài): Việc và việc app còn mở, app cho phép thao tác ở lượt đồng bộ cuối, app còn hoạt động với quyền `tasks.write`, chưa có quyết định đang chờ → ghi `app_task_decisions` (`pending`), dòng thời gian Việc "Chủ duyệt trên ONE…", audit `app_task.decide`. Lỗi: 404 không thấy, 409 `closed` / `not_allowed` / `app` / `pending`.
+- `POST /ext/v1/task-decisions/take` (khóa app, `tasks.write`): `{"items": [{"id", "action", "item_id", "kind"}]}`, tối đa 20; quyết định `pending` thành `taken`; `taken` quá 30 phút chưa báo được đưa lại.
+- `POST /ext/v1/task-decisions/{id}/result` `{"ok", "error"}` (khóa app): chỉ quyết định `taken` của chính app; `ok=false` cần mã lỗi `[a-z][a-z0-9_]{0,39}` (vd `low_seo`, `not_found`, `not_allowed`, `state`). Ghi `done`/`failed`, dòng thời gian Việc, audit `app_task.decision_result`. Lỗi: 404, 409 `state`, 422.
+- Việc vẫn tự đóng khi app thôi liệt kê việc (như cũ). Việc app thôi liệt kê mà quyết định còn `pending` → `failed`, `item_gone`.
+- Web trang Việc (`form = app`): nút "Duyệt ngay trên ONE" cho chủ khi app cho phép và không có quyết định đang mở; dòng trạng thái quyết định gần nhất. Nút "Mở việc này trong app" giữ nguyên.
+- ONE không gửi gì ra ngoài: app làm đúng như nút duyệt của chính app (cùng kiểm tra).
+- Rollback: `alembic downgrade 118_app_notes` (từ chối khi còn quyết định) → revert PR.

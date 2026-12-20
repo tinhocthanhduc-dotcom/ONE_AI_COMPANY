@@ -43,6 +43,8 @@ EXT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")
 KIND_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,29}")
 PATH_RE = re.compile(r"/(?:[^/\s\\][^\s\\]{0,298})?")
 BASE_URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
+# ONE-207 (ADR-0009 chỗ 7): one-click actions an app may allow on a waiting item; the owner presses them on ONE.
+ACTIONS = ("approve",)
 
 APP_TASK = processes.register(Process(
     key=PROCESS_KEY, version=1, title="Việc từ app phòng ban",
@@ -202,8 +204,11 @@ def _item(raw, now):
     department = raw.get("department")
     if department is not None and department not in processes.DEPARTMENTS:
         raise Invalid("department")
+    actions = raw.get("actions") or []
+    if not isinstance(actions, list) or any(a not in ACTIONS for a in actions):
+        raise Invalid("actions")
     return {"id": ext_id, "kind": kind, "path": path, "title": title, "due": due, "department": department,
-            "owner": raw.get("owner_needed") is True}
+            "owner": raw.get("owner_needed") is True, "actions": sorted(set(actions))}
 
 
 def _owner(conn, org):
@@ -230,8 +235,9 @@ def sync(conn, org, app, raw_items, now=None, complete=True):
         row = rows.pop(item["id"], None)
         if row is not None:
             conn.execute(text("""UPDATE app_tasks SET kind=:kind, path=:path, owner_needed=:owner, last_seen_at=:now,
-                version=version+1 WHERE id=:id"""),
-                         {"kind": item["kind"], "path": item["path"], "owner": item["owner"], "now": now, "id": row["id"]})
+                actions=:actions, version=version+1 WHERE id=:id"""),
+                         {"kind": item["kind"], "path": item["path"], "owner": item["owner"], "now": now, "id": row["id"],
+                          "actions": item["actions"]})
             # ONE-196: items escalated before this change come back from "waiting for the owner".
             healed = conn.execute(text("""UPDATE cases SET escalation=0, version=version+1
               WHERE id=:id AND status='open' AND escalation > 0 RETURNING step_key"""), {"id": row["case_id"]}).first()
@@ -249,10 +255,10 @@ def sync(conn, org, app, raw_items, now=None, complete=True):
             assignee_type="user" if who else None, assignee_id=who, subject_type="app_task",
             subject_ref=f"{app['app_id']}:{item['id']}", due_at=item["due"], now=now,
             note=f"Loại {item['kind']}" + (", cần chủ quyết" if item["owner"] else ""))
-        conn.execute(text("""INSERT INTO app_tasks(id, organization_id, app_id, ext_id, kind, path, case_id, owner_needed)
-          VALUES (:id, :org, :app, :ext, :kind, :path, :case, :owner)"""),
+        conn.execute(text("""INSERT INTO app_tasks(id, organization_id, app_id, ext_id, kind, path, case_id, owner_needed,
+            actions) VALUES (:id, :org, :app, :ext, :kind, :path, :case, :owner, :actions)"""),
                      {"id": uuid4(), "org": org, "app": app["app_id"], "ext": item["id"], "kind": item["kind"],
-                      "path": item["path"], "case": case_id, "owner": item["owner"]})
+                      "path": item["path"], "case": case_id, "owner": item["owner"], "actions": item["actions"]})
         opened += 1
     for row in (rows.values() if complete else ()):  # no longer listed: handled in the app
         if row["case_status"] == "open":
@@ -261,6 +267,9 @@ def sync(conn, org, app, raw_items, now=None, complete=True):
                           outcome_code="handled_in_app", now=now)
         conn.execute(text("UPDATE app_tasks SET status='closed', closed_at=:now, version=version+1 WHERE id=:id"),
                      {"now": now, "id": row["id"]})
+        # ONE-207: an owner decision the app never took is moot once the item is gone.
+        conn.execute(text("""UPDATE app_task_decisions SET status='failed', error='item_gone', finished_at=:now
+          WHERE task_id=:id AND status='pending'"""), {"now": now, "id": row["id"]})
         closed += 1
     touch(conn, app["app_id"])
     counts = {"opened": opened, "kept": kept, "closed": closed, "open": opened + kept + (0 if complete else len(rows))}

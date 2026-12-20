@@ -72,6 +72,11 @@ export function promiseBody(f) {
 
 // op -> (form) => [path, body, okCode] or null when the input is invalid.
 export const OPS = {
+  // ONE-207 (ADR-0009 chỗ 7): the owner approves the app item behind the Việc; the app does it on its next sync.
+  app_approve: (f) => {
+    const id = uuid(f, "case_id");
+    return id ? [`/org/cases/${id}/app-decision`, { action: "approve" }, "app_decided"] : null;
+  },
   // ONE-086: the owner (admin+) enters or corrects a quote on a quote case at its quote step.
   quote: (f) => {
     const id = uuid(f, "case_id");
@@ -146,3 +151,17 @@ export function view(raw) {
   return typeof raw === "string" && (Object.hasOwn(VIEWS, raw) || Object.hasOwn(STATE_VIEWS, raw)) ? raw : "open";
 }
 
+
+// ONE-207: what the Việc page shows for an app item: the approve button (owner, app allows it, nothing open) and the
+// state of the last decision.
+const DECISION = { pending: "Đã duyệt trên ONE, chờ app làm ở lượt đồng bộ kế tiếp (tối đa khoảng 10 phút).",
+  taken: "App đang làm theo duyệt trên ONE.", done: "App đã làm theo duyệt trên ONE.", failed: "App không làm được theo duyệt trên ONE" };
+export function appTask(body, role) {
+  const t = body && typeof body.app_task === "object" && body.app_task ? body.app_task : null;
+  if (!t) return { canApprove: false, note: "" };
+  const d = t.decision && typeof t.decision === "object" ? t.decision : null;
+  const open = d && (d.status === "pending" || d.status === "taken");
+  const canApprove = role === "owner" && Array.isArray(t.actions) && t.actions.includes("approve") && !open;
+  const note = d && Object.hasOwn(DECISION, d.status) ? DECISION[d.status] + (d.status === "failed" ? " (xem dòng thời gian bên dưới)." : "") : "";
+  return { canApprove, note };
+}
