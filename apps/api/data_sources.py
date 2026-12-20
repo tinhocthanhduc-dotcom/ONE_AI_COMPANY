@@ -23,9 +23,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 KINDS = ("google_sheets", "xlsx_upload", "gsc", "kiotviet", "sapo", "facebook_page", "google_business", "facebook_messenger", "postgres_ro", "thanhduc_api", "fake")
 ENTITIES = ("products", "customers", "orders", "order_lines", "inventory", "receivables", "search_terms", "post_metrics", "reviews", "conversations", "quotes",
-            "receipts", "service_tickets", "ink_calls", "contracts", "equipment")
+            "receipts", "service_tickets", "ink_calls", "contracts", "equipment", "pl_months")
 # ONE-154: filled only by the app API source (mode primary: no older source to compare with).
-APP_ONLY_ENTITIES = ("ink_calls", "contracts", "equipment")
+# ONE-205: pl_months, the app's own monthly profit and loss (ADR-0009 chỗ 2).
+APP_ONLY_ENTITIES = ("ink_calls", "contracts", "equipment", "pl_months")
 # ONE-123: 30 (was 20) so a business can run its API sources next to the database sources they replace.
 MAX_SOURCES_PER_ORG = 30
 MANUAL_SYNCS_PER_HOUR = 6
@@ -67,6 +68,9 @@ FIELDS = {
                                     "stopped_at"}),
     "equipment": ({"external_id"}, {"customer_external_id", "product_external_id", "model_name", "warranty_until",
                                     "support_until", "active"}),
+    # ONE-205: one month of the app's P&L (external_id "YYYY-MM"); profit lines may be negative.
+    "pl_months": ({"external_id", "month", "revenue", "gross", "net"}, {"cost", "payroll", "expenses", "other",
+                                                                        "before_owner", "owner_salary", "cash_net", "as_of"}),
 }
 # The GSC connector produces canonical names directly; the API stores this mapping for it.
 GSC_MAPPING = {name: name for name in FIELDS["search_terms"][0]}
@@ -178,7 +182,7 @@ class SourceCreate(BaseModel):
     def check_kind(self):
         # ONE-047: Search Console fills search terms only, and search terms come only from it (or fake).
         if self.entity in APP_ONLY_ENTITIES and self.kind not in ("thanhduc_api", "fake"):
-            raise ValueError("ink_calls, contracts and equipment come only from the app API (thanhduc_api)")
+            raise ValueError("ink_calls, contracts, equipment and pl_months come only from the app API (thanhduc_api)")
         if (self.kind == "gsc") != (self.entity == "search_terms") and self.kind != "fake":
             raise ValueError("gsc sources fill search_terms, and only gsc does")
         if self.kind == "gsc":
@@ -278,7 +282,7 @@ class SourceCreate(BaseModel):
             if self.secret is None or not thanhduc_api.KEY.fullmatch(self.secret):
                 raise ValueError("thanhduc_api needs the app key tdai_... as secret")
             if self.entity in APP_ONLY_ENTITIES and mode != "primary":
-                raise ValueError("ink_calls, contracts and equipment have no older source to compare: use mode primary")
+                raise ValueError("ink_calls, contracts, equipment and pl_months have no older source to compare: use mode primary")
             self.config = {"host": host, "port": port, "mode": mode}
             self.mapping = dict(THANHDUC_API_MAPPING[self.entity])
             return self

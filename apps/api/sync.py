@@ -149,6 +149,21 @@ def parse_minor(value):
     return number
 
 
+# ONE-205: amounts of the app's P&L; a profit line may be a loss.
+PL_MONEY = {"revenue", "cost", "gross", "payroll", "expenses", "other", "before_owner", "owner_salary", "net", "cash_net"}
+PL_LIMIT = 10**12
+PL_MONTH = re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+
+
+def parse_signed_minor(value):
+    """Whole đồng that may be negative (an int from a connector, never text from a sheet)."""
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or not -PL_LIMIT <= value <= PL_LIMIT:
+        raise ValueError("bad_number")
+    return value
+
+
 def parse_quantity(value, allow_negative=False):
     if value is None or value == "":
         return None
@@ -305,13 +320,30 @@ REVIEW_PARSERS = {"reviewed_at": _review_time, "replied_at": _review_time, "rati
 SEARCH_TERMS_DAYS = 486
 
 
+def _pl_value(canonical, value):
+    if canonical in PL_MONEY:
+        return parse_signed_minor(value)
+    if canonical == "external_id":
+        if not isinstance(value, str) or not PL_MONTH.fullmatch(value):
+            raise ValueError("bad_value")
+        return value
+    if canonical == "month":
+        day = parse_date(value)
+        if day is not None and day.day != 1:
+            raise ValueError("bad_date")
+        return day
+    return parse_timestamp(value)  # as_of
+
+
 def map_row(entity, mapping, row, org=None):
     """Canonical values for one source row; ValueError(code) when a value cannot be used."""
     required, _optional = data_sources.FIELDS[entity]
     out = {}
     for canonical, column in mapping.items():
         value = row.get(column)
-        if canonical in MONEY:
+        if entity == "pl_months":
+            out[canonical] = _pl_value(canonical, value)
+        elif canonical in MONEY:
             out[canonical] = parse_minor(value)
         elif canonical == "quantity":
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
@@ -556,6 +588,15 @@ def write_row(conn, org, source_id, entity, v, cache):
                 "number": (v.get("number") or "")[:40] or None,
                 "status": status if status in CONTRACT_STATUSES else None, "signed_on": v.get("signed_on"),
                 "apply_until": v.get("apply_until"), "valid_until": v.get("valid_until"), "stopped_at": v.get("stopped_at")})
+    elif entity == "pl_months":
+        if v["month"].strftime("%Y-%m") != v["external_id"]:
+            return "bad_date"
+        _upsert(conn, "biz_pl_months", org, source_id, {
+            "external_id": v["external_id"], "month": v["month"], "revenue_minor": v["revenue"],
+            "cost_minor": v.get("cost"), "gross_minor": v["gross"], "payroll_minor": v.get("payroll"),
+            "expenses_minor": v.get("expenses"), "other_minor": v.get("other"),
+            "before_owner_minor": v.get("before_owner"), "owner_salary_minor": v.get("owner_salary"),
+            "net_minor": v["net"], "cash_net_minor": v.get("cash_net"), "as_of": v.get("as_of")})
     elif entity == "equipment":
         _upsert(conn, "biz_equipment", org, source_id, {"external_id": v["external_id"],
                 "customer_id": _lookup(conn, "biz_customers", v.get("customer_external_id"), cache),
@@ -901,6 +942,9 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
             removed = c.execute(text("""DELETE FROM biz_conversations WHERE source_id=:s
               AND last_customer_at < now() - make_interval(days => :d)"""),
                                 {"s": source["id"], "d": CONVERSATION_KEEP_DAYS}).rowcount
+        elif source["entity"] == "pl_months":
+            # ONE-205: each read covers the last PL_MONTHS months; older months stay as last read.
+            removed = 0
         elif source["entity"] == "search_terms":
             # ONE-047: each read covers recent days only; older days stay until 16 months old.
             removed = c.execute(text("DELETE FROM biz_search_terms WHERE source_id=:s AND day < CURRENT_DATE - :d"),
@@ -921,7 +965,7 @@ ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orde
                  "search_terms": "biz_search_terms", "post_metrics": "biz_post_metrics",
                  "reviews": "biz_reviews", "conversations": "biz_conversations", "quotes": "biz_quotes",
                  "receipts": "biz_receipts", "service_tickets": "biz_service_tickets",
-                 "ink_calls": "biz_ink_calls", "contracts": "biz_contracts", "equipment": "biz_equipment"}
+                 "ink_calls": "biz_ink_calls", "contracts": "biz_contracts", "equipment": "biz_equipment", "pl_months": "biz_pl_months"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
 REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id"), ("biz_equipment", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"),
@@ -962,7 +1006,7 @@ def purge(engine, org):
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
         c.execute(text("DELETE FROM source_comparisons WHERE source_id = ANY(:ids)"), p)
-        for table in ("biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        for table in ("biz_pl_months", "biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:

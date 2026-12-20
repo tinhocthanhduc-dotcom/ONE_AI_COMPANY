@@ -20,6 +20,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import app_briefs
+import app_pl
 import audit
 import biz_metrics
 import cost_report
@@ -79,6 +80,8 @@ CATALOG = (
     Kpi("customer_care.tickets_overdue", "Tin khách quá hạn trả lời", "count", "lower", "level"),
     Kpi("customer_care.complaints_overdue", "Khiếu nại quá hạn", "count", "lower", "level"),
     Kpi("operations.out_of_stock", "Mặt hàng hết hoặc âm kho", "count", "lower", "level"),
+    Kpi("finance.net_profit", "Lãi ròng", "vnd", "higher", "flow",
+        "Lãi lỗ tháng của app quản lý (sau giá vốn, lương, chi phí, lương giám đốc). Chỉ có khi app gửi về."),
     Kpi("finance.receivables_overdue", "Công nợ quá hạn", "vnd", "lower", "level"),
     Kpi("finance.receivables_over_30", "Công nợ quá hạn trên 30 ngày", "vnd", "lower", "level"),
     Kpi("engineering.ai_cost", "Chi phí AI", "vnd", "lower", "flow"),
@@ -86,6 +89,9 @@ CATALOG = (
     Kpi("auditor.flags_open", "Cờ kiểm soát trong báo cáo gần nhất", "count", "lower", "level"),
 )
 BY_KEY = {k.key: k for k in CATALOG}
+# ONE-205: when the management app sent the month's P&L, these come from it (note replaces the catalog note).
+APP_KEYS = ("sales.gross_profit", "finance.net_profit")
+APP_NOTE = "Theo lãi lỗ tháng của app quản lý (ONE không tính lại)."
 assert all(k.department in processes.DEPARTMENTS for k in CATALOG)
 
 # Departments with no KPI measurable from today's data, and what adds it (ADR-0007 tickets).
@@ -174,9 +180,12 @@ def _flows(conn, org, start, end, tz):
         if "oa_followers" in reported:
             # A level, not a flow: absent (no data) until an app reports it for this month.
             marketing["marketing.oa_followers"] = reported["oa_followers"]
-    return m, marketing | {
+    # ONE-205 (ADR-0009 chỗ 2): profit has one source; the management app's P&L wins when it sent this month.
+    pl = app_pl.month(conn, start.replace(day=1))
+    finance = {"finance.net_profit": pl["net_minor"]} if pl else {}
+    return m, marketing | finance | {
         "sales.revenue": s["revenue_minor"],
-        "sales.gross_profit": s["gross_profit_minor"],
+        "sales.gross_profit": pl["gross_minor"] if pl else s["gross_profit_minor"],
         "sales.orders": s["orders"],
         "sales.returning_revenue": _returning_revenue(conn, params),
         "engineering.ai_cost": int(costs["totals"]["actual_minor"]),
@@ -244,6 +253,9 @@ def build(conn, org, month, today=None):
         elapsed = (end - month).days + 1
         m, actual = _flows(conn, org, month, end, tz)
         extra["cost_coverage_percent"] = m["sales"]["cost_coverage_percent"]
+        pl = app_pl.month(conn, month)
+        if pl:
+            extra["profit_source"] = {"kind": "app", "as_of": pl["as_of"] or pl["synced_at"]}
         if month == current:
             actual |= _levels(conn, m, today)
     items = []
@@ -256,7 +268,7 @@ def build(conn, org, month, today=None):
         target = t["target"] if t else None
         items.append({
             "key": kpi.key, "department": kpi.department, "title": kpi.title, "unit": kpi.unit, "better": kpi.better,
-            "kind": kpi.kind, "note": kpi.note, "actual": value, "projected": projected, "target": target,
+            "kind": kpi.kind, "note": APP_NOTE if kpi.key in APP_KEYS and "profit_source" in extra else kpi.note, "actual": value, "projected": projected, "target": target,
             "target_source": t["source"] if t else None,
             "percent": value * 100 // target if value is not None and target and kpi.kind == "flow" else None,
             "status": _status(kpi, value, projected, target),

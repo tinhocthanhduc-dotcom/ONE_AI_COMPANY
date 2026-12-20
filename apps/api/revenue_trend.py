@@ -11,6 +11,7 @@ Every figure is computed by code, read-only, in the tenant's snapshot; no model 
 """
 from datetime import timedelta
 
+import app_pl
 import biz_metrics
 import kpis
 import sales_agent
@@ -113,10 +114,15 @@ def build(conn, org, month, today):
     first = kpis.add_months(month, -(MONTHS - 1))
     stop = today + timedelta(days=1) if running else nxt
     series = _series(conn, tz, first, stop)
+    # ONE-205: the management app's P&L of each month, when it sends one (profit is not computed here).
+    pl = app_pl.months(conn, first, month)
     months = []
     for i in range(MONTHS):
         m = kpis.add_months(first, i).strftime("%Y-%m")
-        months.append({"month": m, **series.get(m, {"orders": 0, "revenue_minor": 0, "customers": 0})})
+        app = pl.get(m)
+        months.append({"month": m, **series.get(m, {"orders": 0, "revenue_minor": 0, "customers": 0}),
+                       "app_gross_minor": app["gross_minor"] if app else None,
+                       "app_net_minor": app["net_minor"] if app else None})
     prev = kpis.add_months(month, -1)
     if running:  # same number of days in the previous month (capped at its last day)
         days = (stop - month).days
@@ -130,6 +136,7 @@ def build(conn, org, month, today):
     return {
         "month": month.strftime("%Y-%m"), "running": running, "as_of": today.isoformat(),
         "months": months,
+        "app_pl": pl.get(month.strftime("%Y-%m")),
         "compare": {"now_minor": now, "before_minor": before, "change_minor": now - before,
                     "change_percent": _percent(now, before), "before_from": prev.isoformat(),
                     "before_to": (prev_stop - timedelta(days=1)).isoformat()},

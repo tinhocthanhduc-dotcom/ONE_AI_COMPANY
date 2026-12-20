@@ -8,7 +8,7 @@ import { vnDateTime } from "../lib/datetime.mjs";
 export const dynamic = "force-dynamic";
 
 const KIND = { xlsx_upload: "Tải lên Excel/CSV", google_sheets: "Google Sheets", gsc: "Google Search Console", kiotviet: "KiotViet", sapo: "Sapo", facebook_page: "Facebook Page (đọc tương tác)", google_business: "Google Business Profile (đọc đánh giá)", facebook_messenger: "Facebook Messenger (đọc tin khách nhắn)", postgres_ro: "PostgreSQL chỉ đọc", thanhduc_api: "API dữ liệu của app bán hàng (chỉ đọc)", fake: "Nguồn giả (thử nghiệm)" };
-const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google", conversations: "Hội thoại Messenger" };
+const OTHER_ENTITIES = { search_terms: "Từ khóa tìm kiếm", post_metrics: "Tương tác bài đăng", reviews: "Đánh giá Google", conversations: "Hội thoại Messenger", ink_calls: "Cuộc gọi mực", contracts: "Hợp đồng mực", equipment: "Máy tại khách", pl_months: "Lãi lỗ tháng (app)" };
 const STATUS = {
   pending_verification: "chờ xác minh / chờ file", active: "đang dùng", paused: "tạm dừng", failed: "lỗi, cần kiểm tra", deleted: "đã xóa",
 };

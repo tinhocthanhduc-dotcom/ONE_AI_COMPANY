@@ -28,11 +28,15 @@ import match_keys
 import pg_source
 
 ENTITIES = ("products", "customers", "orders", "inventory", "receivables", "quotes", "receipts", "service_tickets",
-            "ink_calls", "contracts", "equipment")
+            "ink_calls", "contracts", "equipment", "pl_months")
 PATHS = {"products": "/one/v1/products", "customers": "/one/v1/customers", "orders": "/one/v1/orders",
          "inventory": "/one/v1/inventory", "receivables": "/one/v1/receivables", "quotes": "/one/v1/quotes",
          "receipts": "/one/v1/receipts", "service_tickets": "/one/v1/service-tickets",
-         "ink_calls": "/one/v1/ink-calls", "contracts": "/one/v1/contracts", "equipment": "/one/v1/equipment"}
+         "ink_calls": "/one/v1/ink-calls", "contracts": "/one/v1/contracts", "equipment": "/one/v1/equipment",
+         "pl_months": "/one/v1/pl-monthly"}
+# ONE-205: the app's P&L is read month by month: this month and the PL_MONTHS - 1 before it (a late cost or a
+# payroll closed after the month still reaches ONE); older months stay as last read.
+PL_MONTHS = 3
 COSTS_PATH = "/one/v1/product-costs"
 # tdai_ + the app's token_urlsafe body.
 KEY = re.compile(r"^tdai_[A-Za-z0-9_-]{20,200}$")
@@ -76,7 +80,7 @@ class Reader:
         self._headers = {"Host": f"{host}:{port}", "Authorization": f"Bearer {key}", "Accept": "application/json"}
         self._client, self._sleep = client, sleep
 
-    def page(self, path, params):
+    def _get(self, path, params):
         for attempt in range(RETRIES + 1):
             with self._client.stream("GET", self._base + path, params=params, headers=self._headers) as response:
                 status = response.status_code
@@ -93,13 +97,23 @@ class Reader:
                     raise AppApiError("provider_unavailable")
                 if status != 200:
                     raise AppApiError("provider_error")
-                body = _json(response)
-            items = body.get("items") if isinstance(body, dict) else None
-            nxt = body.get("next_cursor") if isinstance(body, dict) else None
-            if not isinstance(items, list) or not (nxt is None or isinstance(nxt, str)):
-                raise AppApiError("provider_error")
-            return items, nxt
+                return _json(response)
         raise AppApiError("provider_unavailable")
+
+    def page(self, path, params):
+        body = self._get(path, params)
+        items = body.get("items") if isinstance(body, dict) else None
+        nxt = body.get("next_cursor") if isinstance(body, dict) else None
+        if not isinstance(items, list) or not (nxt is None or isinstance(nxt, str)):
+            raise AppApiError("provider_error")
+        return items, nxt
+
+    def one(self, path, params=None):
+        """ONE-205: a single object (not a page of items), with the same status handling."""
+        body = self._get(path, params)
+        if not isinstance(body, dict):
+            raise AppApiError("provider_error")
+        return body
 
     def all(self, path, params=None):
         items, cursor, seen = [], None, set()
@@ -286,6 +300,44 @@ def equipment_rows(items):
             for i in items if isinstance(i, dict)]
 
 
+def _amount(value):
+    """ONE-205: an amount of a section ({"amount": n}) or a plain number."""
+    return _money(value.get("amount")) if isinstance(value, dict) else _money(value)
+
+
+def _signed(value):
+    """Whole đồng that may be negative (a loss); sync checks the range."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else (None if value is None else str(value))
+
+
+def pl_month_row(body, month):
+    """One month of /one/v1/pl-monthly as canonical names; only totals leave this module (no expense group names,
+    no per-person pay). other = damaged goods - stock count result + adjustments, as the app subtracts them."""
+    if body.get("month") != month:
+        raise AppApiError("provider_error")
+    parts = [body.get("damage"), _amount(body.get("stock_count")), _amount(body.get("adjustments"))]
+    other = None
+    if all(isinstance(x, int) and not isinstance(x, bool) for x in parts):
+        other = parts[0] - parts[1] + parts[2]
+    cash = body.get("cash") if isinstance(body.get("cash"), dict) else {}
+    return {"external_id": month, "month": month + "-01", "revenue": _money(body.get("revenue")),
+            "cost": _money(body.get("cost")), "gross": _signed(body.get("gross")),
+            "payroll": _amount(body.get("payroll")), "expenses": _amount(body.get("expenses")), "other": other,
+            "before_owner": _signed(body.get("before_director")), "owner_salary": _money(body.get("director_salary")),
+            "net": _signed(body.get("net_profit")), "cash_net": _signed(cash.get("net")),
+            "as_of": _moment(body.get("as_of"))}
+
+
+def pl_months(now):
+    """"YYYY-MM" of this month (Vietnam) and the PL_MONTHS - 1 before it, newest first."""
+    day = now.astimezone(VN).date().replace(day=1)
+    out = []
+    for _ in range(PL_MONTHS):
+        out.append(day.strftime("%Y-%m"))
+        day = (day - timedelta(days=1)).replace(day=1)
+    return out
+
+
 ROWS = {"ink_calls": ink_call_rows, "contracts": contract_rows, "equipment": equipment_rows}
 
 
@@ -318,6 +370,8 @@ def read_entity(reader, entity, now=None):
         return receipt_rows(reader.all(PATHS["receipts"]))
     if entity in ROWS:
         return ROWS[entity](reader.all(PATHS[entity]))
+    if entity == "pl_months":
+        return [pl_month_row(reader.one(PATHS["pl_months"], {"month": m}), m) for m in pl_months(now)]
     return ticket_rows(reader.all(PATHS["service_tickets"]))
 
 
