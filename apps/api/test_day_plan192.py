@@ -194,3 +194,21 @@ def test_nc_192_06_result_is_masked_and_older_open_viec_carried(dctx, monkeypatc
     third = daily_plan.run_evening(engine(), ctx["a"], now=EVENING + timedelta(days=2))
     assert third["carry"] == 1
     assert "Việc cũ còn dở" in day_request(ctx, TODAY + timedelta(days=3))["result"]
+
+
+def test_nc_192_07_split_failure_is_audited_once(dctx, monkeypatch):
+    # Review #406 L1/I1: when the Việc cannot be made, the owner sees why, once per request.
+    ctx = dctx
+    daily_plan.run_evening(engine(), ctx["a"], now=EVENING)
+    use_response(monkeypatch, request_plan, PLAN | {"items": PLAN["items"][:1]})
+    assert run_worker(ctx)[1] is None
+
+    def refuse(*_a, **_k):
+        raise daily_plan.HTTPException(409, "no_assignee")
+    monkeypatch.setattr(daily_plan.owner_requests, "_add_items", refuse)
+    assert daily_plan.apply(engine(), ctx["a"], now=EVENING) == 0
+    assert daily_plan.apply(engine(), ctx["a"], now=EVENING) == 0
+    with ctx["admin"].connect() as c:
+        rows = c.execute(text("""SELECT metadata->>'reason' FROM audit_events WHERE organization_id=:a
+          AND action='auto_plan.day_not_applied'"""), ctx).scalars().all()
+    assert rows == ["no_assignee"] and count(ctx, "cases") == 0

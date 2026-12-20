@@ -293,13 +293,14 @@ TOPUP_MAX_ITEMS = 6
 TOPUP_CHANNELS = ("facebook_page", "zalo_oa", "video")  # posts the marketing app makes and that bring messages
 
 
-def learned(c, since):
+def learned(c, since, channels):
     """Texts (product, else keyword, else topic) of plan items the app reported figures for since `since`, most viewed
-    first: what worked is topped up first (ONE-193, in place of the brief verdicts of ONE-184)."""
+    first, on the channels being topped up only (review #406 I4): what worked is topped up first (ONE-193)."""
     return [r.label for r in c.execute(text("""SELECT coalesce(i.product, i.keyword, i.topic) AS label,
         max(coalesce((s.metrics->>'views')::bigint, 0)) AS views
       FROM content_plan_items i JOIN content_item_stats s ON s.organization_id = i.organization_id AND s.item_id = i.id
-      WHERE s.day >= :since GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20"""), {"since": since})]
+      WHERE s.day >= :since AND i.channel = ANY(:channels) GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20"""),
+                                       {"since": since, "channels": list(channels)})]
 
 
 def _first_match(label, texts):
@@ -379,7 +380,7 @@ def run_topup(engine, org, now=None):
         channels = [ch for ch in TOPUP_CHANNELS if ch in present] or [TOPUP_CHANNELS[0]]
         used = set(c.execute(text("""SELECT topic FROM content_plan_items WHERE month = :m AND topic LIKE :prefix"""),
                              {"m": first, "prefix": TOPUP_PREFIX + "%"}).scalars())
-        best = learned(c, today - timedelta(days=LEARN_DAYS))
+        best = learned(c, today - timedelta(days=LEARN_DAYS), channels)
         count = min(TOPUP_MAX_ITEMS, -(-shortfall // TOPUP_PER_ITEM))
         items = topup_items(first, today, channels, keywords, products, best, used, count)
         ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup")
