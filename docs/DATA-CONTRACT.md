@@ -1377,6 +1377,6 @@ Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): chủ chỉ xe
 
 - `POST /ext/v1/notes` (khóa app, quyền `results.write`): `{"kind": "week", "period": "YYYY-MM-DD" (thứ Hai của tuần được nhận xét), "text"}`. Thứ Hai, không ở tương lai, không cũ quá 14 ngày; chữ tối đa 1.200 ký tự sau khi che email, số điện thoại (như khách hỏi từ app, §96), tối thiểu 20 ký tự. Gửi lại cùng tuần thì thay chữ. Trả `{"id", "period", "created"}`; 422 khi sai. Audit `app.note` (số giá trị bị che, không có chữ).
 - Bảng `app_notes` (một dòng mỗi app, loại, tuần). ONE không đưa chữ này vào model, không gửi ra ngoài.
-- Bản tin sáng: `app_notes` = nhận xét mới nhất của mỗi app đang hoạt động trong 8 ngày; tin Zalo thêm dòng "Nhận xét tuần (tên app): …" (cắt 300 ký tự); web Bản tin sáng có khối "Nhận xét tuần của app", hiện nguyên chữ (văn bản thường).
+- Bản tin sáng: `app_notes` = nhận xét của tuần mới nhất của mỗi app đang hoạt động, nếu ONE nhận trong 8 ngày gần nhất (theo ngày nhận, giờ VN; app gửi nhận xét tuần trước nên không lọc theo `period`); tin Zalo thêm dòng "Nhận xét tuần (tên app): …" (cắt 300 ký tự); web Bản tin sáng có khối "Nhận xét tuần của app", hiện nguyên chữ (văn bản thường).
 - App giữ trang số liệu chi tiết cho người làm; trang Điều hành của app ghi chủ xem điều hành ở ONE khi đã nối.
 - Rollback: `alembic downgrade 117_app_pl_months` (từ chối khi còn nhận xét; xóa bằng tay nếu chắc chắn) → revert PR.

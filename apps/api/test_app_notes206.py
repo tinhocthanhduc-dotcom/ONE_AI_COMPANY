@@ -67,8 +67,9 @@ def test_nc_206_02_refusals(nctx):
 
 def test_nc_206_03_morning_brief_shows_latest_note_per_active_app(nctx):
     made = connect(nctx, scopes=["results.write"])
-    assert send(nctx, made["key"], text="Ghi chú tuần cũ hơn, chỉ ghi chú mới nhất hiện ra.").status_code == 200
+    # The newer week is sent first: "newest" means the newest week, not the last one received.
     assert send(nctx, made["key"], period=monday().isoformat()).status_code == 200
+    assert send(nctx, made["key"], text="Ghi chú tuần cũ hơn, chỉ ghi chú mới nhất hiện ra.").status_code == 200
     with tenant_transaction(engine(), TenantContext(nctx["a"])) as c:
         doc = briefing.morning(c, nctx["a"], today())
     assert [n["period"] for n in doc["app_notes"]] == [monday().isoformat()]
@@ -80,6 +81,18 @@ def test_nc_206_03_morning_brief_shows_latest_note_per_active_app(nctx):
         c.execute(text("UPDATE connected_apps SET status='revoked', revoked_at=now(), version = version + 1 WHERE id=:i"), {"i": made["id"]})
     with tenant_transaction(engine(), TenantContext(nctx["a"])) as c:
         assert app_notes.latest(c, today()) == []
+
+
+def test_nc_206_05_note_of_last_week_shows_for_8_days_after_it_came(nctx):
+    """The app sends last week's note (period = the Monday before); it must not vanish from Wednesday on."""
+    made = connect(nctx, scopes=["results.write"])
+    assert send(nctx, made["key"]).status_code == 200  # period = monday(1), as the app sends it
+    with tenant_transaction(engine(), TenantContext(nctx["a"])) as c:
+        for later in range(app_notes.SHOW_DAYS + 1):
+            shown = app_notes.latest(c, today() + timedelta(days=later))
+            assert [n["period"] for n in shown] == [monday(1).isoformat()], later
+        assert app_notes.latest(c, today() + timedelta(days=app_notes.SHOW_DAYS + 1)) == []
+        assert app_notes.latest(c, today() - timedelta(days=1)) == []  # not before it came
 
 
 def test_nc_206_04_downgrade_refuses_with_notes(nctx):

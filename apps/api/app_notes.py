@@ -14,7 +14,8 @@ from sqlalchemy import text
 KINDS = ("week",)
 MAX_CHARS = 1200
 MIN_CHARS = 20
-# A note older than two weeks is not news; the brief shows notes of the last SHOW_DAYS days.
+# A note older than two weeks is not news. The brief shows notes ONE received in the last SHOW_DAYS days (Vietnam
+# dates): the app sends last week's note on a Monday, so filtering on `period` would hide it from Wednesday on.
 MAX_AGE_DAYS = 14
 SHOW_DAYS = 8
 ZALO_CHARS = 300
@@ -46,11 +47,12 @@ def record(c, org, app, kind, period: date, body: str, today: date):
 
 
 def latest(c, day: date):
-    """The newest week note of each active app, if it came in the last SHOW_DAYS days (for the morning brief)."""
+    """The week note of the newest week of each active app, if ONE received it in the last SHOW_DAYS days."""
     rows = c.execute(text("""SELECT DISTINCT ON (n.app_id) a.name, n.period, n.text
       FROM app_notes n JOIN connected_apps a ON a.organization_id = n.organization_id AND a.id = n.app_id
-      WHERE n.kind = 'week' AND a.status = 'active' AND n.period >= :since
-      ORDER BY n.app_id, n.period DESC"""), {"since": day - timedelta(days=SHOW_DAYS)}).mappings().all()
+      WHERE n.kind = 'week' AND a.status = 'active'
+        AND (n.received_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN :since AND :day
+      ORDER BY n.app_id, n.period DESC"""), {"since": day - timedelta(days=SHOW_DAYS), "day": day}).mappings().all()
     return sorted(({"app": r["name"], "period": r["period"].isoformat(), "text": r["text"]} for r in rows),
                   key=lambda n: n["app"])
 
