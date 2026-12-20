@@ -1352,3 +1352,11 @@ Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): mỗi kênh g�
 - Bỏ tick quyền (hoặc ngắt app) trả kênh về ONE ngay lượt sau.
 - Web: nhãn quyền ở Thiết lập › App kết nối; lỗi 409 hiện câu xung đột chung có thêm "kênh này do app phòng ban giữ".
 - Rollback: bỏ tick quyền trên mọi app → `alembic downgrade 114_day_plans` → revert PR.
+## 132. App bán hàng đọc chỉ tiêu ONE chia cho từng nhân viên (ONE-204, ADR-0009 D4 chỗ 1) — E2 (migration 116)
+
+Founder 20/12/2026 08:27 VN (thẻ "Chỉ tiêu bán hàng từng nhân viên"): **ONE chia, app QL nhận**. Trước đây ONE chia chỉ tiêu đến từng người (§92, ONE-120) còn app quản lý có bảng chỉ tiêu riêng do giám đốc nhập; hai con số cho cùng một người.
+
+- Quyền App kết nối mới `targets.read` ("Đọc chỉ tiêu ONE chia cho từng nhân viên bán hàng").
+- `GET /ext/v1/staff-targets?month=YYYY-MM` (khóa app, quyền `targets.read`): `{"month", "items": [{"seller_code", "kpi", "target", "unit", "set_by", "updated_at"}]}`. Chỉ người có `seller_code` (= mã nhân viên trong app, chính là `staff_external_id` của đơn); `set_by` = `split` (CEO chia) hoặc `owner` (chủ sửa tay). Dòng đã rút (người rời phòng, KPI bỏ) đi ra với `target = 0` để app xóa ô. Không tên, không e-mail. Chỉ đọc.
+- Cách đo của hai bên: với nguồn API app (§93) doanh thu đơn ONE nhận đã là **chưa VAT, sau chiết khấu** (`subtotal`), cùng gốc với ô "Doanh thu chưa VAT" của app. Khác còn lại: ONE tính theo ngày đặt đơn, app theo lần giao trừ hàng trả trong tháng; số thực để tính hoa hồng/lương vẫn là số của app.
+- Rollback: bỏ tick quyền trên mọi app → `alembic downgrade 115_app_holds_channel` → revert PR.

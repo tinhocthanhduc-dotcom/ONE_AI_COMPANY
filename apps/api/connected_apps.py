@@ -27,7 +27,8 @@ from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
 SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write", "messages.send",
-          "content.read", "reports.read", "reviews.write", "reviews.reply", "sends.log", "channels.public")
+          "content.read", "reports.read", "reviews.write", "reviews.reply", "sends.log", "channels.public",
+          "targets.read")
 # ONE-203 (ADR-0009 D2.3): outbound channels of ONE that an app holding "channels.public" sends instead (web site,
 # Facebook posts and Messenger, bulk e-mail). Single e-mails (SMTP, ONE-042) and Zalo stay as they are.
 PUBLIC_CHANNELS = frozenset({"wordpress", "facebook_page", "brevo"})

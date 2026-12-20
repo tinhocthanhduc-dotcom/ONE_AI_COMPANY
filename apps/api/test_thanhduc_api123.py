@@ -218,7 +218,9 @@ def test_nc_123_03_errors_and_allowlist(actx, keys):
 def test_nc_123_04_customers_keep_only_hashes(actx, keys):
     src = add(actx, body("customers", mode="primary"))
     assert run(actx, src, FakeApp(), keys) == {"succeeded": 1}
-    got = rows(actx, """SELECT external_id, display_name, segment, phone_hash, tax_hash, to_jsonb(t)::text FROM biz_customers t
+    got = rows(actx, """SELECT external_id, display_name, segment, phone_hash, tax_hash,
+      -- ids and hashes are random hex: "0909" can show up in them by chance, so only the other columns are searched.
+      (to_jsonb(t) - ARRAY['id', 'organization_id', 'source_id', 'phone_hash', 'tax_hash'])::text FROM biz_customers t
       WHERE source_id=:s ORDER BY 1""", s=src["id"])
     assert [g[:3] for g in got] == [("KTD001", "Công ty A", "cong_ty"), ("KTD002", "Anh B", "ca_nhan")]
     # The first valid number of the list is hashed; no number is stored.
@@ -341,7 +343,7 @@ def test_nc_123_10_purge_and_downgrade(actx, keys):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "app API sources or receipts/service ticket sources would be lost" in result.stderr
     with actx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "115_app_holds_channel"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "116_targets_read"
     assert actx["client"].delete(f"/org/data-sources/{api['id']}").status_code == 200
     with actx["admin"].begin() as c:
         c.execute(text("UPDATE data_sources SET deleted_at = now() - interval '31 days' WHERE id=:s"), {"s": api["id"]})
