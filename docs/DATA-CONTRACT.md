@@ -1332,3 +1332,11 @@ Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): "Tiến độ theo phòng 
 - `GET /org/command-center`: `cases.late` và `departments[].late` = Việc quá hạn **chưa** tới chủ (ONE còn nhắc hoặc đã báo CEO). `overdue` giữ nguyên (mọi Việc quá hạn, khớp trang Việc `view=overdue`). Phòng xếp theo chờ chủ, rồi đang trễ, rồi số đang mở.
 - Web: dòng phòng ban ghi "N đang trễ · M chờ chủ"; thanh tiến độ đỏ khi có một trong hai. API cũ không có `late` → web lấy `overdue − exception`.
 - Rollback: revert PR.
+## 130. Việc bán hàng chờ chủ không ai xử lý tự đóng; nhiều Việc chờ chủ thì ngừng mở mới (ONE-199, A5) — E2 (không migration)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2 có Việc mời mua lại, chào khách lớn nằm ở chờ chủ 7–9 ngày, không ai làm, trong khi ONE vẫn mở thêm Việc mới.
+
+- `cases.expire_owner_idle(process)`: Việc của quy trình **mua lại (P1), gọi lại khách lâu không mua, chào khách lớn** đang chờ chủ (mức 3) mà không có sự kiện nào trong `OWNER_IDLE` = 3 ngày → đóng `not_needed`, ghi chú "Chờ chủ 3 ngày không ai xử lý, ONE tự đóng để mở Việc mới", nháp AI còn chờ thành `stale`. Việc có tin đang ở app (queued/claimed) để yên. Audit `case.expire {process, count}`. Chạy đầu mỗi lượt mở Việc của các quy trình đó. Thu nợ, báo giá, khách hỏi **không** tự đóng.
+- `cases.owner_backlog`: còn từ `OWNER_BACKLOG` = 5 Việc chờ chủ của một quy trình thì lượt đó không mở Việc mới của quy trình ấy.
+- Khách của Việc tự đóng sẽ được xét lại theo thời gian chờ (cool-down) sẵn có của từng quy trình.
+- Rollback: revert PR (Việc đã đóng giữ `not_needed`).
