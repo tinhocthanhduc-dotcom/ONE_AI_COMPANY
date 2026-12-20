@@ -1340,3 +1340,15 @@ Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2 có Việc mời 
 - `cases.owner_backlog`: còn từ `OWNER_BACKLOG` = 5 Việc chờ chủ của một quy trình thì lượt đó không mở Việc mới của quy trình ấy.
 - Khách của Việc tự đóng sẽ được xét lại theo thời gian chờ (cool-down) sẵn có của từng quy trình.
 - Rollback: revert PR (Việc đã đóng giữ `not_needed`).
+## 131. App giữ kênh công khai: ONE không tự đăng/gửi ở đó (ONE-203, ADR-0009 D2.3 chỗ chồng 5) — E2 (migration 115)
+
+Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): mỗi kênh gửi chỉ một app phụ trách. Web, Facebook (bài, Messenger) và email hàng loạt thuộc app marketing khi khách có app đó; trước đây ONE chỉ chặn bằng biến môi trường chung (`OUTBOUND_*_ENABLED`), không theo từng tổ chức.
+
+- Quyền App kết nối mới `channels.public` ("App giữ kênh web, Facebook, Messenger, email hàng loạt"), mặc định không tick khi thêm app (`OFF_BY_DEFAULT`). Migration 115 nới ràng buộc `connected_apps_scopes_check`; downgrade từ chối khi còn app có quyền này.
+- `connected_apps.PUBLIC_CHANNELS` = `wordpress`, `facebook_page` (bài và tin Messenger), `brevo`. Email từng thư (SMTP, ONE-042) và Zalo không đổi.
+- `connected_apps.holds_channel(conn, channel)`: có app `active` của tổ chức hiện tại mang quyền `channels.public`.
+- `approvals.create_approval`: hành động `outbound.*` đi qua kênh bị giữ → `ChannelHeld`; API trả **409 "App holds this channel"**, không tạo yêu cầu duyệt. Rút bài ONE đã đăng trước đó (`op = "withdraw"`) vẫn được.
+- `outbound.deliver`: hành động đã duyệt từ trước khi app nhận quyền → nhận việc bình thường rồi kết thúc `failed`, `last_error_code = app_holds_channel`, **không gọi ra ngoài**, audit `outbound.result` như mọi kết quả. Không thử lại.
+- Bỏ tick quyền (hoặc ngắt app) trả kênh về ONE ngay lượt sau.
+- Web: nhãn quyền ở Thiết lập › App kết nối; lỗi 409 hiện câu xung đột chung có thêm "kênh này do app phòng ban giữ".
+- Rollback: bỏ tick quyền trên mọi app → `alembic downgrade 114_day_plans` → revert PR.

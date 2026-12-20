@@ -27,7 +27,10 @@ from sqlalchemy import text
 
 PROCESS_KEY = "app_task"
 SCOPES = ("inquiries.read", "tasks.write", "results.write", "briefs.read", "inquiries.write", "messages.send",
-          "content.read", "reports.read", "reviews.write", "reviews.reply", "sends.log")
+          "content.read", "reports.read", "reviews.write", "reviews.reply", "sends.log", "channels.public")
+# ONE-203 (ADR-0009 D2.3): outbound channels of ONE that an app holding "channels.public" sends instead (web site,
+# Facebook posts and Messenger, bulk e-mail). Single e-mails (SMTP, ONE-042) and Zalo stay as they are.
+PUBLIC_CHANNELS = frozenset({"wordpress", "facebook_page", "brevo"})
 MAX_ITEMS = 300
 MAX_TITLE = 160
 DEFAULT_DUE = timedelta(hours=24)
@@ -115,6 +118,15 @@ def revoke(conn, org, app_id, *, user_id):
     audit.record(conn, org, "connected_app.revoke", actor_id=user_id, target_type="connected_app", target_id=app_id,
                  metadata={"cancelled_cases": cancelled})
     return True
+
+
+def holds_channel(conn, channel):
+    """ONE-203: True when an active app of the current organization holds `channel` (scope channels.public), so ONE
+    must not create or send an outbound action on it. Tenant transaction (RLS)."""
+    if channel not in PUBLIC_CHANNELS:
+        return False
+    return bool(conn.scalar(text("""SELECT EXISTS (SELECT 1 FROM connected_apps
+      WHERE status = 'active' AND 'channels.public' = ANY(scopes))""")))
 
 
 def set_scopes(conn, org, app_id, scopes, *, user_id):

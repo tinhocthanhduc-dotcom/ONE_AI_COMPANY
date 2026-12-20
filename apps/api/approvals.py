@@ -26,6 +26,20 @@ def action_hash(action_type, payload):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+class ChannelHeld(Exception):
+    """ONE-203: an active connected app holds this public channel (scope channels.public); ONE does not post there."""
+
+
+def channel_held(conn, action_type, payload):
+    """ONE-203 (ADR-0009 D2.3): True when the action would go out on a public channel an app holds. Withdrawing a post
+    ONE published before stays possible (op "withdraw")."""
+    channel = OUTBOUND_CHANNELS.get(action_type)
+    if channel is None or (isinstance(payload, dict) and payload.get("op") == "withdraw"):
+        return False
+    import connected_apps  # late import: connected_apps imports cases, which may reach approvals
+    return connected_apps.holds_channel(conn, channel)
+
+
 def current_policy(conn):
     return conn.execute(text("SELECT id, version FROM policy_versions ORDER BY version DESC LIMIT 1")).mappings().first()
 
@@ -36,6 +50,8 @@ def create_approval(conn, organization_id, task_id, action_type, payload, *, req
     policy = current_policy(conn)
     if policy is None:
         return None
+    if channel_held(conn, action_type, payload):
+        raise ChannelHeld(action_type)
     return conn.execute(text("""INSERT INTO approvals(id,organization_id,task_id,action_type,action_payload,action_hash,
           policy_version_id,requested_by_type,requested_by,expires_at)
         VALUES (:id,:org,:task,:type,CAST(:payload AS jsonb),:hash,:policy,:rtype,:rby,now() + (:ttl * interval '1 hour'))
