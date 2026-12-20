@@ -1315,3 +1315,13 @@ Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 31 Việc Market
 - Lượt Việc (`cases.run_due`) bỏ các bước này khỏi danh sách đến hạn (`processes.quiet_steps()`), nên Việc app quá hạn không chiếm lượt của Việc khác; bước có kiểm dữ liệu vẫn được kiểm.
 - Tự lành: mỗi lần app đồng bộ, Việc của app còn trong danh sách mà đang có mức leo thang > 0 được đưa về 0, kèm một ghi chú trên Việc. 20 Việc đang chờ chủ trên Z2 sẽ về sau lần đồng bộ kế tiếp của app (mỗi giờ).
 - Rollback: revert PR (Việc quá hạn lại leo thang từ lượt sau).
+## 128. AI soạn tin xin đánh giá; Việc xin đánh giá quá 5 ngày tự đóng (ONE-197, A3) — E2 (không migration; ONE không tự gửi ra ngoài, không gọi model)
+
+Founder 19/12/2026 23:32 VN (thẻ chốt A1 → A5): trên Z2, 20 Việc "Xin đánh giá" (§81) nằm ở chờ chủ ~8 ngày, đúng bằng trần `MAX_OPEN` = 20 nên không mở thêm Việc mới.
+
+- **Mẫu AI làm thay** `review_ask.ask` (§98): cảm ơn khách vừa mua, hỏi có hài lòng không, xin đánh giá theo link đánh giá của tổ chức (Xin đánh giá › cài đặt), nhờ giới thiệu người cần máy in/mực. Điền bằng code (tên khách, tên cửa hàng, link); không có link hoặc không có tên khách → Việc giao chủ như cũ. Chủ duyệt từng tin (Đã gửi / Gửi qua Zalo §103, §126); mã khách cho app lấy từ `review_asks.customer_id`.
+- **Đã gửi** (bấm tay hoặc app báo `sent`) = ghi kết quả `asked` như người làm điền form (§81 `record`), Việc đóng `asked`. Khách trả lời đánh giá/giới thiệu thì vào khách hỏi như mọi tin nhắn khác.
+- **Giao việc khi mở:** có nhân viên Bán hàng → giao người ít việc nhất như cũ; không có nhân viên mà AI làm thay đang bật cho Bán hàng → để trống cho agent; còn lại → chủ.
+- **Tự đóng:** mỗi lượt mở Việc, Việc xin đánh giá còn mở quá `STALE_DAYS` = 5 ngày (tính từ lúc mở) → `review_asks.result = not_needed`, ghi chú "Quá 5 ngày chưa hỏi được khách, ONE tự đóng", nháp AI còn chờ thành `stale`, Việc đóng `not_needed`. Việc có tin đang ở app (queued/claimed) để yên. Audit `review_ask.expire {count}`. Chỗ trống của trần 20 được dùng cho đơn mới.
+- Web: chip loại tin "Xin đánh giá" ở Tin chờ gửi.
+- Rollback: revert PR (Việc đã tự đóng giữ nguyên kết quả `not_needed`).
