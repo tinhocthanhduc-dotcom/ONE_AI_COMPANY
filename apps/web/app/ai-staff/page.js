@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
-import { AUTO, DEPARTMENTS, MAX_BODY, MAX_DECIDE, ZALO_STATE } from "../lib/aistaff.mjs";
+import { AUTO, DEPARTMENTS, MAX_BODY, MAX_DECIDE, ZALO_STATE, prechecked, zaloManyLabel } from "../lib/aistaff.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead } from "../lib/PageParts.js";
@@ -103,10 +103,11 @@ export default async function AiStaff({ searchParams }) {
                       ? <a href={partHref("drafts", kind)}>Bỏ chọn tất cả</a>
                       : <a href={`${partHref("drafts", kind)}&chon=tat-ca`}>Chọn tất cả</a>}</span>
                     <div className="bulk-actions">
-                      {zaloApp ? <button type="submit" name="decision" value="zalo" className="btn" title={`App ${zaloApp} gửi qua Zalo Bot đúng tin đã lưu`}>Gửi qua Zalo các tin đã chọn</button> : null}
+                      {zaloApp ? <button type="submit" name="decision" value="zalo" className="btn" title={`App ${zaloApp} gửi qua Zalo Bot đúng tin đã lưu`}>{zaloManyLabel(prechecked(shown, all, inApp))}</button> : null}
                       <button type="submit" name="decision" value="sent" className={zaloApp ? "btn btn-quiet" : "btn"}>Đã gửi các tin đã chọn</button>
                       <button type="submit" name="decision" value="skip" className="btn btn-quiet">Tôi tự làm các Việc đã chọn</button>
                     </div>
+                    {zaloApp ? <small className="bulk-note">Gửi qua Zalo nhiều tin gửi đúng chữ <strong>đã lưu</strong>. Chữ sửa trong ô mà chưa bấm Lưu bản sửa sẽ không được gửi.</small> : null}
                   </div>
                   <ul className="my-cards">
                     {shown.map((d, i) => {

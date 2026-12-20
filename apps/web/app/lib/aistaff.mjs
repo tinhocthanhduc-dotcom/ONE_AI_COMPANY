@@ -87,3 +87,14 @@ export function zaloManyOk(ok, body) {
   if (!left) return ok;
   return Number.isInteger(body.queued) && body.queued > 0 ? "ai_zalo_some" : "ai_zalo_none";
 }
+
+// ONE-200 (#407 I1): how many messages "Chọn tất cả" ticks (same rule as the checkboxes: first MAX_DECIDE shown, not held by the app).
+export function prechecked(list, all, held) {
+  if (!all || !Array.isArray(list)) return 0;
+  return list.slice(0, MAX_DECIDE).filter((d) => !held(d)).length;
+}
+
+// ONE-200 (#407 I1): the bulk Zalo button says how many messages are ticked when the page ticked them.
+export function zaloManyLabel(n) {
+  return Number.isInteger(n) && n > 0 ? `Gửi qua Zalo ${n} tin đã chọn` : "Gửi qua Zalo các tin đã chọn";
+}
