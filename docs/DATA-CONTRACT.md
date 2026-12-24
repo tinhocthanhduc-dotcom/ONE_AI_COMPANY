@@ -1426,3 +1426,17 @@ Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 2): agent
 - `GET /org/cases/{id}` thêm `agent_work` (`status`, `round`, `role`, `checker`, `reason`, `task_id`, `finished_at`) hoặc `null`. Web: trang Việc có dòng "AI làm việc này", dòng tạo Việc có ô "Để AI làm".
 - Chi phí: mỗi Việc tối đa 4 lượt chạy agent (2 làm, 2 kiểm), trong ngân sách của từng agent.
 - Rollback: tắt AI làm thay ở phòng, hoặc `AGENT_STAFF_ENABLED=0`; `alembic downgrade 119_app_task_decisions` (từ chối khi còn dữ liệu) → revert PR.
+## 139. Trang Đội AI hôm nay (ONE-212) — E2 (không migration)
+
+Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 3): một trang thấy agent nào đang làm gì, ra kết quả gì, kẹt ở đâu, cần chủ quyết gì.
+
+- `GET /org/team` (admin+, chỉ đọc, một ảnh chụp dữ liệu, code đếm, không gọi model):
+  - `agents`: mỗi agent có `state` (`running`, `queued`, `no_budget`, `idle`, `paused`), việc đang làm, số lượt xong hôm nay, lần xong gần nhất.
+  - `done`: Việc agent làm và agent khác kiểm đạt hôm nay, cùng các task agent khác xong hôm nay. Một Việc tính một lần dù có nhiều task.
+  - `doing`: task agent đang chạy hoặc chờ chạy.
+  - `stuck`: Việc agent giao lại chủ mà còn mở (kèm lý do), task agent lỗi hôm nay, agent hết ngân sách.
+  - `decide`: số tin AI soạn chờ gửi (**chỉ chủ thấy**), mục chờ duyệt, yêu cầu chờ nghiệm thu, Việc đã nhắc 3 lần.
+  - `feed`: tối đa 30 dòng của 3 ngày, mới nhất trước. Mỗi dòng nêu tên việc và kết quả.
+- Mỗi danh sách tối đa 20 dòng, `total` là số thật. "Hôm nay" theo múi giờ của tổ chức.
+- Web `/team` (menu Điều hành): bốn câu hỏi nhanh kèm số, bấm thì tới phần trả lời. Trang không có nút thay đổi dữ liệu.
+- Rollback: revert PR.

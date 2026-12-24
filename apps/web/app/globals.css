@@ -505,3 +505,8 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .money-form .row { align-items: flex-start; flex-wrap: nowrap; flex-direction: row; }
 .money-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
 .money-form .draft-body { display: block; margin-top: 4px; }
+/* ONE-212: the AI team page */
+.team-lines { margin: 0; padding-left: 18px; }
+.team-lines li + li { margin-top: 10px; }
+.team-lines .team-note { display: block; color: var(--ink-2); }
+.team-lines small { color: var(--muted); }
