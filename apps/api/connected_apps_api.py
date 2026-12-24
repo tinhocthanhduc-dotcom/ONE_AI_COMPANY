@@ -12,7 +12,7 @@
 - POST /ext/v1/results: key with scope results.write; the app's monthly figures per record (app_briefs.sync_results).
 - POST /ext/v1/inquiries: key with scope inquiries.write (ONE-127); new inquiries of the app's channels
   (app_inquiries.record): each new item opens an inquiry and its five-minute case, an answered one moves to replied.
-- GET /ext/v1/content-plan?month=YYYY-MM&channel=video|zalo_oa, POST /ext/v1/content-plan/{id}/accept: key with
+- GET /ext/v1/content-plan?month=YYYY-MM&channel=video|zalo_oa|google_business, POST /ext/v1/content-plan/{id}/accept: key with
   scope content.read (ONE-156, Zalo OA posts ONE-159); the month's planned videos or OA posts and which record of the
   app took each (content_plan.for_app). POST .../{id}/skip and .../{id}/unskip {app_ref}: the app that took the item
   marks it skipped or planned again (content_plan.app_set_status); any other app or reference gets 404, restoring an
@@ -505,7 +505,7 @@ async def _content_accept_body(request: Request, app: Annotated[dict, Depends(_c
 @access("public")
 def app_read_content_plan(app: Annotated[dict, Depends(_content_app)],
                           month: str = Query(min_length=7, max_length=7),
-                          channel: Literal["wordpress", "facebook_page", "video", "zalo_oa"] = Query()):
+                          channel: Literal["wordpress", "facebook_page", "video", "zalo_oa", "google_business"] = Query()):
     org = app["organization_id"]
     this_month = _org_today(org).replace(day=1)
     try:

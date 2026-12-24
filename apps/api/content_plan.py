@@ -25,6 +25,9 @@ platforms, and the owner marks up to MAX_BROADCASTS of a month's OA items as bro
 is made, `broadcast` on an item). The marketing app reads them with channel=zalo_oa, posts and broadcasts what the
 owner approves in the app, and reports `oa_posts` and `oa_broadcasts` for the record that took the item.
 
+ONE-214 (DATA-CONTRACT §141): Google Business posts (`google_per_week`) work like Zalo OA posts, without broadcasts.
+fill_plan gives Zalo OA and Google one post a day in a month that may already have a plan.
+
 "Orders with the code" is a sure match. Search clicks are the post's own page. Nothing here says a
 post caused a sale; the web page states that.
 """
@@ -46,8 +49,8 @@ from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
 router = APIRouter(prefix="/org/content-plan")
-CHANNELS = ("wordpress", "facebook_page", "video", "zalo_oa")
-APP_CHANNELS = ("video", "zalo_oa")  # made and posted by a connected app, which reads and takes them
+CHANNELS = ("wordpress", "facebook_page", "video", "zalo_oa", "google_business")
+APP_CHANNELS = ("video", "zalo_oa", "google_business")  # made and posted by a connected app, which reads and takes them
 # ONE-190 (L4 M1): an app may take an item of any channel; a website or Facebook item it took gets no post from ONE.
 PLATFORMS = ("tiktok", "reels", "shorts", "facebook")
 DEFAULT_PLATFORMS = ["tiktok", "reels", "shorts"]
@@ -58,6 +61,9 @@ MAX_WEB_PER_WEEK = 7
 MAX_FB_PER_WEEK = 14
 MAX_VIDEO_PER_WEEK = 7
 MAX_OA_PER_WEEK = 7
+MAX_GOOGLE_PER_WEEK = 7
+# ONE-214: channels the owner can fill to one post a day (fill_plan), with their cadence key.
+DAILY_CHANNELS = {"zalo_oa": "oa_per_week", "google_business": "google_per_week"}
 # Broadcasts a month the plan may mark. Zalo's own monthly quota per follower is checked by the app that sends.
 MAX_BROADCASTS = 4
 PRODUCT_CHARS = 200
@@ -74,8 +80,12 @@ COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, pr
 POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
+# Channels people reach by searching Google: topics start from search terms, the others from best sellers.
+SEARCH_CHANNELS = ("wordpress", "google_business")
+RECENT_MONTHS = 3
 GENERIC = {"wordpress": "Bài giới thiệu cửa hàng và dịch vụ", "facebook_page": "Tin ngắn về cửa hàng và dịch vụ",
-           "video": "Video giới thiệu cửa hàng và dịch vụ", "zalo_oa": "Bài Zalo OA giới thiệu cửa hàng và dịch vụ"}
+           "video": "Video giới thiệu cửa hàng và dịch vụ", "zalo_oa": "Bài Zalo OA giới thiệu cửa hàng và dịch vụ",
+           "google_business": "Bài Google giới thiệu cửa hàng và dịch vụ"}
 
 
 def access(role):
@@ -175,28 +185,35 @@ def topic_sources(engine, org):
     return keywords[:TOPIC_SOURCES], products[:TOPIC_SOURCES], today
 
 
+def topic_pool(channel, keywords, products):
+    """(kind, label) topics of a channel in the order it uses them; a generic one when there is nothing to go by."""
+    ordered = ([("kw", k) for k in keywords] + [("p", p) for p in products]) if channel in SEARCH_CHANNELS \
+        else ([("p", p) for p in products] + [("kw", k) for k in keywords])
+    return ordered or [("g", GENERIC[channel])]
+
+
 def build_items(first, today, web_per_week, fb_per_week, keywords, products, video_per_week=0, oa_per_week=0,
-                oa_broadcasts=0):
+                oa_broadcasts=0, google_per_week=0, used=None):
     """The plan as dicts (planned_on, channel, topic, keyword, and for videos and Zalo OA posts product, key_message,
     cta; platforms for videos; broadcast for OA posts). Website posts lead with keywords (search traffic), the others
     with products; each falls back to the other list, then a generic topic. The texts are a starting point the owner
-    edits. `oa_broadcasts` OA posts, spread over the month, are marked as broadcasts."""
-    def topics(channel):
-        ordered = ([("kw", k) for k in keywords] + [("p", p) for p in products]) if channel == "wordpress" \
-            else ([("p", p) for p in products] + [("kw", k) for k in keywords])
-        return ordered or [("g", GENERIC[channel])]
-
+    edits. `oa_broadcasts` OA posts, spread over the month, are marked as broadcasts. `used` {channel: items of recent
+    months} (recent_counts) makes Zalo OA and Google posts go on where they stopped, so a daily channel does not start
+    over with the same topics each month (Google treats repeated posts as spam)."""
     items = []
     for channel, per_week in (("wordpress", web_per_week), ("facebook_page", fb_per_week), ("video", video_per_week),
-                              ("zalo_oa", oa_per_week)):
-        pool = topics(channel)
+                              ("zalo_oa", oa_per_week), ("google_business", google_per_week)):
+        pool = topic_pool(channel, keywords, products)
+        start = (used or {}).get(channel, 0) if channel in DAILY_CHANNELS else 0
         for n, day in enumerate(plan_days(first, today, per_week)):
             kind, label = pool[n % len(pool)]
             item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
             if channel == "video":
                 item |= _video_texts(kind, label)
-            elif channel == "zalo_oa":
-                item |= _oa_texts(kind, label)
+            elif channel in DAILY_CHANNELS:
+                kind, label = pool[(start + n) % len(pool)]
+                item |= _post_texts(channel, kind, label, (start + n) // len(pool))
+                item["keyword"] = label if kind == "kw" else None
             elif kind == "kw":
                 item["topic"] = f"Bài về từ khóa: {label}"
             elif kind == "p":
@@ -213,16 +230,33 @@ def build_items(first, today, web_per_week, fb_per_week, keywords, products, vid
     return items
 
 
-def _oa_texts(kind, label):
-    """Topic, product, key message and call to action of a planned Zalo OA post (no figures, no prices)."""
-    if kind == "p":
-        topic, product = f"Bài OA giới thiệu: {label}", label[:PRODUCT_CHARS]
-        message = f"{label}: dùng cho ai, lợi ích chính, vì sao nên mua ở cửa hàng"
-    elif kind == "kw":
-        topic, product = f"Bài OA trả lời khách tìm: {label}", None
-        message = f"Giải đáp ngắn câu khách hay tìm \"{label}\" và cách cửa hàng giúp"
+# Angles a Zalo OA / Google post takes on the same product or search term, one more each time the topics come round.
+PRODUCT_ANGLES = (
+    ("giới thiệu: {}", "{}: dùng cho ai, lợi ích chính, vì sao nên mua ở cửa hàng"),
+    ("cách chọn đúng: {}", "Cách nhận biết và chọn đúng {} cho máy đang dùng, tránh mua nhầm"),
+    ("mẹo dùng bền: {}", "Mẹo dùng và bảo quản {} để bền, bản in đẹp"),
+    ("hỏi đáp: {}", "Trả lời 2-3 câu khách hay hỏi trước khi mua {}"),
+)
+KEYWORD_ANGLES = (
+    ("trả lời khách tìm: {}", "Giải đáp ngắn câu khách hay tìm \"{}\" và cách cửa hàng giúp"),
+    ("kinh nghiệm: {}", "Kinh nghiệm thực tế về \"{}\": nên xem gì trước, tránh gì"),
+    ("lỗi hay gặp: {}", "Lỗi hay gặp liên quan \"{}\" và cách xử lý"),
+    ("khi nào nên gọi thợ: {}", "Với \"{}\": việc nào tự làm được, khi nào nên gọi cửa hàng"),
+)
+POST_PREFIX = {"zalo_oa": "Bài OA", "google_business": "Bài Google"}
+
+
+def _post_texts(channel, kind, label, turn=0):
+    """Topic, product, key message and call to action of a planned Zalo OA or Google Business post (no figures, no
+    prices). `turn`: how many times the topics have come round; each turn takes the next angle."""
+    product = None
+    if kind == "g":
+        topic, message = label, "Cửa hàng làm gì, cho ai, vì sao nên chọn"
     else:
-        topic, product, message = label, None, "Cửa hàng làm gì, cho ai, vì sao nên chọn"
+        angles = PRODUCT_ANGLES if kind == "p" else KEYWORD_ANGLES
+        title, text_ = angles[turn % len(angles)]
+        topic, message = f"{POST_PREFIX[channel]} {title.format(label)}", text_.format(label)
+        product = label[:PRODUCT_CHARS] if kind == "p" else None
     return {"topic": topic, "product": product, "key_message": message[:MESSAGE_CHARS], "cta": DEFAULT_CTA,
             "broadcast": False}
 
@@ -270,6 +304,13 @@ class PlanCreate(BaseModel):
     video_per_week: int = Field(default=0, ge=0, le=MAX_VIDEO_PER_WEEK)
     oa_per_week: int = Field(default=0, ge=0, le=MAX_OA_PER_WEEK)
     oa_broadcasts: int = Field(default=0, ge=0, le=MAX_BROADCASTS)
+    google_per_week: int = Field(default=0, ge=0, le=MAX_GOOGLE_PER_WEEK)
+
+
+class PlanFill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    month: str = Field(min_length=7, max_length=7)
+    channels: list[Literal["zalo_oa", "google_business"]] = Field(min_length=1, max_length=2)
 
 
 class ItemChange(BaseModel):
@@ -299,14 +340,16 @@ def create_plan(data: PlanCreate, request: Request):
         raise HTTPException(422, "Invalid month") from None
     if data.oa_broadcasts > 0 and data.oa_per_week == 0:
         raise HTTPException(422, "Broadcasts need Zalo OA posts")
-    if data.web_per_week + data.facebook_per_week + data.video_per_week + data.oa_per_week == 0:
+    if data.web_per_week + data.facebook_per_week + data.video_per_week + data.oa_per_week + data.google_per_week == 0:
         raise HTTPException(422, "Nothing to plan")
     keywords, products, today = topic_sources(_engine(), org)
     this_month = today.replace(day=1)
     if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
         raise HTTPException(422, "Month out of range")
+    with _tx(org) as c:
+        used = recent_counts(c, first)
     items = build_items(first, today, data.web_per_week, data.facebook_per_week, keywords, products,
-                        data.video_per_week, data.oa_per_week, data.oa_broadcasts)
+                        data.video_per_week, data.oa_per_week, data.oa_broadcasts, data.google_per_week, used)
     if not items:
         raise HTTPException(422, "No days left in this month")
     cadence = {k: getattr(data, k) for k in CADENCE}
@@ -317,7 +360,54 @@ def create_plan(data: PlanCreate, request: Request):
         return {"month": data.month, "items": _items(c, first)}
 
 
-CADENCE = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week", "oa_broadcasts")
+@router.post("/fill", status_code=201)
+@access("admin")
+def fill_plan(data: PlanFill, request: Request):
+    """ONE-214: one Zalo OA / Google Business post a day. Adds an item on every day from tomorrow to the month's end
+    that has none yet on that channel (a day whose item was skipped stays skipped), to a month with or without a plan.
+    The cadence goes to the audit event, so the following months are planned daily too (month_plan.last_cadence)."""
+    s = request.state.session
+    org = s["organization_id"]
+    try:
+        first = parse_month(data.month)
+    except ValueError:
+        raise HTTPException(422, "Invalid month") from None
+    keywords, products, today = topic_sources(_engine(), org)
+    this_month = today.replace(day=1)
+    if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
+        raise HTTPException(422, "Month out of range")
+    channels = [ch for ch in DAILY_CHANNELS if ch in data.channels]
+    with _tx(org) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
+        taken = {(r.channel, r.planned_on) for r in c.execute(text("""SELECT channel, planned_on
+          FROM content_plan_items WHERE month=:m AND channel = ANY(:ch)"""), {"m": first, "ch": channels})}
+        used = recent_counts(c, first)
+        items = []
+        for ch in channels:
+            pool = topic_pool(ch, keywords, products)
+            days = [d for d in plan_days(first, today, 7) if (ch, d) not in taken]
+            for n, day in enumerate(days, used.get(ch, 0)):
+                kind, label = pool[n % len(pool)]
+                item = _post_texts(ch, kind, label, n // len(pool))
+                items.append(item | {"planned_on": day, "channel": ch, "keyword": label if kind == "kw" else None})
+        ids = add_items(c, org, first, items, user_id=s["user_id"], source="fill")
+        audit.record(c, org, "content_plan.fill", actor_id=s["user_id"], target_type="content_plan", target_id=None,
+                     request=request, metadata={"month": data.month, "items": len(ids),
+                                                **{DAILY_CHANNELS[ch]: 7 for ch in channels}})
+        return {"month": data.month, "added": len(ids), "items": _items(c, first)}
+
+
+def recent_counts(c, first):
+    """{channel: items} of the daily channels in `first`'s month and the RECENT_MONTHS before it: where build_items
+    goes on in the list of topics and angles."""
+    return {r.channel: r.n for r in c.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
+      WHERE channel = ANY(:ch) AND month BETWEEN :since AND :m GROUP BY channel"""),
+                                              {"ch": list(DAILY_CHANNELS), "since": add_months(first, -RECENT_MONTHS),
+                                               "m": first})}
+
+
+CADENCE = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week", "oa_broadcasts",
+           "google_per_week")
 
 
 def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False):
@@ -546,6 +636,7 @@ APP_KEYS = ("id", "planned_on", "topic", "product", "keyword", "key_message", "c
             "status", "app_ref", "script_brief")
 OA_APP_KEYS = ("id", "planned_on", "topic", "product", "keyword", "key_message", "cta", "campaign", "status",
                "app_ref", "broadcast")
+GOOGLE_APP_KEYS = tuple(k for k in OA_APP_KEYS if k != "broadcast")
 POST_APP_KEYS = ("id", "planned_on", "topic", "keyword", "campaign", "status", "app_ref")
 
 
@@ -557,7 +648,7 @@ def for_app(c, app, first, channel="video"):
         raise ValueError(channel)
     rows = c.execute(text(f"""SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND channel=:ch
       ORDER BY planned_on, id"""), {"m": first, "ch": channel}).mappings().all()
-    keys = {"video": APP_KEYS, "zalo_oa": OA_APP_KEYS}.get(channel, POST_APP_KEYS)
+    keys = {"video": APP_KEYS, "zalo_oa": OA_APP_KEYS, "google_business": GOOGLE_APP_KEYS}.get(channel, POST_APP_KEYS)
     live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
     out = []
     for r in rows:

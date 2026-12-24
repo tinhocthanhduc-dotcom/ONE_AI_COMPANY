@@ -128,7 +128,7 @@ export const BRIEF_APP_STATE = { planning: "App đang lập kế hoạch", runni
 export const BRIEF_OUTCOME = { met: "Đạt", partly: "Đạt một phần", missed: "Không đạt", no_goal: "Không đặt mục tiêu", not_taken: "App chưa nhận" };
 
 // ONE-184: today's work by the plan (content per channel, each app's briefs), counts only.
-const WORK_CHANNEL_VI = { wordpress: "bài web", facebook_page: "bài Facebook", video: "video", zalo_oa: "bài Zalo OA" };
+const WORK_CHANNEL_VI = { wordpress: "bài web", facebook_page: "bài Facebook", video: "video", zalo_oa: "bài Zalo OA", google_business: "bài Google" };
 export function workLines(work) {
   if (!work || typeof work !== "object") return [];
   const out = [];

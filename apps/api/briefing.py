@@ -157,7 +157,8 @@ def apps_today(conn, day):
     return {"content": content, "apps": apps, "brief_drafts": drafts}
 
 
-CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
+CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA",
+              "google_business": "bài Google"}
 
 
 def work_lines(work):
