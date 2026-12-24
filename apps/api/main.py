@@ -46,6 +46,7 @@ import kpis_api
 import ledger
 import ledger_api
 import model_catalog
+import money_cards
 import new_customer_fee_api
 import one_leads_api
 import order_recipients
@@ -1602,6 +1603,8 @@ app.router.routes.extend(cases_api.router.routes)
 app.router.routes.extend(kpis_api.router.routes)
 # ONE-185 (CC1): CEO Command Center, the whole company on the home page.
 app.router.routes.extend(command_center.router.routes)
+# ONE-210: today's messages and calls as cards with the money at stake.
+app.router.routes.extend(money_cards.router.routes)
 # ONE-186 (CC2): the owner's requests to departments, split into Việc.
 app.router.routes.extend(owner_requests.router.routes)
 app.router.routes.extend(contracts_api.router.routes)

@@ -1402,3 +1402,14 @@ Sự cố 22/12/2026: app chỉ giữ một khóa ONE còn hiệu lực; tạo k
 - Số liệu (`GET /org/business-metrics`, khối `data`): thêm `sources_key_rejected` (nguồn `active` có lượt mới nhất hỏng vì `provider_auth_failed`, mọi loại nguồn) và `sources_stale_other` (chậm vì lý do khác). `sources_failed`, `sources_stale` giữ nghĩa cũ, nên facts của agent, KPI và cờ Auditor không đổi. Bảng tuần thêm `sources_key_rejected`.
 - Web: trang Nguồn dữ liệu có mục "Đổi khóa app bán hàng"; Số liệu bán hàng và Bảng tuần báo riêng số nguồn bị từ chối khóa.
 - Rollback: revert PR.
+## 137. Thẻ quyết có số tiền trên trang Hôm nay (ONE-210) — E2 (không migration)
+
+Founder 24/12/2026 (thẻ "Chọn cách áp dụng Đội AI cho ONE?": làm cả 3, thẻ tiền trước): tin AI soạn và cuộc gọi trong ngày gom thành vài thẻ, mỗi thẻ có số tiền và một nút.
+
+- `GET /org/money-cards` (**chỉ owner**, chỉ đọc, một ảnh chụp dữ liệu): `{"cards", "can_send", "stale_hours"}`. Thẻ tin (`collect`, `repurchase`, `quote`, `review_ask`): `items` (tối đa 50 tin sẵn sàng: `id`, `case_id`, `title`, `body`, `amount_minor`), `ready`, `amount_minor` (cộng của `items`), `with_app` (app đang giữ), `changed` (số nợ trong tin khác số nợ hiện tại), `hand` + `hand_minor` (app không gửi được: không có app gửi, khách chưa có mã ở app, chưa gắn Zalo, gửi lỗi, loại tin đang tắt), `paused`, `synced_at`, `stale`. Thẻ `calls`: Việc gọi đang giao cho chủ.
+- Số tiền: tin nhắc nợ = nợ còn lại; tin mời mua lại = giá trị đơn gần nhất không hủy (đơn đã mua, **không phải dự báo**). Loại khác không có số.
+- `stale` khi nguồn của các số trong thẻ chưa đồng bộ quá 24 giờ: web không hiện nút gửi, chỉ đường tới Nguồn dữ liệu (sự cố khóa app 22/12). 
+- **Kiểm lại lúc gửi** (review #438 M1), cho cả nút trên thẻ, gửi nhiều và gửi từng tin ở trang AI làm thay: tin nhắc nợ nêu số tiền khác nợ hiện tại, hoặc khách hết nợ → không gửi, lý do `old_amount`; tin nhắc nợ hay mời mua lại có nguồn chưa đồng bộ quá 24 giờ → không gửi, lý do `old_data`. Gửi từng tin trả 409, gửi nhiều đếm vào `skipped`. Nhận ra cả cách viết chủ tự gõ: `VNĐ`, `đồng`, `1tr`, `1,5 triệu`, `800k`, số có dấu chấm không kèm đơn vị. Chủ bấm "Soạn lại" để lấy số mới. Tin chủ tự viết không nêu số tiền vẫn gửi được khi còn nợ.
+- Gửi từ thẻ xong quay về trang Hôm nay kèm thông báo.
+- Nút gửi dùng đúng `POST /org/agent-staff/drafts/zalo` (§126): mỗi tin được tick là một lần chủ duyệt; thẻ hiện nguyên chữ từng tin, bỏ tick được. ONE không tự gửi, không gọi model.
+- Rollback: revert PR.
