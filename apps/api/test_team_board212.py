@@ -135,3 +135,22 @@ def test_nc_212_07_long_text_is_cut_and_the_key_prefix_matches():
     out = team_board._short("a " * 400)
     assert len(out) <= team_board.SUMMARY_CHARS and out.endswith("…")
     assert f"'{work_check.KEY_PREFIX}%'" in team_board._OF_WORK
+
+
+def test_nc_212_08_expired_approvals_do_not_wait_for_the_owner(wctx):  # review #445 L1
+    ctx = wctx
+    ids = [uuid4(), uuid4()]
+    try:
+        with ctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            for approval, days in zip(ids, (1, -1), strict=True):
+                c.execute(text("""INSERT INTO approvals(id, organization_id, task_id, action_type, action_payload,
+                    action_hash, policy_version_id, requested_by_type, requested_by, created_at, expires_at)
+                  VALUES (:id, :a, :id, 'outbound.facebook', '{}', repeat('0', 64), :id, 'user', :owner,
+                    now() - interval '2 days', now() + make_interval(days => :days))"""),
+                          ctx | {"id": approval, "days": days})
+        assert team(ctx)["decide"] == [{"key": "approvals", "count": 1}]
+    finally:
+        with ctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM approvals WHERE id = ANY(:ids)"), {"ids": ids})
