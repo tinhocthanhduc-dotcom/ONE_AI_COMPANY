@@ -1,6 +1,7 @@
 """ONE-210: the day's messages and calls as cards with the money at stake (DATA-CONTRACT §137)."""
 from datetime import UTC, datetime, timedelta
 
+import draft_facts
 import money_cards
 from sqlalchemy import text
 from test_agent_staff139 import actx, as_role, case_for, drafts, seed, shift  # noqa: F401  (fixture)
@@ -107,9 +108,9 @@ def test_nc_210_07_owner_only_and_tenant_isolated(octx):  # noqa: F811
 
 
 def test_nc_210_08_amount_is_matched_whole():
-    assert money_cards._says("khoản công nợ 1.000.000 đ đến hạn", 1_000_000)
-    assert not money_cards._says("khoản công nợ 11.000.000 đ", 1_000_000)
-    assert not money_cards._says("khoản công nợ 51.000.000 đ", 1_000_000)
+    assert draft_facts.says("khoản công nợ 1.000.000 đ đến hạn", 1_000_000)
+    assert not draft_facts.says("khoản công nợ 11.000.000 đ", 1_000_000)
+    assert not draft_facts.says("khoản công nợ 51.000.000 đ", 1_000_000)
 
 
 def test_nc_210_09_buy_again_shows_the_latest_order(octx):  # noqa: F811
@@ -135,3 +136,36 @@ def test_nc_210_09_buy_again_shows_the_latest_order(octx):  # noqa: F811
                   {"id": uuid4(), "org": octx["a"], "case": case, "at": started, "agent": octx["sales_agent"]})
     [card] = cards(octx)["cards"]
     assert (card["kind"], card["hand"], card["hand_minor"]) == ("repurchase", 1, 400_000)
+
+
+def test_nc_210_10_a_page_left_open_cannot_send_the_old_amount(octx):  # noqa: F811
+    app = connect(octx)
+    debt, _row, d = ready(octx)
+    [item] = collect(octx)["items"]  # the page as the owner loaded it
+    sql(octx, "UPDATE biz_receivables SET paid_minor=700000 WHERE id=:d", d=debt)
+    assert many(octx, [item["id"]]).json() == {"queued": 0, "skipped": {"old_amount": 1}}
+    one = sign_in(octx).post(f"/org/agent-staff/drafts/{d['id']}/zalo", json={})
+    assert one.status_code == 409 and one.json()["detail"] == "old_amount"  # the "AI làm thay" page too
+    assert app_get(octx, app["key"]).json()["items"] == []
+    assert sign_in(octx).post(f"/org/agent-staff/drafts/{d['id']}/redraft").status_code == 200
+    assert many(octx, [item["id"]]).json() == {"queued": 1, "skipped": {}}
+    [sent] = app_get(octx, app["key"]).json()["items"]
+    assert "800.000 đ" in sent["text"] and "1.000.000" not in sent["text"]
+
+
+def test_nc_210_11_nothing_goes_on_figures_older_than_a_day(octx):  # noqa: F811
+    connect(octx)
+    debt, _row, d = ready(octx)
+    source = "UPDATE data_sources SET last_synced_at=:t WHERE id=(SELECT source_id FROM biz_receivables WHERE id=:d)"
+    for at in (datetime.now(UTC) - timedelta(hours=25), None):
+        sql(octx, source, t=at, d=debt)
+        assert many(octx, [d["id"]]).json() == {"queued": 0, "skipped": {"old_data": 1}}
+    sql(octx, source, t=datetime.now(UTC), d=debt)
+    assert many(octx, [d["id"]]).json()["queued"] == 1
+
+
+def test_nc_210_12_which_texts_name_an_old_amount():
+    assert not draft_facts.old_amount("còn 1.000.000 đ", 1_000_000)
+    assert draft_facts.old_amount("còn 1.000.000 đ", 800_000)
+    assert draft_facts.old_amount("còn 1.000.000 đ", 0) and draft_facts.old_amount("nhắc nợ", 0)
+    assert not draft_facts.old_amount("Anh chị ghé thanh toán giúp em, máy số 2 đã xong", 800_000)  # no amount named

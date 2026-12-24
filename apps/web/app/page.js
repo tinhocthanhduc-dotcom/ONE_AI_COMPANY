@@ -7,22 +7,22 @@ import { BRAND_NAME } from "./lib/brand.mjs";
 import { commandCenter, departmentRows, doneLine, goalView, needRows, requestRows, stateTiles } from "./lib/command.mjs";
 import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
 import { MoneyCards } from "./lib/MoneyCards.js";
-import { Nav } from "./lib/messages.js";
+import { Nav, Notice } from "./lib/messages.js";
 import { moneyCards } from "./lib/money.mjs";
 import { formatVnd, text } from "./lib/report.mjs";
 import { load } from "./lib/session.js";
 export const dynamic = "force-dynamic";
 
 // Signed out: the API status page (compose healthcheck and CI read it). Signed in: "Hôm nay" (ONE-075).
-export default async function Home() {
+export default async function Home({ searchParams }) {
   if (!(await cookies()).get(SESSION_COOKIE)?.value) {
     const online = await apiOnline(process.env.API_URL || "http://localhost:8000");
     return <main><h1>{BRAND_NAME}</h1><p>API: {online ? "Đang phản hồi" : "Không kết nối được hoặc phản hồi không hợp lệ"}</p><p>Trạng thái tại thời điểm tải trang. Health chỉ kiểm tra tiến trình API, không kiểm tra cơ sở dữ liệu.</p><p><Link href="/login" className="btn">Đăng nhập</Link></p></main>;
   }
-  return <Today />;
+  return <Today notice={await searchParams} />;
 }
 
-async function Today() {
+async function Today({ notice }) {
   const me = await load("/me");
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
@@ -58,6 +58,7 @@ async function Today() {
         </div>
         {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
       </div>
+      <Notice ok={notice?.ok} error={notice?.error} />
 
       {money ? <MoneyCards cards={moneyCards(money)} status={money.status} /> : null}
 

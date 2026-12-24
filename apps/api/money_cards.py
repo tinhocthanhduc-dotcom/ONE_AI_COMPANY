@@ -12,24 +12,23 @@ One read-only pass over the pending drafts (agent_staff.pending) sorts each mess
   the kind): copied or called by the owner;
 - ready: everything else, at most MAX_DECIDE per card, the most money first.
 A card whose figures come from a source not synced for STALE_HOURS offers no button: a customer who paid since then
-must not be reminded. (Incident 22/12/2026: the app key was replaced and the data stood still for two days.)
+must not be reminded. The send itself checks both again (app_outbox.queue, draft_facts.check): a page left open since
+the morning cannot send an old amount. (Incident 22/12/2026: the app key was replaced and the data stood still for two days.)
 
 Money: a debt message = the open debt; a buy-again message = the customer's latest order (what they bought last time,
 not a forecast). Other kinds carry no figure. Owner only: customer names and amounts (level R); no model is called.
 """
-import re
-from datetime import timedelta
-
 import agent_staff
 import app_outbox
 import biz_metrics
+import draft_facts
 import send_switches
 from fastapi import APIRouter, Request
 from sqlalchemy import text
 from tenant import TenantContext
 
 router = APIRouter()
-STALE_HOURS = 24
+STALE_HOURS = draft_facts.STALE_HOURS
 KINDS = ("collect", "repurchase", "quote", "review_ask")
 
 
@@ -45,46 +44,8 @@ def _engine():
     return engine()
 
 
-def _debt(conn, row):
-    """(open debt, source id); (0, None) when nothing is owed any more."""
-    if row["subject_type"] != "receivable" or not row["subject_ref"]:
-        return 0, None
-    r = conn.execute(text(f"""SELECT r.amount_minor - r.paid_minor AS open, r.source_id FROM biz_receivables r
-      WHERE r.id = CAST(:id AS uuid) AND {biz_metrics._LIVE.format(t="r")}"""), {"id": row["subject_ref"]}).first()
-    return (max(0, int(r.open)), r.source_id) if r is not None else (0, None)
-
-
-def _last_order(conn, row):
-    """(total of the customer's latest live, not cancelled order, source id) or (None, None)."""
-    customer = agent_staff._customer_case(row)
-    if customer is None:
-        return None, None
-    r = conn.execute(text(f"""SELECT o.total_minor, o.source_id FROM biz_orders o WHERE o.customer_id = CAST(:c AS uuid)
-        AND NOT {biz_metrics._CANCELLED_SQL.format(col="o.status")} AND {biz_metrics._LIVE.format(t="o")}
-      ORDER BY o.ordered_at DESC, o.id LIMIT 1"""),
-                     {"c": str(customer), "cancelled": list(biz_metrics.CANCELLED)}).first()
-    return (int(r.total_minor), r.source_id) if r is not None else (None, None)
-
-
-def _says(body, amount):
-    """The message names exactly this amount ("1.000.000 đ" is not found inside "11.000.000 đ")."""
-    return re.search(r"(?<![\d.])" + re.escape(agent_staff._vnd(amount)), body) is not None
-
-
-def _synced(conn, source_ids):
-    """(oldest sync among these sources, True when it is too old to act on). An uploaded file has no schedule but ages
-    just the same."""
-    if not source_ids:
-        return None, False
-    rows = conn.execute(text("""SELECT last_synced_at, last_synced_at IS NULL
-        OR last_synced_at < now() - CAST(:age AS interval) AS old FROM data_sources WHERE id = ANY(:ids)"""),
-                        {"ids": sorted(source_ids, key=str), "age": timedelta(hours=STALE_HOURS)}).all()
-    known = [r.last_synced_at for r in rows if r.last_synced_at is not None]
-    return (min(known).isoformat() if known else None), any(r.old for r in rows)
-
-
 def _message_card(conn, kind, drafts, rows, app, switches):
-    money = {"collect": _debt, "repurchase": _last_order}.get(kind)
+    money = draft_facts.MONEY.get(kind)
     paused = not switches[send_switches.outbox_kind(kind)]
     ready, sources = [], set()
     counts = {"app": 0, "changed": 0, "hand": 0}
@@ -96,7 +57,7 @@ def _message_card(conn, kind, drafts, rows, app, switches):
             sources.add(source)
         if d["zalo"] in ("queued", "claimed"):
             counts["app"] += 1
-        elif kind == "collect" and not (amount and _says(d["body"], amount)):
+        elif kind == "collect" and draft_facts.old_amount(d["body"], amount):
             counts["changed"] += 1
         elif (paused or app is None or d["zalo"] in ("no_chat", "failed")
               or not app_outbox._customer_code(conn, row, app["customer_source_id"])):
@@ -107,7 +68,7 @@ def _message_card(conn, kind, drafts, rows, app, switches):
                           "amount_minor": amount})
     ready.sort(key=lambda i: (-(i["amount_minor"] or 0), i["id"]))
     items = ready[:agent_staff.MAX_DECIDE]
-    synced_at, stale = _synced(conn, sources)
+    synced_at, stale = draft_facts.synced(conn, sources)
     return {"kind": kind, "items": items, "ready": len(ready),
             "amount_minor": sum(i["amount_minor"] or 0 for i in items) if money else None,
             "with_app": counts["app"], "changed": counts["changed"], "hand": counts["hand"],
@@ -122,13 +83,13 @@ def _call_card(conn, user_id):
     items, sources = [], set()
     for c in calls:
         row = rows[c["case_id"]]
-        amount, source = _debt(conn, row) if row["process_key"] == "collect" else _last_order(conn, row)
+        amount, source = draft_facts.debt(conn, row) if row["process_key"] == "collect" else draft_facts.last_order(conn, row)
         if source is not None:
             sources.add(source)
         items.append({"case_id": c["case_id"], "title": c["case_title"], "step": c["step_title"],
                       "amount_minor": amount, "debt": row["process_key"] == "collect"})
     items.sort(key=lambda i: (-(i["amount_minor"] or 0), i["case_id"]))
-    synced_at, stale = _synced(conn, sources)
+    synced_at, stale = draft_facts.synced(conn, sources)
     return {"kind": "calls", "items": items, "ready": len(items),
             "amount_minor": sum(i["amount_minor"] or 0 for i in items), "synced_at": synced_at, "stale": stale}
 

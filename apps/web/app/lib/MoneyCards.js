@@ -14,6 +14,7 @@ function Card({ c }) {
       {c.count ? (
         <form method="post" action="/actions/ai-staff" className="money-form">
           <input type="hidden" name="op" value="decide" />
+          <input type="hidden" name="back" value="home" />
           <details>
             <summary>{c.calls ? "Xem danh sách khách" : `Xem ${c.count} tin`}</summary>
             <ul className="rows">
