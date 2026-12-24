@@ -43,5 +43,7 @@ def test_nc_213_04_web_lists_every_switch_kind():
 
     import send_switches
     web = os.path.join(os.path.dirname(__file__), "..", "web", "app", "lib", "sendswitches.mjs")
-    listed = set(re.findall(r'"([a-z_]+)"', re.search(r"export const KINDS = \[(.*?)\];", open(web).read(), re.DOTALL).group(1)))
+    with open(web, encoding="utf-8") as f:
+        block = re.search(r"export const KINDS = \[(.*?)\];", f.read(), re.DOTALL).group(1)
+    listed = set(re.findall(r'"([a-z_]+)"', block))
     assert listed == set(send_switches.KINDS)
