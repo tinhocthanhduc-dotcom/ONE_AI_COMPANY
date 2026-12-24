@@ -67,6 +67,7 @@ import send_switches_api
 import staff_api
 import stock_api
 import support_api
+import team_board
 import thanhduc_api
 import weekly_board
 import work_check
@@ -1607,6 +1608,7 @@ app.router.routes.extend(kpis_api.router.routes)
 app.router.routes.extend(command_center.router.routes)
 # ONE-210: today's messages and calls as cards with the money at stake.
 app.router.routes.extend(money_cards.router.routes)
+app.router.routes.extend(team_board.router.routes)
 # ONE-186 (CC2): the owner's requests to departments, split into Việc.
 app.router.routes.extend(owner_requests.router.routes)
 app.router.routes.extend(contracts_api.router.routes)
