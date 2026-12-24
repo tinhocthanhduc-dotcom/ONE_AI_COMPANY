@@ -12,6 +12,7 @@ const form = (o) => ({ get: (k) => (Object.hasOwn(o, k) ? o[k] : null) });
 test("NC-161-01 switch form: known kinds and 0/1 only", () => {
   assert.deepEqual(switchBody(form({ kind: "debt_reminder", enabled: "0" })), { kind: "debt_reminder", enabled: false });
   assert.deepEqual(switchBody(form({ kind: "customer_all", enabled: "1" })), { kind: "customer_all", enabled: true });
+  assert.deepEqual(switchBody(form({ kind: "zns_order_confirm", enabled: "0" })), { kind: "zns_order_confirm", enabled: false });
   for (const bad of [{ kind: "x", enabled: "1" }, { kind: "debt_reminder", enabled: "true" }, { kind: "debt_reminder" }, {}, { kind: "__proto__", enabled: "1" }]) {
     assert.equal(switchBody(form(bad)), null, JSON.stringify(bad));
   }

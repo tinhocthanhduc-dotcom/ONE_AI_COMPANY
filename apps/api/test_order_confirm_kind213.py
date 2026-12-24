@@ -36,3 +36,12 @@ def test_nc_213_03_downgrade_refuses_to_drop_order_confirmation_rows(sctx):
     result = subprocess.run(["alembic", "downgrade", "120_agent_work"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "zns_order_confirm rows exist" in (result.stdout + result.stderr)
+
+
+def test_nc_213_04_web_lists_every_switch_kind():
+    import re
+
+    import send_switches
+    web = os.path.join(os.path.dirname(__file__), "..", "web", "app", "lib", "sendswitches.mjs")
+    listed = set(re.findall(r'"([a-z_]+)"', re.search(r"export const KINDS = \[(.*?)\];", open(web).read(), re.DOTALL).group(1)))
+    assert listed == set(send_switches.KINDS)

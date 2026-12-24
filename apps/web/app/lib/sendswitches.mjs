@@ -2,7 +2,7 @@
 // this refuses obviously wrong input and turns codes into words.
 export const MASTER = "customer_all";
 export const KINDS = ["debt_reminder", "repurchase", "other_message", "oa_broadcast", "zns_debt", "zns_repair_done",
-  "zns_followup", "morning_brief", "morning_brief_backup"];
+  "zns_followup", "zns_order_confirm", "morning_brief", "morning_brief_backup"];
 
 export const STATUS = {
   sent: ["Đã gửi", "state-ok"],
