@@ -1457,7 +1457,17 @@ Founder 24/12/2026: Zalo OA và Google Business "mỗi ngày đều phải có b
 
 - **Kênh mới `google_business`** trong `content_plan_items`: chữ như mục Zalo OA (`product`, `key_message`, `cta`; che SĐT/email khi chủ sửa), không `platforms`, không `broadcast`. `google_per_week` 0–7 khi lập lịch (form cũ không gửi = 0). Chủ đề lấy từ khóa Search Console trước (Zalo OA lấy sản phẩm bán chạy trước).
 - **Không lặp bài**: mục Zalo OA và Google đi tiếp danh sách chủ đề từ số mục của 3 tháng trước, hết vòng thì đổi góc viết (giới thiệu, cách chọn, mẹo dùng, hỏi đáp; với từ khóa: trả lời, kinh nghiệm, lỗi hay gặp, khi nào gọi thợ). Google coi bài trùng là spam.
-- `POST /org/content-plan/fill` `{"month", "channels": ["zalo_oa", "google_business"]}` (admin+): thêm một mục cho mỗi ngày từ ngày mai tới cuối tháng chưa có mục nào của kênh đó (ngày có mục đã bỏ qua giữ nguyên), kể cả tháng đã có lịch. Trả `{"month", "added", "items"}`; gọi lại không thêm trùng. Tháng ngoài khoảng → 422. Audit `content_plan.fill` ghi nhịp 7 bài/tuần: lịch ONE tự lập ngày 25 (§118) theo nhịp này, tới khi chủ tự lập lịch mới.
+- `POST /org/content-plan/fill` đã thay bằng `POST /org/content-plan/pace` (§142). Audit `content_plan.fill` cũ vẫn được đọc như nhịp 7 bài/tuần.
 - **App đọc**: `GET /ext/v1/content-plan?channel=google_business` (quyền `content.read`): như `zalo_oa`, không có `broadcast`. `accept`, `posted`, `skip`, `unskip` dùng chung.
 - Giao bù (§119) không thêm bài Zalo OA khi kênh đã có bài mọi ngày còn lại.
 - Rollback: downgrade 122 từ chối khi còn mục `google_business` (xóa mục trước).
+
+## 142. Chỉnh số bài mỗi tuần trên lịch đã lập (ONE-215) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 24/12/2026: "tôi có để điều chỉnh số lượng bài ở đâu". Trước đó số bài mỗi tuần chỉ nhập được lúc lập lịch một tháng còn trống. Nay một chỗ cho mọi kênh: Lịch nội dung › Số bài mỗi tuần.
+
+- `POST /org/content-plan/pace` (admin+) `{"month", "web_per_week"?, "facebook_per_week"?, "video_per_week"?, "oa_per_week"?, "google_per_week"?}` (giới hạn như lúc lập lịch; phải có ít nhất một kênh; kênh không gửi thì không đụng). Áp dụng từ ngày mai tới cuối tháng, tháng đã có hoặc chưa có lịch; tháng ngoài khoảng → 422. Trả `{"month", "added", "skipped", "items", "pace"}`.
+- **Tăng**: thêm mục vào ngày chưa có mục nào của kênh trong tuần (ngày chỉ có mục đã bỏ qua tính là trống), chủ đề đi tiếp như §141. **Giảm**: phần dư chuyển "bỏ qua", giữ lại rải đều trong tuần. Không bỏ mục đã đăng, mục có bài ONE đang chờ duyệt/đã duyệt, mục broadcast. Tuần thiếu ngày tính theo tỉ lệ.
+- App đã nhận mục bị bỏ qua thì đọc thấy `status = "skipped"` ở `GET /ext/v1/content-plan` và tự gỡ bài chưa đăng, kể cả bài đã duyệt hẹn ngày.
+- `GET /org/content-plan` trả thêm `pace` (số bài mỗi tuần của từng kênh cho phần còn lại của tháng): số đã ghi nếu lịch còn khớp, không thì mức cao nhất lịch đang đủ. Web chỉ gửi kênh có số vừa đổi.
+- Audit `content_plan.pace {month, added, skipped, <số bài của kênh đã gửi>}`: lịch ONE tự lập ngày 25 (§118) theo số mới nhất của từng kênh. Tháng mới chỉ có bài Zalo OA / Google (chủ bấm "mỗi ngày một bài" trước ngày 25) vẫn được lập các kênh còn lại.

@@ -26,7 +26,7 @@ is made, `broadcast` on an item). The marketing app reads them with channel=zalo
 owner approves in the app, and reports `oa_posts` and `oa_broadcasts` for the record that took the item.
 
 ONE-214 (DATA-CONTRACT §141): Google Business posts (`google_per_week`) work like Zalo OA posts, without broadcasts.
-fill_plan gives Zalo OA and Google one post a day in a month that may already have a plan.
+ONE-215 (§142): set_pace changes the posts a week of any channel for the rest of a month that may already have a plan.
 
 "Orders with the code" is a sure match. Search clicks are the post's own page. Nothing here says a
 post caused a sale; the web page states that.
@@ -62,7 +62,13 @@ MAX_FB_PER_WEEK = 14
 MAX_VIDEO_PER_WEEK = 7
 MAX_OA_PER_WEEK = 7
 MAX_GOOGLE_PER_WEEK = 7
-# ONE-214: channels the owner can fill to one post a day (fill_plan), with their cadence key.
+# ONE-215: posts a week the owner sets per channel (set_pace), with their cadence key and limit.
+PACE_KEYS = {"wordpress": "web_per_week", "facebook_page": "facebook_per_week", "video": "video_per_week",
+             "zalo_oa": "oa_per_week", "google_business": "google_per_week"}
+MAX_PER_WEEK = {"web_per_week": MAX_WEB_PER_WEEK, "facebook_per_week": MAX_FB_PER_WEEK,
+                "video_per_week": MAX_VIDEO_PER_WEEK, "oa_per_week": MAX_OA_PER_WEEK,
+                "google_per_week": MAX_GOOGLE_PER_WEEK}
+# ONE-214: short posts planned up to one a day; their topics go on from one month to the next (recent_counts).
 DAILY_CHANNELS = {"zalo_oa": "oa_per_week", "google_business": "google_per_week"}
 # Broadcasts a month the plan may mark. Zalo's own monthly quota per follower is checked by the app that sends.
 MAX_BROADCASTS = 4
@@ -139,8 +145,8 @@ def spread(days, count):
     return [days[min(len(days) - 1, (2 * k + 1) * len(days) // (2 * count))] for k in range(count)]
 
 
-def plan_days(first, today, per_week):
-    """Days of the month after `today`, `per_week` per calendar week (Monday first), spread inside each week."""
+def month_weeks(first, today):
+    """Days of the month after `today`, one list per calendar week (Monday first)."""
     last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
     start = max(first, today + timedelta(days=1))
     weeks = {}
@@ -148,12 +154,18 @@ def plan_days(first, today, per_week):
     while day <= last:
         weeks.setdefault(day.isocalendar()[:2], []).append(day)
         day += timedelta(days=1)
-    chosen = []
-    for days in weeks.values():
-        # A partial week gets its share, rounded half up, so a 3-day tail of a 7-per-week plan still has 3.
-        count = per_week if len(days) == 7 else (per_week * len(days) * 2 + 7) // 14
-        chosen += spread(days, count)
-    return chosen
+    return list(weeks.values())
+
+
+def week_share(days, per_week):
+    """Items `days` of one week get. A partial week gets its share, rounded half up, so a 3-day tail of a 7-per-week
+    plan still has 3."""
+    return per_week if len(days) == 7 else (per_week * len(days) * 2 + 7) // 14
+
+
+def plan_days(first, today, per_week):
+    """Days of the month after `today`, `per_week` per calendar week, spread inside each week."""
+    return [day for days in month_weeks(first, today) for day in spread(days, week_share(days, per_week))]
 
 
 def topic_sources(engine, org):
@@ -205,29 +217,31 @@ def build_items(first, today, web_per_week, fb_per_week, keywords, products, vid
                               ("zalo_oa", oa_per_week), ("google_business", google_per_week)):
         pool = topic_pool(channel, keywords, products)
         start = (used or {}).get(channel, 0) if channel in DAILY_CHANNELS else 0
-        for n, day in enumerate(plan_days(first, today, per_week)):
-            kind, label = pool[n % len(pool)]
-            item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
-            if channel == "video":
-                item |= _video_texts(kind, label)
-            elif channel in DAILY_CHANNELS:
-                kind, label = pool[(start + n) % len(pool)]
-                item |= _post_texts(channel, kind, label, (start + n) // len(pool))
-                item["keyword"] = label if kind == "kw" else None
-            elif kind == "kw":
-                item["topic"] = f"Bài về từ khóa: {label}"
-            elif kind == "p":
-                item["topic"] = f"Giới thiệu sản phẩm: {label}"
-            else:
-                item["topic"] = label
-            item["topic"] = item["topic"][:TOPIC_CHARS]
-            items.append(item)
+        items += [plan_item(channel, pool, n, day) for n, day in enumerate(plan_days(first, today, per_week), start)]
     oa = [i for i in items if i["channel"] == "zalo_oa"]
     for n in range(min(oa_broadcasts, MAX_BROADCASTS, len(oa))):
         # Spread over the month: the first of each slice of the OA posts.
         oa[n * len(oa) // min(oa_broadcasts, MAX_BROADCASTS, len(oa))]["broadcast"] = True
     items.sort(key=lambda i: (i["planned_on"], i["channel"]))
     return items
+
+
+def plan_item(channel, pool, n, day):
+    """The item a channel gets for `day` with the n-th topic of its pool (topic_pool), going round."""
+    kind, label = pool[n % len(pool)]
+    item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
+    if channel == "video":
+        item |= _video_texts(kind, label)
+    elif channel in DAILY_CHANNELS:
+        item |= _post_texts(channel, kind, label, n // len(pool))
+    elif kind == "kw":
+        item["topic"] = f"Bài về từ khóa: {label}"
+    elif kind == "p":
+        item["topic"] = f"Giới thiệu sản phẩm: {label}"
+    else:
+        item["topic"] = label
+    item["topic"] = item["topic"][:TOPIC_CHARS]
+    return item
 
 
 # Angles a Zalo OA / Google post takes on the same product or search term, one more each time the topics come round.
@@ -307,10 +321,14 @@ class PlanCreate(BaseModel):
     google_per_week: int = Field(default=0, ge=0, le=MAX_GOOGLE_PER_WEEK)
 
 
-class PlanFill(BaseModel):
+class PlanPace(BaseModel):
     model_config = ConfigDict(extra="forbid")
     month: str = Field(min_length=7, max_length=7)
-    channels: list[Literal["zalo_oa", "google_business"]] = Field(min_length=1, max_length=2)
+    web_per_week: int | None = Field(default=None, ge=0, le=MAX_WEB_PER_WEEK)
+    facebook_per_week: int | None = Field(default=None, ge=0, le=MAX_FB_PER_WEEK)
+    video_per_week: int | None = Field(default=None, ge=0, le=MAX_VIDEO_PER_WEEK)
+    oa_per_week: int | None = Field(default=None, ge=0, le=MAX_OA_PER_WEEK)
+    google_per_week: int | None = Field(default=None, ge=0, le=MAX_GOOGLE_PER_WEEK)
 
 
 class ItemChange(BaseModel):
@@ -360,49 +378,93 @@ def create_plan(data: PlanCreate, request: Request):
         return {"month": data.month, "items": _items(c, first)}
 
 
-@router.post("/fill", status_code=201)
+@router.post("/pace", status_code=201)
 @access("admin")
-def fill_plan(data: PlanFill, request: Request):
-    """ONE-214: one Zalo OA / Google Business post a day. Adds an item on every day from tomorrow to the month's end
-    that has none yet on that channel (a day whose item was skipped stays skipped), to a month with or without a plan.
-    The cadence goes to the audit event, so the following months are planned daily too (month_plan.last_cadence)."""
+def set_pace(data: PlanPace, request: Request):
+    """ONE-215: posts a week of each channel sent, from tomorrow to the month's end, in a month with or without a plan.
+    Raising adds items on days without one (a day whose item was skipped counts as empty); lowering skips the surplus,
+    spread over the week. Items already posted, with a live ONE post, or marked as a broadcast are kept. The pace goes to
+    the audit event, so the following months are planned the same way (month_plan.last_cadence)."""
     s = request.state.session
     org = s["organization_id"]
     try:
         first = parse_month(data.month)
     except ValueError:
         raise HTTPException(422, "Invalid month") from None
+    pace = {key: getattr(data, key) for key in PACE_KEYS.values() if getattr(data, key) is not None}
+    if not pace:
+        raise HTTPException(422, "Nothing to change")
     keywords, products, today = topic_sources(_engine(), org)
     this_month = today.replace(day=1)
     if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
         raise HTTPException(422, "Month out of range")
-    channels = [ch for ch in DAILY_CHANNELS if ch in data.channels]
+    weeks = month_weeks(first, today)
     with _tx(org) as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
-        taken = {(r.channel, r.planned_on) for r in c.execute(text("""SELECT channel, planned_on
-          FROM content_plan_items WHERE month=:m AND channel = ANY(:ch)"""), {"m": first, "ch": channels})}
         used = recent_counts(c, first)
-        items = []
-        for ch in channels:
-            pool = topic_pool(ch, keywords, products)
-            days = [d for d in plan_days(first, today, 7) if (ch, d) not in taken]
-            for n, day in enumerate(days, used.get(ch, 0)):
-                kind, label = pool[n % len(pool)]
-                item = _post_texts(ch, kind, label, n // len(pool))
-                items.append(item | {"planned_on": day, "channel": ch, "keyword": label if kind == "kw" else None})
-        ids = add_items(c, org, first, items, user_id=s["user_id"], source="fill")
-        audit.record(c, org, "content_plan.fill", actor_id=s["user_id"], target_type="content_plan", target_id=None,
-                     request=request, metadata={"month": data.month, "items": len(ids),
-                                                **{DAILY_CHANNELS[ch]: 7 for ch in channels}})
-        return {"month": data.month, "added": len(ids), "items": _items(c, first)}
+        items, skip = [], []
+        for channel, key in PACE_KEYS.items():
+            if key not in pace:
+                continue
+            rows = c.execute(text("""SELECT id, planned_on, broadcast OR posted_at IS NOT NULL AS fixed
+              FROM content_plan_items WHERE month=:m AND channel=:ch AND status='planned' AND planned_on > :today
+              ORDER BY planned_on, id FOR UPDATE"""), {"m": first, "ch": channel, "today": today}).mappings().all()
+            live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
+            active = [{**r, "fixed": r["fixed"] or r["id"] in live} for r in rows]
+            days = []
+            for week in weeks:
+                add, drop = pace_week(week, week_share(week, pace[key]), [r for r in active if r["planned_on"] in week])
+                days += add
+                skip += drop
+            pool = topic_pool(channel, keywords, products)
+            items += [plan_item(channel, pool, n, day) for n, day in enumerate(days, used.get(channel, 0))]
+        if skip:
+            c.execute(text("""UPDATE content_plan_items SET status='skipped', broadcast=false, skipped_by_app=false,
+              updated_at=now() WHERE id = ANY(:ids)"""), {"ids": skip})
+        ids = add_items(c, org, first, items, user_id=s["user_id"], source="pace")
+        audit.record(c, org, "content_plan.pace", actor_id=s["user_id"], target_type="content_plan", target_id=None,
+                     request=request, metadata={"month": data.month, "added": len(ids), "skipped": len(skip), **pace})
+        return {"month": data.month, "added": len(ids), "skipped": len(skip), "items": _items(c, first),
+                "pace": current_pace(c, first, today)}
+
+
+def pace_week(days, want, active):
+    """(days to add an item on, ids to skip) so that one week's `days` hold `want` items of a channel. `active`: its
+    planned items there ({id, planned_on, fixed}); fixed ones are never skipped."""
+    if len(active) > want:
+        movable = [r["id"] for r in active if not r["fixed"]]
+        kept = spread(movable, min(len(movable), max(0, want - (len(active) - len(movable)))))
+        return [], [i for i in movable if i not in kept]
+    taken = {r["planned_on"] for r in active}
+    free = [d for d in days if d not in taken]
+    missing = want - len(active)
+    return spread(free, min(missing, len(free))) + spread(days, missing - len(free)), []
+
+
+def current_pace(c, first, today):
+    """{per-week key: posts a week} the rest of the month now holds. The recorded cadence when the days left fit it,
+    otherwise the highest pace fully reached (a daily channel with one day skipped shows 6, so 7 can be chosen again)."""
+    import month_plan  # imported late: month_plan imports this module
+    recorded = month_plan.last_cadence(c) or {}
+    counts = {r.channel: r.n for r in c.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
+      WHERE month=:m AND status='planned' AND planned_on > :today GROUP BY channel"""), {"m": first, "today": today})}
+    out = {}
+    for channel, key in PACE_KEYS.items():
+        totals = [len(plan_days(first, today, n)) for n in range(MAX_PER_WEEK[key] + 1)]
+        have, known = counts.get(channel, 0), recorded.get(key, 0)
+        if known < len(totals) and totals[known] == have:
+            out[key] = known
+        else:
+            out[key] = totals.index(max(t for t in totals if t <= have))
+    return out
 
 
 def recent_counts(c, first):
-    """{channel: items} of the daily channels in `first`'s month and the RECENT_MONTHS before it: where build_items
+    """{channel: items} in `first`'s month and the RECENT_MONTHS before it: where a new item
     goes on in the list of topics and angles."""
     return {r.channel: r.n for r in c.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
       WHERE channel = ANY(:ch) AND month BETWEEN :since AND :m GROUP BY channel"""),
-                                              {"ch": list(DAILY_CHANNELS), "since": add_months(first, -RECENT_MONTHS),
+                                              {"ch": list(PACE_KEYS), "since": add_months(first, -RECENT_MONTHS),
                                                "m": first})}
 
 
@@ -410,11 +472,12 @@ CADENCE = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week",
            "google_per_week")
 
 
-def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False):
-    """Insert a month's items unless that month has a plan already (False). `cadence` (CADENCE keys) goes to the audit
+def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False, beside=()):
+    """Insert a month's items unless that month has a plan already (False); items of the `beside` channels are no plan. `cadence` (CADENCE keys) goes to the audit
     event, where ONE-183 reads it back to plan the next month the same way; `auto` marks a plan the worker made."""
     c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
-    if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m)"), {"m": first}):
+    if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m AND channel <> ALL(:beside))"),
+                {"m": first, "beside": list(beside)}):
         return False
     for item in items:
         c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
@@ -531,7 +594,8 @@ def get_plan(request: Request, month: str = Query(min_length=7, max_length=7)):
     except ValueError:
         raise HTTPException(422, "Invalid month") from None
     with _tx(org) as c:
-        return {"month": month, "items": _items(c, first)}
+        today = datetime.now(ZoneInfo(biz_metrics._timezone(c))).date()
+        return {"month": month, "items": _items(c, first), "pace": current_pace(c, first, today)}
 
 
 def _items(c, first):

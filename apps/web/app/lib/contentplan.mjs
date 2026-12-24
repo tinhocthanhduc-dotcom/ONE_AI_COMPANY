@@ -15,8 +15,16 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn", zalo_oa: "Zalo OA", google_business: "Google Business" };
-// ONE-214: channels the owner can fill to one post a day.
+// ONE-214: short posts with the same text fields, up to one a day.
 export const DAILY_CHANNELS = ["zalo_oa", "google_business"];
+// ONE-215: posts a week the owner can change on a month that is already planned.
+export const PACE = [
+  { key: "oa_per_week", channel: "zalo_oa", max: 7 },
+  { key: "google_per_week", channel: "google_business", max: 7 },
+  { key: "facebook_per_week", channel: "facebook_page", max: 14 },
+  { key: "web_per_week", channel: "wordpress", max: 7 },
+  { key: "video_per_week", channel: "video", max: 7 },
+];
 export const STATE_LABELS = {
   planned: "chưa soạn",
   skipped: "bỏ qua",
@@ -76,25 +84,26 @@ export function planBody(form) {
   return body;
 }
 
-// ONE-214: "one post a day" for the ticked channels of one month.
-export function fillBody(form) {
+// ONE-215: posts a week per channel. Only the numbers the owner changed are sent (each select comes with the value the
+// page showed, `was_…`), so saving one channel never moves another channel's items. Null = bad input; month alone =
+// nothing changed.
+export function paceBody(form) {
   const month = form.get("month");
-  const channels = DAILY_CHANNELS.filter((c) => form.getAll("channels").includes(c));
-  return validMonth(month) && channels.length ? { month, channels } : null;
+  if (!validMonth(month)) return null;
+  const body = { month };
+  for (const { key, max } of PACE) {
+    if (form.get(key) === null) continue;
+    const n = count(form, key, max);
+    if (n === null) return null;
+    if (String(n) !== form.get(`was_${key}`)) body[key] = n;
+  }
+  return body;
 }
 
-// Days of `month` after today (Vietnam) without an item of `channel`: what "one post a day" would add.
-export function emptyDays(items, channel, month, now = new Date()) {
-  if (!validMonth(month)) return 0;
-  const taken = new Set((Array.isArray(items) ? items : []).filter((i) => i?.channel === channel).map((i) => i.planned_on));
-  const today = new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
-  const [y, m] = month.split("-").map(Number);
-  let n = 0;
-  for (let d = 1; d <= new Date(Date.UTC(y, m, 0)).getUTCDate(); d += 1) {
-    const day = `${month}-${String(d).padStart(2, "0")}`;
-    if (day > today && !taken.has(day)) n += 1;
-  }
-  return n;
+// The numbers the page shows for each channel; null when the API sent none (no form then).
+export function paceOf(pace) {
+  if (!pace || typeof pace !== "object") return null;
+  return PACE.every(({ key, max }) => Number.isInteger(pace[key]) && pace[key] >= 0 && pace[key] <= max) ? pace : null;
 }
 
 // One item change: any of day, topic, keyword, status. Empty keyword clears it.

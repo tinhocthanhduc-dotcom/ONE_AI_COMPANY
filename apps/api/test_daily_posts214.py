@@ -1,4 +1,5 @@
-"""ONE-214: one Zalo OA and one Google Business post a day in the content plan (synthetic data)."""
+"""ONE-214, ONE-215: Zalo OA and Google Business posts up to one a day, and the posts a week of every channel changed on
+a month that is already planned (synthetic data)."""
 # ruff: noqa: F811
 import os
 import subprocess
@@ -16,12 +17,16 @@ from test_video_plan156 import VIDEO_APP, next_month, vctx  # noqa: F401
 BOTH = ["zalo_oa", "google_business"]
 
 
+def pace(c, month=None, **per_week):
+    return c["client"].post("/org/content-plan/pace", json={"month": month or next_month(), **per_week})
+
+
 def fill(c, channels=BOTH, month=None):
-    return c["client"].post("/org/content-plan/fill", json={"month": month or next_month(), "channels": channels})
+    return pace(c, month, **{content_plan.DAILY_CHANNELS[ch]: 7 for ch in channels})
 
 
 def days_of(items, channel):
-    return [i["planned_on"] for i in items if i["channel"] == channel]
+    return [i["planned_on"] for i in items if i["channel"] == channel and i.get("status", "planned") == "planned"]
 
 
 def month_days(month):
@@ -55,12 +60,12 @@ def test_nc_214_02_fill_an_existing_plan_once(vctx):
     assert r.status_code == 201, r.text
     items = r.json()["items"]
     for channel in BOTH:
-        assert sorted(days_of(items, channel)) == month_days(next_month())  # every day once, skipped day left alone
+        assert sorted(days_of(items, channel)) == month_days(next_month())  # every day once, the skipped day too
     assert next(i for i in items if i["id"] == kept["id"])["state"] == "skipped"
     assert len(days_of(items, "wordpress")) == len(days_of(before, "wordpress"))
     assert not any(i["broadcast"] for i in items if i["channel"] == "google_business")
     assert fill(vctx).json()["added"] == 0
-    assert fill(vctx, ["wordpress"]).status_code == fill(vctx, []).status_code == 422
+    assert fill(vctx, []).status_code == pace(vctx, oa_per_week=8).status_code == pace(vctx, other=1).status_code == 422
     assert fill(vctx, month="2020-01").status_code == 422
 
 
@@ -123,3 +128,91 @@ def test_nc_214_07_this_month_starts_tomorrow(vctx):
     r = fill(vctx, ["zalo_oa"], today.isoformat()[:7])
     assert r.status_code == 201, r.text
     assert all(i["planned_on"] > today.isoformat() for i in r.json()["items"])
+
+
+def test_nc_215_01_a_week_keeps_or_gets_the_wanted_posts():
+    days = [date(2027, 3, 1) + timedelta(days=n) for n in range(7)]
+    full = [{"id": n, "planned_on": d, "fixed": False} for n, d in enumerate(days)]
+    add, skip = content_plan.pace_week(days, 3, full)
+    assert add == [] and sorted(set(range(7)) - set(skip)) == [1, 3, 5]  # spread over the week
+    full[0]["fixed"] = True
+    assert 0 not in content_plan.pace_week(days, 1, full)[1] and len(content_plan.pace_week(days, 0, full)[1]) == 6
+    assert content_plan.pace_week(days, 3, full[:2]) == ([days[4]], [])
+    assert len(content_plan.pace_week(days, 14, full)[0]) == 7  # Facebook may go up to two a day
+    assert content_plan.pace_week(days, 7, full) == ([], [])
+
+
+def test_nc_215_02_lower_then_raise_only_the_channel_sent(vctx):
+    client = sign_in(vctx)
+    client.post("/org/content-plan", json={"month": next_month(), "web_per_week": 2, "facebook_per_week": 0,
+                                           "oa_per_week": 7, "google_per_week": 7})
+    before = client.get(f"/org/content-plan?month={next_month()}").json()
+    assert before["pace"] == {"web_per_week": 2, "facebook_per_week": 0, "video_per_week": 0, "oa_per_week": 7,
+                              "google_per_week": 7}
+    r = pace(vctx, oa_per_week=3)
+    assert r.status_code == 201, r.text
+    low, first = r.json(), content_plan.parse_month(next_month())
+    today = datetime.now(month_plan.ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    assert len(days_of(low["items"], "zalo_oa")) == len(content_plan.plan_days(first, today, 3))
+    assert low["skipped"] == len(month_days(next_month())) - len(days_of(low["items"], "zalo_oa")) and low["added"] == 0
+    assert low["pace"] == before["pace"] | {"oa_per_week": 3}
+    for channel in ("wordpress", "google_business"):
+        assert days_of(low["items"], channel) == days_of(before["items"], channel)
+    high = pace(vctx, oa_per_week=7).json()
+    assert sorted(days_of(high["items"], "zalo_oa")) == month_days(next_month()) and high["skipped"] == 0
+    assert days_of(pace(vctx, google_per_week=0).json()["items"], "google_business") == []
+
+
+def test_nc_215_03_posted_and_broadcast_items_stay(vctx):
+    client = sign_in(vctx)
+    items = fill(vctx, ["zalo_oa"]).json()["items"]
+    client.post(f"/org/content-plan/items/{items[3]['id']}", json={"broadcast": True})
+    key = connect(vctx, scopes=VIDEO_APP)["key"]
+    url = f"/ext/v1/content-plan/{items[4]['id']}"
+    vctx["client"].post(f"{url}/accept", json={"app_ref": "BAI-4"}, headers=as_app(vctx, key))
+    assert vctx["client"].post(f"{url}/posted", json={"app_ref": "BAI-4"}, headers=as_app(vctx, key)).status_code == 200
+    sign_in(vctx)
+    left = [i["id"] for i in pace(vctx, oa_per_week=0).json()["items"] if i["status"] == "planned"]
+    assert sorted(left) == sorted([items[3]["id"], items[4]["id"]])
+
+
+def test_nc_215_04_items_the_app_took_reach_it_as_skipped(vctx):
+    sign_in(vctx)
+    items = fill(vctx, ["google_business"]).json()["items"]
+    key = connect(vctx, scopes=VIDEO_APP)["key"]
+    vctx["client"].post(f"/ext/v1/content-plan/{items[0]['id']}/accept", json={"app_ref": "BAI-1"},
+                        headers=as_app(vctx, key))
+    sign_in(vctx)
+    pace(vctx, google_per_week=0)
+    got = vctx["client"].get(f"/ext/v1/content-plan?month={next_month()}&channel=google_business",
+                             headers=as_app(vctx, key)).json()["items"]
+    assert next(i for i in got if i["id"] == items[0]["id"])["status"] == "skipped"
+
+
+def test_nc_215_05_the_last_number_is_kept_for_later_months(vctx):
+    client = sign_in(vctx)
+    client.post("/org/content-plan", json={"month": next_month(), "web_per_week": 2, "facebook_per_week": 1,
+                                           "google_per_week": 7})
+    pace(vctx, google_per_week=4)
+    pace(vctx, google_per_week=5, web_per_week=3)
+    import main
+    with tenant_transaction(main.engine(), TenantContext(vctx["a"])) as c:
+        cadence = month_plan.last_cadence(c)
+    assert (cadence["google_per_week"], cadence["web_per_week"], cadence["facebook_per_week"]) == (5, 3, 1)
+
+
+def test_nc_215_06_month_with_only_daily_posts_still_gets_its_plan(vctx):
+    client = sign_in(vctx)
+    client.post("/org/content-plan", json={"month": next_month(), "web_per_week": 2, "facebook_per_week": 1})
+    later = content_plan.add_months(content_plan.parse_month(next_month()), 1)
+    fill(vctx, ["zalo_oa"], later.isoformat()[:7])
+    import main
+    with vctx["admin"].begin() as c:
+        owner = c.scalar(text("SELECT user_id FROM memberships WHERE organization_id=:a LIMIT 1"), {"a": vctx["a"]})
+    made = month_plan._content(main.engine(), vctx["a"], owner, later, [], [], later - timedelta(days=5))
+    assert made["content"] == "made"
+    items = client.get(f"/org/content-plan?month={later.isoformat()[:7]}").json()["items"]
+    assert {i["channel"] for i in items} == {"wordpress", "facebook_page", "zalo_oa"}
+    assert sorted(days_of(items, "zalo_oa")) == month_days(later.isoformat()[:7])  # nothing added to the daily channel
+    again = month_plan._content(main.engine(), vctx["a"], owner, later, [], [], later - timedelta(days=5))
+    assert again == {"content": "exists"}

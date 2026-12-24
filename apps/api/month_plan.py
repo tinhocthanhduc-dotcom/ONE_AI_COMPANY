@@ -107,18 +107,18 @@ def last_cadence(c):
     made = c.execute(text("""SELECT metadata, created_at FROM audit_events WHERE action = 'content_plan.create'
       AND actor_type = 'user' ORDER BY created_at DESC, id DESC LIMIT 1""")).first()
     meta = dict(made.metadata) if made is not None and isinstance(made.metadata, dict) else {}
-    # ONE-214: a later "one post a day" (content_plan.fill_plan) raises the cadence of the channels it filled.
-    for filled in c.execute(text("""SELECT metadata FROM audit_events WHERE action = 'content_plan.fill'
+    # Later changes of the posts a week (content_plan.set_pace; ONE-214 wrote "one a day" as content_plan.fill).
+    for changed in c.execute(text("""SELECT metadata FROM audit_events
+      WHERE action IN ('content_plan.pace', 'content_plan.fill')
       AND actor_type = 'user' AND (CAST(:since AS timestamptz) IS NULL OR created_at > :since)
       ORDER BY created_at, id"""), {"since": made.created_at if made is not None else None}).scalars():
-        if isinstance(filled, dict):
-            meta |= {k: filled[k] for k in content_plan.DAILY_CHANNELS.values() if k in filled}
+        if isinstance(changed, dict):
+            meta |= {k: changed[k] for k in content_plan.PACE_KEYS.values() if k in changed}
     cadence = {}
     for key in content_plan.CADENCE:
         value = meta.get(key, 0)
         cadence[key] = value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 50 else 0
-    plan_keys = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week", "google_per_week")
-    return cadence if any(cadence[k] for k in plan_keys) else None
+    return cadence if any(cadence[k] for k in content_plan.PACE_KEYS.values()) else None
 
 
 def _targets(engine, org, owner, month, tz):
@@ -137,18 +137,25 @@ def _targets(engine, org, owner, month, tz):
 
 def _content(engine, org, owner, month, keywords, products, today):
     with tenant_transaction(engine, TenantContext(org)) as c:
-        if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m)"), {"m": month}):
+        # ONE-215: a month that so far only got its daily posts (the owner pressed "one post a day" before this plan
+        # ran) still gets the other channels.
+        planned = set(c.execute(text("SELECT DISTINCT channel FROM content_plan_items WHERE month=:m"),
+                                {"m": month}).scalars())
+        if planned - set(content_plan.DAILY_CHANNELS):
             return {"content": "exists"}
         cadence = last_cadence(c)
         if cadence is None:
-            return {"content": "no_cadence"}
+            return {"content": "exists" if planned else "no_cadence"}
+        cadence |= {content_plan.PACE_KEYS[ch]: 0 for ch in planned}
+        if "zalo_oa" in planned:
+            cadence["oa_broadcasts"] = 0
         items = content_plan.build_items(month, today, cadence["web_per_week"], cadence["facebook_per_week"], keywords,
                                          products, cadence["video_per_week"], cadence["oa_per_week"],
                                          cadence["oa_broadcasts"], cadence["google_per_week"],
                                          content_plan.recent_counts(c, month))
         if not items or not content_plan.insert_plan(c, org, month, items, cadence, len(keywords), len(products),
-                                                     user_id=owner, auto=True):
-            return {"content": "exists" if items else "no_items"}
+                                                     user_id=owner, auto=True, beside=planned):
+            return {"content": "exists" if items or planned else "no_items"}
         return {"content": "made", "content_items": len(items)}
 
 
