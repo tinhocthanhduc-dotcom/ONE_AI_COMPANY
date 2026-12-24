@@ -149,7 +149,7 @@ def test_nc_162_06_downgrade_refuses_to_drop_new_sources(bctx):
                 "inquiries with the new sources would be lost")
     assert raised == [expected]
     with bctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "120_agent_work"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "121_order_confirm_kind"
 
 
 def test_nc_162_07_unattributed_never_negative(bctx, monkeypatch):

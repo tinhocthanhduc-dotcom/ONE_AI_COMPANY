@@ -1444,3 +1444,9 @@ Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 3): một
 - Mỗi danh sách tối đa 20 dòng, `total` là số thật. "Hôm nay" theo múi giờ của tổ chức.
 - Web `/team` (menu Điều hành): bốn câu hỏi nhanh kèm số, bấm thì tới phần trả lời. Trang không có nút thay đổi dữ liệu.
 - Rollback: revert PR.
+
+## 140. Loại tin Xác nhận đơn được cơ sở dữ liệu nhận (ONE-213) — E2 (migration 121)
+- ONE-164 (§112) thêm loại `zns_order_confirm` vào code nhưng quên ràng buộc CHECK của `send_switches.kind` và
+  `sent_messages.kind` (087). Hậu quả: app báo đã gửi xác nhận đơn (`POST /ext/v1/sent-log`) bị 500 và mất cả lượt báo; chủ
+  bật/tắt công tắc Xác nhận đơn cũng 500. Migration 121 mở hai ràng buộc thêm loại này.
+- Quay lại: `alembic downgrade 120_agent_work` từ chối khi đã có dòng `zns_order_confirm` (không xóa dữ liệu).

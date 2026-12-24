@@ -343,7 +343,7 @@ def test_nc_123_10_purge_and_downgrade(actx, keys):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "app API sources or receipts/service ticket sources would be lost" in result.stderr
     with actx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "120_agent_work"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "121_order_confirm_kind"
     assert actx["client"].delete(f"/org/data-sources/{api['id']}").status_code == 200
     with actx["admin"].begin() as c:
         c.execute(text("UPDATE data_sources SET deleted_at = now() - interval '31 days' WHERE id=:s"), {"s": api["id"]})
