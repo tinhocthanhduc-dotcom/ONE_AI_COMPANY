@@ -5,6 +5,7 @@ the customer may pay, or the data may stop, between the two. A debt message must
 the open debt; a debt or buy-again message does not go while its source has not synced for STALE_HOURS.
 """
 import re
+import unicodedata
 from datetime import timedelta
 
 import agent_staff
@@ -12,7 +13,10 @@ import biz_metrics
 from sqlalchemy import text
 
 STALE_HOURS = 24
-_AMOUNT = re.compile(r"\d[\d.]* ?đ(?!\w)")
+# "1.000.000 đ", "1.000.000 VNĐ", "1000000 đồng", "1tr", "1,5 triệu", "1tr2", "800k", and grouped digits with no unit.
+_AMOUNT = re.compile(r"""(?<![\d.,])(?P<n>\d+(?:[.,]\d+)*)\s?
+    (?:(?P<dong>đồng|vnđ|vnd|đ)(?!\w) | (?P<mil>triệu|tr)(?P<rest>\d)?(?!\w) | (?P<thou>nghìn|ngàn|k)(?!\w))
+  | (?<![\d.,])(?P<bare>[1-9]\d{0,2}(?:[.,]\d{3})+)(?![.,]?\d)""", re.IGNORECASE | re.VERBOSE)
 
 
 def debt(conn, row):
@@ -36,9 +40,34 @@ def last_order(conn, row):
     return (int(r.total_minor), r.source_id) if r is not None else (None, None)
 
 
+def _digits(number):
+    return int(re.sub(r"[.,]", "", number))
+
+
+def _scaled(number, unit):
+    """"1,5" x 1.000.000; dots or commas between groups of three are separators, not a decimal point."""
+    if re.fullmatch(r"\d+[.,]\d{1,2}", number):
+        whole, part = re.split(r"[.,]", number)
+        return int(whole) * unit + int(part) * unit // 10 ** len(part)
+    return _digits(number) * unit
+
+
+def amounts(body):
+    """Every amount of money the text names, in đồng."""
+    found = set()
+    for m in _AMOUNT.finditer(unicodedata.normalize("NFC", body)):
+        if m["bare"] or m["dong"]:
+            found.add(_digits(m["bare"] or m["n"]))
+        elif m["mil"]:
+            found.add(_scaled(m["n"], 1_000_000) + int(m["rest"] or 0) * 100_000)
+        else:
+            found.add(_scaled(m["n"], 1_000))
+    return found
+
+
 def says(body, amount):
     """The message names exactly this amount ("1.000.000 đ" is not found inside "11.000.000 đ")."""
-    return re.search(r"(?<![\d.])" + re.escape(agent_staff._vnd(amount)), body) is not None
+    return int(amount) in amounts(body)
 
 
 def synced(conn, source_ids):
@@ -56,7 +85,7 @@ def synced(conn, source_ids):
 def old_amount(body, amount):
     """A debt message to write again: nothing is owed any more, or it names money but not the open debt. The owner may
     send a text without any amount."""
-    return not amount or (not says(body, amount) and _AMOUNT.search(body) is not None)
+    return not amount or (not says(body, amount) and bool(amounts(body)))
 
 
 MONEY = {"collect": debt, "repurchase": last_order}  # process -> (amount, source id) of its messages

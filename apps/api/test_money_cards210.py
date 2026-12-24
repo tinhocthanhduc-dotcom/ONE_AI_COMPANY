@@ -1,8 +1,10 @@
 """ONE-210: the day's messages and calls as cards with the money at stake (DATA-CONTRACT §137)."""
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
 import draft_facts
 import money_cards
+import pytest
 from sqlalchemy import text
 from test_agent_staff139 import actx, as_role, case_for, drafts, seed, shift  # noqa: F401  (fixture)
 from test_app_outbox153 import app_get, app_report, connect, octx, ready  # noqa: F401  (fixture)
@@ -169,3 +171,18 @@ def test_nc_210_12_which_texts_name_an_old_amount():
     assert draft_facts.old_amount("còn 1.000.000 đ", 800_000)
     assert draft_facts.old_amount("còn 1.000.000 đ", 0) and draft_facts.old_amount("nhắc nợ", 0)
     assert not draft_facts.old_amount("Anh chị ghé thanh toán giúp em, máy số 2 đã xong", 800_000)  # no amount named
+
+
+@pytest.mark.parametrize("written", ["1.000.000 đ", "1.000.000đ", "1.000.000 VNĐ", "1,000,000 vnd", "1000000 đồng", "1tr",
+                                     "1 triệu", "1,0 tr", "1.000k", "1000 nghìn", "1.000.000", "1.000.000 VNĐ."])
+def test_nc_210_13_the_owner_may_write_the_amount_in_other_ways(written):
+    # review #438 L1: only "X đ" was recognised, so the old debt still went out as "1.000.000 VNĐ" or "1tr"
+    body = f"Anh chị còn nợ {written}, nhờ thanh toán giúp em"
+    assert draft_facts.amounts(body) == {1_000_000}
+    assert draft_facts.old_amount(body, 800_000) and not draft_facts.old_amount(body, 1_000_000)
+
+
+def test_nc_210_14_what_is_and_is_not_money():
+    assert draft_facts.amounts("còn 1tr2, 1,5 triệu và 850k") == {1_200_000, 1_500_000, 850_000}
+    assert draft_facts.amounts("gọi 0901.234.567 hoặc 0901234567, máy HP 1102, 3 hộp mực, ngày 24.12.2026, 5 kg, 2 trang") == set()
+    assert draft_facts.amounts(unicodedata.normalize("NFD", "còn 1 triệu")) == {1_000_000}
