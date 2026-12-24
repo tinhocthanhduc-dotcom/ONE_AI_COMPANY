@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { KIOTVIET_ENTITIES, MARKETPLACE_TEMPLATES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
+import { appGates, KIOTVIET_ENTITIES, MARKETPLACE_TEMPLATES, POSTGRES_ENTITIES, SAPO_ENTITIES, SOURCE_ENTITIES } from "../lib/forms.mjs";
 import { number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 import { vnDateTime } from "../lib/datetime.mjs";
@@ -35,15 +35,23 @@ const RUN_ERRORS = {
   template_mismatch: "File không phải file xuất đơn hàng của sàn đã chọn (thiếu cột Mã đơn hàng, Ngày đặt hàng hoặc Số lượng). Hãy xuất lại ở mục Đơn hàng của Kênh Người Bán / Seller Center.",
   secret_error: "Không mở được thông tin kết nối.", connector_error: "Lỗi khi đọc nguồn.", kind_disabled: "Loại nguồn này chưa bật trên máy chủ.",
 };
+// ONE-208: the shared texts above speak of Google; these kinds hold a key or account of their own.
+const GOOGLE_KINDS = new Set(["google_sheets", "gsc"]);
+function runError(kind, code) {
+  if (code === "provider_auth_failed" && kind === "thanhduc_api") return "App từ chối khóa (tạo khóa mới trong app thì khóa cũ hết hiệu lực). Dán khóa mới ở mục Đổi khóa đầu trang.";
+  if (code === "provider_auth_failed" && !GOOGLE_KINDS.has(kind)) return "Khóa/tài khoản kết nối bị từ chối (sai, hết hạn hoặc đã bị thu hồi).";
+  if (code === "provider_unavailable" && kind === "thanhduc_api") return "App bán hàng tạm thời không phản hồi, sẽ thử lại lần sau.";
+  return RUN_ERRORS[code] || `Mã lỗi: ${text(code)}.`;
+}
 const fieldLabel = (entity, key) => SOURCE_ENTITIES[entity]?.fields.find(([k]) => k === key)?.[1] || text(key);
 const sources = (r) => (r.status === 200 && Array.isArray(r.body) ? r.body.slice(0, 50) : []);
 const fmt = (v) => new Intl.NumberFormat("vi-VN").format(number(v) ?? 0);
 const when = (v) => vnDateTime(v) || "—";
 
-function LastRun({ run }) {
+function LastRun({ run, kind }) {
   if (!run || typeof run !== "object") return <>Chưa đồng bộ lần nào.</>;
   const status = RUN[run.status] || text(run.status);
-  const error = run.error_code ? ` ${RUN_ERRORS[run.error_code] || `Mã lỗi: ${text(run.error_code)}.`}` : "";
+  const error = run.error_code ? ` ${runError(kind, run.error_code)}` : "";
   return <>{status} lúc {when(run.finished_at || run.created_at)}: nhận {fmt(run.rows_received)} dòng, ghi {fmt(run.rows_written)}, bỏ qua {fmt(run.rows_skipped)}.{error}</>;
 }
 
@@ -68,6 +76,21 @@ export default async function Sources({ searchParams }) {
       <PageHead title="Nguồn dữ liệu" intro="Nơi ONE đọc bán hàng, kho, công nợ của doanh nghiệp vào bảng chung để agent phân tích. ONE chỉ đọc, không sửa dữ liệu gốc." />
       <Notice ok={ok} error={error} />
       <p><small>Không lưu số điện thoại, email, địa chỉ khách.</small></p>
+      {appGates(rows).map((g) => (
+        <section key={g.key}>
+          <h2>Đổi khóa app bán hàng</h2>
+          {g.rejected ? <p role="alert">App đang từ chối khóa của {fmt(g.rejected)}/{fmt(g.sources)} nguồn: số của các nguồn này dừng ở lần đồng bộ cuối.</p> : null}
+          <p>Cổng <code>{g.key}</code>: {fmt(g.sources)} nguồn dùng chung một khóa. App chỉ giữ một khóa ONE còn hiệu lực, nên mỗi lần tạo khóa mới trong app, dán khóa đó vào đây một lần cho tất cả.</p>
+          {owner ? (
+            <form method="post" action="/actions/source-app-key" autoComplete="off">
+              <input type="hidden" name="host" value={g.host} />
+              <input type="hidden" name="port" value={g.port} />
+              <label>Khóa mới (bắt đầu bằng tdai_): <input name="secret" type="password" maxLength={205} required autoComplete="off" /></label>{" "}
+              <button type="submit">Đổi khóa cho {fmt(g.sources)} nguồn và đồng bộ</button>
+            </form>
+          ) : <p><small>Chỉ chủ (owner) đổi được khóa.</small></p>}
+        </section>
+      ))}
       {list.status !== 200 ? <p role="alert">Không tải được danh sách (mã {list.status}).</p> : rows.length === 0 ? <p>Chưa có nguồn nào.</p> : rows.map((s) => (
         <section key={text(s.id)}>
           <h2>{text(s.name)}</h2>
@@ -84,7 +107,7 @@ export default async function Sources({ searchParams }) {
           {s.kind === "postgres_ro" ? <p>Database: <code>{text(s.config?.host)}:{text(s.config?.port)}/{text(s.config?.database)}</code>, view <code>one_export.{text(s.entity)}</code>. {s.has_secret ? "Đã lưu tài khoản đọc (không hiển thị lại)." : "Chưa có tài khoản đọc."}</p> : null}
           {s.kind === "sapo" ? <p>Cửa hàng Sapo: <code>{text(s.config?.store)}.mysapo.net</code>. {s.has_secret ? "Đã lưu khóa ứng dụng (không hiển thị lại)." : "Chưa có khóa ứng dụng."}</p> : null}
           {s.file && typeof s.file === "object" ? <p>File hiện tại: {text(s.file.format).toUpperCase()}, {fmt(s.file.size_bytes)} byte, tải lên {when(s.file.uploaded_at)}.</p> : null}
-          <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} /></p>
+          <p>Lần đồng bộ gần nhất: <LastRun run={s.last_run} kind={s.kind} /></p>
           {s.kind === "facebook_messenger" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc tin (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "facebook_page" ? <p>Page ID: <code>{text(s.config?.page_id)}</code>. {s.has_secret ? "Đã lưu token đọc (không hiển thị lại)." : "Chưa có token."}</p> : null}
           {s.kind === "google_business" ? <p>Địa điểm: <code>{text(s.source_ref)}</code>. {s.has_secret ? "Đã lưu thông tin OAuth (không hiển thị lại)." : "Chưa có thông tin OAuth."}</p> : null}

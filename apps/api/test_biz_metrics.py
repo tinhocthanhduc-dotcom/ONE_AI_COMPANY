@@ -153,7 +153,8 @@ def test_nc_036_02_other_tenant_is_invisible(mctx):
     assert body["sales"]["orders"] == 0 and body["sales"]["revenue_minor"] == 0
     assert body["top_products"] == [] and body["top_channels"] == []
     assert body["inventory"]["items"] == 0 and body["receivables"]["open_minor"] == 0
-    assert body["data"] == {"entities": {}, "sources_failed": 0, "sources_stale": 0}
+    assert body["data"] == {"entities": {}, "sources_failed": 0, "sources_stale": 0,
+                            "sources_key_rejected": 0, "sources_stale_other": 0}
     with biz_metrics.snapshot_transaction(engine(), TenantContext(mctx["a"])) as c, \
             pytest.raises(ValueError, match="tenant mismatch"):
         biz_metrics.build_metrics(c, mctx["b"], date(2026, 11, 1), date(2026, 11, 30))

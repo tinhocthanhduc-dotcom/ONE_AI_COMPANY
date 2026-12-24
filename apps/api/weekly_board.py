@@ -222,6 +222,7 @@ def build_board(conn, org, week_end=None, today=None):
         "service": {"this_week": this_week["service"], "previous_week": previous["service"]},
         "inventory": {k: this_week["inventory"][k] for k in ("items", "out_of_stock", "negative")},
         "data": {"sources_failed": this_week["data"]["sources_failed"], "sources_stale": this_week["data"]["sources_stale"],
+                 "sources_key_rejected": this_week["data"]["sources_key_rejected"],
                  "has_sources": bool(this_week["data"]["entities"])},
         "costs": _costs(conn, org, start, end),
         "approvals": approvals,

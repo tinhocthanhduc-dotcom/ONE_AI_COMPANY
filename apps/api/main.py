@@ -981,6 +981,47 @@ def set_data_source_secret(source_id: UUID, data: data_sources.SecretSet, reques
         return data_sources.view(_source_or_404(c, source_id))
 
 
+@app.post("/org/data-sources/app-key")
+@access("owner")
+def set_app_key(data: data_sources.AppKeySet, request: Request):
+    """ONE-208: replace the key of every source on one app gate and sync them now. The app keeps a single live key, so
+    a new one leaves all these sources refused until each has it. All or nothing: one transaction. The API cannot reach
+    the app (only the sync service is on that network), so whether the key works shows in the runs queued here."""
+    if not thanhduc_api.KEY.fullmatch(data.secret):
+        raise HTTPException(422, "App API secret must be the app key tdai_...")
+    s = request.state.session
+    org = s["organization_id"]
+    with tenant_transaction(engine(), TenantContext(org)) as c:
+        rows = c.execute(text("""SELECT id, status FROM data_sources WHERE kind='thanhduc_api' AND deleted_at IS NULL
+          AND config->>'host' = :host AND config->>'port' = :port ORDER BY id FOR UPDATE"""),
+          {"host": data.host, "port": str(data.port)}).mappings().all()
+        if not rows:
+            raise HTTPException(404, "Not found")
+        queued = 0
+        for row in rows:
+            try:
+                sealed, key_id = secret_box.seal(secret_box.public_key_from_env(), org, row["id"], data.secret)
+            except secret_box.SecretError:
+                raise HTTPException(503, "Secret storage not configured") from None
+            c.execute(text("UPDATE data_sources SET secret_ciphertext=:ct, secret_key_id=:kid, updated_at=now() WHERE id=:id"),
+                      {"ct": sealed, "kid": key_id, "id": row["id"]})
+            # Same limits as "sync now": one open run per source, a few manual runs an hour. A source left out here
+            # keeps the new key and reads with it on its schedule.
+            run_id = None
+            if row["status"] in ("pending_verification", "active", "failed"):
+                run_id = c.scalar(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
+                  SELECT :id,:org,:source,'manual',:user
+                  WHERE NOT EXISTS (SELECT 1 FROM sync_runs WHERE source_id=:source AND status IN ('queued','running'))
+                    AND (SELECT count(*) FROM sync_runs WHERE source_id=:source AND trigger='manual'
+                         AND created_at > now() - interval '1 hour') < :cap RETURNING id"""),
+                  {"id": uuid4(), "org": org, "source": row["id"], "user": s["user_id"],
+                   "cap": data_sources.MANUAL_SYNCS_PER_HOUR})
+            queued += run_id is not None
+            audit.record(c, org, "source.secret_set", actor_id=s["user_id"], target_type="data_source", target_id=row["id"],
+                         request=request, metadata={"key_id": key_id, "sync_run_id": str(run_id) if run_id else None})
+    return {"sources": len(rows), "queued": queued}
+
+
 @app.delete("/org/data-sources/{source_id}")
 @access("owner")
 def delete_data_source(source_id: UUID, request: Request):
