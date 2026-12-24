@@ -21,6 +21,7 @@ import business_profile
 import cost_report
 import ledger
 import model_input
+import work_check
 from budget import check_consistency
 from finance_agent import _no_digits, parse_input
 from model_gateway import (
@@ -252,6 +253,8 @@ def synthetic_report(flags):
 
 
 def run_audit(engine, context: ClaimedRun, clean_input, adapter=None):
+    if work_check.wanted(clean_input):  # ONE-211: checks what another agent did for a Việc
+        return work_check.run(engine, context, clean_input, adapter)
     start, end, _question = parse_input(clean_input)
     facts, flags, truncated = build_facts(engine, context, start, end)
     adapter = adapter or FakeProviderModel(response=synthetic_report(flags))

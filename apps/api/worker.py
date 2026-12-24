@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import ads  # noqa: F401  (registers the ad plan process for case ticks)
 import agent_staff
+import agent_work
 import audit
 import auditor_agent
 import bank_feed
@@ -577,6 +578,17 @@ def main():
                         agent_staff.run(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("agent staff pass failed for organization %s", org)
+            try:  # ONE-211: Việc the CEO gave to agents, checked by another agent; same stop switch
+                work_orgs = agent_work.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("agent work discovery failed")
+                work_orgs = []
+            for org in work_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        agent_work.run(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("agent work pass failed for organization %s", org)
         if brief_review_enabled and time.monotonic() >= next_brief_review:
             next_brief_review = time.monotonic() + BRIEF_REVIEW_EVERY
             try:

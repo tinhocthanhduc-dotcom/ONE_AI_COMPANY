@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "../../lib/api.mjs";
-import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES, appTask } from "../../lib/cases.mjs";
+import { ESCALATION, EVENT_KINDS, LEVELS, OUTCOMES, agentWork, appTask } from "../../lib/cases.mjs";
 import { Nav, Notice } from "../../lib/messages.js";
 import { ROLE_LABELS } from "../../lib/forms.mjs";
 import { appLink } from "../../lib/apps.mjs";
@@ -32,6 +32,7 @@ export default async function CaseDetail({ params, searchParams }) {
   const next = Array.isArray(c?.next) && c?.form !== "app" ? c.next.filter((n) => typeof n?.key === "string" && n.form_only !== true) : [];
   const link = appLink(c?.app_link);
   const app = appTask(data.body, me.body?.role);
+  const work = agentWork(data.body?.agent_work);
   const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
@@ -47,6 +48,9 @@ export default async function CaseDetail({ params, searchParams }) {
           <p>{text(c.process_title)} · bước <strong>{text(c.step_title)}</strong> {c.level ? `(${LEVELS[c.level] || text(c.level)})` : ""} · phòng {text(c.department_name)}</p>
           <p>Phụ trách: {c.assignee_label ? text(c.assignee_type === "agent" ? `Agent ${ROLE_LABELS[c.assignee_label] || c.assignee_label}` : c.assignee_label) : "chưa giao"} · hạn bước {vnDateTime(c.step_due_at) || "—"}{c.overdue ? <strong> (quá hạn)</strong> : null}{c.due_at ? ` · hạn chung ${vnDateTime(c.due_at)}` : ""}</p>
           <p>Trạng thái: {c.status === "open" ? <strong>{ESCALATION[c.escalation] || "Đang làm"}</strong> : c.status === "done" ? `Xong${c.outcome_code ? ` – ${OUTCOMES[c.outcome_code] || text(c.outcome_code)}` : ""}` : "Đã hủy"}</p>
+          {work ? (
+            <p role="note">AI làm việc này: agent {ROLE_LABELS[work.role] || text(work.role)} {work.line}, agent {ROLE_LABELS[work.checker] || text(work.checker)} kiểm.{work.reason ? ` ${work.reason}.` : ""}{work.task ? <>{" "}<Link href={`/tasks/${work.task}`}>Xem kết quả</Link></> : null}</p>
+          ) : null}
           {quote ? (
             <>
               <h2>Báo giá</h2>

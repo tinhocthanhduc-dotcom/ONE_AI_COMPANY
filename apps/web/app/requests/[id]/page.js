@@ -68,7 +68,7 @@ export default async function RequestDetail({ params, searchParams }) {
                   <>
                     {plan.rationale ? <p>{text(plan.rationale)}</p> : null}
                     <ul>
-                      {plan.items.map((i, n) => <li key={n}><strong>{text(names[i.department] || i.department)}:</strong> {text(i.title)}{i.why ? <small> · {text(i.why)}</small> : null}{i.app_brief ? <small> · brief nháp cho app Marketing</small> : null}</li>)}
+                      {plan.items.map((i, n) => <li key={n}><strong>{text(names[i.department] || i.department)}:</strong> {text(i.title)}{i.why ? <small> · {text(i.why)}</small> : null}{i.app_brief ? <small> · brief nháp cho app Marketing</small> : null}{i.ai ? <small> · để AI làm</small> : null}</li>)}
                     </ul>
                     <p><small>Đây chỉ là đề xuất: chưa có Việc nào được tạo. Sửa hoặc xóa chữ ở các dòng bên dưới rồi bấm tạo.</small></p>
                   </>

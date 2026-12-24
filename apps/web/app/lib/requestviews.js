@@ -16,9 +16,11 @@ export function ItemRows({ departments, rows = FORM_ROWS, prefill = [], briefApp
             <label>Phòng <select name={`item_department_${i}`} defaultValue={p.department || "sales"}>{departments.map((d) => <option key={d.key} value={d.key}>{text(d.name)}</option>)}</select></label>{" "}
             <label>Việc <input name={`item_title_${i}`} maxLength={200} size={50} required={required && i === 0} defaultValue={p.title ? text(p.title) : undefined} /></label>
             {briefApp ? <>{" "}<label><input type="checkbox" name={`item_brief_${i}`} defaultChecked={p.app_brief === true} /> Brief nháp cho app Marketing</label></> : null}
+            {" "}<label><input type="checkbox" name={`item_ai_${i}`} defaultChecked={p.ai === true} /> Để AI làm</label>
           </p>
         );
       })}
+      <p><small>Để AI làm: agent của phòng làm, agent khác kiểm, sửa tối đa một lần. Chỉ chạy ở phòng đã bật AI làm thay; việc cần gọi, giao hàng hoặc chi tiền thì đừng tick.</small></p>
     </fieldset>
   );
 }

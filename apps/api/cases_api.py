@@ -9,6 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 import ads  # noqa: F401  (registers the ad plan process)
+import agent_work
 import app_decisions
 import biz_metrics
 import brief_review  # noqa: F401  (registers the brief review process, ONE-181)
@@ -292,12 +293,13 @@ def get_case(case_id: UUID, request: Request):
               WHEN 'agent' THEN (SELECT a.role_key FROM agents a WHERE a.id = e.actor_id) END AS actor_label
           FROM case_events e WHERE e.case_id=:id ORDER BY e.created_at, e.id LIMIT 500"""), {"id": case_id}).mappings()]
         quote = quote_p2.latest(c, case_id)
+        work = agent_work.for_case(c, case_id)
         app_task = None
         if row["process_key"] == connected_apps.PROCESS_KEY:  # ONE-207: what the owner may press, and its result
             actions = c.scalar(text("""SELECT actions FROM app_tasks WHERE case_id=:id AND status='open'
               ORDER BY first_seen_at DESC LIMIT 1"""), {"id": case_id})
             app_task = {"actions": list(actions or []), "decision": app_decisions.pending(c, case_id)}
-    return {"case": _case(row), "events": events, "quote": quote, "app_task": app_task}
+    return {"case": _case(row), "events": events, "quote": quote, "app_task": app_task, "agent_work": work}
 
 
 @router.post("/{case_id}/app-decision")

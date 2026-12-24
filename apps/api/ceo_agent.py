@@ -26,6 +26,7 @@ import business_profile
 import ceo_brief
 import model_input
 import request_plan
+import work_check
 from model_gateway import (
     ClaimedRun,
     FakeProviderModel,
@@ -155,6 +156,8 @@ def synthetic_plan(goal):
 def run_ceo(engine, context: ClaimedRun, clean_input, adapter=None):
     if request_plan.wanted(clean_input):
         return request_plan.run(engine, context, clean_input, adapter)
+    if work_check.wanted(clean_input):
+        return work_check.run(engine, context, clean_input, adapter)
     if ceo_brief.wanted(clean_input):
         return ceo_brief.run(engine, context, clean_input, adapter)
     goal = clean_input.get("goal") if isinstance(clean_input, dict) else None

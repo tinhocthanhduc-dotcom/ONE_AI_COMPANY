@@ -69,6 +69,7 @@ import stock_api
 import support_api
 import thanhduc_api
 import weekly_board
+import work_check
 from approvals import (
     OUTBOUND_CHANNELS,
     ChannelHeld,
@@ -614,7 +615,7 @@ ADMIN_ONLY_AGENT_ROLES = frozenset({"finance", "auditor", "sales", "operations",
                                     "customer_care"})
 # ONE-083: the CEO's summary of the daily brief is read from the brief (sales, debt, case figures): admin+ like /org/briefs.
 ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy", "product", "engineering", "customer_care",
-                           "ceo_brief", "request_plan")
+                           "ceo_brief", "request_plan", "work_check")
 
 
 @app.post("/org/tasks")
@@ -622,8 +623,9 @@ ADMIN_ONLY_REPORT_KINDS = ("finance", "audit", "sales", "operations", "strategy"
 def create_task(data: TaskCreate, request: Request, response: Response,
                 idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
     # ONE-039: keys of scheduled tasks are the scheduler's alone, so no one can take a schedule's slot ahead of it.
+    # ONE-211: keys of agent work and its checks belong to agent_work.py.
     # ONE-189: keys of request plan tasks are the request API's alone (the run checks the key).
-    if idempotency_key.startswith((scheduler.KEY_PREFIX, request_plan.KEY_PREFIX)):
+    if idempotency_key.startswith((scheduler.KEY_PREFIX, request_plan.KEY_PREFIX, work_check.KEY_PREFIX)):
         raise HTTPException(422, "Invalid idempotency key")
     if (data.assignee_type not in ("user", "agent") or (data.assignee_type == "agent" and data.assignee_id is not None)
         or (data.assignee_type == "agent") != (data.agent_id is not None)):

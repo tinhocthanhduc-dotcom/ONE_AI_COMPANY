@@ -1411,3 +1411,18 @@ Founder 24/12/2026 (thẻ "Chọn cách áp dụng Đội AI cho ONE?": làm c�
 - `stale` khi nguồn của các số trong thẻ chưa đồng bộ quá 24 giờ: web không hiện nút gửi, chỉ đường tới Nguồn dữ liệu (sự cố khóa app 22/12). Trang AI làm thay giữ nguyên cách gửi cũ.
 - Nút gửi dùng đúng `POST /org/agent-staff/drafts/zalo` (§126): mỗi tin được tick là một lần chủ duyệt; thẻ hiện nguyên chữ từng tin, bỏ tick được. ONE không tự gửi, không gọi model.
 - Rollback: revert PR.
+## 138. Agent làm Việc CEO chia, agent khác kiểm (ONE-211) — E2 (migration 120)
+
+Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 2): agent tự phối hợp, chủ chỉ nghe khi xong hoặc kẹt. Chỉ việc nội bộ (mức A): báo cáo và bản nháp trong ONE. Gửi khách và chi tiền vẫn chờ chủ duyệt.
+
+- Đề xuất của CEO (§121): mỗi Việc có thêm `ai` (mặc định `false`). CEO chỉ thấy các phòng mà agent nhận được việc (`agents` trong prompt); mục `ai` ở phòng khác tự về `false`. `ai` không đi cùng `app_brief`.
+- `POST /org/requests`, `/items`, `/decide`: mỗi mục nhận thêm `ai`, `why` (tối đa 300 ký tự, che SĐT/email). `ai` không đi cùng `assignee` hay `app_brief` (422). Kế hoạch ngày (§124) chuyển `ai` và `why` của CEO sang Việc.
+- Agent nhận Việc khi đủ cả ba: chủ đã bật AI làm thay cho phòng (§98), agent của phòng đang chạy, và có một agent khác đang chạy để kiểm (Kiểm soát, không có thì CEO). Thiếu một điều kiện thì giao như cũ.
+- `agent_work` (một dòng mỗi Việc): `working` → `checking` → `passed` | `to_owner` | `dropped`; `round` 1 hoặc 2. Dòng đã kết thúc không sửa được (trigger).
+- Worker (chung công tắc `AGENT_STAFF_ENABLED`): tạo task cho agent của phòng (đúng input của task con CEO), xong thì tạo task kiểm. **Đạt** → Việc đóng `completed`. **Chưa đạt** → làm lại một lần kèm góp ý. **Cần người**, chưa đạt lần hai, hết ngân sách, lỗi, agent/phòng bị tắt, hoặc quá 6 giờ chưa chạy xong → giao chủ kèm lý do. Người nhận, chuyển hoặc hủy Việc thì agent dừng; task chưa chạy bị hủy.
+- Agent kiểm đọc Việc và phần được phép của báo cáo (danh sách cho phép theo loại). Tên khách, nội dung tin soạn cho khách và tin của khách **không** đưa cho agent kiểm; với tin bán hàng và chăm sóc khách, agent kiểm chỉ dựa vào tóm tắt và số lượng, chủ vẫn đọc từng tin trước khi gửi. Kết luận lưu `agent_reports` loại `work_check` (admin+).
+- Model giả không bao giờ kết luận đạt, nên không tự đóng Việc.
+- Mỗi bước ghi dòng thời gian Việc với tên agent làm; audit `agent_work.take`, `agent_work.finish`, `task.create` (nguồn `agent_work`). Khóa task `agent-work:` bị `POST /org/tasks` từ chối.
+- `GET /org/cases/{id}` thêm `agent_work` (`status`, `round`, `role`, `checker`, `reason`, `task_id`, `finished_at`) hoặc `null`. Web: trang Việc có dòng "AI làm việc này", dòng tạo Việc có ô "Để AI làm".
+- Chi phí: mỗi Việc tối đa 4 lượt chạy agent (2 làm, 2 kiểm), trong ngân sách của từng agent.
+- Rollback: tắt AI làm thay ở phòng, hoặc `AGENT_STAFF_ENABLED=0`; `alembic downgrade 119_app_task_decisions` (từ chối khi còn dữ liệu) → revert PR.
