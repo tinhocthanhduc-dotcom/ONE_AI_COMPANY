@@ -498,3 +498,10 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .stock-table .cell-hint { display: block; max-width: 260px; white-space: normal; }
 .stock-table td small { display: block; color: var(--muted); margin-top: 4px; }
 .stock-table td .badge + .badge { margin-left: 4px; }
+
+/* ONE-210: decision cards with money on the home page */
+.money-cards { margin: 0 0 20px; }
+.money-form { margin: 0; }
+.money-form .row { align-items: flex-start; flex-wrap: nowrap; flex-direction: row; }
+.money-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
+.money-form .draft-body { display: block; margin-top: 4px; }

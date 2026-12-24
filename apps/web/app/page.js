@@ -6,7 +6,9 @@ import { FLAG_LABELS } from "./lib/board.mjs";
 import { BRAND_NAME } from "./lib/brand.mjs";
 import { commandCenter, departmentRows, doneLine, goalView, needRows, requestRows, stateTiles } from "./lib/command.mjs";
 import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
+import { MoneyCards } from "./lib/MoneyCards.js";
 import { Nav } from "./lib/messages.js";
+import { moneyCards } from "./lib/money.mjs";
 import { formatVnd, text } from "./lib/report.mjs";
 import { load } from "./lib/session.js";
 export const dynamic = "force-dynamic";
@@ -25,12 +27,13 @@ async function Today() {
   const role = me.body?.role;
   const admin = role === "admin" || role === "owner";
   const canGive = admin || role === "operator"; // POST /org/tasks is operator+
-  const [pending, tasks, board, brief, center] = await Promise.all([
+  const [pending, tasks, board, brief, center, money] = await Promise.all([
     load("/org/approvals?status=pending&limit=100"),
     load("/org/tasks?limit=8&order=desc"),
     admin ? load("/org/board/weekly") : Promise.resolve(null),
     admin ? load("/org/briefs?kind=morning") : Promise.resolve(null), // ONE-082
     admin ? load("/org/command-center") : Promise.resolve(null), // ONE-185 CEO Command Center
+    role === "owner" ? load("/org/money-cards") : Promise.resolve(null), // ONE-210
   ]);
   const cc = commandCenter(center);
   const needs = needRows(cc);
@@ -55,6 +58,8 @@ async function Today() {
         </div>
         {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
       </div>
+
+      {money ? <MoneyCards cards={moneyCards(money)} status={money.status} /> : null}
 
       {admin ? (
         cc ? (
