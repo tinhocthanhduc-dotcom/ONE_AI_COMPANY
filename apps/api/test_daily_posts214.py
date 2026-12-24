@@ -132,7 +132,7 @@ def test_nc_214_07_this_month_starts_tomorrow(vctx):
 
 def test_nc_215_01_a_week_keeps_or_gets_the_wanted_posts():
     days = [date(2027, 3, 1) + timedelta(days=n) for n in range(7)]
-    full = [{"id": n, "planned_on": d, "fixed": False} for n, d in enumerate(days)]
+    full = [{"id": n, "planned_on": d, "fixed": False, "taken": False} for n, d in enumerate(days)]
     add, skip = content_plan.pace_week(days, 3, full)
     assert add == [] and sorted(set(range(7)) - set(skip)) == [1, 3, 5]  # spread over the week
     full[0]["fixed"] = True
@@ -140,6 +140,10 @@ def test_nc_215_01_a_week_keeps_or_gets_the_wanted_posts():
     assert content_plan.pace_week(days, 3, full[:2]) == ([days[4]], [])
     assert len(content_plan.pace_week(days, 14, full)[0]) == 7  # Facebook may go up to two a day
     assert content_plan.pace_week(days, 7, full) == ([], [])
+    for r in full[:4]:
+        r["taken"] = True
+    assert sorted(content_plan.pace_week(days, 4, full)[1]) == [4, 5, 6]  # what no app took goes first
+    assert {4, 5, 6} < set(content_plan.pace_week(days, 2, full)[1])
 
 
 def test_nc_215_02_lower_then_raise_only_the_channel_sent(vctx):
@@ -216,3 +220,61 @@ def test_nc_215_06_month_with_only_daily_posts_still_gets_its_plan(vctx):
     assert sorted(days_of(items, "zalo_oa")) == month_days(later.isoformat()[:7])  # nothing added to the daily channel
     again = month_plan._content(main.engine(), vctx["a"], owner, later, [], [], later - timedelta(days=5))
     assert again == {"content": "exists"}
+
+
+def accept(c, key, item, ref):
+    r = c["client"].post(f"/ext/v1/content-plan/{item['id']}/accept", json={"app_ref": ref}, headers=as_app(c, key))
+    assert r.status_code == 200, r.text
+
+
+def test_nc_215_07_videos_being_made_and_edited_items_stay(vctx):
+    client = sign_in(vctx)
+    items = client.post("/org/content-plan", json={"month": next_month(), "web_per_week": 0, "facebook_per_week": 0,
+                                                   "video_per_week": 3, "oa_per_week": 7}).json()["items"]
+    videos = [i for i in items if i["channel"] == "video"]
+    edited = next(i for i in items if i["channel"] == "zalo_oa")
+    client.post(f"/org/content-plan/items/{edited['id']}", json={"topic": "Bài anh tự viết"})
+    key = connect(vctx, scopes=VIDEO_APP)["key"]
+    for n, item in enumerate(videos):
+        accept(vctx, key, item, f"VID-{n}")
+    sign_in(vctx)
+    r = pace(vctx, video_per_week=1, oa_per_week=0).json()
+    assert len(days_of(r["items"], "video")) == len(videos) and r["kept_over"] > 0
+    assert r["pace"]["video_per_week"] == 3  # what the month still holds, not what was asked
+    assert [i["id"] for i in r["items"] if i["channel"] == "zalo_oa" and i["status"] == "planned"] == [edited["id"]]
+
+
+def test_nc_215_08_a_post_that_went_out_first_is_still_counted(vctx):
+    sign_in(vctx)
+    item = fill(vctx, ["google_business"]).json()["items"][0]
+    key = connect(vctx, scopes=VIDEO_APP)["key"]
+    accept(vctx, key, item, "BAI-1")
+    sign_in(vctx)
+    assert pace(vctx, google_per_week=0).json()["kept_over"] == 0
+    r = vctx["client"].post(f"/ext/v1/content-plan/{item['id']}/posted", headers=as_app(vctx, key),
+                            json={"app_ref": "BAI-1", "url": "https://local.google.com/p/1"})
+    assert r.status_code == 200, r.text
+    plan = sign_in(vctx).get(f"/org/content-plan?month={next_month()}").json()["items"]
+    assert next(i for i in plan if i["id"] == item["id"])["state"] == "posted"
+
+
+def test_nc_215_09_today_and_live_one_posts_are_left_alone(vctx, monkeypatch):
+    sign_in(vctx)
+    today = datetime.now(month_plan.ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    first = today.replace(day=1)
+    import main
+    with vctx["admin"].begin() as c:
+        owner = c.scalar(text("SELECT user_id FROM memberships WHERE organization_id=:a LIMIT 1"), {"a": vctx["a"]})
+    with tenant_transaction(main.engine(), TenantContext(vctx["a"])) as c:
+        item = content_plan.plan_item("zalo_oa", [("g", "Bài")], 0, today)
+        [kept] = content_plan.add_items(c, vctx["a"], first, [item], user_id=owner, source="test")
+    pace(vctx, first.isoformat()[:7], oa_per_week=0)
+    plan = vctx["client"].get(f"/org/content-plan?month={first.isoformat()[:7]}").json()["items"]
+    assert next(i for i in plan if i["id"] == kept)["status"] == "planned"
+    # A website item with a post waiting for approval or approved on ONE is never skipped.
+    web = pace(vctx, web_per_week=2).json()["items"]
+    live = next(i for i in web if i["channel"] == "wordpress")["id"]
+    monkeypatch.setattr(content_plan, "has_live_posts", lambda c, ids: {i for i in ids if str(i) == live})
+    left = pace(vctx, web_per_week=0).json()
+    assert [i["id"] for i in left["items"] if i["channel"] == "wordpress" and i["status"] == "planned"] == [live]
+    assert left["kept_over"] == 1

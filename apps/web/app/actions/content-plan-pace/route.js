@@ -11,5 +11,5 @@ export const POST = formAction(async ({ form, token, headers }) => {
   const back = `/content-plan?month=${body.month}`;
   if (Object.keys(body).length === 1) return { back, ok: "plan_pace_same" };
   const r = await apiPost("/org/content-plan/pace", token, body, { headers: forwardIpHeader(headers) });
-  return r.status === 201 ? { back, ok: "plan_pace" } : { back, status: r.status, error: errorCode(r.status) };
+  return r.status === 201 ? { back, ok: r.body?.kept_over > 0 ? "plan_pace_kept" : "plan_pace" } : { back, status: r.status, error: errorCode(r.status) };
 });

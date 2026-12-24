@@ -383,8 +383,10 @@ def create_plan(data: PlanCreate, request: Request):
 def set_pace(data: PlanPace, request: Request):
     """ONE-215: posts a week of each channel sent, from tomorrow to the month's end, in a month with or without a plan.
     Raising adds items on days without one (a day whose item was skipped counts as empty); lowering skips the surplus,
-    spread over the week. Items already posted, with a live ONE post, or marked as a broadcast are kept. The pace goes to
-    the audit event, so the following months are planned the same way (month_plan.last_cadence)."""
+    spread over the week: first those no app took, then those an app took (it drops the post it has not sent; if the post
+    went out first, mark_posted takes the item back). Kept, even above the number asked: items posted, with a live ONE
+    post, marked as a broadcast or edited by a person, and videos an app took (someone is making them). `kept_over` says
+    how many items that leaves above the pace. The pace goes to the audit event, so the following months are planned the same way (month_plan.last_cadence)."""
     s = request.state.session
     org = s["organization_id"]
     try:
@@ -402,20 +404,26 @@ def set_pace(data: PlanPace, request: Request):
     with _tx(org) as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
         used = recent_counts(c, first)
-        items, skip = [], []
+        items, skip, over = [], [], 0
         for channel, key in PACE_KEYS.items():
             if key not in pace:
                 continue
-            rows = c.execute(text("""SELECT id, planned_on, broadcast OR posted_at IS NOT NULL AS fixed
+            rows = c.execute(text("""SELECT id, planned_on, app_id IS NOT NULL AS taken,
+                broadcast OR posted_at IS NOT NULL OR (channel = 'video' AND app_id IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM audit_events e WHERE e.action = 'content_plan.change'
+                  AND e.actor_type = 'user' AND e.target_id = content_plan_items.id
+                  AND e.metadata->'fields' <> '["status"]'::jsonb) AS fixed
               FROM content_plan_items WHERE month=:m AND channel=:ch AND status='planned' AND planned_on > :today
               ORDER BY planned_on, id FOR UPDATE"""), {"m": first, "ch": channel, "today": today}).mappings().all()
             live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
             active = [{**r, "fixed": r["fixed"] or r["id"] in live} for r in rows]
             days = []
             for week in weeks:
-                add, drop = pace_week(week, week_share(week, pace[key]), [r for r in active if r["planned_on"] in week])
+                want, held = week_share(week, pace[key]), [r for r in active if r["planned_on"] in week]
+                add, drop = pace_week(week, want, held)
                 days += add
                 skip += drop
+                over += max(0, len(held) - len(drop) - want)
             pool = topic_pool(channel, keywords, products)
             items += [plan_item(channel, pool, n, day) for n, day in enumerate(days, used.get(channel, 0))]
         if skip:
@@ -423,18 +431,23 @@ def set_pace(data: PlanPace, request: Request):
               updated_at=now() WHERE id = ANY(:ids)"""), {"ids": skip})
         ids = add_items(c, org, first, items, user_id=s["user_id"], source="pace")
         audit.record(c, org, "content_plan.pace", actor_id=s["user_id"], target_type="content_plan", target_id=None,
-                     request=request, metadata={"month": data.month, "added": len(ids), "skipped": len(skip), **pace})
-        return {"month": data.month, "added": len(ids), "skipped": len(skip), "items": _items(c, first),
-                "pace": current_pace(c, first, today)}
+                     request=request, metadata={"month": data.month, "added": len(ids), "skipped": len(skip), "kept_over": over, **pace})
+        return {"month": data.month, "added": len(ids), "skipped": len(skip), "kept_over": over,
+                "items": _items(c, first), "pace": current_pace(c, first, today)}
 
 
 def pace_week(days, want, active):
     """(days to add an item on, ids to skip) so that one week's `days` hold `want` items of a channel. `active`: its
-    planned items there ({id, planned_on, fixed}); fixed ones are never skipped."""
-    if len(active) > want:
-        movable = [r["id"] for r in active if not r["fixed"]]
-        kept = spread(movable, min(len(movable), max(0, want - (len(active) - len(movable)))))
-        return [], [i for i in movable if i not in kept]
+    planned items there ({id, planned_on, fixed, taken}); fixed ones are never skipped, those an app took only once the
+    others are gone."""
+    surplus = len(active) - want
+    if surplus > 0:
+        drop = []
+        for taken in (False, True):
+            group = [r["id"] for r in active if not r["fixed"] and r["taken"] == taken]
+            kept = spread(group, max(0, len(group) - (surplus - len(drop))))
+            drop += [i for i in group if i not in kept]
+        return [], drop
     taken = {r["planned_on"] for r in active}
     free = [d for d in days if d not in taken]
     missing = want - len(active)
@@ -816,25 +829,27 @@ def mark_posted(c, org, app, item_id, app_ref, url, ext_id_re):
     """ONE-190: the app that took an item says it posted it, with the public link when it has one (None: posted by
     hand without a link). The first report sets the time; a later one may only add or correct the link. Nothing new
     (same link, or no link) is a no-op. Only the taking app with the same reference sees
-    the item ('not_found' otherwise); a skipped item is refused ('skipped')."""
+    the item ('not_found' otherwise); an item the app itself skipped is refused ('skipped'). ONE-215: a post that went out
+    before the app heard that the owner skipped its item is still a post, so the report takes the item back into the plan (its figures would be lost otherwise)."""
     if not isinstance(app_ref, str) or not ext_id_re.fullmatch(app_ref):
         raise Refused("app_ref")
     if url is not None and (not isinstance(url, str) or not POST_URL.fullmatch(url)):
         raise Refused("url")
-    row = c.execute(text("""SELECT status, app_id, app_ref, posted_at, post_url FROM content_plan_items
+    row = c.execute(text("""SELECT status, skipped_by_app, app_id, app_ref, posted_at, post_url FROM content_plan_items
       WHERE id=:id FOR UPDATE"""), {"id": item_id}).mappings().first()
     if row is None or row["app_id"] != app["app_id"] or row["app_ref"] != app_ref:
         raise Refused("not_found")
-    if row["status"] == "skipped":
+    if row["skipped_by_app"]:
         raise Refused("skipped")
-    if row["posted_at"] is not None and url in (None, row["post_url"]):
+    back = row["status"] == "skipped"
+    if not back and row["posted_at"] is not None and url in (None, row["post_url"]):
         return row["posted_at"]
     posted_at = c.scalar(text("""UPDATE content_plan_items SET posted_at = coalesce(posted_at, now()),
-      post_url = coalesce(:url, post_url), updated_at=now() WHERE id=:id RETURNING posted_at"""),
+      status = 'planned', skipped_by_app = false, post_url = coalesce(:url, post_url), updated_at=now() WHERE id=:id RETURNING posted_at"""),
                          {"url": url, "id": item_id})
     audit.record(c, org, "content_plan.app_posted", actor_type="system", target_type="content_plan_item",
                  target_id=item_id, metadata={"app_id": str(app["app_id"]), "app_ref": app_ref,
-                                              "first": row["posted_at"] is None})
+                                              "first": row["posted_at"] is None, **({"back": True} if back else {})})
     return posted_at
 
 
