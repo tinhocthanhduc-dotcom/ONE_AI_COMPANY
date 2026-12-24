@@ -498,6 +498,31 @@ const PG_ROLE = /^[a-z_][a-z0-9_]{0,62}$/;
 const PG_PASSWORD = /^[\x21-\x7e]{8,200}$/;
 const PG_RESERVED = new Set(["localhost", "db", "api", "web", "worker", "sync", "migrate"]);
 
+// ONE-208: one new key for every source on the same app gate. Same key shape as thanhduc_api.KEY in the API.
+const APP_KEY = /^tdai_[A-Za-z0-9_-]{20,200}$/;
+
+export function appKey(form) {
+  const host = String(form.get("host") || "");
+  const portText = String(form.get("port") || "");
+  const secret = String(form.get("secret") || "").trim();
+  if (!PG_HOST.test(host) || !/^\d{1,5}$/.test(portText) || !APP_KEY.test(secret)) return null;
+  return { host, port: Number(portText), secret };
+}
+
+// The app gates among the listed sources, each with its number of sources and of refused keys.
+export function appGates(sources) {
+  const gates = new Map();
+  for (const s of sources) {
+    if (s?.kind !== "thanhduc_api" || typeof s.config?.host !== "string" || !Number.isInteger(s.config?.port)) continue;
+    const key = `${s.config.host}:${s.config.port}`;
+    const gate = gates.get(key) || { key, host: s.config.host, port: s.config.port, sources: 0, rejected: 0 };
+    gate.sources += 1;
+    if (s.last_run?.status === "failed" && s.last_run?.error_code === "provider_auth_failed") gate.rejected += 1;
+    gates.set(key, gate);
+  }
+  return [...gates.values()];
+}
+
 export function postgresSource(form) {
   const name = field(form, "name", 100);
   const entity = form.get("entity");

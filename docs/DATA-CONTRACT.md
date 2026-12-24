@@ -1393,3 +1393,12 @@ Founder 20/12/2026 08:15 VN (thẻ chốt ADR-0009, dọn 1→7): bỏ duyệt h
 - Web trang Việc (`form = app`): nút "Duyệt ngay trên ONE" cho chủ khi app cho phép và không có quyết định đang mở; dòng trạng thái quyết định gần nhất. Nút "Mở việc này trong app" giữ nguyên.
 - ONE không gửi gì ra ngoài: app làm đúng như nút duyệt của chính app (cùng kiểm tra).
 - Rollback: `alembic downgrade 118_app_notes` (từ chối khi còn quyết định) → revert PR.
+## 136. Đổi khóa app một lần cho mọi nguồn, báo rõ khóa bị từ chối (ONE-208) — E2 (không migration)
+
+Sự cố 22/12/2026: app chỉ giữ một khóa ONE còn hiệu lực; tạo khóa mới làm khóa cũ bị thu hồi, 11 nguồn còn giữ khóa cũ bị 401 suốt 2 ngày mà web chỉ báo "chậm đồng bộ". Founder 24/12/2026: đổi một lần cho tất cả.
+
+- `POST /org/data-sources/app-key` `{"host", "port", "secret"}` (**chỉ owner**): gắn khóa `tdai_…` cho mọi nguồn `thanhduc_api` chưa xóa của tổ chức có đúng cổng `host:port`, trong một giao dịch (niêm phong riêng từng nguồn như `/secret`), rồi xếp một lượt đồng bộ `manual` mỗi nguồn. Nguồn tạm dừng, đang có lượt mở hoặc đã đủ 6 lượt/giờ thì chỉ gắn khóa. Trả `{"sources", "queued"}`; 404 khi không có nguồn nào ở cổng đó, 422 khóa sai dạng, 503 chưa cấu hình khóa công khai. Audit `source.secret_set` từng nguồn (không có khóa).
+- API không nối được tới app (chỉ dịch vụ sync ở mạng đó) nên không thử khóa trước; khóa sai hiện ra ở lượt đồng bộ vừa xếp.
+- Số liệu (`GET /org/business-metrics`, khối `data`): thêm `sources_key_rejected` (nguồn `active` có lượt mới nhất hỏng vì `provider_auth_failed`, mọi loại nguồn) và `sources_stale_other` (chậm vì lý do khác). `sources_failed`, `sources_stale` giữ nghĩa cũ, nên facts của agent, KPI và cờ Auditor không đổi. Bảng tuần thêm `sources_key_rejected`.
+- Web: trang Nguồn dữ liệu có mục "Đổi khóa app bán hàng"; Số liệu bán hàng và Bảng tuần báo riêng số nguồn bị từ chối khóa.
+- Rollback: revert PR.

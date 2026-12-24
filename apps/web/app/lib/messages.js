@@ -31,6 +31,8 @@ const ERRORS = {
 const OKS = {
   uploaded: "Đã nhận file, đang chờ đồng bộ. Tải lại trang sau ít phút để xem kết quả.",
   queued: "Đã xếp lịch đồng bộ.",
+  app_key: "Đã gắn khóa mới cho mọi nguồn của app và xếp lịch đồng bộ. Tải lại trang sau 1–2 phút: nguồn nào còn báo bị từ chối khóa nghĩa là khóa vừa dán chưa đúng.",
+  app_key_partial: "Đã gắn khóa mới cho mọi nguồn của app. Vài nguồn chưa đồng bộ ngay được (đang chạy dở, tạm dừng hoặc đã quá 6 lần trong 1 giờ); nguồn không tạm dừng sẽ tự đọc lại theo lịch.",
   password_changed: "Đã đổi mật khẩu. Các phiên đăng nhập khác của anh/chị (máy khác, trình duyệt khác) đã bị đăng xuất.",
   recipient_erased: "Đã xóa thông tin người nhận của đơn này.",
   stock_item: "Đã lưu.",

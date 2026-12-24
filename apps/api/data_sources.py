@@ -343,6 +343,12 @@ class SecretSet(BaseModel):
         return _check_secret(value)
 
 
+class AppKeySet(SecretSet):
+    """ONE-208: one new app key for every source that reads the same app gate."""
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(strict=True, ge=1, le=65535)
+
+
 def view(row):
     data = dict(row)
     data["has_secret"] = data.pop("secret_key_id") is not None

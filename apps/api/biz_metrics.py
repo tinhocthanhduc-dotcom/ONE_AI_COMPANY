@@ -225,21 +225,32 @@ def _service(conn, params):
 
 
 def _data(conn):
-    rows = conn.execute(text("""SELECT entity,
+    # ONE-208: a source whose latest run ended with its key or account refused. Such a run leaves the source
+    # 'active' (only verify_failed turns it 'failed'), so without this count it looks merely late.
+    rows = conn.execute(text("""WITH s AS (SELECT d.entity, d.kind, d.status, d.schedule_minutes, d.last_synced_at, coalesce((SELECT r.status = 'failed' AND r.error_code = 'provider_auth_failed'
+            FROM sync_runs r WHERE r.source_id = d.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1), false) AS rejected
+          FROM data_sources d WHERE d.status <> 'deleted')
+      SELECT entity,
         count(*) FILTER (WHERE status = 'active') AS active,
         count(*) FILTER (WHERE status = 'failed') AS failed,
         count(*) FILTER (WHERE status = 'pending_verification') AS pending,
         count(*) FILTER (WHERE status = 'active' AND kind <> 'xlsx_upload' AND (last_synced_at IS NULL
           OR last_synced_at < now() - make_interval(mins => 2 * schedule_minutes))) AS stale,
+        count(*) FILTER (WHERE status = 'active' AND rejected) AS key_rejected,
+        count(*) FILTER (WHERE status = 'active' AND NOT rejected AND kind <> 'xlsx_upload' AND (last_synced_at IS NULL
+          OR last_synced_at < now() - make_interval(mins => 2 * schedule_minutes))) AS stale_other,
         floor(extract(epoch FROM now() - max(last_synced_at)) / 3600) AS hours_since_sync
-      FROM data_sources WHERE status <> 'deleted' GROUP BY entity ORDER BY entity""")).mappings().all()
+      FROM s GROUP BY entity ORDER BY entity""")).mappings().all()
     entities = {r["entity"]: {"active": _num(r["active"]), "failed": _num(r["failed"]), "pending": _num(r["pending"]),
                               "stale": _num(r["stale"]),
                               "hours_since_sync": None if r["hours_since_sync"] is None else _num(r["hours_since_sync"])}
                 for r in rows}
     return {"entities": entities,
             "sources_failed": sum(e["failed"] for e in entities.values()),
-            "sources_stale": sum(e["stale"] for e in entities.values())}
+            "sources_stale": sum(e["stale"] for e in entities.values()),
+            # The web shows these two apart: refused keys, and sources late for another reason.
+            "sources_key_rejected": sum(_num(r["key_rejected"]) for r in rows),
+            "sources_stale_other": sum(_num(r["stale_other"]) for r in rows)}
 
 
 def build_metrics(conn, org, start, end):

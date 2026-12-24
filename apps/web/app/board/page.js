@@ -79,7 +79,7 @@ export default async function Board({ searchParams }) {
               <li>Chờ duyệt: {count(b.approvals?.pending)} (hết hạn {count(b.approvals?.pending_expired)})</li>
               <li>Agent: {count(b.agents?.done)} lượt xong, {count(b.agents?.failed)} lượt lỗi</li>
               <li>Chi phí AI trong tuần: {formatVnd(b.costs?.actual_minor)} ({count(b.costs?.calls)} lần gọi){Number.isInteger(b.costs?.month_used_percent) ? ` · ngân sách tháng đã dùng ${b.costs.month_used_percent}%` : ""}</li>
-              <li>Nguồn dữ liệu: lỗi {count(b.data?.sources_failed)}, lâu chưa đồng bộ {count(b.data?.sources_stale)}{b.data?.has_sources ? "" : " (chưa có nguồn nào)"}</li>
+              <li>Nguồn dữ liệu: lỗi {count(b.data?.sources_failed)}, lâu chưa đồng bộ {count(b.data?.sources_stale)}{b.data?.sources_key_rejected ? `, bị từ chối khóa ${count(b.data.sources_key_rejected)}` : ""}{b.data?.has_sources ? "" : " (chưa có nguồn nào)"}</li>
               <li>Auditor: {b.audit ? `báo cáo ${text(b.audit.created_at).slice(0, 10)}, cờ: ${(Array.isArray(b.audit.flags) ? b.audit.flags : []).map(text).join(", ") || "không có"}` : "chưa có báo cáo Auditor trong 8 ngày (đặt lịch agent Auditor hằng tuần)"}</li>
             </ul>
           </section>

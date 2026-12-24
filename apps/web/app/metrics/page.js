@@ -41,8 +41,11 @@ export default async function Metrics({ searchParams }) {
       </PageHead>
       {m === null ? <p role="alert">Không tải được số liệu (mã {r.status}).</p> : (
         <>
-          {number(data.sources_failed) || number(data.sources_stale) ? (
-            <p role="alert">Có {fmt(data.sources_failed)} nguồn lỗi và {fmt(data.sources_stale)} nguồn chậm đồng bộ: số dưới đây có thể chưa mới.</p>
+          {number(data.sources_key_rejected) ? (
+            <p role="alert">Khóa kết nối bị từ chối ở {fmt(data.sources_key_rejected)} nguồn: số dưới đây dừng ở lần đồng bộ cuối. Đổi khóa ở trang <a href="/sources">Nguồn dữ liệu</a>.</p>
+          ) : null}
+          {number(data.sources_failed) || number(data.sources_stale_other) ? (
+            <p role="alert">Có {fmt(data.sources_failed)} nguồn lỗi và {fmt(data.sources_stale_other)} nguồn chậm đồng bộ: số dưới đây có thể chưa mới.</p>
           ) : null}
 
           <Panel title={`Bán hàng tháng ${range.month}`}>
