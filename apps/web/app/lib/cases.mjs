@@ -18,6 +18,14 @@ export const LEVELS = { A: "Tự làm", "A+": "Tự làm theo quy tắc", B: "Ch
 export const ESCALATION = { 0: "", 1: "Đã nhắc", 2: "Đã báo CEO", 3: "Chờ chủ xử lý" };
 export const EVENT_KINDS = { created: "Tạo", step: "Chuyển bước", note: "Ghi chú", assign: "Giao", reminder: "Nhắc (quá hạn)",
   escalate: "Báo CEO (quá hạn lần 2)", exception: "Chờ chủ (quá hạn lần 3)", closed: "Hoàn thành", cancelled: "Hủy", check: "Kiểm dữ liệu" };
+// ONE-211: one line about the agents' work on a Việc, or null. `task` is the task holding the latest result.
+const WORK = { working: "đang làm", checking: "đã làm, đang chờ kiểm", passed: "đã xong, kiểm đạt", to_owner: "đã giao lại cho chủ",
+  dropped: "đã dừng vì có người nhận Việc này" };
+export function agentWork(w) {
+  if (!w || typeof w !== "object" || !Object.hasOwn(WORK, w.status)) return null;
+  return { status: w.status, line: `${WORK[w.status]}${w.round === 2 ? " (lần 2)" : ""}`, role: w.role, checker: w.checker,
+    reason: w.status === "to_owner" && typeof w.reason === "string" ? w.reason : "", task: isUuid(w.task_id) ? w.task_id : null };
+}
 export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữa", failed: "Không làm được",
   // ONE-084: debt collection (P6)
   paid: "Đã thu đủ", partly_paid: "Thu một phần, chủ cho đóng", stop_credit: "Ngưng bán chịu khách này",

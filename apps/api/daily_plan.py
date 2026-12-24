@@ -272,7 +272,8 @@ def _items(proposal):
     for i in proposal.get("items") or []:
         try:
             # ONE-193: the day plan never drafts a campaign brief for an app (the app takes the content plan instead)
-            items.append(owner_requests.Item(department=i["department"], title=str(i["title"])[:200]))
+            items.append(owner_requests.Item(department=i["department"], title=str(i["title"])[:200],
+                                             ai=i.get("ai") is True, why=str(i.get("why") or "")[:300]))
         except (ValidationError, KeyError, TypeError):
             continue
     return items[:owner_requests.MAX_ITEMS]

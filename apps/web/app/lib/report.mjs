@@ -51,6 +51,17 @@ function ceoPlan(report) {
   };
 }
 
+// ONE-211: one agent's verdict on another agent's work.
+const VERDICTS = { pass: "Đạt", redo: "Chưa đạt, cần sửa", person: "Cần người làm" };
+function workCheck(report) {
+  return {
+    title: VERDICTS[report.verdict] || text(report.verdict),
+    summary: text(report.summary),
+    items: [], sources: [], notes: report.feedback ? [`Cần sửa: ${text(report.feedback)}`] : [],
+    badge: `Kiểm chéo giữa agent · lần ${text(report.round)}`,
+  };
+}
+
 function finance(report) {
   return {
     title: `Chi phí AI ${text(report.period?.from)} → ${text(report.period?.to)}`,
@@ -308,9 +319,9 @@ function customerCare(report) {
   };
 }
 
-const KINDS = { research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering,
+const KINDS = { work_check: workCheck, research, ceo_plan: ceoPlan, finance, audit, sales, marketing, operations, strategy, product, engineering,
   customer_care: customerCare };
-const LABELS = { research: "Nghiên cứu", ceo_plan: "CEO", finance: "Tài chính", audit: "Kiểm soát", sales: "Bán hàng",
+const LABELS = { work_check: "Kiểm việc", research: "Nghiên cứu", ceo_plan: "CEO", finance: "Tài chính", audit: "Kiểm soát", sales: "Bán hàng",
   marketing: "Marketing", operations: "Kho", strategy: "Chiến lược", product: "Sản phẩm", engineering: "Kỹ thuật",
   customer_care: "Chăm sóc khách" }; // ONE-138: same Vietnamese names as ROLE_LABELS
 

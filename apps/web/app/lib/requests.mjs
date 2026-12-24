@@ -33,7 +33,9 @@ export function items(f, rows = MAX_ITEMS) {
     if (!t || typeof d !== "string" || !DEPARTMENT.test(d)) return null;
     const brief = f.get(`item_brief_${i}`) === "on";
     if (brief && d !== "marketing") return null;
-    out.push(brief ? { department: d, title: t, app_brief: true } : { department: d, title: t });
+    const ai = f.get(`item_ai_${i}`) === "on"; // ONE-211: the department's agent does it, another agent checks
+    if (brief && ai) return null;
+    out.push({ department: d, title: t, ...(brief ? { app_brief: true } : {}), ...(ai ? { ai: true } : {}) });
   }
   return out.length <= MAX_ITEMS ? out : null;
 }
@@ -97,7 +99,7 @@ export function vnDay(iso) {
 }
 
 const WORKING = new Set(["draft", "ready", "running", "review", "changes"]);
-const PLAN_ITEM_KEYS = new Set(["department", "title", "why", "app_brief"]);
+const PLAN_ITEM_KEYS = new Set(["department", "title", "why", "app_brief", "ai"]);
 
 // ONE-189: the CEO agent's proposal on the request page. state: none (never asked), working, failed (the run ended
 // without a proposal), used (Việc were added after it: no pre-fill, no double create), ready. Items keep only well-formed rows (department key, title, why, app_brief).
@@ -107,7 +109,8 @@ export function planView(plan) {
     && typeof i.department === "string" && DEPARTMENT.test(i.department) && typeof i.title === "string" && i.title.trim()
     && Object.keys(i).every((k) => PLAN_ITEM_KEYS.has(k))).slice(0, MAX_ITEMS) : [];
   const items = list.map((i) => ({ department: i.department, title: i.title.slice(0, 200),
-    why: typeof i.why === "string" ? i.why : "", app_brief: i.app_brief === true && i.department === "marketing" }));
+    why: typeof i.why === "string" ? i.why : "", app_brief: i.app_brief === true && i.department === "marketing",
+    ...(i.ai === true ? { ai: true } : {}) }));
   const rationale = typeof plan.rationale === "string" ? plan.rationale : "";
   if (WORKING.has(plan.state)) return { state: "working", items: [], rationale: "" };
   if (items.length === 0) return { state: "failed", items: [], rationale: "" };

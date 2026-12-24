@@ -23,6 +23,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import agent_work
 import app_briefs
 import audit
 import biz_metrics
@@ -71,11 +72,15 @@ class Item(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     assignee: cases_api.Assignee | None = None  # none: the department's least loaded staff, else nobody
     app_brief: bool = False  # ONE-189: a Marketing Việc may also write a draft brief for the marketing app
+    ai: bool = False  # ONE-211: the department's agent does it and another agent checks, when they can
+    why: str = Field(default="", max_length=300)  # ONE-211: goes with the title to the agent
 
     @model_validator(mode="after")
     def brief_only_for_marketing(self):
         if self.app_brief and self.department != "marketing":
             raise ValueError("app_brief is only for a marketing item")
+        if self.ai and (self.app_brief or self.assignee is not None):
+            raise ValueError("ai goes without an assignee or an app brief")
         return self
 
 
@@ -145,7 +150,10 @@ def _add_items(c, org, request_id, rnd, items, due_at, user_id, request_title=""
         if not title:
             raise HTTPException(422, "title")
         atype, aid = (item.assignee.type, item.assignee.id) if item.assignee else (None, None)
-        if aid is None:
+        picked = agent_work.pick(c, item.department) if item.ai else None
+        if picked is not None:
+            atype, aid = "agent", picked[1]
+        elif aid is None:
             aid = cases.suggest_assignee(c, org, item.department)
             atype = "user" if aid else None
         try:
@@ -154,6 +162,8 @@ def _add_items(c, org, request_id, rnd, items, due_at, user_id, request_title=""
                                          note="Việc của một yêu cầu giao phòng ban.")
         except cases.CaseError as error:
             cases_api._refuse(error)
+        if picked is not None:
+            agent_work.take(c, org, case_id, picked, f"{title}. {item.why}" if item.why else title)
         c.execute(text("""INSERT INTO request_items(id, organization_id, request_id, case_id, round)
           VALUES (:id, :org, :req, :case, :round)"""), {"id": uuid4(), "org": org, "req": request_id, "case": case_id,
                                                        "round": rnd})
