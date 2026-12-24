@@ -21,6 +21,7 @@ import agent_staff
 import audit
 import biz_metrics
 import cases
+import draft_facts
 import send_switches
 from sqlalchemy import text
 
@@ -104,6 +105,10 @@ def queue(conn, org, draft_id, *, user_id, body=None, request=None):
         raise OutboxError("paused")  # ONE-161: the owner paused this kind on "Tin gửi đi"
     if live(conn, [draft_id]):
         raise OutboxError("queued")
+    # ONE-210 (review #438 M1): the debt or the data may have changed since the page was loaded.
+    old = draft_facts.check(conn, row, draft["body"])
+    if old is not None:
+        raise OutboxError(old)
     today = conn.scalar(text("""SELECT count(*) FROM app_outbox
       WHERE queued_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'"""))
     if today >= PER_DAY:

@@ -5,7 +5,7 @@ import { OPS, zaloManyOk } from "../../lib/aistaff.mjs";
 
 // ONE-139: turn "AI làm thay" on/off for a department; mark AI-written messages sent (or "I do it myself").
 export const POST = formAction(async ({ form, token, headers }) => {
-  const back = "/ai-staff";
+  const back = form.get("back") === "home" ? "/" : "/ai-staff"; // ONE-210: the home page card returns to it
   const op = form.get("op");
   const build = typeof op === "string" && Object.hasOwn(OPS, op) ? OPS[op] : null;
   const request = build ? build(form) : null;

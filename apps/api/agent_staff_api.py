@@ -52,7 +52,7 @@ class Edit(BaseModel):
 
 ERRORS = {"not_found": 404, "decided": 409, "stale": 409, "step": 409, "no_data": 409, "body": 422, "queued": 409,
           "no_app": 409, "many_apps": 409, "no_source": 409, "no_customer": 409, "limit": 429, "not_queued": 409,
-          "paused": 409, "ids": 422}
+          "paused": 409, "ids": 422, "old_amount": 409, "old_data": 409}
 
 
 def _draft_op(fn, request, draft_id, *args):
