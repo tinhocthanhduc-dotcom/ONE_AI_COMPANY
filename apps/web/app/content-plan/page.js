@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { CHANNEL_LABELS, DAILY_CHANNELS, emptyDays, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
+import { CHANNEL_LABELS, DAILY_CHANNELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PACE, paceOf, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -120,11 +120,12 @@ export default async function ContentPlan({ searchParams }) {
   const admin = role === "admin" || role === "owner";
   const plan = admin ? await load(`/org/content-plan?month=${month}`) : { status: 403, body: null };
   const items = plan.status === 200 && Array.isArray(plan.body?.items) ? plan.body.items : [];
+  const pace = paceOf(plan.body?.pace);
   const months = [-1, 0, 1, 2].map((n) => vnMonth(new Date(), n));
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
-      <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web, mạng xã hội, video ngắn, bài Zalo OA và bài Google theo tháng; bài web/Facebook do agent Marketing soạn, chủ duyệt rồi mới đăng; video, bài Zalo OA và bài Google do app Marketing nhận làm, anh duyệt trong app rồi app đăng." />
+      <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web, mạng xã hội, video ngắn, bài Zalo OA và bài Google theo tháng; bài web/Facebook do agent Marketing soạn, chủ duyệt rồi mới đăng; video, bài Zalo OA và bài Google do app Marketing nhận làm rồi đăng đúng ngày; anh duyệt trong app, hoặc bật tự đăng từng kênh ở trang Tự động của app." />
       <Notice ok={ok} error={error} />
       <p>
         {months.map((m) => <span key={m}>{m === month ? <strong>{m}</strong> : <a href={`/content-plan?month=${m}`}>{m}</a>} </span>)}
@@ -136,18 +137,28 @@ export default async function ContentPlan({ searchParams }) {
         thống tính: nhấp/hiển thị Google của chính trang bài (website), và đơn hàng có ghi mã trong ghi chú. &quot;Đơn có mã&quot; là
         chắc chắn khách dùng mã; không có nghĩa mọi đơn khác không liên quan, và cũng không chứng minh bài làm ra đơn.
       </p>
-      {admin && plan.status === 200 && DAILY_CHANNELS.some((c) => emptyDays(items, c, month)) ? (
+      {admin && items.length && pace && month >= vnMonth() ? (
         <section>
-          <h2>Mỗi ngày một bài</h2>
-          <form method="post" action="/actions/content-plan-fill">
+          <h2>Số bài mỗi tuần</h2>
+          <form method="post" action="/actions/content-plan-pace">
             <input type="hidden" name="month" value={text(month)} />
             <p>
-              {DAILY_CHANNELS.filter((c) => emptyDays(items, c, month)).map((c) => (
-                <label key={c}><input type="checkbox" name="channels" value={c} defaultChecked /> {CHANNEL_LABELS[c]} (còn {number(emptyDays(items, c, month))} ngày trống) </label>
+              {PACE.map(({ key, channel, max }) => (
+                <span key={key}>
+                  <input type="hidden" name={`was_${key}`} value={pace[key]} />
+                  <label>{CHANNEL_LABELS[channel]}{" "}
+                    <select name={key} defaultValue={pace[key]}>
+                      {Array.from({ length: max + 1 }, (_, n) => <option key={n} value={n}>{n === 7 ? "7 (mỗi ngày)" : n}</option>)}
+                    </select>
+                  </label>{" "}
+                </span>
               ))}
-              <button type="submit">Thêm bài cho ngày trống</button>
+              <button type="submit">Lưu số bài</button>
             </p>
-            <p>ONE chọn chủ đề cho từng ngày còn trống từ ngày mai. App Marketing viết bài, anh duyệt trong app, tới ngày app tự đăng. Các tháng sau ONE cũng tự lập mỗi ngày một bài cho kênh này.</p>
+            <p>
+              Áp dụng từ ngày mai tới hết tháng {text(month)}, các tháng sau ONE lập lịch theo số này. Tăng thì ONE thêm bài vào ngày
+              trống; giảm thì ONE bỏ qua bớt bài chưa đăng, app Marketing tự gỡ các bài đó ở lượt đồng bộ sau.
+            </p>
           </form>
         </section>
       ) : null}
