@@ -15,6 +15,7 @@ Every step is a row in the Việc's timeline, written as the agent that did it.
 """
 import hashlib
 import json
+import logging
 from uuid import uuid4
 
 import agent_staff
@@ -27,6 +28,9 @@ import request_plan
 import support
 import work_check
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+
+LOGGER = logging.getLogger("one.agent_work")
 
 MAX_ROUNDS = 2
 PER_PASS = 200
@@ -44,7 +48,9 @@ REASONS = {
     "check_failed": "Agent kiểm bị lỗi",
     "person": "Việc này cần người làm",
     "not_passed": "Đã sửa một lần vẫn chưa đạt",
+    "error": "ONE bị lỗi khi xử lý Việc này",
 }
+DRAFT_ROLES = ("sales", "customer_care")  # their work leaves messages only the owner can send
 
 
 def pick(conn, department):
@@ -185,8 +191,9 @@ def _step(conn, org, work, on, active):
         cases.advance(conn, org, case, "check", actor_type="agent", actor_id=work["worker_agent_id"],
                       note="Chuyển kết quả cho agent kiểm.")
         case = conn.execute(text("SELECT * FROM cases WHERE id = :id"), {"id": case["id"]}).mappings().one()
+        sent = "Tin nháp (nếu có) chưa gửi, vẫn chờ chủ duyệt. " if work["role_key"] in DRAFT_ROLES else ""
         cases.advance(conn, org, case, processes.DONE, actor_type="agent", actor_id=work["checker_agent_id"],
-                      note=f"Kiểm đạt: {verdict['summary']}", outcome_code="completed")
+                      note=f"{sent}Kiểm đạt: {verdict['summary']}", outcome_code="completed")
         return _finish(conn, org, work, "passed")
     feedback = " ".join(str(verdict["feedback"]).split())[:MAX_FEEDBACK]
     _note(conn, org, case, work["checker_agent_id"], f"Kiểm chưa đạt lần {work['round']}: {feedback}")
@@ -197,6 +204,29 @@ def _step(conn, org, work, on, active):
     return _start(conn, org, dict(work) | {"round": work["round"] + 1}, case, feedback)
 
 
+def _safe_step(conn, org, work, on, active):
+    """One broken Việc must not stop the others of the organization (review #441 I1): undo its half step and give it to
+    the owner. A lost connection or a deadlock is tried again on the next pass."""
+    try:
+        with conn.begin_nested():
+            return _step(conn, org, work, on, active)
+    except OperationalError:
+        LOGGER.error("agent work step will be retried work=%s", work["id"])
+        return "retry"
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.error("agent work step failed work=%s error=%s", work["id"], type(exc).__name__)
+    try:
+        with conn.begin_nested():
+            case = conn.execute(text("SELECT * FROM cases WHERE id = :id FOR UPDATE"), {"id": work["case_id"]}).mappings().one()
+            if (case["status"] != "open" or case["assignee_type"] != "agent"
+                    or case["assignee_id"] != work["worker_agent_id"]):
+                return _finish(conn, org, work, "dropped", "taken_over")
+            return _to_owner(conn, org, work, case, "error")
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.error("agent work could not be given to the owner work=%s error=%s", work["id"], type(exc).__name__)
+        return "error"
+
+
 def run(conn, org):
     """One worker pass: move each unfinished work one step. Returns {result: count}."""
     on = agent_staff.enabled(conn)
@@ -204,7 +234,7 @@ def run(conn, org):
     counts = {}
     for work in conn.execute(text("""SELECT * FROM agent_work WHERE finished_at IS NULL ORDER BY updated_at, id LIMIT :n
       FOR UPDATE SKIP LOCKED"""), {"n": PER_PASS}).mappings().all():
-        result = _step(conn, org, work, on, active)
+        result = _safe_step(conn, org, work, on, active)
         counts[result] = counts.get(result, 0) + 1
     return counts
 
