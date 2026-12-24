@@ -1450,3 +1450,14 @@ Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 3): một
   `sent_messages.kind` (087). Hậu quả: app báo đã gửi xác nhận đơn (`POST /ext/v1/sent-log`) bị 500 và mất cả lượt báo; chủ
   bật/tắt công tắc Xác nhận đơn cũng 500. Migration 121 mở hai ràng buộc thêm loại này.
 - Quay lại: `alembic downgrade 120_agent_work` từ chối khi đã có dòng `zns_order_confirm` (không xóa dữ liệu).
+
+## 141. Bài Zalo OA và Google Business mỗi ngày trong lịch nội dung (ONE-214) — E2 (migration 122; ONE không gửi ra ngoài, không gọi model)
+
+Founder 24/12/2026: Zalo OA và Google Business "mỗi ngày đều phải có bài". ONE chọn chủ đề từng ngày; app Marketing viết, chủ duyệt trong app, tới ngày app đăng.
+
+- **Kênh mới `google_business`** trong `content_plan_items`: chữ như mục Zalo OA (`product`, `key_message`, `cta`; che SĐT/email khi chủ sửa), không `platforms`, không `broadcast`. `google_per_week` 0–7 khi lập lịch (form cũ không gửi = 0). Chủ đề lấy từ khóa Search Console trước (Zalo OA lấy sản phẩm bán chạy trước).
+- **Không lặp bài**: mục Zalo OA và Google đi tiếp danh sách chủ đề từ số mục của 3 tháng trước, hết vòng thì đổi góc viết (giới thiệu, cách chọn, mẹo dùng, hỏi đáp; với từ khóa: trả lời, kinh nghiệm, lỗi hay gặp, khi nào gọi thợ). Google coi bài trùng là spam.
+- `POST /org/content-plan/fill` `{"month", "channels": ["zalo_oa", "google_business"]}` (admin+): thêm một mục cho mỗi ngày từ ngày mai tới cuối tháng chưa có mục nào của kênh đó (ngày có mục đã bỏ qua giữ nguyên), kể cả tháng đã có lịch. Trả `{"month", "added", "items"}`; gọi lại không thêm trùng. Tháng ngoài khoảng → 422. Audit `content_plan.fill` ghi nhịp 7 bài/tuần: lịch ONE tự lập ngày 25 (§118) theo nhịp này, tới khi chủ tự lập lịch mới.
+- **App đọc**: `GET /ext/v1/content-plan?channel=google_business` (quyền `content.read`): như `zalo_oa`, không có `broadcast`. `accept`, `posted`, `skip`, `unskip` dùng chung.
+- Giao bù (§119) không thêm bài Zalo OA khi kênh đã có bài mọi ngày còn lại.
+- Rollback: downgrade 122 từ chối khi còn mục `google_business` (xóa mục trước).

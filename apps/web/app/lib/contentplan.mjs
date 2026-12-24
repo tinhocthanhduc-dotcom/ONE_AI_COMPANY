@@ -14,7 +14,9 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
-export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn", zalo_oa: "Zalo OA" };
+export const CHANNEL_LABELS = { wordpress: "Website", facebook_page: "Facebook", video: "Video ngắn", zalo_oa: "Zalo OA", google_business: "Google Business" };
+// ONE-214: channels the owner can fill to one post a day.
+export const DAILY_CHANNELS = ["zalo_oa", "google_business"];
 export const STATE_LABELS = {
   planned: "chưa soạn",
   skipped: "bỏ qua",
@@ -63,9 +65,36 @@ export function planBody(form) {
   const oa = hasOa ? count(form, "oa_per_week", 7) : 0;
   const broadcasts = form.get("oa_broadcasts") === null ? 0 : count(form, "oa_broadcasts", MAX_BROADCASTS);
   if (!validMonth(month) || web === null || fb === null || video === null || oa === null || broadcasts === null) return null;
-  if (web + fb + video + oa === 0 || (broadcasts > 0 && oa === 0)) return null;
+  // ONE-214: Google Business posts per week; sent only when the form has the field.
+  const hasGoogle = form.get("google_per_week") !== null;
+  const google = hasGoogle ? count(form, "google_per_week", 7) : 0;
+  if (google === null) return null;
+  if (web + fb + video + oa + google === 0 || (broadcasts > 0 && oa === 0)) return null;
   const body = { month, web_per_week: web, facebook_per_week: fb, video_per_week: video };
-  return hasOa ? { ...body, oa_per_week: oa, oa_broadcasts: broadcasts } : body;
+  if (hasOa) Object.assign(body, { oa_per_week: oa, oa_broadcasts: broadcasts });
+  if (hasGoogle) body.google_per_week = google;
+  return body;
+}
+
+// ONE-214: "one post a day" for the ticked channels of one month.
+export function fillBody(form) {
+  const month = form.get("month");
+  const channels = DAILY_CHANNELS.filter((c) => form.getAll("channels").includes(c));
+  return validMonth(month) && channels.length ? { month, channels } : null;
+}
+
+// Days of `month` after today (Vietnam) without an item of `channel`: what "one post a day" would add.
+export function emptyDays(items, channel, month, now = new Date()) {
+  if (!validMonth(month)) return 0;
+  const taken = new Set((Array.isArray(items) ? items : []).filter((i) => i?.channel === channel).map((i) => i.planned_on));
+  const today = new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const [y, m] = month.split("-").map(Number);
+  let n = 0;
+  for (let d = 1; d <= new Date(Date.UTC(y, m, 0)).getUTCDate(); d += 1) {
+    const day = `${month}-${String(d).padStart(2, "0")}`;
+    if (day > today && !taken.has(day)) n += 1;
+  }
+  return n;
 }
 
 // One item change: any of day, topic, keyword, status. Empty keyword clears it.
@@ -88,11 +117,13 @@ export function itemBody(form) {
     if (keyword.length > MAX_KEYWORD || CONTROLS.test(keyword)) return null;
     body.keyword = keyword.trim();
   }
+  // ONE-214: a Google Business row (google=1) sends the texts only.
+  const googleRow = form.get("google") === "1";
   // ONE-156: video fields, sent only by a video row's form (marked with video=1); ONE-159: a Zalo OA row (oa=1) sends
   // the same texts, no platforms, and whether the post is a broadcast (an unticked box sends nothing, so false).
   const oaRow = form.get("oa") === "1";
   if (oaRow) body.broadcast = form.get("broadcast") === "1";
-  if (form.get("video") === "1" || oaRow) {
+  if (form.get("video") === "1" || oaRow || googleRow) {
     for (const [key, max, required] of [["product", MAX_PRODUCT, false], ["key_message", MAX_MESSAGE, true], ["cta", MAX_CTA, false]]) {
       const value = form.get(key);
       if (typeof value !== "string") continue;
@@ -100,7 +131,7 @@ export function itemBody(form) {
       body[key] = value.trim();
     }
   }
-  if (form.get("video") === "1" && !oaRow) {
+  if (form.get("video") === "1" && !oaRow && !googleRow) {
     const platforms = [...new Set(form.getAll("platforms"))];
     if (!platforms.length || platforms.some((p) => !Object.hasOwn(PLATFORMS, p))) return null;
     body.platforms = platforms;

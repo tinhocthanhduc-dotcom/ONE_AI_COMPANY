@@ -46,6 +46,7 @@ const OKS = {
   wp_prepared: "Đã tạo yêu cầu đăng WordPress. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",
   wp_connected: "Đã lưu kết nối WordPress (mật khẩu ứng dụng đã mã hóa, không hiển thị lại).",
   wp_deleted: "Đã xóa kết nối WordPress.",
+  plan_filled: "Đã thêm bài cho các ngày còn trống. App Marketing nhận bài ở lượt đồng bộ tới, viết xong chờ anh duyệt trong app.",
   plan_created: "Đã lập lịch nội dung tháng. Chưa đăng gì: soạn bài từ báo cáo Marketing rồi chọn mục lịch.",
   plan_changed: "Đã lưu mục lịch.",
   fb_prepared: "Đã tạo yêu cầu đăng Facebook. Chưa đăng gì: chủ (owner) xem và duyệt bên dưới.",

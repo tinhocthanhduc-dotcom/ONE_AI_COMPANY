@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { CHANNEL_LABELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
+import { CHANNEL_LABELS, DAILY_CHANNELS, emptyDays, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
 import { load } from "../lib/session.js";
 
@@ -72,16 +72,23 @@ function oaTopic(i) {
   );
 }
 
+// ONE-214: a Google Business post is written and posted by the marketing app after the owner approves it there.
+function googleCell(i) {
+  if (i.state === "skipped") return "—";
+  return i.app_id ? "xem ở Số liệu theo kênh" : "chưa có app nhận (app Marketing đọc kế hoạch khi đồng bộ)";
+}
+
 function oaFields(i) {
+  const google = i.channel === "google_business";
   return (
     <>
-      <input type="hidden" name="oa" value="1" />
+      <input type="hidden" name={google ? "google" : "oa"} value="1" />
       <div>
         <input name="product" maxLength={MAX_PRODUCT} size={20} defaultValue={text(i.product)} placeholder="sản phẩm" />{" "}
         <input name="key_message" maxLength={MAX_MESSAGE} size={30} defaultValue={text(i.key_message)} placeholder="ý chính" required />{" "}
         <input name="cta" maxLength={MAX_CTA} size={20} defaultValue={text(i.cta)} placeholder="câu kêu gọi" />
       </div>
-      <label><input type="checkbox" name="broadcast" value="1" defaultChecked={i.broadcast === true} /> Gửi broadcast (tối đa {MAX_BROADCASTS} bài/tháng)</label>{" "}
+      {google ? null : <label><input type="checkbox" name="broadcast" value="1" defaultChecked={i.broadcast === true} /> Gửi broadcast (tối đa {MAX_BROADCASTS} bài/tháng)</label>}{" "}
     </>
   );
 }
@@ -117,7 +124,7 @@ export default async function ContentPlan({ searchParams }) {
   return (
     <main>
       <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
-      <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web, mạng xã hội, video ngắn và bài Zalo OA theo tháng; bài web/Facebook do agent Marketing soạn, chủ duyệt rồi mới đăng; video và bài Zalo OA do app Marketing nhận làm, anh duyệt trong app rồi app đăng." />
+      <PageHead title={`Lịch nội dung tháng ${text(month)}`} intro="Bài đăng web, mạng xã hội, video ngắn, bài Zalo OA và bài Google theo tháng; bài web/Facebook do agent Marketing soạn, chủ duyệt rồi mới đăng; video, bài Zalo OA và bài Google do app Marketing nhận làm, anh duyệt trong app rồi app đăng." />
       <Notice ok={ok} error={error} />
       <p>
         {months.map((m) => <span key={m}>{m === month ? <strong>{m}</strong> : <a href={`/content-plan?month=${m}`}>{m}</a>} </span>)}
@@ -129,6 +136,21 @@ export default async function ContentPlan({ searchParams }) {
         thống tính: nhấp/hiển thị Google của chính trang bài (website), và đơn hàng có ghi mã trong ghi chú. &quot;Đơn có mã&quot; là
         chắc chắn khách dùng mã; không có nghĩa mọi đơn khác không liên quan, và cũng không chứng minh bài làm ra đơn.
       </p>
+      {admin && plan.status === 200 && DAILY_CHANNELS.some((c) => emptyDays(items, c, month)) ? (
+        <section>
+          <h2>Mỗi ngày một bài</h2>
+          <form method="post" action="/actions/content-plan-fill">
+            <input type="hidden" name="month" value={text(month)} />
+            <p>
+              {DAILY_CHANNELS.filter((c) => emptyDays(items, c, month)).map((c) => (
+                <label key={c}><input type="checkbox" name="channels" value={c} defaultChecked /> {CHANNEL_LABELS[c]} (còn {number(emptyDays(items, c, month))} ngày trống) </label>
+              ))}
+              <button type="submit">Thêm bài cho ngày trống</button>
+            </p>
+            <p>ONE chọn chủ đề cho từng ngày còn trống từ ngày mai. App Marketing viết bài, anh duyệt trong app, tới ngày app tự đăng. Các tháng sau ONE cũng tự lập mỗi ngày một bài cho kênh này.</p>
+          </form>
+        </section>
+      ) : null}
       {items.length ? (
         <table>
           <thead><tr><th>Ngày</th><th>Kênh</th><th>Chủ đề</th><th>Mã</th><th>Trạng thái</th><th>Kết quả bài</th><th>Đơn có mã</th>{admin ? <th>Sửa</th> : null}</tr></thead>
@@ -137,10 +159,10 @@ export default async function ContentPlan({ searchParams }) {
               <tr key={text(i.id)}>
                 <td>{text(i.planned_on)}{i.went_out_on ? <div>đăng {text(i.went_out_on)}</div> : null}</td>
                 <td>{CHANNEL_LABELS[i.channel] || text(i.channel)}</td>
-                <td>{text(i.topic)}{i.keyword ? <div>từ khóa: {text(i.keyword)}</div> : null}{i.channel === "video" ? videoTopic(i) : i.channel === "zalo_oa" ? oaTopic(i) : null}</td>
+                <td>{text(i.topic)}{i.keyword ? <div>từ khóa: {text(i.keyword)}</div> : null}{i.channel === "video" ? videoTopic(i) : DAILY_CHANNELS.includes(i.channel) ? oaTopic(i) : null}</td>
                 <td><code>{text(i.campaign)}</code></td>
                 <td>{STATE_LABELS[i.state] || text(i.state)}{postLink(i.post_url) ? <div><a href={postLink(i.post_url)} target="_blank" rel="noopener noreferrer nofollow">xem bài</a></div> : null}{statsText(i.app_stats) ? <div>{statsText(i.app_stats)}</div> : null}</td>
-                <td>{i.channel === "video" ? videoCell(i.video, i.state) : i.channel === "zalo_oa" ? oaCell(i.zalo_oa, i.state) : i.channel === "facebook_page" ? (facebookCell(i.facebook) || (i.went_out_on ? "chưa có số (cần nguồn Facebook Page)" : "—")) : searchCell(i.search)}</td>
+                <td>{i.channel === "video" ? videoCell(i.video, i.state) : i.channel === "zalo_oa" ? oaCell(i.zalo_oa, i.state) : i.channel === "google_business" ? googleCell(i) : i.channel === "facebook_page" ? (facebookCell(i.facebook) || (i.went_out_on ? "chưa có số (cần nguồn Facebook Page)" : "—")) : searchCell(i.search)}</td>
                 <td>{number(i.orders_with_code)} đơn · {formatVnd(i.revenue_with_code_minor)}</td>
                 {admin ? (
                   <td>
@@ -153,7 +175,7 @@ export default async function ContentPlan({ searchParams }) {
                       <select name="status" defaultValue={i.status === "skipped" ? "skipped" : "planned"}>
                         <option value="planned">giữ</option><option value="skipped">bỏ qua</option>
                       </select>{" "}
-                      {i.channel === "video" ? videoFields(i) : i.channel === "zalo_oa" ? oaFields(i) : null}
+                      {i.channel === "video" ? videoFields(i) : DAILY_CHANNELS.includes(i.channel) ? oaFields(i) : null}
                       <button type="submit">Lưu</button>
                     </form>
                   </td>
@@ -174,7 +196,8 @@ export default async function ContentPlan({ searchParams }) {
                 <label>Bài website mỗi tuần <input name="web_per_week" type="number" min={0} max={7} defaultValue={2} /></label>{" "}
                 <label>Bài Facebook mỗi tuần <input name="facebook_per_week" type="number" min={0} max={14} defaultValue={3} /></label>{" "}
                 <label>Video ngắn mỗi tuần <input name="video_per_week" type="number" min={0} max={7} defaultValue={2} /></label>{" "}
-                <label>Bài Zalo OA mỗi tuần <input name="oa_per_week" type="number" min={0} max={7} defaultValue={1} /></label>{" "}
+                <label>Bài Zalo OA mỗi tuần <input name="oa_per_week" type="number" min={0} max={7} defaultValue={7} /></label>{" "}
+                <label>Bài Google mỗi tuần <input name="google_per_week" type="number" min={0} max={7} defaultValue={7} /></label>{" "}
                 <label>Broadcast trong tháng <input name="oa_broadcasts" type="number" min={0} max={MAX_BROADCASTS} defaultValue={2} /></label>{" "}
                 <button type="submit">Lập lịch</button>
               </p>
@@ -183,7 +206,7 @@ export default async function ContentPlan({ searchParams }) {
                 90 ngày (Facebook và video trước). Chỉ lưu nội bộ, không đăng gì. Video: mỗi mục có bản giao kịch bản để dán vào skill
                 video; app Marketing (quyền &quot;Đọc kế hoạch video&quot;) đọc kế hoạch, anh tải video thành phẩm lên app để đăng. Zalo OA:
                 app Marketing đọc các bài OA cùng quyền đó, soạn bài, anh duyệt trong app; bài đánh dấu broadcast được gửi tới người
-                quan tâm OA sau khi anh duyệt đợt (chia đều các tuần).
+                quan tâm OA sau khi anh duyệt đợt (chia đều các tuần). Bài Google cũng do app viết, anh duyệt trước, tới ngày app tự đăng.
               </p>
             </form>
           </section>

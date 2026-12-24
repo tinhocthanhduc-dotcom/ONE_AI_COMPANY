@@ -56,7 +56,8 @@ TOPUP_HOUR = 9
 TOPUP_MIN_DAYS = 7
 TOPUP_MIN_ELAPSED = 7  # the month's projection is too noisy before its 7th day (review #389 L1)
 LEARN_DAYS = 90
-CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
+CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA",
+              "google_business": "bài Google"}
 PROCESS_KEY = "month_plan"
 SUBJECT = "auto_plan"
 
@@ -103,15 +104,20 @@ def _done(engine, org, kind, start):
 
 def last_cadence(c):
     """Posts per week per channel of the last content plan a person made (its audit event), or None."""
-    meta = c.scalar(text("""SELECT metadata FROM audit_events WHERE action = 'content_plan.create'
-      AND actor_type = 'user' ORDER BY created_at DESC, id DESC LIMIT 1"""))
-    if not isinstance(meta, dict):
-        return None
+    made = c.execute(text("""SELECT metadata, created_at FROM audit_events WHERE action = 'content_plan.create'
+      AND actor_type = 'user' ORDER BY created_at DESC, id DESC LIMIT 1""")).first()
+    meta = dict(made.metadata) if made is not None and isinstance(made.metadata, dict) else {}
+    # ONE-214: a later "one post a day" (content_plan.fill_plan) raises the cadence of the channels it filled.
+    for filled in c.execute(text("""SELECT metadata FROM audit_events WHERE action = 'content_plan.fill'
+      AND actor_type = 'user' AND (CAST(:since AS timestamptz) IS NULL OR created_at > :since)
+      ORDER BY created_at, id"""), {"since": made.created_at if made is not None else None}).scalars():
+        if isinstance(filled, dict):
+            meta |= {k: filled[k] for k in content_plan.DAILY_CHANNELS.values() if k in filled}
     cadence = {}
     for key in content_plan.CADENCE:
         value = meta.get(key, 0)
         cadence[key] = value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 50 else 0
-    plan_keys = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week")
+    plan_keys = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week", "google_per_week")
     return cadence if any(cadence[k] for k in plan_keys) else None
 
 
@@ -138,7 +144,8 @@ def _content(engine, org, owner, month, keywords, products, today):
             return {"content": "no_cadence"}
         items = content_plan.build_items(month, today, cadence["web_per_week"], cadence["facebook_per_week"], keywords,
                                          products, cadence["video_per_week"], cadence["oa_per_week"],
-                                         cadence["oa_broadcasts"])
+                                         cadence["oa_broadcasts"], cadence["google_per_week"],
+                                         content_plan.recent_counts(c, month))
         if not items or not content_plan.insert_plan(c, org, month, items, cadence, len(keywords), len(products),
                                                      user_id=owner, auto=True):
             return {"content": "exists" if items else "no_items"}
@@ -343,7 +350,7 @@ def topup_items(first, today, channels, keywords, products, best, used, count):
         elif channel == "video":
             item |= content_plan._video_texts(kind, label)
         elif channel == "zalo_oa":
-            item |= content_plan._oa_texts(kind, label)
+            item |= content_plan._post_texts(channel, kind, label)
         else:
             item["topic"] = f"Giới thiệu sản phẩm: {label}" if kind == "p" else f"Bài về từ khóa: {label}"
         item["topic"] = (TOPUP_PREFIX + item["topic"])[:content_plan.TOPIC_CHARS]
@@ -377,7 +384,12 @@ def run_topup(engine, org, now=None):
     with tenant_transaction(engine, TenantContext(org)) as c:
         present = set(c.execute(text("""SELECT DISTINCT channel FROM content_plan_items WHERE month = :m
           AND status <> 'skipped'"""), {"m": first}).scalars())
-        channels = [ch for ch in TOPUP_CHANNELS if ch in present] or [TOPUP_CHANNELS[0]]
+        # ONE-214: a channel already posting every day gets no second post a day.
+        daily = set(c.execute(text("""SELECT channel FROM content_plan_items WHERE month = :m AND status <> 'skipped'
+          AND planned_on > :t AND channel = ANY(:ch) GROUP BY channel HAVING count(DISTINCT planned_on) >= :days"""),
+                              {"m": first, "t": today, "ch": list(content_plan.DAILY_CHANNELS),
+                               "days": max(1, (kpis.last_day(first) - today).days)}).scalars())
+        channels = [ch for ch in TOPUP_CHANNELS if ch in present and ch not in daily] or [TOPUP_CHANNELS[0]]
         used = set(c.execute(text("""SELECT topic FROM content_plan_items WHERE month = :m AND topic LIKE :prefix"""),
                              {"m": first, "prefix": TOPUP_PREFIX + "%"}).scalars())
         best = learned(c, today - timedelta(days=LEARN_DAYS), channels)

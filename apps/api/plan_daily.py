@@ -34,7 +34,8 @@ LATE_DAYS = 14
 LATE_PER_RUN = 10
 PROCESS_KEY = "plan_late"
 SUBJECT = "content_plan_item"
-CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA"}
+CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA",
+              "google_business": "bài Google"}
 
 
 def _settled(conn, row):
