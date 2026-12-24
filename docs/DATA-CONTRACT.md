@@ -1422,6 +1422,8 @@ Founder 24/12/2026 (thẻ "Làm cả 3, thẻ tiền trước", phần 2): agent
 - Agent nhận Việc khi đủ cả ba: chủ đã bật AI làm thay cho phòng (§98), agent của phòng đang chạy, và có một agent khác đang chạy để kiểm (Kiểm soát, không có thì CEO). Thiếu một điều kiện thì giao như cũ.
 - `agent_work` (một dòng mỗi Việc): `working` → `checking` → `passed` | `to_owner` | `dropped`; `round` 1 hoặc 2. Dòng đã kết thúc không sửa được (trigger).
 - Worker (chung công tắc `AGENT_STAFF_ENABLED`): tạo task cho agent của phòng (đúng input của task con CEO), xong thì tạo task kiểm. **Đạt** → Việc đóng `completed`. **Chưa đạt** → làm lại một lần kèm góp ý. **Cần người**, chưa đạt lần hai, hết ngân sách, lỗi, agent/phòng bị tắt, hoặc quá 6 giờ chưa chạy xong → giao chủ kèm lý do. Người nhận, chuyển hoặc hủy Việc thì agent dừng; task chưa chạy bị hủy.
+- Mỗi Việc xử lý trong savepoint riêng: một Việc gặp lỗi thì phần dở được hoàn lại và Việc đó giao chủ (lý do `error`), các Việc khác vẫn chạy. Mất kết nối hay deadlock thì lượt sau thử lại.
+- Việc bán hàng hoặc chăm sóc khách kiểm đạt vẫn ghi rõ tin nháp chưa gửi, chờ chủ duyệt.
 - Agent kiểm đọc Việc và phần được phép của báo cáo (danh sách cho phép theo loại). Tên khách, nội dung tin soạn cho khách và tin của khách **không** đưa cho agent kiểm; với tin bán hàng và chăm sóc khách, agent kiểm chỉ dựa vào tóm tắt và số lượng, chủ vẫn đọc từng tin trước khi gửi. Kết luận lưu `agent_reports` loại `work_check` (admin+).
 - Model giả không bao giờ kết luận đạt, nên không tự đóng Việc.
 - Mỗi bước ghi dòng thời gian Việc với tên agent làm; audit `agent_work.take`, `agent_work.finish`, `task.create` (nguồn `agent_work`). Khóa task `agent-work:` bị `POST /org/tasks` từ chối.

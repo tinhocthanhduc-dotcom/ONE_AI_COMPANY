@@ -16,7 +16,7 @@ import request_plan
 import work_check
 from main import engine
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from tenant import TenantContext, tenant_transaction
 from test_auth import sign_in
 from test_budget import budget_context, context  # noqa: F401  (fixtures)
@@ -311,3 +311,91 @@ def test_nc_211_15_long_brief_keeps_the_feedback():
     assert len(out) == agent_work.MAX_BRIEF and out.endswith("f" * agent_work.MAX_FEEDBACK)
     assert owner_requests.Item(department="sales", title="x").ai is False
     assert timedelta(hours=agent_work.STUCK_HOURS) < timedelta(hours=24)  # before the Việc's own first reminder
+
+
+def test_nc_211_16_one_broken_viec_does_not_stop_the_others(wctx, monkeypatch):
+    # review #441 I1: the whole pass was one transaction, so one bad row rolled back every Việc of the organization
+    ctx = wctx
+    bad, good = make(ctx), make(ctx, title="Soạn bài khác")
+    start = agent_work._start
+
+    def breaks(conn, org, work, case, feedback=""):
+        out = start(conn, org, work, case, feedback)
+        if str(case["id"]) == str(bad):
+            conn.execute(text("SELECT 1/0"))  # after the task was made: a real database error, half a step done
+        return out
+
+    monkeypatch.setattr(agent_work, "_start", breaks)
+    assert step(ctx) == {"to_owner": 1, "started": 1}
+    w = work(ctx, bad)
+    assert (w["status"], w["reason"], w["work_task_id"]) == ("to_owner", "error", None)
+    assert case(ctx, bad)["assignee_id"] == ctx["owner"] and work(ctx, good)["status"] == "working"
+    assert notes(ctx, bad)[-1].note.startswith(agent_work.REASONS["error"])
+    assert one(ctx, """SELECT count(*) AS n FROM tasks WHERE organization_id=:a AND state='ready'
+      AND idempotency_key LIKE 'agent-work:%'""")["n"] == 1  # the half-made task is gone
+
+
+def test_nc_211_17_a_passing_database_problem_is_tried_again(wctx, monkeypatch):
+    ctx = wctx
+    case_id = make(ctx)
+    start = agent_work._start
+
+    def deadlock(*_a, **_k):
+        raise OperationalError("SELECT 1", {}, Exception("deadlock detected"))
+
+    monkeypatch.setattr(agent_work, "_start", deadlock)
+    assert step(ctx) == {"retry": 1} and case(ctx, case_id)["assignee_id"] == ctx["agent2"]
+    monkeypatch.setattr(agent_work, "_start", start)
+    assert step(ctx) == {"started": 1}
+
+
+def test_nc_211_18_given_to_another_agent_drops_the_work(wctx):  # review L1
+    ctx = wctx
+    case_id = make(ctx)
+    step(ctx)
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE cases SET assignee_id=:agent, version=version+1 WHERE id=:id"), ctx | {"id": case_id})
+    assert step(ctx) == {"dropped": 1} and work(ctx, case_id)["reason"] == "taken_over"
+    assert case(ctx, case_id)["assignee_id"] == ctx["agent"]
+
+
+def test_nc_211_19_only_the_current_check_task_reads_the_work(wctx, monkeypatch):  # review L2
+    ctx = wctx
+    case_id = make(ctx)
+    step(ctx)
+    use_response(monkeypatch, marketing_agent, DRAFT)
+    assert run_worker(ctx)[1] is None and step(ctx) == {"checking": 1}
+    w = work(ctx, case_id)
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE tasks SET state='cancelled', version=version+1 WHERE id=:id"), {"id": w["check_task_id"]})
+    client = sign_in(ctx)
+    r = client.post("/org/tasks", json={"title": "x", "input": {"work_id": str(w["id"])}, "assignee_type": "agent",
+                                        "agent_id": str(ctx["agent"])}, headers={"Idempotency-Key": str(uuid4())})
+    assert r.status_code in (200, 201), r.text
+    client.post(f"/org/tasks/{r.json()['id']}/transition", json={"to": "ready", "expected_version": r.json()["version"]})
+    models = use_response(monkeypatch, work_check, PASS)
+    _run, error = run_worker(ctx)
+    assert "does not check this work" in str(error) and not any(m.prompts for m in models)
+
+
+def test_nc_211_20_the_plan_marks_ai_only_where_an_agent_can(wctx, monkeypatch):  # review L3
+    ctx = wctx
+    evening = datetime.combine(datetime.now(VN).date(), datetime.min.time(), VN).replace(hour=20, minute=30)
+    assert daily_plan.run_evening(engine(), ctx["a"], now=evening)["ceo"] == "asked"
+    use_response(monkeypatch, request_plan, {"rationale": "Cần khách hỏi.", "items": [
+        {"department": "marketing", "title": "Soạn bài", "why": "Thêm khách hỏi", "ai": True},
+        {"department": "sales", "title": "Soạn tin mời mua lại", "why": "Khách đến hạn", "ai": True}]})
+    assert run_worker(ctx)[1] is None
+    report = one(ctx, "SELECT report FROM agent_reports WHERE organization_id=:a AND kind=:k ORDER BY created_at DESC LIMIT 1",
+                 k=request_plan.REPORT_KIND)["report"]
+    assert [(i["department"], i["ai"]) for i in report["items"]] == [("marketing", True), ("sales", False)]
+
+
+def test_nc_211_21_a_checked_sales_viec_says_nothing_was_sent(wctx, monkeypatch):  # review I3
+    ctx = wctx
+    case_id = make(ctx)
+    step(ctx)
+    do_and_check(ctx, monkeypatch, PASS)
+    monkeypatch.setattr(agent_work, "DRAFT_ROLES", ("marketing",))
+    assert step(ctx) == {"passed": 1}
+    assert "chưa gửi, vẫn chờ chủ duyệt" in notes(ctx, case_id)[-1].note
