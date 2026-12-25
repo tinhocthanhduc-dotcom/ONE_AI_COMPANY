@@ -278,7 +278,7 @@ def test_nc_211_12_the_checker_never_sees_customer_data():
         assert "Bí Mật" not in json.dumps(work_check.view(kind, report), ensure_ascii=False)
     assert work_check.view("sales", sales)["drafts_written"] == 1
     with pytest.raises(ValueError, match="not checked"):
-        work_check.view("audit", {})
+        work_check.view("research", {})
     big = {"viec": "gọi 0912345678", "report": {"summary": "x" * 20000}}
     prompt = work_check.build_prompt(big)
     assert "0912345678" not in prompt and len(prompt) < work_check.MAX_VIEW_CHARS + 200
