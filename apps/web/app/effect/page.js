@@ -71,10 +71,10 @@ function Weeks({ data }) {
         <div className="fact"><span className="fact-label">Anh thao tác trên ONE</span><span className="fact-value">{last.minutes} phút</span><span className="fact-note">Ít nhất: chỉ tính lúc bấm, không tính lúc chỉ xem</span></div>
       </div>
       <table>
-        <thead><tr><th>Tuần</th><th>Khách cũ mua thêm</th><th>Khách mới, đơn đầu</th><th>Tiền AI</th><th>Còn lại</th><th>Nợ thu qua Việc</th><th>Phút của chủ</th></tr></thead>
+        <thead><tr><th>Tuần</th><th>Khách cũ</th><th>Khách mới</th><th>Tiền AI</th><th>Còn lại</th><th>Nợ thu qua Việc</th><th>Phút của chủ</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.from}><td>{r.label}</td><td>{r.old == null ? "Chưa đủ mẫu" : money(r.old)}</td><td>{money(r.fresh)}</td><td>{money(r.ai)}</td><td>{r.net == null ? "–" : <strong>{money(r.net)}</strong>}</td><td>{money(r.collected)}</td><td>{r.minutes}</td></tr>)}</tbody>
       </table>
-      <p><small>Khách cũ: mức mua thêm mỗi khách so với nhóm đối chứng, tính từ khi bắt đầu đo, nhân số khách vừa đủ {n(data.window_days)} ngày trong tuần{data.old_enough ? "" : ` (mới có ${n(data.control_matured)}/${n(data.min_control)} khách đối chứng đủ ngày, chưa tính vào «Còn lại»)`}. Nợ thu được để riêng vì là tiền khách vốn đã nợ.</small></p>
+      <p><small>Khách mới: tiền đơn đầu. Khách cũ: mức mua thêm mỗi khách so với nhóm đối chứng, tính từ khi bắt đầu đo, nhân số khách vừa đủ {n(data.window_days)} ngày trong tuần{data.old_enough ? "" : ` (mới có ${n(data.control_matured)}/${n(data.min_control)} khách đối chứng đủ ngày, chưa tính vào «Còn lại»)`}. Nợ thu được để riêng vì là tiền khách vốn đã nợ.</small></p>
     </Panel>
   );
 }
