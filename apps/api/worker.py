@@ -51,6 +51,7 @@ import sales_agent
 import sales_push
 import scheduler
 import strategy_agent
+import system_health
 import web_form
 from channels import FakeIdempotent, FakeLookupOnly, FakeNoLookup
 from model_gateway import (
@@ -408,6 +409,10 @@ def main():
     # ONE-051: confirm SePay/Casso transfers with the provider and match them to ONE's invoices.
     # Off unless a provider is enabled; API tokens live only on the worker.
     bank_client = bank_feed.api_client() if bank_feed.any_enabled() else None
+    # ONE-217: every error this loop logs is counted by step; the beat writes them with "the loop is alive".
+    recorder = system_health.Recorder()
+    LOGGER.addHandler(recorder)
+    beat = system_health.Beat(engine, recorder)
     while True:
         if bank_client is not None:
             try:
@@ -669,6 +674,7 @@ def main():
                         outbound.recover_expired(conn)
         except Exception:  # noqa: BLE001
             LOGGER.error("worker polling failed")
+        beat.tick()
         time.sleep(interval)
 
 

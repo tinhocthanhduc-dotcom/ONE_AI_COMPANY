@@ -24,6 +24,7 @@ import kpis
 import ledger
 import one_billing
 import plan_daily
+import system_health
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 
@@ -136,6 +137,7 @@ def morning(conn, org, day):
         "yesterday": plan_daily.yesterday(conn, day),  # ONE-191
         "day_plan": daily_plan.status(conn, day),  # ONE-192: today's plan and how yesterday's went
         "app_notes": app_notes.latest(conn, day),  # ONE-206: the apps' weekly analysis notes, in their words
+        "health": system_health.summary(conn),  # ONE-217: what is broken in ONE itself this morning
     }
 
 
@@ -282,6 +284,7 @@ def zalo_text(document):
     Case titles are the company's own (internal), at most ZALO_CASES of them; the whole text stays under ZALO_MAX."""
     day = date.fromisoformat(document["day"])
     lines = [f"☀️ Bản tin sáng ONE {WEEKDAYS[day.weekday()]} {day.strftime('%d/%m')}"]
+    lines += system_health.zalo_lines(document.get("health"))
     for h in document.get("headline") or []:
         target = f" / chỉ tiêu {_figure(h.get('unit'), h.get('target'))}" if h.get("target") is not None else ""
         projected = f", dự phóng {_figure(h.get('unit'), h.get('projected'))}" if h.get("projected") is not None else ""

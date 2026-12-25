@@ -1475,3 +1475,13 @@ Founder 24/12/2026: "tôi có để điều chỉnh số lượng bài ở đâu
 ## 143. Giới hạn gọi cổng kế hoạch bài (ONE-216) — E2 (không migration, không quyền mới)
 
 - Các đường `/ext/v1/content-plan…` dùng khóa `content.read` (đọc, accept, posted, skip, unskip) tính chung 600 lần/phút mỗi địa chỉ, thay cho 30: app đọc theo kênh và tháng rồi báo nhận từng mục, lịch mỗi ngày một bài (§141) cần hơn 60 lần gọi trong một lượt. Quá giới hạn vẫn 429, app thử lại lượt sau. Các cổng khác, kể cả `/ext/v1/content-plan/stats`, giữ 30 lần/phút.
+
+## 144. Sức khỏe hệ thống (ONE-217) — E2 (migration 123; ONE không gửi ra ngoài, không gọi model)
+
+Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trước". 22–24/12 đổi khóa app làm 11 nguồn bị từ chối hai ngày, màn hình chỉ ghi "chậm"; lỗi của bộ chạy nền chỉ nằm trong log.
+
+- **`service_health`** (nhóm business): một dòng cho mỗi dịch vụ (`worker`), bước và tổ chức. Worker ghi nhịp `loop` khoảng 1 lần/phút (`last_ok_at`, không gắn tổ chức); bước vừa lỗi có `last_failed_at` và `failures`. Tên bước lấy từ câu log cố định trong code, không có tên khách hay nội dung lỗi. Lỗi của riêng một tổ chức chỉ tổ chức đó đọc được (RLS); lỗi của cả dịch vụ (`organization_id` NULL) mọi tổ chức đọc được. Ghi hỏng thì worker vẫn chạy tiếp.
+- `GET /org/health` (admin+): `{ok, checked_at, timezone, problems[{key, text}], worker{alive, last_beat_at}, steps[{step, title, last_failed_at, failures}], sources[{name, entity, state, last_synced_at}], source_counts, apps[{name, last_used_at, silent}]}`. Ngưỡng: worker im 10 phút (`worker_silent`); bước lỗi trong 2 giờ (`worker_step`); nguồn bị từ chối khóa, lỗi, hoặc quá 2 lần chu kỳ chưa đồng bộ (`sources_key_rejected`, `sources_failed`, `sources_late`, cùng cách tính với Số liệu bán hàng, ONE-208); app chưa gọi về ONE 3 giờ (`app_silent`).
+- `GET /org/command-center` và bản tin sáng thêm `health {total, lines}` (tối đa 3 dòng). Chữ Zalo của bản tin sáng (app bán hàng gửi) có các dòng này ngay dưới tiêu đề. Bản tin lưu trước ONE-217 không có trường này.
+- Giới hạn: worker đứng hẳn thì không lập được bản tin sáng; lúc đó chỉ trang Hôm nay và Sức khỏe hệ thống báo. Bước thêm mới trong vòng lặp worker phải có tên tiếng Việt ở `system_health.STEP_VI` (test khóa).
+- Quay lại: downgrade 123 xóa bảng (chỉ là trạng thái của worker, ghi lại trong 1 phút).
