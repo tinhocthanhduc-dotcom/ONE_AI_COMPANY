@@ -74,6 +74,11 @@ def task_key(work_id, step, rnd):
     return f"{KEY_PREFIX}{work_id}:{step}:{rnd}"
 
 
+def report_kind(role_key):
+    """The kind of report a role's normal task stores."""
+    return "audit" if role_key == "auditor" else role_key
+
+
 def _pick(row, keys):
     return {k: (row[k][:MAX_TEXT] if isinstance(row[k], str) else row[k]) for k in keys if k in row}
 
@@ -97,6 +102,22 @@ def view(kind, report):
         out |= {f"{k}_written": len(report.get(k, [])) for k in ("drafts", "review_drafts", "chat_drafts")}
         out["messages_waiting"] = len(report.get("tickets", [])) + len(report.get("chats", []))
         out["messages_allowed"] = report.get("messages_allowed") is True
+    elif kind == "strategy":  # company totals only
+        out |= _pick(report, ("risks", "confidence", "target_period"))
+        out["goals"] = [_pick(g, ("metric", "baseline", "target", "unit", "title", "rationale", "actions"))
+                        for g in report.get("goals", [])[:MAX_LIST]]
+        out["observations"] = [_pick(o, ("metric", "value", "comment")) for o in report.get("observations", [])[:MAX_LIST]]
+    elif kind == "product":  # product names and texts; subscription plans of ONE are counted, not shown
+        out |= _pick(report, ("confidence",))
+        out["ideas"] = [_pick(i, ("kind", "title", "problem", "proposal", "priority", "effort"))
+                        for i in report.get("ideas", [])[:MAX_LIST]]
+    elif kind == "engineering":
+        out |= _pick(report, ("confidence",))
+        out["proposals"] = [_pick(p, ("area", "title", "problem", "proposal", "verify", "priority", "effort", "values"))
+                            for p in report.get("proposals", [])[:MAX_LIST]]
+    elif kind == "audit":  # the flags are raised by code; the findings must explain them
+        out |= _pick(report, ("overall", "recommendations", "flags"))
+        out["findings"] = [_pick(f, ("severity", "title", "detail")) for f in report.get("findings", [])[:MAX_LIST]]
     else:
         raise ValueError("this report kind is not checked")
     return out
@@ -115,7 +136,7 @@ def load(engine, context: ClaimedRun, work_id):
             raise ValueError("this task does not check this work")
         report = conn.execute(text("""SELECT kind, report FROM agent_reports WHERE task_id = :t AND kind = :k
           ORDER BY created_at DESC, id DESC LIMIT 1"""),
-                              {"t": row["work_task_id"], "k": row["role_key"]}).mappings().first()
+                              {"t": row["work_task_id"], "k": report_kind(row["role_key"])}).mappings().first()
         if report is None:
             raise ValueError("no report to check")
         role = conn.scalar(text("SELECT role_key FROM agents WHERE id = :id"), {"id": context.agent_id})

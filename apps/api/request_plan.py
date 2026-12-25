@@ -54,6 +54,11 @@ AGENT_CAN = {
     "customer_care": "draft answers to waiting customer messages and reviews",
     "marketing": "draft articles and social posts",
     "operations": "read stock and sales and list what to reorder and what is slow",
+    # ONE-223: reports and proposals only; the owner still decides whether to follow them.
+    "strategy": "read past sales and propose goals for the next period with actions",
+    "product": "read product sales and propose changes to products and services",
+    "engineering": "read ONE's own run records and propose technical improvements",
+    "auditor": "review spending, approvals and data quality of the last 30 days and write findings",
 }
 INSTRUCTIONS = (
     "You are the ONE CEO agent. The owner gives a request to the company's departments. Split it into at most ten "

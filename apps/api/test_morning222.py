@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import text
 from test_app_decisions207 import case_of, dctx, ext  # noqa: F401  (fixture)
 from test_auth import context, sign_in  # noqa: F401  (fixture)
+from test_autonomy149 import actx, auto, propose  # noqa: F401  (fixture)
 from test_biz_metrics import mctx  # noqa: F401  (fixture)
 from test_ceo_agent import (  # noqa: F401  (fixture)
     PLAN,
@@ -150,3 +151,24 @@ def test_nc_222_07_owner_only_and_tenant_isolated(rctx):
     with tenant_transaction(engine(), TenantContext(rctx["b"])) as c:
         other = module.build(c, rctx["owner"])
     assert other["accept"] == {"total": 0, "items": []}
+
+
+def test_nc_222_08_a_real_autonomy_rule_is_never_approved_from_the_proposals(auto):
+    owner = sign_in(auto)
+    assert propose(owner).status_code == 201
+    [rule] = [a for a in owner.get("/org/approvals").json() if a["action_type"] == "autonomy.rule"]
+    assert approve(auto, "subtasks", rule["id"]) == {"done": 0, "skipped": 1}
+    [after] = [a for a in owner.get("/org/approvals").json() if a["id"] == rule["id"]]
+    assert after["status"] == "pending"
+    # The same payload is one its own page would approve: only the list it came from stopped it.
+    r = owner.post(f"/org/approvals/{rule['id']}/decide", json={"decision": "approved"})
+    assert r.status_code == 200, r.text
+
+
+def test_nc_222_09_a_case_not_waiting_for_acceptance_stays_open(rctx):
+    doing = manual(rctx, "Đang làm")
+    plan = manual(rctx, "Xem kế hoạch tuần", process_key="week_plan", step_key="review")  # its page could close it
+    assert approve(rctx, "accept", doing, plan) == {"done": 0, "skipped": 2}
+    with rctx["admin"].connect() as c:
+        rows = c.execute(text("SELECT status FROM cases WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": [doing, plan]})
+        assert {r.status for r in rows} == {"open"}

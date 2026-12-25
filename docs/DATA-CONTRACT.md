@@ -1507,3 +1507,29 @@ Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trư�
 - `POST /org/morning/approve` (**chỉ owner**) `{"kind": "posts|accept|requests|subtasks", "ids": [1–50 id, không trùng]}` → `{"done", "skipped"}`. Mỗi id đi qua đúng hàm và kiểm tra của trang riêng, một giao dịch riêng, audit như cũ. Mục đã đổi trạng thái, hết hạn hoặc không thuộc danh sách thì bỏ qua, vẫn còn chờ. Không duyệt được thư, bài ONE tự đăng hay quy tắc A+ qua đường này. Từ chối hoặc trả lại làm ở trang riêng.
 - Web `/morning` (menu Việc & duyệt, nút trên Hôm nay): thẻ tiền (§137) ở trên, rồi bốn danh sách.
 - Quay lại: revert PR.
+
+## 147. Agent làm và kiểm chéo thêm bốn phòng (ONE-223) — E2 (migration 124; ONE không gửi ra ngoài)
+
+Founder 25/12/2026, phần 2 "giảm duyệt": Việc nội bộ ở các phòng còn lại bớt quay về chủ. Mở rộng §138.
+
+- Bốn phòng `strategy`, `product`, `engineering`, `auditor` bật/tắt ở `POST /org/agent-staff/departments` (**chỉ owner**). **Mặc định tắt**, migration không bật phòng nào. `GET /org/agent-staff` thêm `work_only`: phòng chỉ làm Việc nội bộ được giao cho AI (`ai: true`). Bật các phòng này không chuyển Việc nào đang chờ người.
+- Agent phòng đó viết báo cáo trong ONE, agent khác kiểm (Kiểm soát; Việc của phòng Kiểm soát thì CEO kiểm; không ai tự kiểm mình). Luật vòng làm, sửa một lần, giao chủ giữ như §138. Mỗi lượt làm và kiểm tính vào ngân sách AI.
+- Kế hoạch của CEO (kế hoạch ngày, tách yêu cầu) tự thấy phòng nào giao được cho agent và làm được việc gì (`AGENT_CAN`).
+- Agent kiểm chỉ đọc phần được phép của báo cáo (`work_check.view`): lời viết, đề xuất, số tổng của doanh nghiệp; không có bảng dữ liệu gốc.
+- **Không mở phòng Nghiên cứu**: nguồn model nêu ra chưa ai kiểm được. Dịch vụ kỹ thuật chưa có agent.
+- Quay lại: tắt bốn phòng rồi `alembic downgrade 123_service_health`; downgrade từ chối khi còn phòng đang bật hoặc còn `agent_work` của các phòng này (không xóa dữ liệu).
+
+## 148. ONE mang về bao nhiêu mỗi tuần (ONE-224) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 25/12/2026, phần 3 "đo tiền trước": mỗi tuần một con số, tiền ONE mang về trừ tiền ONE tốn. Dựa trên §105.
+
+- `GET /org/effect/weeks` (admin+, chỉ đọc): 8 tuần trọn gần nhất (thứ Hai đến Chủ nhật, giờ Việt Nam), mới nhất trước. Mỗi tuần: `old_customers`, `old_extra_minor`, `new_customers`, `new_orders_minor`, `extra_minor`, `ai_cost_minor`, `net_minor`, `collected`, `owner_minutes`; chung: `gross_percent`, `gross_month`, `old_enough`, `control_matured`, `min_control`, `started_at`.
+- **Khách cũ:** một tuần không đủ khách đối chứng để so. Mức mua thêm mỗi khách tính từ khi bắt đầu đo (mỗi khách một lần), nhân số khách có Việc ONE vừa đủ 30 ngày trong tuần. Dưới 20 khách đối chứng thì `null`, không ghi 0. Số tuần cũ có thể đổi khi có thêm dữ liệu.
+- **Khách mới:** toàn bộ đơn đầu của khách hỏi, như §105, không có đối chứng.
+- **Còn lại** = (khách cũ + khách mới) × lãi gộp của tháng trọn gần nhất (trong 3 tháng) mà app quản lý gửi (§133) − tiền AI. Không có lãi gộp thì `null`: ONE không tự đoán. Khách cũ chưa đủ mẫu thì con số này chưa gồm khách cũ.
+- **Tiền AI** khớp trang Chi phí: tiền thật cộng phần còn giữ chỗ của lượt gọi chưa rõ giá.
+- **Nợ thu qua Việc** để riêng, không cộng: tiền khách vốn đã nợ.
+- **Phút của chủ:** từ audit thao tác của owner; hai thao tác cách nhau không quá 10 phút là một lượt, mỗi lượt cộng 1 phút. Chỉ xem mà không bấm thì không thấy, nên là mức thấp nhất. Không quy ra tiền.
+- Bản tin sáng **thứ Hai** thêm `effect_week` (tuần vừa xong, kèm `lines`), hiện ở trang Bản tin và trong chữ Zalo của bản tin (app bán hàng gửi như cũ, không thêm tin). Chưa đo, chưa tốn gì thì không có. Agent CEO không nhận phần này.
+- Web: khối "Theo tuần" đầu trang Hiệu quả ONE.
+- Quay lại: revert, không có dữ liệu mới.

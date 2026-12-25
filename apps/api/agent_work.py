@@ -55,11 +55,11 @@ DRAFT_ROLES = ("sales", "customer_care")  # their work leaves messages only the 
 
 def pick(conn, department):
     """(role, worker agent id, checker agent id) when agents can take a Việc of this department, else None."""
-    role = agent_staff.DEPARTMENT_ROLES.get(department)
+    role = agent_staff.SWITCHES.get(department)
     if role is None or department not in agent_staff.enabled(conn):
         return None
     agents, _active = agent_staff._agents(conn)
-    checker = next((agents[r] for r in work_check.CHECKER_ROLES if r in agents), None)
+    checker = next((agents[r] for r in work_check.CHECKER_ROLES if r in agents and r != role), None)
     if role not in agents or checker is None:
         return None
     return role, agents[role], checker
@@ -173,7 +173,7 @@ def _step(conn, org, work, on, active):
     if state == "stuck":
         return _to_owner(conn, org, work, case, "stuck")
     if not checking:
-        report = _report(conn, work["work_task_id"], work["role_key"]) if state == "done" else None
+        report = _report(conn, work["work_task_id"], work_check.report_kind(work["role_key"])) if state == "done" else None
         if report is None:
             return _to_owner(conn, org, work, case, "work_failed")
         _note(conn, org, case, work["worker_agent_id"],

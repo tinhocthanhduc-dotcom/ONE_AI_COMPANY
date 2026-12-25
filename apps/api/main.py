@@ -33,6 +33,7 @@ import cost_report
 import data_sources
 import dev_dispatch
 import effect
+import effect_week
 import einvoice_api
 import facebook_insights
 import facebook_messenger
@@ -1426,6 +1427,15 @@ def get_effect(request: Request, month: Annotated[str | None, Query()] = None):
         except kpis.KpiError:
             raise HTTPException(422, "Invalid month") from None
         return effect.report(c, m)
+
+
+@app.get("/org/effect/weeks")
+@access("admin")
+def get_effect_weeks(request: Request):
+    """ONE-224: per whole week, the sales ONE brought in, the AI cost and what is left; read-only."""
+    org = request.state.session["organization_id"]
+    with biz_metrics.snapshot_transaction(engine(), TenantContext(org)) as c:
+        return effect_week.weeks(c, kpis.today_in(effect_week.TZ))
 
 
 @app.post("/org/effect/settings")

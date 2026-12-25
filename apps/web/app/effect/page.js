@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead, Panel } from "../lib/PageParts.js";
-import { MAX_PCT, monthRef, percent } from "../lib/effect.mjs";
+import { MAX_PCT, monthRef, percent, weekRows } from "../lib/effect.mjs";
 import { SOURCES } from "../lib/inquiries.mjs";
 import { money } from "../lib/quote.mjs";
 import { text } from "../lib/report.mjs";
@@ -59,6 +59,26 @@ function Block({ title, data, body }) {
   );
 }
 
+// ONE-224: one line per whole week: sales brought in, AI cost, what is left at the gross margin the app sent.
+function Weeks({ data }) {
+  const rows = weekRows(data);
+  if (!rows.length) return null;
+  const last = rows[0];
+  return (
+    <Panel title="Theo tuần">
+      <div className="facts">
+        <div className="fact"><span className="fact-label">Còn lại tuần {last.label}</span><span className="fact-value">{last.net == null ? "Chưa tính được" : money(last.net)}</span><span className="fact-note">{data.gross_percent == null ? "App bán hàng chưa gửi lãi gộp tháng" : `Bán thêm × lãi gộp ${n(data.gross_percent)}% (tháng ${text(data.gross_month)}) − tiền AI`}</span></div>
+        <div className="fact"><span className="fact-label">Anh thao tác trên ONE</span><span className="fact-value">{last.minutes} phút</span><span className="fact-note">Ít nhất: chỉ tính lúc bấm, không tính lúc chỉ xem</span></div>
+      </div>
+      <table>
+        <thead><tr><th>Tuần</th><th>Khách cũ</th><th>Khách mới</th><th>Tiền AI</th><th>Còn lại</th><th>Nợ thu qua Việc</th><th>Phút của chủ</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.from}><td>{r.label}</td><td>{r.old == null ? "Chưa đủ mẫu" : money(r.old)}</td><td>{money(r.fresh)}</td><td>{money(r.ai)}</td><td>{r.net == null ? "–" : <strong>{money(r.net)}</strong>}</td><td>{money(r.collected)}</td><td>{r.minutes}</td></tr>)}</tbody>
+      </table>
+      <p><small>Khách mới: tiền đơn đầu. Khách cũ: mức mua thêm mỗi khách so với nhóm đối chứng, tính từ khi bắt đầu đo, nhân số khách vừa đủ {n(data.window_days)} ngày trong tuần{data.old_enough ? "" : ` (mới có ${n(data.control_matured)}/${n(data.min_control)} khách đối chứng đủ ngày, chưa tính vào «Còn lại»)`}. Nợ thu được để riêng vì là tiền khách vốn đã nợ.</small></p>
+    </Panel>
+  );
+}
+
 // ONE-155: what ONE brings in money. Old customers: those with a ONE case against a control group that got none
 // (same ranks, chosen by a hash); new customers: first orders after an inquiry; debts: closed by collection cases.
 export default async function Effect({ searchParams }) {
@@ -66,7 +86,7 @@ export default async function Effect({ searchParams }) {
   const me = await load("/me");
   const role = me.body?.role;
   const ref = monthRef(month);
-  const r = await load(ref ? `/org/effect?month=${ref}` : "/org/effect");
+  const [r, weeks] = await Promise.all([load(ref ? `/org/effect?month=${ref}` : "/org/effect"), load("/org/effect/weeks")]);
   const body = r.status === 200 && r.body && typeof r.body === "object" ? r.body : null;
   return (
     <main>
@@ -77,6 +97,7 @@ export default async function Effect({ searchParams }) {
       {body ? (
         <>
           <p><small>Mỗi lần khách cũ đến lượt mua lại, gọi lại hoặc chào khách lớn, ONE giữ <strong>{n(body.holdout_pct)}%</strong> khách (chọn ngẫu nhiên theo khách, đổi mỗi quý) <strong>không mở Việc</strong> làm nhóm đối chứng. Sau {n(body.window_days)} ngày ONE so số khách mua và tiền mua của hai nhóm. Khách đối chứng cũng không được Agent Bán hàng soạn tin. Nợ vẫn đòi đủ, khách hỏi vẫn trả lời đủ. Mẫu nhỏ thì một đơn lớn có thể đổi kết quả: xem cả tỷ lệ mua.{body.started_at ? ` Bắt đầu đo từ ${vnDate(body.started_at)}.` : " Chưa có khách nào đến lượt."}</small></p>
+          {weeks.status === 200 ? <Weeks data={weeks.body} /> : <p role="alert">Không tải được số theo tuần (mã {weeks.status}).</p>}
           <Block title="Từ khi bắt đầu đo" data={body.since_start} body={body} />
           <Block title={`Tháng ${text(body.month)}`} data={body.month_data} body={body} />
           <form method="get" action="/effect"><label>Xem tháng <input name="month" type="month" defaultValue={text(body.month)} /></label> <button type="submit">Xem</button></form>

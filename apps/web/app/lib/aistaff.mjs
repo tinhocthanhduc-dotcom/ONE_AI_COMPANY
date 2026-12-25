@@ -3,7 +3,8 @@
 import { isUuid } from "./api.mjs";
 import { field, oneOf, uuid } from "./forms.mjs";
 
-export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations"];
+export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations", "strategy", "product", "engineering", "auditor"];
+export const WORK_ONLY = DEPARTMENTS.slice(5); // ONE-223: these only do internal work given to them
 export const MAX_DECIDE = 50;
 export const MAX_BODY = 1500;
 // ONE-153: where a message handed to the app's Zalo stands (from the API).
@@ -28,7 +29,7 @@ export const OPS = {
     const department = oneOf(f, "department", DEPARTMENTS);
     const on = oneOf(f, "enabled", ["1", "0"]);
     if (!department || !on) return null;
-    return ["/org/agent-staff/departments", { department, enabled: on === "1" }, on === "1" ? "ai_on" : "ai_off"];
+    return ["/org/agent-staff/departments", { department, enabled: on === "1" }, on !== "1" ? "ai_off" : WORK_ONLY.includes(department) ? "ai_on_work" : "ai_on"];
   },
   decide: (f) => {
     const decision = oneOf(f, "decision", ["sent", "skip", "zalo"]);

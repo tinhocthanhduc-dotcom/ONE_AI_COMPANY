@@ -271,7 +271,7 @@ export default async function AiStaff({ searchParams }) {
                   <li key={d.department} className="my-card call-card">
                     <div className="call-text">
                       <h3 className="my-card-title">{text(d.name)}</h3>
-                      <span className="row-meta">{d.has_agent ? `${n(d.agent_cases)} Việc AI đang giữ · ${n(d.unassigned)} Việc chưa ai nhận` : "Chưa có agent phòng này: chỉ giao việc cần người cho anh/chị."}</span>
+                      <span className="row-meta">{d.work_only ? `${d.has_agent ? "" : "Chưa có agent phòng này. "}Chỉ làm Việc nội bộ anh/chị hoặc CEO giao cho AI, agent khác kiểm lại · ${n(d.agent_cases)} Việc AI đang giữ` : d.has_agent ? `${n(d.agent_cases)} Việc AI đang giữ · ${n(d.unassigned)} Việc chưa ai nhận` : "Chưa có agent phòng này: chỉ giao việc cần người cho anh/chị."}</span>
                     </div>
                     <form method="post" action="/actions/ai-staff" className="call-side">
                       <input type="hidden" name="op" value="department" />
@@ -283,7 +283,7 @@ export default async function AiStaff({ searchParams }) {
                   </li>
                 ))}
               </ul>
-              <p><small>Bật: Việc chưa ai nhận của phòng sẽ được giao ngay. Bước nhắn tin có mẫu thì AI soạn tin; bước gọi điện, giao hàng hay quyết định thì giao anh/chị. Tắt: Việc đã giao giữ nguyên, có thể giao lại ở trang Việc.</small></p>
+              <p><small>Bật: Việc chưa ai nhận của phòng sẽ được giao ngay. Bước nhắn tin có mẫu thì AI soạn tin; bước gọi điện, giao hàng hay quyết định thì giao anh/chị. Tắt: Việc đã giao giữ nguyên, có thể giao lại ở trang Việc. Phòng Chiến lược, Sản phẩm, Kỹ thuật hệ thống, Kiểm soát chỉ làm Việc nội bộ được giao cho AI, mỗi lượt có tốn tiền AI.</small></p>
             </section>
           ) : null}
         </>
