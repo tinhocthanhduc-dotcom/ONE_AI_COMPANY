@@ -1485,3 +1485,8 @@ Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trư�
 - `GET /org/command-center` và bản tin sáng thêm `health {total, lines}` (tối đa 3 dòng). Chữ Zalo của bản tin sáng (app bán hàng gửi) có các dòng này ngay dưới tiêu đề. Bản tin lưu trước ONE-217 không có trường này.
 - Giới hạn: worker đứng hẳn thì không lập được bản tin sáng; lúc đó chỉ trang Hôm nay và Sức khỏe hệ thống báo. Bước thêm mới trong vòng lặp worker phải có tên tiếng Việt ở `system_health.STEP_VI` (test khóa).
 - Quay lại: downgrade 123 xóa bảng (chỉ là trạng thái của worker, ghi lại trong 1 phút).
+
+## 145. Test chặn lỗi hay lặp (ONE-219) — E2 (không migration, không đổi code chạy thật)
+- Đường dẫn: mọi đường `/org/...` web viết sẵn phải có trong API với đúng phương thức (`test_repeat_errors219.py`). Danh sách cho phép của web đã có NC-211-02 giữ. Đường ghép bằng biến chỉ so phần chữ cố định.
+- Số thứ tự: số migration và số mục của tài liệu này chỉ dùng một lần; migration là một chuỗi, số tăng dần, tên file trùng revision.
+- Nửa đêm: file test ghi "hôm nay" vào hằng số chạy trước; lượt test có database bắt đầu từ 23:50 đến 00:07 giờ Việt Nam thì chờ đến 00:07. Không bỏ qua test nào.
