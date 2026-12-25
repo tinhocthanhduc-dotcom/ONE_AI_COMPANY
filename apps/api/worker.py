@@ -550,16 +550,16 @@ def main():
                     with tenant_transaction(engine, TenantContext(house)) as conn:
                         one_billing.run(conn, house)
                 except Exception:  # noqa: BLE001
-                    LOGGER.error("billing pass failed")
+                    LOGGER.error("billing pass failed for organization %s", house)
                 try:  # ONE-104: last month's invoices of customers billed by new customers
                     one_billing.fee_round(engine, house, ledger.today())
                 except Exception:  # noqa: BLE001
-                    LOGGER.error("new customer fee pass failed")
+                    LOGGER.error("new customer fee pass failed for organization %s", house)
                 try:  # ONE-090: one case per open lead of ONE
                     with tenant_transaction(engine, TenantContext(house)) as conn:
                         one_lead_cases.open_new(conn, house)
                 except Exception:  # noqa: BLE001
-                    LOGGER.error("lead case pass failed")
+                    LOGGER.error("lead case pass failed for organization %s", house)
         if cases_enabled:
             try:
                 case_orgs = cases.due_organizations(engine)
