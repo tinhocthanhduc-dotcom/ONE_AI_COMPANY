@@ -54,6 +54,7 @@ import plan_daily
 import processes
 import review_asks
 import staff_targets
+import system_health
 from client_ip import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import (
@@ -738,6 +739,16 @@ def app_morning_brief(app: Annotated[dict, Depends(_reports_app)]):
         raise HTTPException(404, "not_ready")
     document = row["document"] if isinstance(row["document"], dict) else json.loads(row["document"])
     return {"day": day.isoformat(), "text": briefing.zalo_text(document)}
+
+
+@router.get("/ext/v1/health-alert")
+@access("public")
+def app_health_alert(app: Annotated[dict, Depends(_reports_app)]):
+    """ONE-220: what is broken in ONE now, for the sales app to tell the company's own directors on Zalo. The app also
+    speaks up when ONE does not answer at all. Read-only; [] when nothing urgent is wrong."""
+    with _tx(app["organization_id"]) as c:
+        connected_apps.touch(c, app["app_id"])
+        return {"problems": system_health.urgent(c)}
 
 
 

@@ -227,6 +227,20 @@ def summary(conn):
     return {"total": len(problems), "lines": [p["text"] for p in problems[:MAX_LINES]]}
 
 
+URGENT = ("worker_silent", "sources_key_rejected", "sources_failed", "app_silent")
+MAX_ALERT = 300
+
+
+def urgent(conn):
+    """ONE-220: problems worth a message at once, for the sales app; one item per key, so the app can tell the owner
+    once a day per key. Late sources and single failed steps often pass by themselves and stay in the morning brief."""
+    texts = {}
+    for p in status(conn)["problems"]:
+        if p["key"] in URGENT:
+            texts.setdefault(p["key"], []).append(p["text"])
+    return [{"key": key, "text": "; ".join(lines)[:MAX_ALERT]} for key, lines in texts.items()]
+
+
 def zalo_lines(health):
     """Lines of the morning Zalo text; [] when everything works or the brief is older than this check."""
     lines = (health or {}).get("lines") if isinstance(health, dict) else None
