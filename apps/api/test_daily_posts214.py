@@ -278,3 +278,23 @@ def test_nc_215_09_today_and_live_one_posts_are_left_alone(vctx, monkeypatch):
     left = pace(vctx, web_per_week=0).json()
     assert [i["id"] for i in left["items"] if i["channel"] == "wordpress" and i["status"] == "planned"] == [live]
     assert left["kept_over"] == 1
+
+
+def test_nc_216_01_an_app_takes_a_full_month_in_one_run(vctx, monkeypatch):
+    import main
+    main._buckets.clear()
+    sign_in(vctx)
+    items = fill(vctx).json()["items"]
+    key = connect(vctx, scopes=VIDEO_APP)["key"]
+    assert len(items) > 50
+    for n, item in enumerate(items):
+        accept(vctx, key, item, f"BAI-{n}")
+    for channel in ("wordpress", *BOTH):
+        r = vctx["client"].get(f"/ext/v1/content-plan?month={next_month()}&channel={channel}", headers=as_app(vctx, key))
+        assert r.status_code == 200, r.text
+    # Still limited, and the other doors keep their own lower limit.
+    monkeypatch.setattr("connected_apps_api.CONTENT_PER_IP_MINUTE", 1)
+    r = vctx["client"].get(f"/ext/v1/content-plan?month={next_month()}&channel=video", headers=as_app(vctx, key))
+    assert r.status_code == 429
+    codes = [vctx["client"].get("/ext/v1/briefs", headers=as_app(vctx, "x" * 40)).status_code for _ in range(31)]
+    assert codes[:30] == [401] * 30 and codes[30] == 429
