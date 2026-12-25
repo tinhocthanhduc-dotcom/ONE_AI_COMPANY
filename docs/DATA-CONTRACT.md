@@ -1489,4 +1489,4 @@ Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trư�
 ## 145. Test chặn lỗi hay lặp (ONE-219) — E2 (không migration, không đổi code chạy thật)
 - Đường dẫn: mọi đường `/org/...` web viết sẵn phải có trong API với đúng phương thức (`test_repeat_errors219.py`). Danh sách cho phép của web đã có NC-211-02 giữ. Đường ghép bằng biến chỉ so phần chữ cố định.
 - Số thứ tự: số migration và số mục của tài liệu này chỉ dùng một lần; migration là một chuỗi, số tăng dần, tên file trùng revision.
-- Nửa đêm: file test ghi "hôm nay" vào hằng số chạy trước; lượt test có database bắt đầu từ 23:50 đến 00:07 giờ Việt Nam thì chờ đến 00:07. Không bỏ qua test nào.
+- Nửa đêm: file test ghi "hôm nay" vào hằng số, hoặc dùng hàm của file như vậy, chạy trước; lượt test có database bắt đầu từ 23:50 đến 00:07 giờ Việt Nam thì chờ đến 00:07. Không bỏ qua test nào.

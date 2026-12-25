@@ -30,17 +30,29 @@ def midnight_wait(now):
     return tomorrow + AFTER_MIDNIGHT - now if now >= tomorrow - BEFORE_MIDNIGHT else timedelta(0)
 
 
-def fixes_day(item):
-    """True for a test in a file that keeps the current day in a module constant."""
+def keeps_day(module):
+    """True when a constant of the module holds the current day."""
     days = {datetime.now(VN).date(), (datetime.now(VN) - timedelta(days=1)).date()}
     months = {day.isoformat()[:7] for day in days}
 
     def current(value):
+        if isinstance(value, dict):
+            return any(map(current, value.values()))
         if isinstance(value, datetime):
             return value.astimezone(VN).date() in days
         return value in days if isinstance(value, date) else isinstance(value, str) and value[:7] in months
 
-    return any(name.isupper() and current(value) for name, value in vars(item.module).items())
+    return any(name.isupper() and current(value) for name, value in vars(module).items())
+
+
+def fixes_day(item, known={}):  # noqa: B006 - one answer per module for the whole run
+    """True for a test in a file that keeps the current day in a constant, or uses helpers of such a file."""
+    module = item.module
+    if module not in known:
+        used = {getattr(value, "__module__", None) for value in vars(module).values() if callable(value)}
+        used = {sys.modules[name] for name in used if isinstance(name, str) and name.startswith("test_")}
+        known[module] = any(map(keeps_day, {module, *used}))
+    return known[module]
 
 
 def pytest_configure(config):
