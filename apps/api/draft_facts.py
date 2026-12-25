@@ -1,8 +1,10 @@
 """Are the figures behind an AI-written message still true? (ONE-210, DATA-CONTRACT §137)
 
-Used twice: when the home page shows the cards (money_cards) and again when the owner sends (app_outbox.queue), because
-the customer may pay, or the data may stop, between the two. A debt message must not name an amount that is no longer
-the open debt; a debt or buy-again message does not go while its source has not synced for STALE_HOURS.
+Used when the home page shows the cards (money_cards), again when the owner sends (app_outbox.queue) and once more when
+the app takes the message (app_outbox.take, ONE-218), because the customer may pay, or the data may stop, in between;
+and by the self-running rules before they take a draft (autonomy.run). A debt message must not name an amount that is
+no longer the open debt; a debt or buy-again message does not go while its source has not synced for STALE_HOURS, or at
+once when the source is known to have stopped: failed, or its last finished run was refused the key.
 """
 import re
 import unicodedata
@@ -71,12 +73,16 @@ def says(body, amount):
 
 
 def synced(conn, source_ids):
-    """(oldest sync among these sources, True when it is too old to act on). An uploaded file has no schedule but ages
-    just the same."""
+    """(oldest sync among these sources, True when it is too old to act on or a source is known to have stopped). An
+    uploaded file has no schedule but ages just the same."""
     if not source_ids:
         return None, False
     rows = conn.execute(text("""SELECT last_synced_at, last_synced_at IS NULL
-        OR last_synced_at < now() - CAST(:age AS interval) AS old FROM data_sources WHERE id = ANY(:ids)"""),
+        OR last_synced_at < now() - CAST(:age AS interval) OR status = 'failed'
+        OR coalesce((SELECT r.status = 'failed' AND r.error_code = 'provider_auth_failed' FROM sync_runs r
+          WHERE r.source_id = data_sources.id AND r.status IN ('succeeded', 'failed')
+          ORDER BY r.created_at DESC, r.id DESC LIMIT 1), false) AS old
+      FROM data_sources WHERE id = ANY(:ids)"""),
                         {"ids": sorted(source_ids, key=str), "age": timedelta(hours=STALE_HOURS)}).all()
     known = [r.last_synced_at for r in rows if r.last_synced_at is not None]
     return (min(known).isoformat() if known else None), any(r.old for r in rows)

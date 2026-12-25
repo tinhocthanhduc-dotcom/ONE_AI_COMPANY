@@ -148,6 +148,12 @@ def test_nc_217_09_every_loop_error_of_the_worker_has_a_vietnamese_title():
     assert [s for s in sorted(steps) if system_health.step_title(s) == s] == []
 
 
+def test_nc_221_01_steps_only_one_runs_for_itself_are_not_shown_to_customers():
+    loop = inspect.getsource(worker.main)
+    for step in ("billing pass failed", "new customer fee pass failed", "lead case pass failed"):
+        assert f'LOGGER.error("{step} for organization %s", house)' in loop
+
+
 def test_nc_217_03_worker_loop_records_and_beats():
     source_ = inspect.getsource(worker.main)
     assert "LOGGER.addHandler(recorder)" in source_ and source_.rstrip().endswith("time.sleep(interval)")
@@ -195,6 +201,10 @@ def test_nc_217_05_sources_and_apps_of_this_organization_only(hctx):
     app(hctx, a, "App Marketing", OLD)
     app(hctx, a, "App chưa từng gọi", "NULL")
     app(hctx, b, "App tổ chức khác", OLD)
+    app(hctx, a, "App đã ngắt", OLD)
+    with hctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE connected_apps SET status = 'revoked', revoked_at = now() WHERE name = 'App đã ngắt'"))
     body = health(client)
     assert body["source_counts"] == {"key_rejected": 1, "failed": 1, "late": 2}
     assert {(s["name"], s["state"]) for s in body["sources"]} == {

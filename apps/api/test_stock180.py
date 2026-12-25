@@ -1,5 +1,5 @@
 """ONE-180: edit a SKU on the stock list (name, stock on hand, cost, selling price)."""
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import profit
@@ -86,14 +86,15 @@ def test_new_sku_from_the_list_and_validation(ectx):
 def test_count_today_holds_from_when_it_was_entered(ectx):
     """An edit today must not swallow today's later sales (a past-dated count still holds to the end of its day)."""
     d = today()
+    noon = datetime.combine(d, datetime.min.time(), ZoneInfo("Asia/Ho_Chi_Minh")).replace(hour=12)  # not the clock: 23:59 failed
     # The count was entered an hour ago; one sale came before it, one after.
     item_moves = [{"kind": "count", "quantity": 10, "unit_cost_minor": None, "moved_on": d, "name": "",
-                   "created_at": datetime.now(UTC) - timedelta(hours=1)}]
-    sold = [(datetime.now(UTC) - timedelta(hours=2), d, 1), (datetime.now(UTC) - timedelta(minutes=5), d, 2)]
+                   "created_at": noon - timedelta(hours=1)}]
+    sold = [(noon - timedelta(hours=2), d, 1), (noon - timedelta(minutes=5), d, 2)]
     assert stock.item("T1", item_moves, sold, None, d)["on_hand"] == 8
     # Dated yesterday, the same count holds to the end of that day: yesterday's sales are already in it.
-    past = [dict(item_moves[0], moved_on=d - timedelta(days=1), created_at=datetime.now(UTC))]
-    sold = [(datetime.now(UTC) - timedelta(days=1, minutes=-1), d - timedelta(days=1), 1)]
+    past = [dict(item_moves[0], moved_on=d - timedelta(days=1), created_at=noon)]
+    sold = [(noon - timedelta(days=1, minutes=-1), d - timedelta(days=1), 1)]
     assert stock.item("T1", past, sold, None, d)["on_hand"] == 10
     # Entered on its own (past) day at 10:00: a sale that day at 15:00 still comes off (review #376 L2).
     entered = datetime.combine(d - timedelta(days=1), datetime.min.time(), ZoneInfo("Asia/Ho_Chi_Minh")).replace(hour=10)
