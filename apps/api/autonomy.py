@@ -22,6 +22,7 @@ import agent_staff
 import approvals
 import audit
 import biz_metrics
+import draft_facts
 from sqlalchemy import text
 
 LOGGER = logging.getLogger("one.autonomy")
@@ -278,6 +279,8 @@ def run(conn, org):
                 continue  # stays with the owner, per message
             if not _unchanged(conn, draft):
                 continue  # edited, or no longer what the approved template writes today: the owner sends it
+            if draft_facts.check(conn, draft, draft["body"]) is not None:
+                continue  # ONE-218: the source stopped or is a day old; the customer may have paid
             if used >= rule["daily_limit"]:
                 counts["paused"] += _stop(conn, org, rule["id"], "paused", "limit")
                 break
