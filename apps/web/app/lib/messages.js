@@ -7,6 +7,7 @@ import { TableCards } from "./TableCards.js";
 
 const ERRORS = {
   input: "Dữ liệu nhập chưa hợp lệ.",
+  morning_pick: "Chưa chọn mục nào.",
   forbidden: "Vai trò của anh/chị không có quyền thao tác này.",
   notfound: "Không tìm thấy dữ liệu.",
   conflict: "Thao tác xung đột với trạng thái hiện tại (số liệu đã đổi hoặc quá cũ, đã làm rồi, hết hạn, thiếu điều kiện, hoặc kênh này do app phòng ban giữ).",
@@ -119,6 +120,9 @@ const OKS = {
   ai_redrafted: "AI đã soạn lại tin theo số liệu mới nhất.",
   ai_zalo: "Đã giao tin cho app gửi Zalo. Gửi xong Việc tự sang bước kế.",
   app_source: "Đã lưu nguồn khách của app. Tin Gửi qua Zalo chỉ đi tới khách của nguồn này.",
+  morning_ok: "Đã duyệt các mục đã chọn.",
+  morning_some: "Đã duyệt một phần. Mục còn lại đã đổi trạng thái hoặc hết hạn, xem lại bên dưới.",
+  morning_none: "Chưa duyệt được mục nào: các mục đã đổi trạng thái hoặc hết hạn. Xem lại danh sách bên dưới.",
   ai_zalo_many: "Đã giao các tin đã chọn cho app gửi Zalo. Gửi xong Việc tự sang bước kế.",
   ai_zalo_some: "Đã giao một phần cho app gửi Zalo. Tin còn lại nằm ở trang AI làm thay (số nợ đã đổi, số liệu dừng quá 24 giờ, khách chưa có mã ở app, loại tin đang tắt hoặc tin đã gửi). Số nợ đổi thì bấm Soạn lại rồi gửi.",
   ai_zalo_none: "Không tin nào giao được cho app (số nợ đã đổi, số liệu dừng quá 24 giờ, khách chưa có mã ở app, loại tin đang tắt hoặc tin đã gửi). Số nợ đổi thì bấm Soạn lại rồi gửi; còn lại anh/chị tự gửi.",

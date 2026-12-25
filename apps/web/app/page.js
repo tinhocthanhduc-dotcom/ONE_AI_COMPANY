@@ -58,7 +58,10 @@ async function Today({ notice }) {
           <p className="page-date">{vnDateLine()}</p>
           <h1>{greeting(approvals?.length)}</h1>
         </div>
-        {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
+        <div className="page-actions">
+          {role === "owner" ? <Link href="/morning" className="btn">Duyệt buổi sáng</Link> : null}
+          {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
+        </div>
       </div>
       <Notice ok={notice?.ok} error={notice?.error} />
       {alert ? (

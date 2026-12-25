@@ -45,7 +45,7 @@ test("NC-210-W5 the home page asks for the cards only for the owner, and the car
 });
 
 test("NC-210-W6 sending from the card returns to the home page with its notice", () => {
-  assert.match(readFileSync("app/lib/MoneyCards.js", "utf8"), /name="back" value="home"/);
-  assert.match(readFileSync("app/actions/ai-staff/route.js", "utf8"), /form\.get\("back"\) === "home" \? "\/" : "\/ai-staff"/);
+  assert.match(readFileSync("app/lib/MoneyCards.js", "utf8"), /MoneyCards\(\{ cards, status, back = "home" \}\)/);
+  assert.match(readFileSync("app/actions/ai-staff/route.js", "utf8"), /\{ home: "\/", morning: "\/morning" \}\[form\.get\("back"\)\] \|\| "\/ai-staff"/);
   assert.match(readFileSync("app/page.js", "utf8"), /<Notice ok=\{notice\?\.ok\}/);
 });

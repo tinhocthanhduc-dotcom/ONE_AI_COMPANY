@@ -3,7 +3,7 @@ import { zaloManyLabel } from "./aistaff.mjs";
 
 // ONE-210: "Tiền chờ anh/chị quyết". The owner reads the messages in the card, unticks any, then one button hands the
 // ticked ones to the app (same action and rules as the "AI làm thay" page). ONE itself sends nothing.
-function Card({ c }) {
+function Card({ c, back }) {
   return (
     <li className="my-card">
       <div className="my-card-top">
@@ -14,7 +14,7 @@ function Card({ c }) {
       {c.count ? (
         <form method="post" action="/actions/ai-staff" className="money-form">
           <input type="hidden" name="op" value="decide" />
-          <input type="hidden" name="back" value="home" />
+          <input type="hidden" name="back" value={back} />
           <details>
             <summary>{c.calls ? "Xem danh sách khách" : `Xem ${c.count} tin`}</summary>
             <ul className="rows">
@@ -43,13 +43,13 @@ function Card({ c }) {
   );
 }
 
-export function MoneyCards({ cards, status }) {
+export function MoneyCards({ cards, status, back = "home" }) {
   return (
     <section className="money-cards" aria-labelledby="h-money">
       <h2 id="h-money">Tiền chờ anh/chị quyết</h2>
       {cards === null ? <p role="alert">Không tải được các thẻ quyết (mã {status}).</p>
         : cards.length === 0 ? <p className="empty">Không có tin hay cuộc gọi nào chờ. AI soạn xong tin mới sẽ hiện ở đây.</p>
-          : <ul className="my-cards">{cards.map((c) => <Card key={c.key} c={c} />)}</ul>}
+          : <ul className="my-cards">{cards.map((c) => <Card key={c.key} c={c} back={back} />)}</ul>}
     </section>
   );
 }

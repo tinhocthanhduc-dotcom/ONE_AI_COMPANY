@@ -47,6 +47,7 @@ import ledger
 import ledger_api
 import model_catalog
 import money_cards
+import morning
 import new_customer_fee_api
 import one_leads_api
 import order_recipients
@@ -1609,6 +1610,8 @@ app.router.routes.extend(kpis_api.router.routes)
 app.router.routes.extend(command_center.router.routes)
 # ONE-210: today's messages and calls as cards with the money at stake.
 app.router.routes.extend(money_cards.router.routes)
+# ONE-222: the owner's approvals of the morning on one screen.
+app.router.routes.extend(morning.router.routes)
 # ONE-217: is ONE itself working (worker, sources, connected apps).
 app.router.routes.extend(system_health.router.routes)
 app.router.routes.extend(team_board.router.routes)
