@@ -1471,3 +1471,7 @@ Founder 24/12/2026: "tôi có để điều chỉnh số lượng bài ở đâu
 - App đã nhận mục bị bỏ qua thì đọc thấy `status = "skipped"` ở `GET /ext/v1/content-plan` và tự gỡ bài chưa đăng, kể cả bài đã duyệt hẹn ngày. Bài kịp đăng trước khi app biết: `POST /ext/v1/content-plan/{id}/posted` nhận và đưa mục trở lại lịch, không mất số liệu. Mục chính app đã bỏ qua vẫn 409 `skipped`.
 - `GET /org/content-plan` trả thêm `pace` (số bài mỗi tuần của từng kênh cho phần còn lại của tháng): số đã ghi nếu lịch còn khớp, không thì mức cao nhất lịch đang đủ. Web chỉ gửi kênh có số vừa đổi.
 - Audit `content_plan.pace {month, added, skipped, <số bài của kênh đã gửi>}`: lịch ONE tự lập ngày 25 (§118) theo số mới nhất của từng kênh. Tháng mới chỉ có bài Zalo OA / Google (chủ bấm "mỗi ngày một bài" trước ngày 25) vẫn được lập các kênh còn lại.
+
+## 143. Giới hạn gọi cổng kế hoạch bài (ONE-216) — E2 (không migration, không quyền mới)
+
+- Các đường `/ext/v1/content-plan…` dùng khóa `content.read` (đọc, accept, posted, skip, unskip) tính chung 600 lần/phút mỗi địa chỉ, thay cho 30: app đọc theo kênh và tháng rồi báo nhận từng mục, lịch mỗi ngày một bài (§141) cần hơn 60 lần gọi trong một lượt. Quá giới hạn vẫn 429, app thử lại lượt sau. Các cổng khác, kể cả `/ext/v1/content-plan/stats`, giữ 30 lần/phút.

@@ -70,6 +70,9 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter()
 LOGGER = logging.getLogger("one.connected_apps")
 PER_IP_MINUTE = 30
+# ONE-216: an app reads the plan per channel and month, then accepts and reports item by item: up to five channels a day
+# over two months in one run.
+CONTENT_PER_IP_MINUTE = 600
 
 
 def access(role):
@@ -354,10 +357,10 @@ def change_brief(brief_id: UUID, op: Literal["send", "cancel"], request: Request
     return brief
 
 
-def authenticate(request, scope, bucket):
+def authenticate(request, scope, bucket, limit=PER_IP_MINUTE):
     """The active app for the request's key with `scope`, else 401 (429 past the per-address limit)."""
     ip = client_ip(request) or "unknown"
-    if not _main().allowed((bucket, ip), PER_IP_MINUTE):
+    if not _main().allowed((bucket, ip), limit):
         raise HTTPException(429, "Too many requests")
     with _main().engine().connect() as c:
         app = connected_apps.lookup(c, request.headers.get("authorization", ""))
@@ -494,7 +497,7 @@ def app_sync_results(app: Annotated[dict, Depends(_results_app)], data: Annotate
 
 
 def _content_app(request: Request):
-    return authenticate(request, "content.read", "app-content-ip")
+    return authenticate(request, "content.read", "app-content-ip", CONTENT_PER_IP_MINUTE)
 
 
 async def _content_accept_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
