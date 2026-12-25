@@ -58,7 +58,8 @@ def test_nc_218_01_a_refused_key_or_failed_source_holds_at_once(octx, runs_wiped
     finished(octx, debt, "succeeded", None, 0)  # the key was changed
     assert collect(octx)["stale"] is False
     sql(octx, f"UPDATE data_sources SET status='failed' WHERE id={SOURCE}", d=debt)
-    assert many(octx, [d["id"]]).json()["queued"] == 0
+    assert collect(octx)["stale"] is True
+    assert many(octx, [d["id"]]).json() == {"queued": 0, "skipped": {"old_data": 1}}
     sql(octx, f"UPDATE data_sources SET status='active' WHERE id={SOURCE}", d=debt)
     assert many(octx, [d["id"]]).json() == {"queued": 1, "skipped": {}}
 
