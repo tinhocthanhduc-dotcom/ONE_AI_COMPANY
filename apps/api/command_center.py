@@ -24,6 +24,7 @@ import cases_api  # imports every module that registers a process; step_keys()
 import kpis
 import owner_requests
 import processes
+import system_health
 from fastapi import APIRouter, Request
 from sqlalchemy import text
 from tenant import TenantContext
@@ -165,6 +166,7 @@ def build(conn, org, user_id, today=None):
         # ONE-186 (CC2): the owner's requests whose Việc are all closed, waiting for his decision.
         "requests_review": dict(zip(("total", "items"), owner_requests.review_waiting(conn), strict=True)),
         "done_since": (today - timedelta(days=today.day - 1)).isoformat(),
+        "health": system_health.summary(conn),  # ONE-217: broken parts of ONE itself, first on the page
     }
 
 

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { apiOnline } from "./health.mjs";
 import { SESSION_COOKIE, isUuid } from "./lib/api.mjs";
 import { FLAG_LABELS } from "./lib/board.mjs";
+import { healthAlert } from "./lib/health.mjs";
 import { BRAND_NAME } from "./lib/brand.mjs";
 import { commandCenter, departmentRows, doneLine, goalView, needRows, requestRows, stateTiles } from "./lib/command.mjs";
 import { TASK_STATES, approvalLine, budgetPercent, greeting, vnDateLine, vnShort } from "./lib/home.mjs";
@@ -37,6 +38,7 @@ async function Today({ notice }) {
   ]);
   const cc = commandCenter(center);
   const needs = needRows(cc);
+  const alert = healthAlert(cc?.health); // ONE-217
   const depts = departmentRows(cc);
   const goal = goalView(cc);
   const reqs = requestRows(cc);
@@ -59,6 +61,13 @@ async function Today({ notice }) {
         {canGive ? <Link href="/tasks/new" className="btn btn-quiet">Giao việc mới</Link> : null}
       </div>
       <Notice ok={notice?.ok} error={notice?.error} />
+      {alert ? (
+        <div role="alert">
+          <strong>Hệ thống có vấn đề</strong>
+          <ul>{alert.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          <Link href="/health">{alert.more ? `Xem thêm ${alert.more} vấn đề` : "Xem Sức khỏe hệ thống"}</Link>
+        </div>
+      ) : null}
 
       {money ? <MoneyCards cards={moneyCards(money)} status={money.status} /> : null}
 
