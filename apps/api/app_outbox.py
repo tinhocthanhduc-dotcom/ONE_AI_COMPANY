@@ -196,9 +196,19 @@ def close_orphans(conn):
     return n
 
 
+OLD_FACTS = {"old_amount": "Tin chưa gửi: số nợ đã đổi sau khi chủ duyệt, tin quay về chủ",
+             "old_data": "Tin chưa gửi: số liệu nguồn đã dừng hoặc quá cũ, tin quay về chủ"}
+
+
+def _old_facts(conn, r):
+    row = conn.execute(text("SELECT * FROM cases WHERE id=:id"), {"id": r["case_id"]}).mappings().one()
+    return draft_facts.check(conn, row, r["body"])
+
+
 def take(conn, app_id, now=None):
     """Messages for the app: queued ones (now claimed) and claimed ones it has not reported for CLAIM_AGAIN.
-    A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead."""
+    A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead; so is one whose
+    figures changed or stopped since the owner approved it (ONE-218), which goes back to the owner with a note."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     # ONE-161: kinds the owner paused stay queued (not handed out); held longer than HOLD_MAX they go back to the owner.
     held = send_switches.paused(conn)
@@ -210,7 +220,7 @@ def take(conn, app_id, now=None):
         cases.event(conn, r.organization_id, r.case_id, "note", actor_type="system",
                     note="Tin bị giữ quá 24 giờ vì loại tin đang tạm dừng: tin quay về chủ gửi tay")
     rows = conn.execute(text(f"""SELECT o.id, o.status, o.claimed_at, o.customer_code, o.template_key, o.body,
-        o.queued_at, d.status AS draft_status
+        o.queued_at, o.organization_id, o.case_id, d.status AS draft_status
       FROM app_outbox o JOIN case_drafts d ON d.id = o.draft_id
       WHERE o.app_id = :app AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
         OR (o.status = 'claimed' AND o.claimed_at < :again AND NOT ({kind} = ANY(:held))))
@@ -221,6 +231,13 @@ def take(conn, app_id, now=None):
         if r["status"] == "queued" and r["draft_status"] != "pending":
             conn.execute(text("UPDATE app_outbox SET status='cancelled', done_at=:now WHERE id=:id"),
                          {"now": now, "id": r["id"]})
+            continue
+        # Only a message never handed out: one handed out already may have reached the customer, so it is not taken back.
+        old = _old_facts(conn, r) if r["status"] == "queued" else None
+        if old is not None:
+            conn.execute(text("UPDATE app_outbox SET status='cancelled', done_at=:now WHERE id=:id"),
+                         {"now": now, "id": r["id"]})
+            cases.event(conn, r["organization_id"], r["case_id"], "note", actor_type="system", note=OLD_FACTS[old])
             continue
         conn.execute(text("UPDATE app_outbox SET status='claimed', claimed_at=:now WHERE id=:id"),
                      {"now": now, "id": r["id"]})
