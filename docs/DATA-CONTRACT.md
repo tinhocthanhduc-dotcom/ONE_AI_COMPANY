@@ -1507,3 +1507,14 @@ Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trư�
 - `POST /org/morning/approve` (**chỉ owner**) `{"kind": "posts|accept|requests|subtasks", "ids": [1–50 id, không trùng]}` → `{"done", "skipped"}`. Mỗi id đi qua đúng hàm và kiểm tra của trang riêng, một giao dịch riêng, audit như cũ. Mục đã đổi trạng thái, hết hạn hoặc không thuộc danh sách thì bỏ qua, vẫn còn chờ. Không duyệt được thư, bài ONE tự đăng hay quy tắc A+ qua đường này. Từ chối hoặc trả lại làm ở trang riêng.
 - Web `/morning` (menu Việc & duyệt, nút trên Hôm nay): thẻ tiền (§137) ở trên, rồi bốn danh sách.
 - Quay lại: revert PR.
+
+## 147. Agent làm và kiểm chéo thêm bốn phòng (ONE-223) — E2 (migration 124; ONE không gửi ra ngoài)
+
+Founder 25/12/2026, phần 2 "giảm duyệt": Việc nội bộ ở các phòng còn lại bớt quay về chủ. Mở rộng §138.
+
+- Bốn phòng `strategy`, `product`, `engineering`, `auditor` bật/tắt ở `POST /org/agent-staff/departments` (**chỉ owner**). **Mặc định tắt**, migration không bật phòng nào. `GET /org/agent-staff` thêm `work_only`: phòng chỉ làm Việc nội bộ được giao cho AI (`ai: true`). Bật các phòng này không chuyển Việc nào đang chờ người.
+- Agent phòng đó viết báo cáo trong ONE, agent khác kiểm (Kiểm soát; Việc của phòng Kiểm soát thì CEO kiểm; không ai tự kiểm mình). Luật vòng làm, sửa một lần, giao chủ giữ như §138. Mỗi lượt làm và kiểm tính vào ngân sách AI.
+- Kế hoạch của CEO (kế hoạch ngày, tách yêu cầu) tự thấy phòng nào giao được cho agent và làm được việc gì (`AGENT_CAN`).
+- Agent kiểm chỉ đọc phần được phép của báo cáo (`work_check.view`): lời viết, đề xuất, số tổng của doanh nghiệp; không có bảng dữ liệu gốc.
+- **Không mở phòng Nghiên cứu**: nguồn model nêu ra chưa ai kiểm được. Dịch vụ kỹ thuật chưa có agent.
+- Quay lại: tắt bốn phòng rồi `alembic downgrade 123_service_health`; downgrade từ chối khi còn phòng đang bật hoặc còn `agent_work` của các phòng này (không xóa dữ liệu).

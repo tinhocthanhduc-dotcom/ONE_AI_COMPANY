@@ -112,6 +112,7 @@ const OKS = {
   effect_settings: "Đã lưu tỷ lệ nhóm đối chứng.",
   send_switch_on: "Đã bật. App gửi tiếp từ lượt kế tiếp.",
   send_switch_off: "Đã tạm dừng. Tin đang chờ được giữ lại tối đa 24 giờ.",
+  ai_on_work: "Đã bật. Từ nay Việc nội bộ giao cho AI ở phòng này do agent làm, agent khác kiểm; Việc đang có giữ nguyên người làm.",
   ai_on: "Đã bật AI làm thay. Việc chưa ai nhận của phòng này đã được giao cho AI hoặc cho anh/chị.",
   ai_off: "Đã tắt AI làm thay cho phòng này. Việc đã giao giữ nguyên.",
   ai_sent: "Đã ghi các tin đã gửi. Việc tự sang bước kế.",

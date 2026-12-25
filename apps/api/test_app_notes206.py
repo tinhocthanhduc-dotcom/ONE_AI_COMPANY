@@ -104,4 +104,4 @@ def test_nc_206_04_downgrade_refuses_with_notes(nctx):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "would be lost" in result.stderr
     with nctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "123_service_health"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "124_more_agent_work"

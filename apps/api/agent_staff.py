@@ -30,6 +30,11 @@ LOGGER = logging.getLogger("one.agent_staff")
 # Department -> the agent role that works there. Only these departments can be handed to AI.
 DEPARTMENT_ROLES = {"finance": "finance", "sales": "sales", "customer_care": "customer_care",
                     "marketing": "marketing", "operations": "operations"}
+# ONE-223: departments whose agent only does the internal Việc the CEO or the owner gives it (agent_work.py). Turning
+# one on hands over nothing by itself: a Việc nobody took there stays as it is. Research is left out: its sources are
+# not checked by anyone (research_agent.py). "service" has no agent.
+WORK_ROLES = {"strategy": "strategy", "product": "product", "engineering": "engineering", "auditor": "auditor"}
+SWITCHES = DEPARTMENT_ROLES | WORK_ROLES
 PER_PASS = 100
 MAX_DECIDE = 50
 KEEP_DAYS = 90
@@ -204,7 +209,7 @@ def enabled(conn):
 
 
 def set_enabled(conn, org, department, on, *, actor_id, request=None):
-    if department not in DEPARTMENT_ROLES:
+    if department not in SWITCHES:
         raise DraftError("department")
     if on:
         conn.execute(text("""INSERT INTO agent_departments(organization_id, department, enabled_by)
@@ -304,7 +309,7 @@ def _draft(conn, org, row, owner, counts):
 
 def run(conn, org):
     """One pass for the organization (tenant transaction). Returns counts."""
-    on = enabled(conn)
+    on = enabled(conn) & set(DEPARTMENT_ROLES)
     agents, active = _agents(conn)
     owner = _owner(conn, org)
     counts = {"to_agent": 0, "to_owner": 0, "calls": 0, "drafted": 0, "stale": 0, "purged": 0}
@@ -445,7 +450,7 @@ def overview(conn):
       FROM cases WHERE status='open' GROUP BY department"""))}
     return [{"department": d, "name": processes.DEPARTMENT_NAMES[d], "enabled": d in on,
              "has_agent": role in agents, "agent_cases": counts.get(d, (0, 0))[0],
-             "unassigned": counts.get(d, (0, 0))[1]} for d, role in DEPARTMENT_ROLES.items()]
+             "unassigned": counts.get(d, (0, 0))[1], "work_only": d in WORK_ROLES} for d, role in SWITCHES.items()]
 
 
 def _following(process, step):

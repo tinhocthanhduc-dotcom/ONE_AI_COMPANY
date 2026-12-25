@@ -41,7 +41,7 @@ def _tx(org):
 
 class Department(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    department: Literal[tuple(agent_staff.DEPARTMENT_ROLES)]
+    department: Literal[tuple(agent_staff.SWITCHES)]
     enabled: bool
 
 
