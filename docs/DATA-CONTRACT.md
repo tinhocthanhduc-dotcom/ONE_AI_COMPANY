@@ -1492,3 +1492,18 @@ Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trư�
 - Đường dẫn: mọi đường `/org/...` web viết sẵn phải có trong API với đúng phương thức (`test_repeat_errors219.py`). Danh sách cho phép của web đã có NC-211-02 giữ. Đường ghép bằng biến chỉ so phần chữ cố định.
 - Số thứ tự: số migration và số mục của tài liệu này chỉ dùng một lần; migration là một chuỗi, số tăng dần, tên file trùng revision.
 - Nửa đêm: file test ghi "hôm nay" vào hằng số, hoặc dùng hàm của file như vậy, chạy trước; lượt test có database bắt đầu từ 23:50 đến 00:07 giờ Việt Nam thì chờ đến 00:07. Không bỏ qua test nào.
+
+## 146. Duyệt buổi sáng (ONE-222) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 25/12/2026 chốt đợt "Ổn định, giảm duyệt, đo tiền trước", phần 2: mọi thứ chờ chủ gật đầu nằm một chỗ, duyệt nhiều mục một lần.
+
+- `GET /org/morning` (**chỉ owner**, chỉ đọc, một ảnh chụp dữ liệu): bốn danh sách `{total, items}`, mỗi danh sách tối đa 50 mục, `total` là số thật.
+  - `posts`: mục chờ của app phòng ban mà app cho duyệt một chạm (§135), kèm `app`, `link`, `overdue`, `failed` (lần duyệt trước không xong, vì sao). `with_app` = đã duyệt, app chưa báo kết quả (quá 24 giờ thì quay lại danh sách).
+  - `accept`: Việc ở bước nghiệm thu, giao cho chính người đang xem hoặc đã nhắc đủ 3 lần, kèm `result` (ghi chú của người làm khi báo xong) và `by`.
+  - `requests`: yêu cầu giao phòng ban đã đóng hết Việc, kèm `works[{title, done, result}]`.
+  - `subtasks`: việc CEO đề xuất (`ceo.subtask`) còn hạn, kèm `role_key`, `brief`.
+  - `others` (số mục Chờ duyệt loại khác: thư, bài ONE tự đăng, quy tắc A+) và `exceptions` (Việc chờ chủ quyết, không tính bước nghiệm thu): chỉ đếm, phải mở trang riêng để đọc đủ.
+- `checked` = chọn sẵn, chỉ khi màn hình đủ thông tin để gật đầu: Việc có ghi kết quả, yêu cầu xong mọi Việc, đề xuất CEO hiện đủ. **Bài đăng không bao giờ chọn sẵn** vì ONE không giữ nội dung bài.
+- `POST /org/morning/approve` (**chỉ owner**) `{"kind": "posts|accept|requests|subtasks", "ids": [1–50 id, không trùng]}` → `{"done", "skipped"}`. Mỗi id đi qua đúng hàm và kiểm tra của trang riêng, một giao dịch riêng, audit như cũ. Mục đã đổi trạng thái, hết hạn hoặc không thuộc danh sách thì bỏ qua, vẫn còn chờ. Không duyệt được thư, bài ONE tự đăng hay quy tắc A+ qua đường này. Từ chối hoặc trả lại làm ở trang riêng.
+- Web `/morning` (menu Việc & duyệt, nút trên Hôm nay): thẻ tiền (§137) ở trên, rồi bốn danh sách.
+- Quay lại: revert PR.

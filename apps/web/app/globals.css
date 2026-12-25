@@ -510,3 +510,7 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .team-lines li + li { margin-top: 10px; }
 .team-lines .team-note { display: block; color: var(--ink-2); }
 .team-lines small { color: var(--muted); }
+/* ONE-222: "Duyệt buổi sáng": .rows pulls up to the panel's edge, the button below needs its room back */
+.morning-form .rows { margin-bottom: 0; }
+.morning-form .my-actions { margin-top: 14px; }
+.morning-form .note-warn { display: block; margin: 6px 0; }
