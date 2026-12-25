@@ -1518,3 +1518,18 @@ Founder 25/12/2026, phần 2 "giảm duyệt": Việc nội bộ ở các phòng
 - Agent kiểm chỉ đọc phần được phép của báo cáo (`work_check.view`): lời viết, đề xuất, số tổng của doanh nghiệp; không có bảng dữ liệu gốc.
 - **Không mở phòng Nghiên cứu**: nguồn model nêu ra chưa ai kiểm được. Dịch vụ kỹ thuật chưa có agent.
 - Quay lại: tắt bốn phòng rồi `alembic downgrade 123_service_health`; downgrade từ chối khi còn phòng đang bật hoặc còn `agent_work` của các phòng này (không xóa dữ liệu).
+
+## 148. ONE mang về bao nhiêu mỗi tuần (ONE-224) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 25/12/2026, phần 3 "đo tiền trước": mỗi tuần một con số, tiền ONE mang về trừ tiền ONE tốn. Dựa trên §105.
+
+- `GET /org/effect/weeks` (admin+, chỉ đọc): 8 tuần trọn gần nhất (thứ Hai đến Chủ nhật, giờ Việt Nam), mới nhất trước. Mỗi tuần: `old_customers`, `old_extra_minor`, `new_customers`, `new_orders_minor`, `extra_minor`, `ai_cost_minor`, `net_minor`, `collected`, `owner_minutes`; chung: `gross_percent`, `gross_month`, `old_enough`, `control_matured`, `min_control`, `started_at`.
+- **Khách cũ:** một tuần không đủ khách đối chứng để so. Mức mua thêm mỗi khách tính từ khi bắt đầu đo (mỗi khách một lần), nhân số khách có Việc ONE vừa đủ 30 ngày trong tuần. Dưới 20 khách đối chứng thì `null`, không ghi 0. Số tuần cũ có thể đổi khi có thêm dữ liệu.
+- **Khách mới:** toàn bộ đơn đầu của khách hỏi, như §105, không có đối chứng.
+- **Còn lại** = (khách cũ + khách mới) × lãi gộp của tháng trọn gần nhất (trong 3 tháng) mà app quản lý gửi (§133) − tiền AI. Không có lãi gộp thì `null`: ONE không tự đoán. Khách cũ chưa đủ mẫu thì con số này chưa gồm khách cũ.
+- **Tiền AI** khớp trang Chi phí: tiền thật cộng phần còn giữ chỗ của lượt gọi chưa rõ giá.
+- **Nợ thu qua Việc** để riêng, không cộng: tiền khách vốn đã nợ.
+- **Phút của chủ:** từ audit thao tác của owner; hai thao tác cách nhau không quá 10 phút là một lượt, mỗi lượt cộng 1 phút. Chỉ xem mà không bấm thì không thấy, nên là mức thấp nhất. Không quy ra tiền.
+- Bản tin sáng **thứ Hai** thêm `effect_week` (tuần vừa xong, kèm `lines`), hiện ở trang Bản tin và trong chữ Zalo của bản tin (app bán hàng gửi như cũ, không thêm tin). Chưa đo, chưa tốn gì thì không có. Agent CEO không nhận phần này.
+- Web: khối "Theo tuần" đầu trang Hiệu quả ONE.
+- Quay lại: revert, không có dữ liệu mới.

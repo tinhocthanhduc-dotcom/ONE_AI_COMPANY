@@ -2,6 +2,7 @@ import { appNotes, dayPlanLines, workLines, yesterdayLine } from "../lib/apps.mj
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
 import { ESCALATION } from "../lib/cases.mjs";
+import { weekLines } from "../lib/effect.mjs";
 import { figure } from "../lib/goals.mjs";
 import { healthAlert } from "../lib/health.mjs";
 import { Nav } from "../lib/messages.js";
@@ -78,6 +79,7 @@ export default async function Brief({ searchParams }) {
         <>
           <p className="row-meta">{live ? "Tính lúc này, không lưu." : `Ngày ${text(b.day)} · lập lúc ${vnDateTime(b.stored_at)}`} Số liệu do hệ thống tính, không qua AI, không gửi đi đâu.</p>
           {kind === "morning" && healthAlert(b.health) ? (<div role="alert"><strong>Hệ thống có vấn đề lúc lập bản tin</strong><ul>{healthAlert(b.health).lines.map((l, i) => <li key={i}>{l}</li>)}</ul><Link href="/health">Xem Sức khỏe hệ thống lúc này</Link></div>) : null}
+          {kind === "morning" && weekLines(b.effect_week).length ? (<section className="panel"><h2>ONE mang về tuần trước</h2><ul>{weekLines(b.effect_week).map((l, i) => <li key={i}>{l}</li>)}</ul><Link href="/effect">Xem cách tính</Link></section>) : null}
           {!live ? <Summary s={data.body?.summary} /> : null}
           {kind === "morning" && yesterdayLine(b.yesterday) ? (<section className="panel"><h2>Kết quả hôm qua</h2><p>{yesterdayLine(b.yesterday)}</p></section>) : null}
           {kind === "morning" && dayPlanLines(b.day_plan).length ? (<section className="panel"><h2>Kế hoạch ngày</h2><ul>{dayPlanLines(b.day_plan).map((l, i) => <li key={i}>{l.href ? <Link href={l.href}>{l.text}</Link> : l.text}</li>)}</ul></section>) : null}

@@ -20,6 +20,7 @@ import app_notes
 import biz_metrics
 import cases_api
 import daily_plan
+import effect_week
 import kpis
 import ledger
 import one_billing
@@ -137,6 +138,7 @@ def morning(conn, org, day):
         "yesterday": plan_daily.yesterday(conn, day),  # ONE-191
         "day_plan": daily_plan.status(conn, day),  # ONE-192: today's plan and how yesterday's went
         "app_notes": app_notes.latest(conn, day),  # ONE-206: the apps' weekly analysis notes, in their words
+        "effect_week": effect_week.for_brief(conn, day),  # ONE-224: Mondays, what ONE brought in last week
         "health": system_health.summary(conn),  # ONE-217: what is broken in ONE itself this morning
     }
 
@@ -285,6 +287,7 @@ def zalo_text(document):
     day = date.fromisoformat(document["day"])
     lines = [f"☀️ Bản tin sáng ONE {WEEKDAYS[day.weekday()]} {day.strftime('%d/%m')}"]
     lines += system_health.zalo_lines(document.get("health"))
+    lines += (document.get("effect_week") or {}).get("lines") or []
     for h in document.get("headline") or []:
         target = f" / chỉ tiêu {_figure(h.get('unit'), h.get('target'))}" if h.get("target") is not None else ""
         projected = f", dự phóng {_figure(h.get('unit'), h.get('projected'))}" if h.get("projected") is not None else ""
