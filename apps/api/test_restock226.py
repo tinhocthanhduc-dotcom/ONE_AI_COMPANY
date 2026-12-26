@@ -221,6 +221,37 @@ def test_nc_226_04_cancelled_order_goes_back_and_owner_may_skip(rctx):
     assert r.status_code == 200 and case(rctx)["outcome_code"] == "skipped"
 
 
+def test_nc_226_13_cancelled_after_approval_goes_back_to_the_order_step_once(rctx):
+    with rctx["admin"].begin() as c:
+        shop = Shop(rctx, c)
+        one = shop.product("P1", 0, sold=STEADY, supplier=A)
+    open_due(rctx)
+    row = case(rctx)
+    with rctx["admin"].begin() as c:  # ONE's own suggestion is not an order for anybody yet
+        assert restock_p7.latest(c, row["id"])["kind"] == "suggested" and restock_p7.order_lists(c, [row["id"]]) == {}
+    sent = {"lines": [{"product_id": str(one), "quantity": 10}]}
+    assert sign_in(rctx).post(f"/org/cases/{row['id']}/restock", json=sent).status_code == 200
+    with rctx["admin"].begin() as c:
+        assert list(restock_p7.order_lists(c, [row["id"]])) == [row["id"]]
+        shop.s.conn = c
+        po = shop.purchase(one, A, quantity=10, created=datetime.now(UTC), number="PO7")
+    due(rctx, row["id"])
+    assert case(rctx)["step_key"] == "receive"
+    with rctx["admin"].begin() as c:
+        c.execute(text("UPDATE biz_purchase_orders SET status='cancelled' WHERE id=:id"), {"id": po})
+    due(rctx, row["id"])
+    assert case(rctx)["step_key"] == "order"  # approved already: the person who orders does it again
+    with rctx["admin"].begin() as c:  # ordered again, the new order has not reached ONE
+        c.execute(text("UPDATE cases SET step_key='receive', version=version+1 WHERE id=:id"), {"id": row["id"]})
+    due(rctx, row["id"])
+    assert case(rctx)["step_key"] == "receive"
+    with rctx["admin"].begin() as c:
+        shop.s.conn = c
+        shop.purchase(one, A, quantity=10, created=datetime.now(UTC), number="PO8", status="cancelled")
+    due(rctx, row["id"])
+    assert case(rctx)["step_key"] == "order"  # another cancelled order is news
+
+
 def test_nc_226_05_list_follows_the_stock_until_the_owner_decides(rctx):
     with rctx["admin"].begin() as c:
         shop = Shop(rctx, c)

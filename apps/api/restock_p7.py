@@ -249,10 +249,14 @@ def received(conn, row):
         return None
     if any(p["status"] == "received" for p in purchases):
         return CheckResult(DONE, "Phần mềm ghi hàng đã về đủ.", "received")
-    if purchases:
-        # Ordered in the software before the owner decided here: a new order needs the owner's yes first.
-        back = "order" if latest(conn, row["id"])["kind"] == "approved" else "decide"
-        return CheckResult(back, f"Đơn mua {_number(purchases[0])} đã hủy trong phần mềm, cần đặt lại.")
+    # A cancelled order sends the case back once: after that the person may have ordered again, not in the software yet.
+    said = set(conn.execute(text("SELECT note FROM case_events WHERE case_id = :id AND to_step IN ('order', 'decide')"),
+                            {"id": row["id"]}).scalars())
+    for p in purchases:
+        note = f"Đơn mua {_number(p)} đã hủy trong phần mềm, cần đặt lại."
+        if note not in said:
+            # Ordered in the software before the owner decided here: a new order needs the owner's yes first.
+            return CheckResult("order" if latest(conn, row["id"])["kind"] == "approved" else "decide", note)
     return None
 
 

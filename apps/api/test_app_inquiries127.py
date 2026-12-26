@@ -192,4 +192,4 @@ def test_nc_127_11_scope_offered_and_downgrade_refuses_to_drop(apps):
     message = "app inquiries or scopes would be lost"
     assert raised == [f"sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) {message}"]
     with apps["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "127_repair_jobs"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "128_answers_read"

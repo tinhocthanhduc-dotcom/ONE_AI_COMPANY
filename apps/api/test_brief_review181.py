@@ -180,4 +180,4 @@ def test_nc_181_07_downgrade_refuses_to_drop_verdicts(ctx):
                 "brief states or verdicts would be lost")
     assert raised == [expected]
     with ctx["admin"].begin() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "127_repair_jobs"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "128_answers_read"

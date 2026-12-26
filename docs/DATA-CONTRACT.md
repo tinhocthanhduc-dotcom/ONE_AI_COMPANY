@@ -1583,3 +1583,15 @@ Phần mềm bán hàng tự điều phối việc sửa từng giờ. ONE chỉ
 - Nguồn dừng quá 24 giờ thì không mở và không tự đóng Việc nào.
 - **API:** `GET /org/repairs` (admin+), màn `/repairs`. Tên khách trên tiêu đề Việc được che số điện thoại, email.
 - Quay lại: `REPAIR_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 126_restock` từ chối khi đã có Việc thuộc bốn quy trình.
+
+## 152. Hỏi ONE bằng lời (ONE-228) — E2 (migration 128 chỉ thêm quyền `answers.read`; chỉ đọc, không gọi model, không gửi ra ngoài)
+
+Chủ gõ câu thường, ONE trả số từ dữ liệu đã đồng bộ. Mã nguồn (`ask.py`) tính mọi con số; không có model viết SQL hay soạn câu trả lời.
+
+- **Danh mục cố định, 19 loại:** khách nợ nhiều nhất, nợ quá hạn, một khách nợ bao nhiêu (theo tên hoặc mã), doanh thu, tiền đã thu, hàng bán chạy, khách mua nhiều, khách lâu không mua, cần nhập gì, hàng tồn lâu, nợ nhà cung cấp, báo giá sửa chờ khách, máy chưa lấy, phiếu trễ, số phiếu sửa, sắp hết bảo hành, Việc quá hạn, giá trị tồn kho, lãi. Số lấy cùng hàm với các màn đang có.
+- **Hiểu câu hỏi:** so từ khóa, gõ có dấu hay không dấu đều được; luật hẹp xét trước. Có dấu thì "nợ" khác "nó", "mình nợ" khác khách tên Minh. Thời gian: hôm nay, hôm qua, tuần/tháng/quý/năm này, tuần/tháng trước, N ngày qua, tháng N (năm); không nói thì là tháng này. Doanh thu và tiền thu so với kỳ liền trước cùng số ngày.
+- **Không đoán:** câu ngoài danh mục trả `understood: false` kèm câu gợi ý. Câu trả lời luôn ghi lại câu ONE đã hiểu, khoảng ngày và giờ đọc số; nguồn cũ quá 24 giờ thì báo. Hàng tồn lâu chỉ trả lời khi có đủ 90 ngày bán hàng.
+- **API web:** `POST /org/ask` `{"question"}` (admin+, 1–200 ký tự) → `{understood, key, title, period, lines[], rows[{name, value}], more, href, as_of, stale, note, suggestions[]}`. Dùng POST để câu hỏi (có thể có tên khách) không nằm trong nhật ký truy cập. Câu hỏi không lưu, không ghi log.
+- **API cho app:** `POST /ext/v1/ask` (khóa app, quyền mới `answers.read`, không tích sẵn) → `{understood, text, suggestions}`; `text` là một tin chữ thường tối đa 1.900 ký tự. App chỉ được đưa cho giám đốc của chính công ty. Đường này **không bao giờ** trả lãi, giá vốn hay giá trị tồn kho.
+- Tên khách che số điện thoại, email như các màn khác. Mỗi câu trả lời đọc trong một giao dịch chỉ đọc, giới hạn 15 giây.
+- Quay lại: bỏ tích quyền `answers.read` ở App kết nối là app hết hỏi được. `alembic downgrade 127_repair_jobs` từ chối khi còn app giữ quyền này.

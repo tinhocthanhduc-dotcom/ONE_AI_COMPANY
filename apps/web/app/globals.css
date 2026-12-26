@@ -520,3 +520,14 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .morning-form .rows { margin-bottom: 0; }
 .morning-form .my-actions { margin-top: 14px; }
 .morning-form .note-warn { display: block; margin: 6px 0; }
+
+/* ONE-228: Hỏi ONE */
+.ask-form { display: flex; gap: 8px; margin-bottom: 12px; }
+.ask-form input { flex: 1; min-width: 0; min-height: 46px; font-size: 16px; }
+.ask-form button { min-height: 46px; white-space: nowrap; }
+.ask-answers { margin-top: 18px; }
+.ask-rows { margin: 0 0 12px; padding-left: 24px; }
+.ask-rows li { padding: 5px 0; }
+.ask-rows strong { display: block; font-weight: 600; }
+button.chip { cursor: pointer; font-weight: 400; min-height: 44px; }
+button.chip:hover { background: var(--brand); color: #fff; }
