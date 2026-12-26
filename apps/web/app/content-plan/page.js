@@ -160,6 +160,17 @@ export default async function ContentPlan({ searchParams }) {
               trống; giảm thì ONE bỏ qua bớt bài chưa đăng, app Marketing tự gỡ các bài đó ở lượt đồng bộ sau.
             </p>
           </form>
+          {items.some((i) => i.channel === "video" && i.state !== "skipped") ? (
+            <form method="post" action="/actions/content-plan-videos">
+              <input type="hidden" name="month" value={text(month)} />
+              <button type="submit">Thay video trùng sản phẩm</button>
+              <p>
+                Từ ngày mai tới hết tháng {text(month)}, video nào cùng sản phẩm với video khác trong vòng 14 ngày, hoặc trùng cả góc nội
+                dung, được thay bằng sản phẩm hoặc góc khác vào đúng ngày đó. App Marketing bỏ mục cũ, kể cả mục đã viết kịch bản nhưng
+                chưa tải video lên. Video đã đăng và video anh đã sửa ở đây thì giữ nguyên.
+              </p>
+            </form>
+          ) : null}
         </section>
       ) : null}
       {items.length ? (
