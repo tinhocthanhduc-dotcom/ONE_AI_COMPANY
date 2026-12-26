@@ -43,7 +43,7 @@ test("NC-UI-03 a role only sees steps its menu shows; under two steps no bar", (
 
 test("NC-UI-04 frame: the flow bar comes with the menu; shared head and panels on the reworked pages", () => {
   const nav = readFileSync("app/lib/messages.js", "utf8");
-  assert.match(nav, /<FlowBar hrefs=\{groups\.flatMap/);
+  assert.match(nav, /<FlowBar hrefs=\{all\.flatMap/);
   const bar = readFileSync("app/lib/FlowBar.js", "utf8");
   assert.match(bar, /^"use client";/);
   assert.doesNotMatch(bar, /dangerouslySetInnerHTML/);

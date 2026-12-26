@@ -1603,3 +1603,10 @@ Chủ sửa cùng một câu cho nhiều khách thì ONE đề xuất sửa mẫ
 - **Hay bị bỏ:** 30 ngày qua chủ tự làm từ 5 tin một loại và không ít hơn số tin đã gửi thì trang nhắc xem lại mẫu.
 - **API (chỉ owner):** `GET /org/agent-staff/wordings`; `POST /org/agent-staff/wordings` `{"template", "before", "after"}` (chủ tự sửa một câu; 409 `changed` khi câu đó không còn); `POST /org/agent-staff/wordings/{id}` `{"on", "after"?}`. Màn: AI làm thay › Mẫu tin, hiện ô dạng [tên khách].
 - Quay lại: tắt từng câu ở Mẫu tin. `alembic downgrade 128_answers_read` từ chối khi chủ đã quyết câu nào.
+
+## 154. Menu gọn (ONE-230) — E2 (không migration; chỉ đổi cách hiện, không đổi quyền, không bỏ trang nào)
+
+- **Chưa dùng:** `GET /me` thêm `unused`: các trang mà bảng phía sau còn trống với tổ chức này (`menu.py`; chỉ trả cho admin và owner, vai trò khác nhận `[]`). Web gom chúng vào nhóm gấp "Chưa dùng" cuối menu. Có dòng dữ liệu đầu tiên thì trang tự về nhóm cũ. Trang thiết lập (nguồn dữ liệu, app kết nối, nhân viên…) không bao giờ nằm trong danh sách này.
+- **Menu gọn 5 mục** cho owner và admin: Hôm nay, Duyệt buổi sáng, Chờ duyệt, Việc của tôi, Hỏi ONE; mục nào vai trò không thấy thì thay bằng Hiệu quả ONE, Doanh thu tháng. Chọn ở cuối menu, nhớ theo trình duyệt (cookie `one_menu`), mặc định tắt. Thanh luồng việc và đường dẫn trực tiếp vẫn đủ mọi trang.
+- Ẩn theo loại hình bán hàng (ONE-166) giữ nguyên; ẩn theo gói đi cùng giới hạn theo gói.
+- Quay lại: bấm "Hiện đủ menu"; hoặc revert.

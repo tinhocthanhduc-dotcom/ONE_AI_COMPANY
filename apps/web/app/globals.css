@@ -538,3 +538,4 @@ button.chip:hover { background: var(--brand); color: #fff; }
 .word-edit { display: grid; gap: 6px; justify-items: start; margin: 10px 0; }
 .word-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 14px; }
 .word-list li { display: grid; gap: 8px; justify-items: start; }
+.nav-size { margin: 8px 0 0; padding: 0 10px; }

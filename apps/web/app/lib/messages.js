@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { BRAND_NAME } from "./brand.mjs";
-import { navGroups } from "./nav.mjs";
+import { cookies } from "next/headers";
+import { MENU_COOKIE, canShorten, foldUnused, navGroups, shortGroups } from "./nav.mjs";
+import { load } from "./session.js";
 import { FlowBar } from "./FlowBar.js";
 import { NavLinks } from "./NavLinks.js";
 import { TableCards } from "./TableCards.js";
@@ -119,6 +121,8 @@ const OKS = {
   ai_off: "Đã tắt AI làm thay cho phòng này. Việc đã giao giữ nguyên.",
   ai_sent: "Đã ghi các tin đã gửi. Việc tự sang bước kế.",
   ai_skip: "Đã chuyển các Việc này cho anh/chị tự làm.",
+  menu_short: "Menu chỉ còn 5 mục hay dùng, trên máy này. Bấm Hiện đủ menu ở cuối menu để xem lại tất cả.",
+  menu_full: "Đã hiện đủ menu.",
   ai_edited: "Đã lưu tin anh/chị sửa. Sao chép tin mới rồi gửi.",
   wording_on: "Đã đổi mẫu. Tin soạn từ bây giờ dùng câu mới; tin đang chờ thì bấm Soạn lại nếu muốn đổi.",
   wording_off: "Đã bỏ. Tin sau dùng câu cũ.",
@@ -173,8 +177,12 @@ export function Notice({ ok, error }) {
   return null;
 }
 
-export function Nav({ role, ledger = false, sales = "" }) {
-  const groups = navGroups(role, ledger, sales);
+export async function Nav({ role, ledger = false, sales = "" }) {
+  const all = navGroups(role, ledger, sales);
+  // ONE-230: the busy owner's five links, or the whole menu with the pages nobody uses yet folded away.
+  const may = canShorten(role);
+  const short = may && (await cookies()).get(MENU_COOKIE)?.value === "gon";
+  const groups = short ? shortGroups(all) : foldUnused(all, may ? (await load("/me")).body?.unused : []);
   // The flow bar renders right after the side menu, so it sits at the top of every page's content.
   return (
     <>
@@ -187,11 +195,17 @@ export function Nav({ role, ledger = false, sales = "" }) {
       <input type="checkbox" id="nav-toggle" className="nav-toggle" />
       <div className="nav-groups">
         <NavLinks groups={groups} />
+        {may ? (
+          <form method="post" action="/actions/menu" className="nav-size">
+            <input type="hidden" name="menu" value={short ? "du" : "gon"} />
+            <button type="submit" className="btn-quiet">{short ? "Hiện đủ menu" : "Menu gọn 5 mục"}</button>
+          </form>
+        ) : null}
         <form method="post" action="/auth/logout" className="nav-logout"><Link href="/account" className="btn-quiet">Đổi mật khẩu</Link> <button type="submit" className="btn-quiet">Đăng xuất</button></form>
       </div>
     </nav>
     <div id="noi-dung" tabIndex={-1} className="skip-target" />
-    <FlowBar hrefs={groups.flatMap((g) => g.items.map((i) => i.href))} />
+    <FlowBar hrefs={all.flatMap((g) => g.items.map((i) => i.href))} />
     <TableCards />
     </>
   );

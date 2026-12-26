@@ -13,6 +13,32 @@ export const HIDDEN_FOR_SALES_MODEL = {
     "/reviews", "/messages", "/prospects", "/consents", "/app-work", "/apps", "/restock", "/repairs"]),
 };
 
+// ONE-230: pages with nothing on them yet (/me "unused") move to one folded group at the end; none disappears.
+export const UNUSED_TITLE = "Chưa dùng";
+
+export function foldUnused(groups, unused) {
+  const empty = new Set(Array.isArray(unused) ? unused : []);
+  const moved = groups.flatMap((g) => g.items.filter((i) => empty.has(i.href)));
+  if (!moved.length) return groups;
+  return [...groups.map((g) => ({ ...g, items: g.items.filter((i) => !empty.has(i.href)) })).filter((g) => g.items.length > 0),
+    { title: UNUSED_TITLE, icon: "box", open: false, items: moved }];
+}
+
+// ONE-230: the busy owner's menu: the first SHORT_MAX of these the person may see. Chosen per browser (cookie).
+export const MENU_COOKIE = "one_menu";
+export const SHORT_MAX = 5;
+const SHORT = ["/", "/morning", "/approvals", "/my", "/ask", "/effect", "/revenue"];
+
+export function shortGroups(groups) {
+  const all = new Map(groups.flatMap((g) => g.items.map((i) => [i.href, i])));
+  const items = SHORT.filter((h) => all.has(h)).slice(0, SHORT_MAX).map((h) => all.get(h));
+  return [{ title: "Việc của chủ", icon: "home", open: true, items }];
+}
+
+export function canShorten(role) {
+  return role === "owner" || role === "admin";
+}
+
 export function navGroups(role, ledger = false, salesModel = "") {
   const hidden = HIDDEN_FOR_SALES_MODEL[salesModel] || HIDDEN_FOR_SALES_MODEL[""];
   const admin = role === "admin" || role === "owner";

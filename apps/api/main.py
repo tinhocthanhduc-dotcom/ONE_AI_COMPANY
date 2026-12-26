@@ -47,6 +47,7 @@ import kpis
 import kpis_api
 import ledger
 import ledger_api
+import menu
 import model_catalog
 import money_cards
 import morning
@@ -438,8 +439,10 @@ def me(request: Request):
     # sales_model (ONE-166): "marketplace" when the business sells only on Shopee / TikTok Shop (the web hides pages).
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         model = business_profile.sales_model(c)
+        # unused (ONE-230): pages with nothing on them yet; the web folds them away.
+        unused = menu.unused(c) if s["role"] in ("owner", "admin") else []
     return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"],
-            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model}
+            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model, "unused": unused}
 
 
 @app.get("/org/business-units")
