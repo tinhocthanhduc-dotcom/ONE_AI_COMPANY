@@ -30,14 +30,15 @@ class Seed:
         self.conn, self.org, self.n = conn, org, 0
         self.source = self.add_source(user, **source)
 
-    def add_source(self, user, entity="orders", kind="fake", status="active", minutes=60, synced=None, verified=True):
+    def add_source(self, user, entity="orders", kind="fake", status="active", minutes=60, synced=None, verified=True, parts=()):
         sid = uuid4()
         self.conn.execute(text("""INSERT INTO data_sources(id, organization_id, kind, entity, name, mapping, schedule_minutes,
-            status, verify_code, created_by, verified_at, last_synced_at, deleted_at)
+            status, verify_code, created_by, verified_at, last_synced_at, parts_synced_at, deleted_at)
           VALUES (:id, :org, :kind, :entity, 'synthetic', '{}'::jsonb, :minutes, :status, :code, :user,
-            CASE WHEN :verified THEN now() END, :synced, CASE WHEN :status = 'deleted' THEN now() END)"""),
+            CASE WHEN :verified THEN now() END, :synced, CAST(:parts AS jsonb), CASE WHEN :status = 'deleted' THEN now() END)"""),
             {"id": sid, "org": self.org, "kind": kind, "entity": entity, "minutes": minutes, "status": status,
-             "code": f"ONE-{uuid4().hex}", "user": user, "verified": verified, "synced": synced})
+             "code": f"ONE-{uuid4().hex}", "user": user, "verified": verified, "synced": synced,
+             "parts": json.dumps({p: synced.isoformat() for p in parts})})
         return sid
 
     def row(self, table, **values):

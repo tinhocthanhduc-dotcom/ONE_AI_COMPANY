@@ -50,6 +50,16 @@ _LINES = f"""WITH {_ORDERS},
     WHERE {_LIVE.format(t="l")})"""
 
 
+PARTS = ("purchases", "payables", "jobs")  # rows read along with an entity (sync.EXTRA)
+
+
+def part_read_at(conn, part):
+    """When these rows were last read completely (an empty list is a read too), or None when they never were. A source
+    that never gave them (a spreadsheet, an older app) does not count; of several that did, the oldest read."""
+    return conn.scalar(text("""SELECT min((parts_synced_at->>:part)::timestamptz) FROM data_sources
+      WHERE parts_synced_at ? :part AND deleted_at IS NULL AND status IN ('active', 'failed')"""), {"part": part})
+
+
 @contextmanager
 def snapshot_transaction(engine, tenant):
     """Tenant transaction at REPEATABLE READ: every metric query sees the same snapshot even while sync writes."""

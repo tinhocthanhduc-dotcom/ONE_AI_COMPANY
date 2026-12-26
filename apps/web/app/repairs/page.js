@@ -34,12 +34,12 @@ export default async function Repairs() {
   return (
     <main>
       {nav}
-      <PageHead title="Sửa máy" intro="Những chỗ tiền hoặc khách hay bị quên trong khâu sửa máy. ONE mở Việc cho nhân viên gọi khách; Việc tự đóng khi phần mềm ghi khách trả lời, lấy máy hoặc có hẹn mới. ONE không tự nhắn khách." />
+      <PageHead title="Sửa máy" intro="Nhìn nhanh khâu sửa máy. Phần mềm bán hàng tự nhắc nhân viên về báo giá, máy chờ trả và phiếu trễ, nên ONE chỉ báo số; riêng máy sắp hết bảo hành thì ONE mở Việc gọi báo khách." />
       <LoadError status={res.status} />
-      {v && !v.known ? <p className="empty-box">Chưa có phiếu đang mở. Phần mềm bán hàng cần bản mới có báo phiếu sửa cho ONE; <Link href="/sources">xem nguồn Phiếu dịch vụ</Link>.</p> : null}
+      {v && !v.known ? <p className="empty-box">ONE chưa đọc được phiếu đang mở. Phần mềm bán hàng cần bản mới có báo phiếu sửa cho ONE; <Link href="/sources">xem nguồn Phiếu dịch vụ</Link>.</p> : null}
       {v?.known ? (
         <>
-          {!v.fresh ? <p className="note-warn">Số phiếu đã dừng hơn 24 giờ nên ONE tạm không mở hay đóng Việc. <Link href="/sources">Xem nguồn dữ liệu</Link>.</p> : null}
+          {!v.fresh ? <p className="note-warn">Số phiếu đã dừng hơn 24 giờ nên có thể không còn đúng. <Link href="/sources">Xem nguồn dữ liệu</Link>.</p> : null}
           <p>Đang làm {v.counts.open} phiếu · chờ khách trả lời {v.counts.waiting} · chờ trả máy {v.counts.ready}</p>
           <Panel title={`Báo giá sửa chờ khách từ 3 ngày (${v.quotes.length})`}><Rows items={v.quotes} empty="Không có báo giá nào chờ lâu." /></Panel>
           <Panel title={`Máy chờ trả từ 3 ngày (${v.ready.length})`}><Rows items={v.ready} empty="Không có máy nào chờ lâu." /></Panel>

@@ -745,7 +745,7 @@ EXTRA = {"purchases": ("biz_purchase_orders", _write_purchase), "payables": ("bi
 
 def write_extra(conn, org, source_id, extra, cache, counts):
     """The rows read with the entity. A part that could not be read keeps what ONE holds; a complete read removes the
-    rows the app no longer lists, unless most of it was unusable."""
+    rows the app no longer lists, unless most of it was unusable, and is stamped in data_sources.parts_synced_at."""
     for name, rows in extra.items():
         table, write = EXTRA[name]
         if rows is None:
@@ -763,6 +763,10 @@ def write_extra(conn, org, source_id, extra, cache, counts):
         if (seen or (name == "jobs" and not rows)) and bad <= len(seen):
             conn.execute(text(f"DELETE FROM {table} WHERE source_id=:s AND external_id <> ALL(:seen)"),
                          {"s": source_id, "seen": seen})
+        elif rows or conn.scalar(text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE source_id=:s)"), {"s": source_id}):
+            continue  # not trusted: the rows ONE holds are still those of the read before
+        conn.execute(text("""UPDATE data_sources SET parts_synced_at = parts_synced_at || jsonb_build_object(CAST(:part AS text), now())
+          WHERE id=:s"""), {"s": source_id, "part": name})
 
 
 # ---------------------------------------------------------------- compare mode (ONE-123)

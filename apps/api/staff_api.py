@@ -162,7 +162,7 @@ def my_cases(request: Request):
           {"me": me, "days": RECENT_DAYS, "limit": MY_LIMIT}).mappings().all()
         flags = _flags(c, [r["id"] for r in rows if r["status"] == "open"], me)
         restocks = restock_p7.order_lists(c, [r["id"] for r in rows if r["process_key"] == restock_p7.PROCESS_KEY])
-        briefs = repair_p4.briefs(c, [r["id"] for r in rows if r["process_key"] in repair_p4.KEYS])
+        briefs = repair_p4.briefs(c, [r["id"] for r in rows if r["process_key"] == repair_p4.WARRANTY])
         quotes = quote_p2.latest_many(c, [r["id"] for r in rows if r["process_key"] == quote_p2.PROCESS_KEY])
     items = []
     for r in rows:

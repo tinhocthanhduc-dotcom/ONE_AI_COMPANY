@@ -8,8 +8,7 @@ const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
 function job(j, details) {
   const parts = [`${count(j?.days)} ngày`, ...details(j ?? {})].filter(Boolean);
-  return { title: [text(j?.number), text(j?.customer) || "Khách chưa khớp"].filter(Boolean).join(" · "), meta: parts.join(" · "),
-    href: isUuid(j?.case_id) ? `/cases/${j.case_id}` : null };
+  return { title: [text(j?.number), text(j?.customer) || "Khách chưa khớp"].filter(Boolean).join(" · "), meta: parts.join(" · "), href: null };
 }
 
 export function pageView(res) {

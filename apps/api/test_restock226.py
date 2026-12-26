@@ -41,6 +41,15 @@ def sctx(actx):
     clean(actx)
 
 
+def read(conn, ctx, **hours):
+    """The parts read along with the stock source, this many hours ago."""
+    conn.execute(text("SET LOCAL session_replication_role = replica"))
+    for part, ago in hours.items():
+        conn.execute(text("""UPDATE data_sources SET parts_synced_at = parts_synced_at
+          || jsonb_build_object(CAST(:part AS text), now() - make_interval(hours => :ago)) WHERE organization_id=:a AND entity='inventory'"""),
+                     {"a": ctx["a"], "part": part, "ago": ago})
+
+
 class Shop:
     """One organization with a stock source; every product starts with nothing on the shelf."""
 
@@ -145,6 +154,7 @@ def test_nc_226_03_one_case_per_supplier_then_owner_order_and_goods_in(rctx):
         shop = Shop(rctx, c)
         one, two = shop.product("P1", 0, sold=STEADY, supplier=A), shop.product("P2", 0, sold=STEADY, supplier=A)
         shop.s.row("biz_payables", external_id="NCC1", supplier_name="Mực Việt", remaining_minor=7_000_000)
+        read(c, rctx, payables=0, purchases=0)
     assert rctx["a"] in restock_p7.due_organizations(engine())
     assert (open_due(rctx), open_due(rctx)) == (1, 0)
     row = case(rctx)
@@ -317,6 +327,7 @@ def test_nc_226_12_who_may_and_what_the_person_who_orders_sees(rctx):
         shop = Shop(rctx, c)
         products = [shop.product(f"CODE-{n:02}-" + "X" * 40, 0, sold=STEADY, supplier=A) for n in range(restock_p7.MAX_LINES)]
         shop.s.row("biz_payables", external_id="NCC1", supplier_name="Mực Việt", remaining_minor=7_654_321)
+        read(c, rctx, payables=0)
     open_due(rctx)
     row = case(rctx)
     url, sent = f"/org/cases/{row['id']}/restock", {"lines": [{"product_id": str(p), "quantity": 7} for p in products[1:]],
@@ -446,3 +457,17 @@ def test_nc_226_10_ticket_goods(sctx, keys):
     run(sctx, source, app, keys)
     assert rows(sctx, "biz_service_lines") == []
     assert thanhduc_api.PURCHASE_STATUS["DA_HUY"] == "cancelled"
+
+
+def test_nc_226_30_old_purchase_orders_open_nothing(rctx):
+    """Goods ordered since would be proposed again (review PR #476 M2)."""
+    with rctx["admin"].begin() as c:
+        Shop(rctx, c).product("P1", 0, sold=STEADY, supplier=A)
+        read(c, rctx, purchases=30, payables=30)
+    assert open_due(rctx) == 0
+    page = rctx["client"].get("/org/restock").json()
+    assert page["fresh"] is False and page["owed_total_minor"] == 0
+    with rctx["admin"].begin() as c:
+        read(c, rctx, purchases=0)
+    assert open_due(rctx) == 1
+    assert rctx["client"].get(f"/org/cases/{case(rctx)['id']}").json()["restock"]["debt_minor"] is None

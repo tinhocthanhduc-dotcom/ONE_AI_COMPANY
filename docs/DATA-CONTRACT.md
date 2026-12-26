@@ -1567,29 +1567,24 @@ Hàng sắp hết thành một Việc "Nhập hàng" cho mỗi nhà cung cấp; 
 
 ## 151. Theo dõi sửa máy (ONE-227, PROCESSES P4) — E2 (migration 127; ONE không nhắn khách, không gọi model, không ghi ngược vào app)
 
-Phần mềm bán hàng tự điều phối việc sửa từng giờ. ONE chỉ mở Việc khi tiền hoặc khách bị bỏ quên lâu hơn mức nhắc của phần mềm.
+Phần mềm bán hàng tự điều phối việc sửa và tự nhắc nhân viên về báo giá chờ khách, máy chờ trả, phiếu trễ hẹn. ONE **không mở Việc** cho ba mục này (chủ chốt 26/12/2026: app đã có), chỉ đọc số để trả lời và gom lên một màn. ONE chỉ mở Việc báo khách có máy sắp hết bảo hành.
 
 - **Dữ liệu đọc thêm, không thêm nguồn và không đổi khóa.** Nguồn phiếu dịch vụ của API app (chế độ `primary`) đọc kèm `/one/v1/service-jobs`. App bản cũ trả 404 hoặc lỗi tạm thời thì bỏ qua (`jobs_unread`), giữ số cũ, phiếu vẫn được ghi. Đọc được danh sách rỗng nghĩa là không còn phiếu mở.
 - **`biz_service_jobs`** (RLS, `one_app` chỉ đọc, `one_sync` ghi): mỗi phiếu đang mở một dòng, xong thì rời bảng. `stage`: `waiting_customer` (báo giá đã gửi, hoặc thợ chờ khách duyệt), `ready` (sửa xong hoặc khách không sửa, chờ trả), `open`. `waiting_since`, `due_at` (ngày hẹn trả tới 18:00, không có thì hạn của phần mềm; chỉ phiếu `open`), `quote_no`, `quote_minor`, `quote_valid_until`, `quote_opened`, `approved`, `repaired`. Không lưu triệu chứng, ghi chú, liên hệ, link báo giá.
-- **Bốn quy trình** (worker mỗi 30 phút, `REPAIR_ENABLED=1` mặc định, tối đa 10 Việc mở mỗi loại):
-
-| process | Mở khi | Bước | Đóng theo dữ liệu | Mở lại |
-| --- | --- | --- | --- | --- |
-| `repair_quote` | báo giá gửi từ 3 ngày, khách chưa trả lời; tiền lớn trước | `call` (Bán hàng) → `wait` 3 ngày → `again` | `agreed`, `refused`, `resolved` | không, trừ lần báo giá mới |
-| `repair_pickup` | máy chờ trả từ 3 ngày; chờ lâu trước | `call` (Dịch vụ) → `wait` 4 ngày → `again` | `collected` | sau 14 ngày |
-| `repair_late` | trễ hẹn quá 24 giờ | `fix` (Dịch vụ) | `resolved` | sau 3 ngày |
-| `warranty_end` | bảo hành hết trong 14 ngày (nguồn máy của khách) | `tell` (Chăm sóc khách hàng) | không, người ghi kết quả | không, một lần mỗi khách mỗi tháng |
-
-- Nguồn dừng quá 24 giờ thì không mở và không tự đóng Việc nào.
-- **API:** `GET /org/repairs` (admin+), màn `/repairs`. Tên khách trên tiêu đề Việc được che số điện thoại, email.
-- Quay lại: `REPAIR_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 126_restock` từ chối khi đã có Việc thuộc bốn quy trình.
+- **`data_sources.parts_synced_at`** `{phần: giờ}`: lần gần nhất đọc trọn từng phần đọc kèm (`purchases`, `payables`, `jobs`), kể cả khi danh sách rỗng. `last_synced_at` của nguồn không nói thay được: nó vẫn mới khi app từ chối riêng phần đó. Phần chưa đọc lần nào thì `/org/repairs` trả `known=false`; `owed_total_minor` là `null`; quá 24 giờ thì `fresh=false`, không hiện nợ nhà cung cấp trên Việc nhập hàng, và đơn mua cũ thì không mở đề xuất nhập mới.
+- **Quy trình `warranty_end`** (worker mỗi 30 phút, `REPAIR_ENABLED=1` mặc định, tối đa 10 Việc mở): bảo hành hết trong 14 ngày (nguồn máy của khách) → `tell` (Chăm sóc khách hàng), người ghi kết quả; mỗi khách mỗi tháng một lần. Nguồn dừng quá 24 giờ thì không mở.
+- **API:** `GET /org/repairs` (admin+), màn `/repairs`: báo giá chờ khách từ 3 ngày, máy chờ trả từ 3 ngày, phiếu trễ quá 24 giờ, máy sắp hết bảo hành. Tên khách trên tiêu đề Việc được che số điện thoại, email.
+- Quay lại: `REPAIR_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 126_restock` từ chối khi đã có Việc báo hết bảo hành.
 
 ## 152. Hỏi ONE bằng lời (ONE-228) — E2 (migration 128 chỉ thêm quyền `answers.read`; chỉ đọc, không gọi model, không gửi ra ngoài)
 
 Chủ gõ câu thường, ONE trả số từ dữ liệu đã đồng bộ. Mã nguồn (`ask.py`) tính mọi con số; không có model viết SQL hay soạn câu trả lời.
 
 - **Danh mục cố định, 19 loại:** khách nợ nhiều nhất, nợ quá hạn, một khách nợ bao nhiêu (theo tên hoặc mã), doanh thu, tiền đã thu, hàng bán chạy, khách mua nhiều, khách lâu không mua, cần nhập gì, hàng tồn lâu, nợ nhà cung cấp, báo giá sửa chờ khách, máy chưa lấy, phiếu trễ, số phiếu sửa, sắp hết bảo hành, Việc quá hạn, giá trị tồn kho, lãi. Số lấy cùng hàm với các màn đang có.
-- **Hiểu câu hỏi:** so từ khóa, gõ có dấu hay không dấu đều được; luật hẹp xét trước. Có dấu thì "nợ" khác "nó", "mình nợ" khác khách tên Minh. Thời gian: hôm nay, hôm qua, tuần/tháng/quý/năm này, tuần/tháng trước, N ngày qua, tháng N (năm); không nói thì là tháng này. Doanh thu và tiền thu so với kỳ liền trước cùng số ngày.
+- **Hiểu câu hỏi:** so từ khóa, gõ có dấu hay không dấu đều được; luật hẹp xét trước. Có dấu thì "nợ" khác "nó", "mình nợ" khác khách tên Minh. Doanh thu và tiền thu so với kỳ liền trước cùng số ngày.
+- **Thời gian:** hôm nay, hôm qua, hôm kia, ngày 20/12, từ ngày A đến ngày B, tuần/tháng/quý/năm này và trước, từ đầu năm, N ngày/tuần/tháng/năm qua, tháng N, quý N, năm N; câu không nhắc thời gian thì là tháng này. Còn chữ chỉ thời gian mà ONE không đọc được ("cuối tháng trước", "tháng 13", "sáng nay") thì **không trả số**, chỉ nói những kỳ ONE hiểu. Lãi lỗ cộng đủ các tháng trong kỳ, thiếu tháng nào thì nói.
+- **Điều kiện ONE không lọc được** ("doanh thu của công ty Minh An") thì dòng đầu nói rõ số tính chung tất cả. Hỏi đơn chưa giao, đơn hủy thì không lấy doanh thu ra trả lời.
+- **Phần đọc kèm** (phiếu sửa đang mở, nợ nhà cung cấp) dùng giờ đọc riêng (§151): chưa đọc lần nào thì nói chưa đọc được, không nói "không có"; cũ quá 24 giờ thì báo cũ.
 - **Không đoán:** câu ngoài danh mục trả `understood: false` kèm câu gợi ý. Câu trả lời luôn ghi lại câu ONE đã hiểu, khoảng ngày và giờ đọc số; nguồn cũ quá 24 giờ thì báo. Hàng tồn lâu chỉ trả lời khi có đủ 90 ngày bán hàng.
 - **API web:** `POST /org/ask` `{"question"}` (admin+, 1–200 ký tự) → `{understood, key, title, period, lines[], rows[{name, value}], more, href, as_of, stale, note, suggestions[]}`. Dùng POST để câu hỏi (có thể có tên khách) không nằm trong nhật ký truy cập. Câu hỏi không lưu, không ghi log.
 - **API cho app:** `POST /ext/v1/ask` (khóa app, quyền mới `answers.read`, không tích sẵn) → `{understood, text, suggestions}`; `text` là một tin chữ thường tối đa 1.900 ký tự. App chỉ được đưa cho giám đốc của chính công ty. Đường này **không bao giờ** trả lãi, giá vốn hay giá trị tồn kho.
