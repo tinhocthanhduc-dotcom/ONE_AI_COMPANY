@@ -100,6 +100,18 @@ def current_hashes(kind):
     return {key: template_hash(key) for key in KINDS[kind]["templates"]}
 
 
+def live_hashes(conn, kind):
+    """current_hashes plus the owner's approved wording (ONE-229): approving or removing one changes the message, so
+    the rule stops and has to be approved again. A template without any keeps the hash of its code."""
+    import wording  # imported late (cycle)
+    hashes = current_hashes(kind)
+    for key in hashes:
+        changes = [[w["from_text"], w["to_text"]] for w in wording.active(conn, key)]
+        if changes and hashes[key]:
+            hashes[key] = hashlib.sha256(json.dumps([hashes[key], changes], ensure_ascii=False).encode()).hexdigest()
+    return hashes
+
+
 def _payload(kind, hashes, channel, daily_limit, max_amount_minor, send_from_hour, send_to_hour, valid_days):
     return {"kind": kind, "templates": hashes, "channel": channel, "daily_limit": daily_limit,
             "max_amount_minor": max_amount_minor, "send_from_hour": send_from_hour, "send_to_hour": send_to_hour,
@@ -153,7 +165,7 @@ def propose(conn, org, *, user_id, kind, channel="dry_run", daily_limit, max_amo
             send_to_hour=LAST_HOUR, valid_days=MAX_DAYS, request=None):
     """The department's agent proposes the rule; the owner decides it on Chờ duyệt. Returns the rule."""
     check_spec(kind, channel, daily_limit, max_amount_minor, send_from_hour, send_to_hour, valid_days)
-    hashes = current_hashes(kind)
+    hashes = live_hashes(conn, kind)
     if not all(hashes.values()):
         raise RuleError("template")
     agents, _active = agent_staff._agents(conn)
@@ -200,7 +212,7 @@ def check_decision(conn, approval):
     if (approvals.action_hash(ACTION_TYPE, payload) != approval["action_hash"]
             or rule["rule_hash"] != approval["action_hash"] or approval["action_payload"] != payload):
         raise RuleError("hash")
-    if rule["template_hashes"] != current_hashes(rule["kind"]):
+    if rule["template_hashes"] != live_hashes(conn, rule["kind"]):
         raise RuleError("template")
     _one_running(conn, rule["kind"])
     _check_channel(conn, rule["channel"])
@@ -268,7 +280,7 @@ def _breaker(conn, rule):
 
 def _still_running(conn, org, rule):
     """Stops the rule when it must stop. True while it runs."""
-    reason = "template_changed" if rule["template_hashes"] != current_hashes(rule["kind"]) else None
+    reason = "template_changed" if rule["template_hashes"] != live_hashes(conn, rule["kind"]) else None
     if reason is None and rule["channel"] != "dry_run":
         reason = _breaker(conn, rule)
     if reason:
@@ -333,13 +345,14 @@ def _unchanged(conn, draft):
     found = agent_staff.TEMPLATES.get((draft["process_key"], draft["step_key"]))
     if found is None or found[0] != draft["template_key"]:
         return False
+    import wording  # imported late (cycle)
     try:
         with conn.begin_nested():
-            body = found[1](conn, draft)
+            body, _facts = wording.write(conn, found[0], found[1], draft)
     except Exception:  # noqa: BLE001 - a failed render means the rule does not take this message
         LOGGER.error("autonomy render failed template=%s", draft["template_key"])
         return False
-    return bool(body) and body[:agent_staff.MAX_BODY] == draft["body"]
+    return bool(body) and body == draft["body"]
 
 
 def still_template(conn, message):

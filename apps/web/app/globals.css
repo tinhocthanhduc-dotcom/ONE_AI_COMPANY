@@ -531,3 +531,11 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .ask-rows strong { display: block; font-weight: 600; }
 button.chip { cursor: pointer; font-weight: 400; min-height: 44px; }
 button.chip:hover { background: var(--brand); color: #fff; }
+/* ONE-229: wording changes of AI-written messages */
+.word-change { margin: 0; display: grid; gap: 8px; max-width: 76ch; }
+.word-change dt { font-size: 14px; color: var(--muted); }
+.word-change dd { margin: 0; overflow-wrap: anywhere; }
+.word-edit { display: grid; gap: 6px; justify-items: start; margin: 10px 0; }
+.word-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 14px; }
+.word-list li { display: grid; gap: 8px; justify-items: start; }
+.nav-size { margin: 8px 0 0; padding: 0 10px; }

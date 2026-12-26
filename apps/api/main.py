@@ -47,6 +47,7 @@ import kpis
 import kpis_api
 import ledger
 import ledger_api
+import menu
 import model_catalog
 import money_cards
 import morning
@@ -70,6 +71,7 @@ import schedules_api
 import secret_box
 import send_switches_api
 import staff_api
+import start_api
 import stock_api
 import support_api
 import system_health
@@ -112,8 +114,8 @@ hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash("synthetic-invalid-password")
 ROLES = {"viewer": 0, "operator": 1, "admin": 2, "owner": 3}
 MAX_BODY = 65536
-# ONE-035: the only route that takes a larger body is an owner's Excel/CSV upload.
-UPLOAD_PATH = re.compile(r"^/org/data-sources/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/upload$")
+# ONE-035: the only routes that take a larger body are an owner's Excel/CSV upload (ONE-231: also from the start page).
+UPLOAD_PATH = re.compile(r"^/org/(data-sources/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/upload|start/file/[a-z_]{1,20})$")
 _buckets = defaultdict(deque)
 _rate_lock = threading.Lock()
 
@@ -438,8 +440,10 @@ def me(request: Request):
     # sales_model (ONE-166): "marketplace" when the business sells only on Shopee / TikTok Shop (the web hides pages).
     with tenant_transaction(engine(), TenantContext(s["organization_id"])) as c:
         model = business_profile.sales_model(c)
+        # unused (ONE-230): pages with nothing on them yet; the web folds them away.
+        unused = menu.unused(c) if s["role"] in ("owner", "admin") else []
     return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"],
-            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model}
+            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model, "unused": unused}
 
 
 @app.get("/org/business-units")
@@ -887,6 +891,19 @@ def _source_or_404(c, source_id, lock=False):
 def create_data_source(data: data_sources.SourceCreate, request: Request):
     if data.kind == "fake" and not data_sources.fake_allowed():
         raise HTTPException(422, "Source kind not available")
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        lock_sources(c, request)
+        return data_sources.view(add_source(c, request, data))
+
+
+def lock_sources(c, request):
+    """One change to an organization's list of sources at a time."""
+    c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('sources:' || :org, 0))"),
+              {"org": str(request.state.session["organization_id"])})
+
+
+def add_source(c, request, data):
+    """Insert one checked source; its secret is sealed for the sync service alone. Call after lock_sources."""
     s = request.state.session
     org, source_id = s["organization_id"], uuid4()
     sealed = key_id = None
@@ -895,27 +912,24 @@ def create_data_source(data: data_sources.SourceCreate, request: Request):
             sealed, key_id = secret_box.seal(secret_box.public_key_from_env(), org, source_id, data.secret)
         except secret_box.SecretError:
             raise HTTPException(503, "Secret storage not configured") from None
-    with tenant_transaction(engine(), TenantContext(org)) as c:
-        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('sources:' || :org, 0))"), {"org": str(org)})
-        if c.scalar(text("SELECT count(*) FROM data_sources WHERE deleted_at IS NULL")) >= data_sources.MAX_SOURCES_PER_ORG:
-            raise HTTPException(409, "Source limit reached")
-        # Only this organization's own sources are visible here (RLS), so this reveals nothing
-        # about other organizations; cross-organization binding is decided at verification.
-        if data.source_ref is not None and c.scalar(text(
-                "SELECT 1 FROM data_sources WHERE kind=:kind AND source_ref=:ref AND deleted_at IS NULL"),
-                {"kind": data.kind, "ref": data.source_ref}):
-            raise HTTPException(409, "Source already added")
-        c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,config,mapping,schedule_minutes,
-            verify_code,secret_ciphertext,secret_key_id,created_by)
-          VALUES (:id,:org,:kind,:entity,:name,:ref,CAST(:config AS jsonb),CAST(:mapping AS jsonb),:schedule,:code,:ct,:kid,:user)"""),
-          {"id": source_id, "org": org, "kind": data.kind, "entity": data.entity, "name": data.name, "ref": data.source_ref,
-           "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
-           "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
-           "user": s["user_id"]})
-        audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
-                     request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
-        row = _source_or_404(c, source_id)
-    return data_sources.view(row)
+    if c.scalar(text("SELECT count(*) FROM data_sources WHERE deleted_at IS NULL")) >= data_sources.MAX_SOURCES_PER_ORG:
+        raise HTTPException(409, "Source limit reached")
+    # Only this organization's own sources are visible here (RLS), so this reveals nothing
+    # about other organizations; cross-organization binding is decided at verification.
+    if data.source_ref is not None and c.scalar(text(
+            "SELECT 1 FROM data_sources WHERE kind=:kind AND source_ref=:ref AND deleted_at IS NULL"),
+            {"kind": data.kind, "ref": data.source_ref}):
+        raise HTTPException(409, "Source already added")
+    c.execute(text("""INSERT INTO data_sources(id,organization_id,kind,entity,name,source_ref,config,mapping,schedule_minutes,
+        verify_code,secret_ciphertext,secret_key_id,created_by)
+      VALUES (:id,:org,:kind,:entity,:name,:ref,CAST(:config AS jsonb),CAST(:mapping AS jsonb),:schedule,:code,:ct,:kid,:user)"""),
+      {"id": source_id, "org": org, "kind": data.kind, "entity": data.entity, "name": data.name, "ref": data.source_ref,
+       "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
+       "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
+       "user": s["user_id"]})
+    audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                 request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
+    return _source_or_404(c, source_id)
 
 
 @app.get("/org/data-sources")
@@ -1084,42 +1098,45 @@ async def upload_source_file(source_id: UUID, request: Request):
             file_reader.check_zip(content)
     except file_reader.FileRejected as exc:
         raise HTTPException(422, f"File refused: {exc.code}") from None
-    return await run_in_threadpool(_store_upload, source_id, request, content, file_format)
+
+    def store():
+        with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+            return store_upload(c, source_id, request, content, file_format)
+    return await run_in_threadpool(store)
 
 
-def _store_upload(source_id, request, content, file_format):
+def store_upload(c, source_id, request, content, file_format):
     s = request.state.session
     org, digest = s["organization_id"], hashlib.sha256(content).hexdigest()
-    with tenant_transaction(engine(), TenantContext(org)) as c:
-        row = _source_or_404(c, source_id, lock=True)
-        if row["kind"] != "xlsx_upload":
-            raise HTTPException(422, "Source kind takes no file")
-        if row["status"] not in ("pending_verification", "active", "failed"):
-            raise HTTPException(409, "Source is not syncable")
-        recent = c.scalar(text("""SELECT count(*) FROM sync_runs WHERE source_id=:id AND trigger='manual'
-          AND created_at > now() - interval '1 hour'"""), {"id": source_id})
-        if recent >= data_sources.MANUAL_SYNCS_PER_HOUR:
-            raise HTTPException(429, "Too many uploads")
-        # Replace or insert under the source row lock (one_app may not read content, so no upsert).
-        file_row = {"org": org, "id": source_id, "format": file_format, "size": len(content), "sha": digest,
-                    "content": content, "user": s["user_id"]}
-        replaced = c.execute(text("""UPDATE source_files SET format=:format, size_bytes=:size, sha256=:sha, content=:content,
-          uploaded_by=:user, uploaded_at=now() WHERE source_id=:id"""), file_row).rowcount
-        if not replaced:
-            c.execute(text("""INSERT INTO source_files(organization_id,source_id,format,size_bytes,sha256,content,uploaded_by)
-              VALUES (:org,:id,:format,:size,:sha,:content,:user)"""), file_row)
-        # A queued run will read this file; a running one already read the old file, so queue
-        # another only when nothing is open (one open run per source).
-        open_run = c.scalar(text("SELECT status FROM sync_runs WHERE source_id=:id AND status IN ('queued','running')"),
-                            {"id": source_id})
-        run_id = None
-        if open_run is None:
-            run_id = c.scalar(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
-              VALUES (:id,:org,:source,'manual',:user) RETURNING id"""),
-              {"id": uuid4(), "org": org, "source": source_id, "user": s["user_id"]})
-        audit.record(c, org, "source.upload", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
-                     request=request, metadata={"format": file_format, "size_bytes": len(content),
-                                                "sync_run_id": str(run_id) if run_id else None})
+    row = _source_or_404(c, source_id, lock=True)
+    if row["kind"] != "xlsx_upload":
+        raise HTTPException(422, "Source kind takes no file")
+    if row["status"] not in ("pending_verification", "active", "failed"):
+        raise HTTPException(409, "Source is not syncable")
+    recent = c.scalar(text("""SELECT count(*) FROM sync_runs WHERE source_id=:id AND trigger='manual'
+      AND created_at > now() - interval '1 hour'"""), {"id": source_id})
+    if recent >= data_sources.MANUAL_SYNCS_PER_HOUR:
+        raise HTTPException(429, "Too many uploads")
+    # Replace or insert under the source row lock (one_app may not read content, so no upsert).
+    file_row = {"org": org, "id": source_id, "format": file_format, "size": len(content), "sha": digest,
+                "content": content, "user": s["user_id"]}
+    replaced = c.execute(text("""UPDATE source_files SET format=:format, size_bytes=:size, sha256=:sha, content=:content,
+      uploaded_by=:user, uploaded_at=now() WHERE source_id=:id"""), file_row).rowcount
+    if not replaced:
+        c.execute(text("""INSERT INTO source_files(organization_id,source_id,format,size_bytes,sha256,content,uploaded_by)
+          VALUES (:org,:id,:format,:size,:sha,:content,:user)"""), file_row)
+    # A queued run will read this file; a running one already read the old file, so queue
+    # another only when nothing is open (one open run per source).
+    open_run = c.scalar(text("SELECT status FROM sync_runs WHERE source_id=:id AND status IN ('queued','running')"),
+                        {"id": source_id})
+    run_id = None
+    if open_run is None:
+        run_id = c.scalar(text("""INSERT INTO sync_runs(id,organization_id,source_id,trigger,requested_by)
+          VALUES (:id,:org,:source,'manual',:user) RETURNING id"""),
+          {"id": uuid4(), "org": org, "source": source_id, "user": s["user_id"]})
+    audit.record(c, org, "source.upload", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
+                 request=request, metadata={"format": file_format, "size_bytes": len(content),
+                                            "sync_run_id": str(run_id) if run_id else None})
     return {"source_id": str(source_id), "format": file_format, "size_bytes": len(content), "sha256": digest,
             "sync_run_id": str(run_id) if run_id else None, "sync_pending": open_run}
 
@@ -1632,6 +1649,8 @@ app.router.routes.extend(team_board.router.routes)
 app.router.routes.extend(owner_requests.router.routes)
 app.router.routes.extend(contracts_api.router.routes)
 app.router.routes.extend(staff_api.router.routes)
+# ONE-231: a new business loads its data and turns on its first processes in one sitting.
+app.router.routes.extend(start_api.router.routes)
 app.router.routes.extend(briefs_api.router.routes)
 # ONE-098: inquiries of every organization and the case that answers them within five minutes.
 app.router.routes.extend(inquiries_api.router.routes)

@@ -1590,3 +1590,35 @@ Chủ gõ câu thường, ONE trả số từ dữ liệu đã đồng bộ. Mã
 - **API cho app:** `POST /ext/v1/ask` (khóa app, quyền mới `answers.read`, không tích sẵn) → `{understood, text, suggestions}`; `text` là một tin chữ thường tối đa 1.900 ký tự. App chỉ được đưa cho giám đốc của chính công ty. Đường này **không bao giờ** trả lãi, giá vốn hay giá trị tồn kho.
 - Tên khách che số điện thoại, email như các màn khác. Mỗi câu trả lời đọc trong một giao dịch chỉ đọc, giới hạn 15 giây.
 - Quay lại: bỏ tích quyền `answers.read` ở App kết nối là app hết hỏi được. `alembic downgrade 127_repair_jobs` từ chối khi còn app giữ quyền này.
+
+## 153. ONE học từ tin chủ sửa (ONE-229) — E2 (migration 129; không gọi model, không gửi gì thêm; chỉ đổi chữ khi chủ duyệt)
+
+Chủ sửa cùng một câu cho nhiều khách thì ONE đề xuất sửa mẫu. Chủ duyệt thì tin soạn sau đó mới dùng câu mới.
+
+- **`case_drafts.facts`**: mẫu gốc (`base`), tin AI soạn ở dạng mẫu (`pattern`, `{khach}`, `{cong_ty}`, `{so_tien}`, `{den_han}`, `{qua_han}`, `{hang}`, `{link}`) và giá trị đã điền. Cùng quyền xem và cùng hạn xóa 90 ngày với tin. Trigger không cho đổi khi tin đã quyết.
+- **Học** (`wording.py`, mỗi lượt AI làm thay): lấy tin chủ đã sửa rồi gửi, thay tên, số tiền… bằng ô, so từng câu với mẫu. Cùng một thay đổi ở ít nhất 3 khách thì tạo một dòng `message_wordings` trạng thái `proposed`. Câu chủ đã quyết (dùng, bỏ, tắt) không đề xuất lại. Tin soạn trước migration này không có `facts` nên không học.
+- **Câu mới phải:** giữ `{khach}`, `{so_tien}`, `{link}` nếu câu cũ có; chỉ dùng ô mà loại tin đó có; tối đa 700 ký tự; không có link, số điện thoại, email, số tiền, số tài khoản hay ngày gõ tay, kể cả "30 tháng 12" (422 `text|slot|keep|link|personal|number`).
+- **Áp dụng:** thay đúng câu trùng nguyên văn trong mẫu; câu sửa tiếp trên câu đã sửa vẫn đúng dù bật câu nào trước; mỗi câu gốc chỉ một thay đổi đang dùng. Mục "Mẫu đang dùng" là mẫu gốc cộng các câu đang dùng lúc xem. Tin không có câu đó, hoặc thiếu giá trị (ví dụ nợ không có ngày hạn), giữ câu gốc. Tin đang chờ không đổi, trừ khi chủ bấm Soạn lại. Chỉ trong tổ chức đó; mẫu gốc trong mã không đổi.
+- **Tự quyền A+:** câu đang dùng nằm trong hash mẫu của quy tắc (`autonomy.live_hashes`). Đổi hay bỏ một câu là quy tắc của loại tin đó dừng (`template_changed`), chủ phải duyệt lại. Loại tin chưa đổi câu nào thì hash như cũ, quy tắc đang chạy không bị dừng khi lên bản này.
+- **Hay bị bỏ:** 30 ngày qua chủ tự làm từ 5 tin một loại và không ít hơn số tin đã gửi thì trang nhắc xem lại mẫu.
+- **API (chỉ owner):** `GET /org/agent-staff/wordings`; `POST /org/agent-staff/wordings` `{"template", "before", "after"}` (chủ tự sửa một câu; 409 `changed` khi câu đó không còn); `POST /org/agent-staff/wordings/{id}` `{"on", "after"?}`. Màn: AI làm thay › Mẫu tin, hiện ô dạng [tên khách].
+- Quay lại: tắt từng câu ở Mẫu tin. `alembic downgrade 128_answers_read` từ chối khi chủ đã quyết câu nào.
+
+## 154. Menu gọn (ONE-230) — E2 (không migration; chỉ đổi cách hiện, không đổi quyền, không bỏ trang nào)
+
+- **Chưa dùng:** `GET /me` thêm `unused`: các trang mà bảng phía sau còn trống với tổ chức này (`menu.py`; chỉ trả cho admin và owner, vai trò khác nhận `[]`). Web gom chúng vào nhóm gấp "Chưa dùng" cuối menu. Có dòng dữ liệu đầu tiên thì trang tự về nhóm cũ. Trang thiết lập (nguồn dữ liệu, app kết nối, nhân viên…) không bao giờ nằm trong danh sách này.
+- **Menu gọn 5 mục** cho owner và admin: Hôm nay, Duyệt buổi sáng, Chờ duyệt, Việc của tôi, Hỏi ONE; mục nào vai trò không thấy thì thay bằng Hiệu quả ONE, Doanh thu tháng. Chọn ở cuối menu, nhớ theo trình duyệt (cookie `one_menu`), mặc định tắt. Thanh luồng việc và đường dẫn trực tiếp vẫn đủ mọi trang.
+- Ẩn theo loại hình bán hàng (ONE-166) giữ nguyên; ẩn theo gói đi cùng giới hạn theo gói.
+- Quay lại: bấm "Hiện đủ menu"; hoặc revert.
+
+## 155. Mở khách mới trong một buổi (ONE-231) — E2 (migration 130; không gọi model, không gửi gì ra ngoài)
+
+Trang **Bắt đầu** (`/start`, admin xem, chủ làm): đưa dữ liệu vào rồi bật từng việc nhắc. Không cần lệnh máy chủ sau khi tổ chức đã được tạo ở trang quản trị nền tảng.
+
+- **Nối phần mềm một lần:** `POST /org/start/shop` (owner) `{"kind": "kiotviet"|"sapo", "shop", "secret"}` tạo đủ các nguồn phần mềm đó cho, trong một giao dịch, và xếp lịch đọc ngay. Khóa niêm phong riêng cho từng nguồn như mọi nguồn khác. Đã có nguồn cùng loại dữ liệu thì 409 (hai nguồn là đơn bị tính hai lần).
+- **Tải file đúng như phần mềm xuất ra:** `POST /org/start/file/{customers|products|orders|receivables|inventory}` (owner, body là file, tối đa 5 MB). API đọc riêng dòng tên cột trong tiến trình con có giới hạn (20 giây), so không dấu với danh sách tên thường gặp (`start_api.ALIASES`) và tạo nguồn `xlsx_upload` như ở Nguồn dữ liệu. Tên cột xuất hiện hai lần thì không đoán. Thiếu cột bắt buộc: 422 `Missing columns: …` (tên trường, không phải nội dung file). Trả `missing`: cột không bắt buộc nhưng thiếu thì việc nhắc không chạy được (mã khách của đơn, hạn trả của công nợ, điện thoại).
+- Tải lại file cùng loại dùng lại nguồn cũ; cột chủ đã tự chỉ mà file mới vẫn có thì giữ, trường còn thiếu mà file mới có cột thì nhận thêm (trang báo thiếu Hạn trả, chủ thêm cột rồi tải lại). Trang hiện các cột ONE đã nhận. Tải khách hoặc sản phẩm sau thì file đơn, công nợ, tồn kho đã có được đọc lại để khớp. `sync_due()` trả nguồn sản phẩm, khách trước các nguồn khác.
+- **Bật việc nhắc:** bảng `process_switches` (`collect`, `repurchase`, `review_ask`). **Không có dòng = tắt**: tổ chức mới không tự có Việc cho tới khi chủ bật. Migration bật sẵn cả ba cho mọi tổ chức đang có, nên không đổi gì với họ. Worker hỏi công tắc trước khi mở Việc; tắt chỉ dừng Việc mới, Việc đang mở vẫn tự đóng khi quá hạn như thường. `POST /org/start/processes` (owner) `{"key", "enabled"}`, có ghi audit `process.switch`.
+- `GET /org/start` (admin+): nguồn từng loại với lần đọc gần nhất, và số Việc mỗi quy trình đang tắt sẽ mở ở lượt đầu (chạy thử trong savepoint rồi hoàn tác, không ghi gì).
+- Bật không gửi gì cho khách: Việc mở ra vẫn theo các bước duyệt đang có.
+- Quay lại: tắt từng công tắc. `alembic downgrade 129_message_wordings` từ chối khi có công tắc đang tắt (bản cũ sẽ tự chạy lại); tổ chức mới chưa bật gì thì sau khi hạ sẽ có Việc như trước.

@@ -45,7 +45,7 @@ test("NC-210-02 every API path written in an action route is on the web allowlis
     const source = readFileSync(`app/actions/${dir}/route.js`, "utf8");
     for (const [, call, , path] of source.matchAll(/\b(apiPost|apiPatch|apiDelete|apiUpload)\((["`])(.+?)\2/g)) {
       seen += 1;
-      assert.equal(allowed[call](path.replace(/\$\{[^}]+\}/g, ID)), true, `${dir}: ${call} ${path}`);
+      assert.equal(allowed[call](path.replace("${entity}", "orders").replace(/\$\{[^}]+\}/g, ID)), true, `${dir}: ${call} ${path}`);
     }
   }
   assert.ok(seen >= 40, `only ${seen} paths found`);

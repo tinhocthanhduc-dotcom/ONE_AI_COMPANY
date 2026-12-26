@@ -118,10 +118,14 @@ def _vnd(minor):
     return f"{int(minor):,}".replace(",", ".") + " đ"
 
 
+def close_idle(conn, org):
+    """ONE-199 (A5): idle cases waiting for the owner close. Also runs while the process is switched off (ONE-231)."""
+    cases.expire_owner_idle(conn, org, PROCESS_KEY, conn.scalar(text("SELECT clock_timestamp()")))
+
+
 def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
     """Open cases for customers due to buy again. Call in a tenant transaction. Returns the number opened."""
-    # ONE-199 (A5): idle cases waiting for the owner close; a backlog for the owner stops new ones.
-    cases.expire_owner_idle(conn, org, PROCESS_KEY, conn.scalar(text("SELECT clock_timestamp()")))
+    close_idle(conn, org)  # a backlog for the owner stops new ones
     if cases.owner_backlog(conn, PROCESS_KEY) >= cases.OWNER_BACKLOG:
         return 0
     room = MAX_OPEN - int(conn.scalar(text("SELECT count(*) FROM cases WHERE process_key=:p AND status='open'"),

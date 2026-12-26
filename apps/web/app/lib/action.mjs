@@ -35,7 +35,9 @@ export function formAction(handler) {
     }
     const result = await handler({ form, token, headers: request.headers });
     if (result.status === 401) return seeOther("/login");
-    return seeOther(result.error ? withParam(result.back, "error", result.error) : withParam(result.back, "ok", result.ok || "1"));
+    const done = seeOther(result.error ? withParam(result.back, "error", result.error) : withParam(result.back, "ok", result.ok || "1"));
+    if (result.cookie) done.cookies.set(result.cookie.name, result.cookie.value, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 365 * 86400 });
+    return done;
   };
 }
 

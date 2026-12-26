@@ -9,6 +9,8 @@ import { load } from "../lib/session.js";
 import { vnDateTime } from "../lib/datetime.mjs";
 import { PARTS, draftKind, draftKindLabel, partHref, pickKind, pickPart } from "../lib/aistaffview.mjs";
 import { dueText, groupOf, pageTime } from "../lib/mycases.mjs";
+import { wordingView } from "../lib/wordings.mjs";
+import { Wordings } from "./Wordings.js";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +53,8 @@ export default async function AiStaff({ searchParams }) {
   const departments = Array.isArray(body?.departments) ? body.departments.filter((d) => DEPARTMENTS.includes(d?.department)) : [];
   const calls = Array.isArray(body?.calls) ? body.calls.filter((c) => isUuid(c?.case_id)) : [];
   const drafts = Array.isArray(body?.drafts) ? body.drafts.filter((d) => isUuid(d?.id) && isUuid(d?.case_id)) : [];
-  const auto = body ? await load("/org/autonomy") : null;
+  const [auto, wordsRes] = body ? await Promise.all([load("/org/autonomy"), load("/org/agent-staff/wordings")]) : [null, null];
+  const words = wordingView(wordsRes?.status === 200 ? wordsRes.body : null); // ONE-229
   const ab = auto?.status === 200 && auto.body && typeof auto.body === "object" ? auto.body : null;
   const rules = Array.isArray(ab?.rules) ? ab.rules.filter((r) => isUuid(r?.id)) : [];
   const done = Array.isArray(ab?.today) ? ab.today.filter((t) => isUuid(t?.id) && isUuid(t?.case_id)) : [];
@@ -59,7 +62,7 @@ export default async function AiStaff({ searchParams }) {
   // ONE-225: why no rule can really send now (from the API); null when it can.
   const zaloProblem = typeof ab?.zalo_problem === "string" ? ZALO_PROBLEM[ab.zalo_problem] || ZALO_PROBLEM.no_app : null;
   const enabled = departments.filter((d) => d.enabled).length;
-  const counts = { drafts: drafts.length, calls: calls.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
+  const counts = { drafts: drafts.length, calls: calls.length, words: words.proposed.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
   const part = pickPart(one(params?.xem), counts);
   const { kinds, kind, shown } = pickKind(drafts, one(params?.loai));
   // ONE-195 (A1): "Chọn tất cả" ticks every message shown (at most MAX_DECIDE); the owner still reads and unticks.
@@ -69,6 +72,7 @@ export default async function AiStaff({ searchParams }) {
   const hints = {
     drafts: drafts.length ? "AI soạn sẵn, anh gửi" : "Chưa có tin",
     calls: `Đã giao hôm nay ${n(body?.calls_today)} / ${n(body?.calls_per_day) || 5}`,
+    words: words.proposed.length ? "đề xuất chờ anh/chị" : "Chưa có đề xuất mới",
     auto: `${rules.length} quy tắc · làm hôm nay ${done.length}`,
     depts: `${enabled} / ${departments.length} phòng đang bật`,
   };
@@ -90,6 +94,9 @@ export default async function AiStaff({ searchParams }) {
 
           {part === "drafts" ? (
             <section aria-label="Tin AI soạn chờ gửi">
+              {words.proposed.length ? (
+                <p className="note-warn">Anh/chị hay sửa cùng một câu. ONE có {words.proposed.length} đề xuất sửa mẫu: <a href={partHref("words", "")}>Xem Mẫu tin</a></p>
+              ) : null}
               {kinds.length > 1 ? (
                 <nav className="chips filter" aria-label="Loại tin">
                   <a className="chip" href={partHref("drafts", "")} aria-current={kind === "" ? "true" : undefined}>Tất cả {drafts.length}</a>
@@ -194,6 +201,8 @@ export default async function AiStaff({ searchParams }) {
               )}
             </section>
           ) : null}
+
+          {part === "words" ? <Wordings view={words} ruleRunning={running.length > 0} /> : null}
 
           {part === "auto" && ab ? (
             <div className="my-layout">
