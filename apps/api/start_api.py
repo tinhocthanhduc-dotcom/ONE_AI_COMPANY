@@ -209,15 +209,13 @@ def _load_file(entity, request, content):
         live = _live(c, [entity])
         if any(not _own_file(s) for s in live) or len(live) > 1:
             raise HTTPException(409, "Data of this kind already has a source")
-        if live and set(live[0]["mapping"].values()) <= set(headers):
-            # The columns named before still fit; a column added since (the page asks for it) is taken in too.
-            source_id, mapping = live[0]["id"], mapping | live[0]["mapping"]
-        else:
-            missing = sorted(required - set(mapping))
-            if missing:
-                raise HTTPException(422, "Missing columns: " + ",".join(missing))
-            source_id = live[0]["id"] if live else add_source(c, request, data_sources.SourceCreate(
-                kind="xlsx_upload", entity=entity, name=f"{LABELS[entity]} (file)", mapping=mapping))["id"]
+        if live:  # a column named before and still in the file is kept, also over what guess() would take
+            mapping |= {field: column for field, column in live[0]["mapping"].items() if column in headers}
+        missing = sorted(required - set(mapping))
+        if missing:
+            raise HTTPException(422, "Missing columns: " + ",".join(missing))
+        source_id = live[0]["id"] if live else add_source(c, request, data_sources.SourceCreate(
+            kind="xlsx_upload", entity=entity, name=f"{LABELS[entity]} (file)", mapping=mapping))["id"]
         if live and mapping != live[0]["mapping"]:
             c.execute(text("UPDATE data_sources SET mapping = CAST(:m AS jsonb), updated_at = now() WHERE id = :id"),
                       {"m": json.dumps(mapping, ensure_ascii=False), "id": source_id})

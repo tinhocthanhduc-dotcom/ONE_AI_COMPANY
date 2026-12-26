@@ -112,6 +112,10 @@ def test_nc_231_05_a_second_file_uses_the_same_source(sctx):
     assert sctx["client"].post("/org/data-sources", json=first).status_code == 201
     kept = send(sctx, "orders", "Số;Lúc;Tiền\n1;01/12/2026;5\n")  # columns the owner named by hand still fit
     assert kept.status_code == 201 and kept.json()["columns"] == first["mapping"]
+    more = send(sctx, "orders", "Số;Lúc;Tiền;Tổng tiền;Mã khách\n1;01/12/2026;5;9;K1\n").json()["columns"]
+    assert more == first["mapping"] | {"customer_external_id": "Mã khách"}  # what he named wins over "Tổng tiền"
+    fewer = send(sctx, "orders", "Số;Lúc;Tiền\n1;01/12/2026;5\n")  # an extra column is gone again: the rest still fits
+    assert fewer.status_code == 201 and fewer.json()["columns"] == first["mapping"]
     changed = send(sctx, "orders", ORDERS)
     assert changed.status_code == 201 and changed.json()["columns"]["external_id"] == "Mã hóa đơn"
     assert scalar(sctx, "SELECT count(*) FROM data_sources WHERE organization_id=:a") == 1
