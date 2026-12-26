@@ -18,6 +18,7 @@ COMPOSE = """
 x-app: &app
   image: postgres:17-alpine
   init: true
+  stop_signal: SIGKILL
   environment: {PGPASSWORD: boot}
   volumes: ["./app:/app:ro"]
 services:
@@ -161,6 +162,7 @@ def host(tmp_path, api):
 @pytest.fixture
 def live(host):
     if not shutil.which("docker") or _run(["docker", "info"], host.box).returncode:
+        assert not os.environ.get("CI"), "CI must run these tests"
         pytest.skip("no Docker daemon")
     try:
         out = host.compose("up", "-d", "--wait")
@@ -360,6 +362,46 @@ def test_cut_after_api_is_healthy_never_restores(live, tmp_path):
     live.sql("insert into orders values (2, 'mới ghi')")
     assert live.update().returncode == 0 and live.head == new
     assert live.sql("select note from orders where id = 2") == "mới ghi"
+
+
+@pytest.mark.parametrize("cut_at, broken", [
+    ('*"up -d"*api', '*'),  # Docker itself not ready
+    ('*"up -d"*api', '*" db"'),  # database not healthy yet
+    ('*pg_dump*', '*"compose build"*'),
+    ('*"pg_restore --exit-on-error"*', '*"compose build"*'),
+    ('*"pg_restore --exit-on-error"*', '*version_num*'),  # revision unreadable is not "changed"
+])
+def test_resume_that_fails_once_is_tried_again(live, tmp_path, cut_at, broken):
+    live.release(FAILING, "Bản hỏng")
+    cut(live, tmp_path, cut_at)
+    bad = fake_docker(tmp_path, broken, "exit 1")
+    for _ in range(2):
+        assert live.update(PATH=bad).returncode == 1
+    assert live.messages.count("--\n") == 1 and "tự thử lại" in live.messages
+    assert (live.state / "in-progress").exists() and not (live.state / "paused").exists()
+    live.update()
+    assert live.head == live.old and live.sql("select version_num from alembic_version") == "001"
+    assert live.sql("select note from orders where id = 1") == "khách"
+    assert {"db", "api", "worker"} <= live.running() and "TỰ QUAY LẠI" in live.messages
+    assert not (live.state / "in-progress").exists()
+
+
+def test_rest_that_does_not_start_is_tried_again_without_restore(live, tmp_path):
+    new = live.release({"app/migrate.sh": V2.replace("delete from orders;", "")}, "Bản hai")
+    assert live.update(PATH=fake_docker(tmp_path, '*"--wait-timeout 40"', "exit 1")).returncode == 1
+    assert "có phần khác chưa lên" in live.messages
+    live.sql("insert into orders values (2, 'mới ghi')")
+    (live.box / ".git/index.lock").touch()
+    assert live.update().returncode == 0 and live.head == new and "worker" in live.running()
+    assert live.sql("select note from orders where id = 2") == "mới ghi"
+
+
+def test_git_lock_left_by_a_cut_is_removed(live, tmp_path):
+    live.release({"x": "1"}, "Bản hai")
+    cut(live, tmp_path, '*"compose build"*')
+    (live.box / ".git/index.lock").touch()
+    live.update()
+    assert live.head == live.old and "worker" in live.running()
 
 
 def test_branch_disk_and_file_modes(live):

@@ -11,10 +11,12 @@
 # khách vừa ghi nào bị mất và không tin nào đã gửi bị "quên" rồi gửi lại. Khi api đã khỏe thì không bao giờ khôi phục DB nữa.
 #
 # Mỗi bước ghi vào ~/.one-update/in-progress TRƯỚC khi làm. Bị ngắt (mất điện, bị kill) thì lần cron sau làm tiếp từ đó:
-#   build, backup  DB chưa bị đụng  → về bản cũ, lần sau cập nhật lại từ đầu
+#   build, backup  DB chưa bị đụng  → như revert, lần sau cập nhật lại từ đầu
 #   migrate        đã có bản sao lưu → api lên được thì đi tiếp, không thì quay lại bản cũ kèm DB
 #   rollback       đang quay lại    → quay lại từ đầu (chạy lại bao nhiêu lần cũng ra cùng kết quả)
+#   revert         DB đã đúng bản cũ → bật lại bản cũ
 #   start          api đã khỏe      → chỉ bật phần còn lại
+# Docker chưa sẵn sàng hay bật chưa lên được thì giữ nguyên in-progress, báo một lần, và lần cron sau thử lại.
 # shellcheck disable=SC2016  # lệnh trong nháy đơn chạy trong container db, biến là của container
 set -uo pipefail
 umask 022  # git ghi file mã theo umask; dữ liệu riêng nằm trong thư mục 0700
@@ -90,7 +92,11 @@ phase() { # ghi xuống đĩa rồi mới làm bước đó; đổi tên file l�
   printf '%s\n' "$1" "$OLD" "$NEW" "$DB_OLD" "$DUMP" > "$STATE/in-progress.tmp" \
     && sync "$STATE/in-progress.tmp" && mv "$STATE/in-progress.tmp" "$STATE/in-progress" && sync "$STATE"
 }
-finished() { rm -f "$STATE/in-progress" && sync "$STATE"; }
+finished() { rm -f "$STATE/in-progress" "$STATE/told" && sync "$STATE"; }
+try_later() { # giữ in-progress: lần cron sau làm tiếp; một lần cập nhật chỉ báo một lần
+  if [ -e "$STATE/told" ]; then log "Vẫn chưa được, chờ lần sau."; else notify "$1 Máy tự thử lại 15 phút một lần."; : > "$STATE/told"; fi
+  exit 1
+}
 give_up() { echo "$NEW" > "$STATE/skip"; notify "$1"; exit 1; }
 
 if [ "$MODE" = cron ] && [ ! -e "$STATE/in-progress" ]; then
@@ -120,37 +126,48 @@ SQL' < /dev/null || return 1
   in_db 'dropdb --if-exists --force -U "$POSTGRES_USER" "${POSTGRES_DB}_failed_update"' < /dev/null || log "Chưa xóa được DB hỏng tạm."
 }
 
-# $1 = lý do; $2 = retry: bị ngắt chứ không phải bản lỗi, được thử lại. Chạy lại từ đầu bao nhiêu lần cũng được.
+# Mã và DB đều đúng bản cũ (hoặc DB chưa từng bị đụng): bật lại bản cũ. Build xong mới thay container đang chạy.
+revert() { # $1 = ghi chú thêm
+  local next='Lần tới trong khung giờ sẽ thử lại.'
+  [ "$(cat "$STATE/skip" 2> /dev/null)" != "$NEW" ] || next='Bản này sẽ không thử lại; nhờ Claude xem log.'
+  phase revert || log "Không ghi được trạng thái."
+  git reset --hard --quiet "$OLD"
+  if build && up_all; then
+    finished
+    notify "⚠️ Cập nhật ONE lên bản $N không thành nên đã TỰ QUAY LẠI bản $O, ONE đang chạy bình thường.${1:-} $next"
+    exit 1
+  fi
+  try_later "🔴 Cập nhật ONE lên bản $N không thành, đã quay lại bản $O nhưng ONE VẪN CHƯA LÊN. Nhờ Claude ngay. Bản sao lưu: ${DUMP:-chưa có}."
+}
+
+# $1 = lý do, $2 = retry nếu không phải do bản mới hỏng. Chạy lại từ đầu bao nhiêu lần cũng ra cùng kết quả.
 roll_back() {
-  local db_note='' db_now next='Bản này sẽ không thử lại; nhờ Claude xem log.'
+  local db_now=''
   log "Quay lại bản $O: $1"
   compose logs --no-color --tail 40 migrate api 2>&1 | sed 's/^/  | /'
-  if [ "${2:-}" = retry ]; then next='Lần tới trong khung giờ sẽ thử lại.'; else echo "$NEW" > "$STATE/skip"; fi
+  [ "${2:-}" = retry ] || echo "$NEW" > "$STATE/skip"
+  [ -n "$DUMP" ] || revert " Lý do: $1."
   phase rollback || log "Không ghi được trạng thái."
   stop_app || log "Không dừng được hết ứng dụng."
   git reset --hard --quiet "$OLD"
-  if [ -n "$DUMP" ]; then
-    compose up -d --wait --wait-timeout "$WAIT" db || log "Database chưa khỏe."
-    db_now=$(db_revision)
-    if [ "$db_now" != "$DB_OLD" ]; then
-      log "Database đã đổi ($DB_OLD → ${db_now:-không đọc được}), khôi phục từ $DUMP"
-      if ! restore_db; then
-        # Database còn nguyên ở bản mới. Tạm dừng để không gì tự chạy tiếp cho tới khi có người xem.
-        touch "$STATE/paused"; finished
-        notify "🔴 Bản mới $N của ONE lỗi và khôi phục database cũng lỗi. ONE ĐANG DỪNG, đã tạm dừng tự cập nhật. Nhờ Claude ngay. Bản sao lưu: $DUMP"
-        exit 1
-      fi
-      db_note=' Database đã trả về đúng lúc trước khi cập nhật.'
+  for _ in 1 2 3 4 5; do
+    db_now=$(db_revision); [ -z "$db_now" ] || break
+    sleep 2
+  done
+  # Không đọc được KHÔNG có nghĩa là DB đã đổi.
+  [ -n "$db_now" ] || try_later "🔴 Cập nhật ONE lên bản $N không thành và chưa đọc được database để quay lại bản $O. ONE ĐANG DỪNG. Nhờ Claude ngay."
+  if [ "$db_now" != "$DB_OLD" ]; then
+    log "Database đã đổi ($DB_OLD → $db_now), khôi phục từ $DUMP"
+    if ! restore_db; then
+      [ -n "$(db_revision)" ] || try_later "🔴 Đang trả database của ONE về bản $O thì mất kết nối. ONE ĐANG DỪNG. Nhờ Claude ngay."
+      # Database còn nguyên ở bản mới. Tạm dừng để không gì tự chạy tiếp cho tới khi có người xem.
+      touch "$STATE/paused"; finished
+      notify "🔴 Bản mới $N của ONE lỗi và khôi phục database cũng lỗi. ONE ĐANG DỪNG, đã tạm dừng tự cập nhật. Nhờ Claude ngay. Bản sao lưu: $DUMP"
+      exit 1
     fi
+    revert " Lý do: $1. Database đã trả về đúng lúc trước khi cập nhật."
   fi
-  if build && up_all; then
-    finished
-    notify "⚠️ Cập nhật ONE lên bản $N không thành ($1) nên đã TỰ QUAY LẠI bản $O, ONE đang chạy bình thường.$db_note $next"
-  else
-    finished
-    notify "🔴 Cập nhật ONE lên bản $N không thành ($1), đã quay lại bản $O nhưng ONE VẪN CHƯA LÊN. Nhờ Claude ngay. Bản sao lưu: ${DUMP:-chưa có}"
-  fi
-  exit 1
+  revert " Lý do: $1."
 }
 
 # api đã khỏe trên DB mới: bật phần còn lại. Dữ liệu mới có thể đã được ghi, KHÔNG khôi phục DB nữa.
@@ -158,9 +175,8 @@ start_rest() {
   local note='' keys
   phase start || log "Không ghi được trạng thái."
   if ! up_all && ! { sleep 10; up_all; }; then
-    finished
     compose ps -a; compose logs --no-color --tail 40 2>&1 | sed 's/^/  | /'
-    give_up "🔴 ONE đã lên bản $N và api chạy được, nhưng có phần khác chưa lên. Nhờ Claude ngay (docker compose ps). Bản sao lưu: $DUMP"
+    try_later "🔴 ONE đã lên bản $N và api chạy được, nhưng có phần khác chưa lên. Nhờ Claude ngay (docker compose ps). Bản sao lưu: $DUMP."
   fi
   finished
   rm -f "$STATE/skip"
@@ -187,10 +203,15 @@ if [ -e "$STATE/in-progress" ]; then
   O=${OLD:0:7}; N=${NEW:0:7}
   log "Làm nốt lần cập nhật $O → $N bị ngắt ở bước $step."
   rm -f .git/index.lock  # git bị giết giữa chừng để lại; lần chạy đó đã chết vì ta đang giữ khóa
+  # Máy vừa bật lại: Docker hay database chưa sẵn sàng không phải là bản mới hỏng.
+  if ! docker info > /dev/null 2>&1 || ! timeout "$((WAIT + 60))" "${DC[@]}" up -d --wait --wait-timeout "$WAIT" db < /dev/null; then
+    try_later "🔴 Lần cập nhật ONE trước bị ngắt giữa chừng, ONE có thể đang dừng, và Docker hoặc database chưa sẵn sàng để làm nốt. Nhờ Claude xem."
+  fi
   case "$step" in
-    migrate) { build && up_api; } || roll_back 'bị ngắt giữa chừng, api không lên'; start_rest ;;
-    start) build; start_rest ;;
+    migrate) build || log "Build lại lỗi, dùng image đã build."; up_api || roll_back 'bị ngắt giữa chừng, api không lên'; start_rest ;;
+    start) build || log "Build lại lỗi, dùng image đã build."; start_rest ;;
     rollback) roll_back 'bị ngắt khi đang quay lại bản cũ' ;;
+    revert) revert ;;
     *) DUMP=''; roll_back 'bị ngắt giữa chừng' retry ;;
   esac
   exit 0

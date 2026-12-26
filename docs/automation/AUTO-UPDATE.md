@@ -15,6 +15,8 @@ Founder yêu cầu ngày 26/12/2026: "cài tự động cập nhật cho one". Y
 
 ONE ngừng khoảng một tới vài phút ở bước 4–6. Mỗi bước được ghi vào `~/.one-update/in-progress` trước khi làm. Mất điện giữa chừng thì lần cron sau làm nốt, kể cả ngoài khung giờ hay đang tạm dừng: chưa sao lưu xong thì về bản cũ rồi lần tới cập nhật lại từ đầu; đã sao lưu thì đi tiếp nếu `api` lên được, không thì quay lại bản cũ kèm database. Database khôi phục vào tên tạm, đủ rồi mới đổi vào tên thật.
 
+Máy vừa bật lại mà Docker, database hay build chưa được: giữ `in-progress`, báo một lần và thử lại 15 phút một lần. Khi còn `in-progress` thì không nhận bản mới; muốn bỏ (chỉ sau khi đã tự kiểm ONE và database): xóa file đó.
+
 Khôi phục database lỗi: ONE dừng, tự cập nhật chuyển sang tạm dừng, có tin báo để xem tay. Chờ CI quá 2 giờ: báo một lần.
 
 ## Bản cần làm tay trước
@@ -53,5 +55,6 @@ tail -50 ~/.one-update/update.log    # xem nhật ký
 
 ## Giới hạn
 - Bản sao lưu nằm cùng máy, có dữ liệu khách; thư mục 0700, chỉ user cài cron (và root) đọc được.
+- Khôi phục database không giữ quyền và cấu hình đặt ở cấp database (`GRANT … ON DATABASE`, `ALTER DATABASE … SET`). Hiện ONE không dùng loại nào; migration nào thêm thì phải sửa `restore_db`.
 - Khung giờ chỉ chặn lúc bắt đầu.
 - Ai merge được vào `main` là đưa được mã lên máy chủ: giữ chặt tài khoản GitHub (bật xác thực hai lớp).
