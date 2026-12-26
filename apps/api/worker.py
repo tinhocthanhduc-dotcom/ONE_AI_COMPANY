@@ -40,6 +40,7 @@ import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
 import plan_daily
+import platform_notice
 import process_switches
 import product_agent
 import prospects
@@ -348,6 +349,15 @@ def main():
     channels, channel_error = outbound_email.channels_from_env(os.environ, fakes)
     if channel_error:
         LOGGER.error("outbound e-mail disabled: %s", channel_error)
+    # ONE-234: destructive actions of the platform admin page, told to ONE_FOUNDER_EMAIL and nobody else.
+    notice_to, notice_mail, notice_next = platform_notice.address(os.environ), None, 0.0
+    if notice_to is not None:
+        try:
+            notice_mail = outbound_email.SmtpChannel(outbound_email.load_config(os.environ))
+        except outbound_email.ConfigError as exc:
+            LOGGER.error("platform notices disabled: %s", exc)
+    elif os.environ.get("ONE_FOUNDER_EMAIL"):
+        LOGGER.error("platform notices disabled: ONE_FOUNDER_EMAIL is not an e-mail address")
     # ONE-046 (ADR-0006 D3): WordPress per organization, only with OUTBOUND_WORDPRESS_ENABLED=1 and the
     # channel private key (ONE_CHANNEL_PRIVATE_KEY, worker only). Off otherwise: posts wait.
     wp_key = outbound_wordpress.private_key() if outbound_wordpress.enabled() else None
@@ -682,6 +692,17 @@ def main():
                     daily_plan.apply(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("day plan split failed for organization %s", org)
+        if notice_mail is not None and time.monotonic() >= notice_next:
+            notice_next = time.monotonic() + 60
+            try:
+                delivered = platform_notice.run_once(engine, notice_mail, notice_to) is not False
+            except Exception:  # noqa: BLE001
+                delivered = False
+            house = ledger.house_org_id()
+            if not delivered and house is not None:  # shown on ONE's own health page, never to a customer
+                LOGGER.error("platform notice failed for organization %s", house)
+            elif not delivered:
+                LOGGER.warning("platform notice failed")
         if briefs_enabled:
             try:
                 briefing.run_due(engine)

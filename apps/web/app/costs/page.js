@@ -2,6 +2,7 @@ import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { ROLE_LABELS, monthRange, vnMonthStart } from "../lib/forms.mjs";
 import { formatVnd, number, text } from "../lib/report.mjs";
+import { planView } from "../lib/plan.mjs";
 import { load } from "../lib/session.js";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export default async function Costs({ searchParams }) {
   const byModel = await load(`/org/cost-report?${q}&group_by=model`);
   const agents = await load("/org/agents");
   const agentRows = agents.status === 200 && Array.isArray(agents.body) ? agents.body : [];
+  const plan = planView(await load("/org/plan"));
   const report = byDay.status === 200 ? byDay.body : null;
   const totals = report?.totals || {};
   const budgets = Array.isArray(report?.budgets) ? report.budgets.slice(0, 100) : [];
@@ -60,6 +62,14 @@ export default async function Costs({ searchParams }) {
       <PageHead title="Chi phí AI" intro="Tiền model AI đã dùng theo agent và ngân sách tháng." />
       <Notice ok={ok} error={error} />
       {byDay.status !== 200 ? <p role="alert">Không tải được báo cáo chi phí (mã {byDay.status}).</p> : null}
+
+      {plan ? (
+        <section>
+          <h2>Gói {plan.name}</h2>
+          <ul>{plan.rows.map((r) => <li key={r.name}>{r.name}: {r.line}{r.full ? " (đã hết)" : ""}</li>)}</ul>
+          <p><small>Hết chỗ thì chỉ không thêm được, cái đang có vẫn chạy. Hết lượt thì agent dừng đến đầu tháng sau. Muốn thêm, liên hệ ONE để nâng gói.</small></p>
+        </section>
+      ) : null}
 
       <section>
         <h2>Ngân sách kỳ hiện tại (giờ Việt Nam)</h2>

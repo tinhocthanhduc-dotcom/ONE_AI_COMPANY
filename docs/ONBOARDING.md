@@ -146,9 +146,16 @@ Tài khoản quản trị **nhà cung cấp ONE** (không thuộc tổ chức n�
    ```
    py backup.py open khoa-sao-luu-one.txt ten-file.onebk ten-file.jsonl
    ```
-   File không có mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong. Khôi phục vào tổ chức mới làm sau (ADR-0008 D8).
+   File không có mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong.
    **Làm sạch dữ liệu** (ONE-177): trang tổ chức, gõ lại mã tổ chức + mã 6 số mới. Hệ thống sao lưu trước rồi xóa dữ liệu kinh doanh (đơn, khách, Việc, báo giá, tin gửi đi, số liệu đồng bộ…); giữ tổ chức, tài khoản, agent, chính sách, ngân sách, nguồn dữ liệu, lịch sử việc của agent, nhật ký. Cần `ONE_BACKUP_PUBLIC_KEY`. Tối đa 2 lần/24 giờ; tổ chức có sổ cái tiền của ONE không làm sạch được.
    **Xóa / khôi phục / xóa hẳn** (ONE-178): nút "Sao lưu rồi xóa" (gõ lại mã + mã 6 số) tạm ngưng và đánh dấu xóa, đăng xuất mọi người, dữ liệu còn nguyên; "Khôi phục" bỏ đánh dấu (tổ chức vẫn tạm ngưng tới khi bấm Mở lại). "Xóa hẳn" chỉ hiện sau 30 ngày: xóa vĩnh viễn dữ liệu, nhật ký, tài khoản chỉ thuộc tổ chức đó và cả các bản sao lưu trên máy chủ, nên tải bản cần giữ về trước.
+   **Khôi phục từ file sao lưu** (ONE-233): trên máy tính giữ khóa chạy lệnh dưới, chép mã in ra, rồi vào trang quản trị › *Khôi phục từ file sao lưu*, chọn file và dán mã. Chỉ dùng file tự tải về từ trang quản trị.
+   ```
+   py backup.py unlock khoa-sao-luu-one.txt ten-file.onebk
+   ```
+   Tổ chức mới đang tạm ngưng: đặt lại mật khẩu chủ, bấm Mở lại, rồi chủ nhập lại khóa nguồn dữ liệu, kênh gửi, app, danh sách đồng ý nhận tin và bật lại từng quy trình ở trang Bắt đầu.
+   **Thư báo thao tác phá hủy** (ONE-234): đặt `ONE_FOUNDER_EMAIL` và `SMTP_*` trong `.env`, rồi `docker compose up -d worker`.
+   **Gói** (ONE-232): chọn khi tạo tổ chức hoặc ở trang tổ chức. Để *Không giới hạn* thì không chặn gì. Gói tính tiền trong Sổ cái ONE đổi riêng.
 
 ## Bật bộ đồng bộ dữ liệu (một lần cho mỗi máy chủ, ONE-034)
 

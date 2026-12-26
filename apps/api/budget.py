@@ -2,6 +2,7 @@
 from uuid import uuid4
 
 import audit
+import plans
 from sqlalchemy import text
 
 
@@ -83,6 +84,8 @@ def reserve(conn, org, agent_id, call_id, amount, task_run_id, provider, model):
             return False
         accounts.extend(rows)
     if any(a["overrun_at"] is not None or a["reserved_minor"] + a["spent_minor"] + amount > a["limit_minor"] for a in accounts):
+        return False
+    if not plans.run_allowed(conn, task_run_id):  # ONE-232; the locked accounts make one organization's runs count one by one
         return False
     row = {"task_run_id": task_run_id, "call_id": call_id, "provider": provider, "model": model}
     _ledger(conn, org, row, "reserve", amount)

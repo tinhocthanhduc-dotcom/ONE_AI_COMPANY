@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BRAND_NAME } from "./brand.mjs";
 import { cookies } from "next/headers";
-import { MENU_COOKIE, canShorten, foldUnused, navGroups, shortGroups } from "./nav.mjs";
+import { MENU_COOKIE, canShorten, foldUnused, navGroups, shortGroups, withoutPlanPages } from "./nav.mjs";
 import { load } from "./session.js";
 import { FlowBar } from "./FlowBar.js";
 import { NavLinks } from "./NavLinks.js";
@@ -10,6 +10,7 @@ import { TableCards } from "./TableCards.js";
 const ERRORS = {
   input: "Dữ liệu nhập chưa hợp lệ.",
   wording: "Chưa đổi mẫu: câu mới phải giữ [tên khách], [số tiền], [link đánh giá] nếu câu cũ có, và không ghi tay số tiền, ngày, số điện thoại, email hay link.",
+  plan: "Gói đang dùng đã hết chỗ cho mục này. Xem mức đã dùng ở Chi phí AI; muốn thêm thì liên hệ ONE để nâng gói.",
   start_source: "Loại dữ liệu này đã có nguồn khác, thêm nữa thì đơn bị tính hai lần. Muốn đổi thì xóa nguồn cũ ở Nguồn dữ liệu trước.",
   start_key: "Tên cửa hàng hoặc khóa chưa đúng dạng. Chép lại đúng như phần mềm hiện.",
   start_secret: "Máy chủ chưa bật nơi cất khóa kết nối, báo người quản trị ONE.",
@@ -185,11 +186,12 @@ export function Notice({ ok, error }) {
 }
 
 export async function Nav({ role, ledger = false, sales = "" }) {
-  const all = navGroups(role, ledger, sales);
+  const me = (await load("/me")).body;
+  const all = withoutPlanPages(navGroups(role, ledger, sales), me?.not_in_plan);
   // ONE-230: the busy owner's five links, or the whole menu with the pages nobody uses yet folded away.
   const may = canShorten(role);
   const short = may && (await cookies()).get(MENU_COOKIE)?.value === "gon";
-  const groups = short ? shortGroups(all) : foldUnused(all, may ? (await load("/me")).body?.unused : []);
+  const groups = short ? shortGroups(all) : foldUnused(all, may ? me?.unused : []);
   // The flow bar renders right after the side menu, so it sits at the top of every page's content.
   return (
     <>

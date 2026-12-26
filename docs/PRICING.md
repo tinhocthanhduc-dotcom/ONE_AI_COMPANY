@@ -22,7 +22,7 @@ Founder chốt ngày 09/12/2026 (ticket ONE-068). Áp dụng cho khách ký từ
 
 Mua thêm: 100 lượt chạy = 200.000 đ; 1 nguồn dữ liệu = 300.000 đ/tháng.
 
-Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Hiện hệ thống **chưa đếm lượt theo gói**, chưa chặn số người dùng và số nguồn: ngân sách model tháng của tổ chức khách (trang Chi phí) chỉ chặn chi phí, không chặn đúng số lượt (Haiku rẻ nên ngân sách đủ cho nhiều lượt hơn gói). Chủ chỉ tạo những agent thuộc gói và theo dõi số lượt trên trang Chi phí. Đếm lượt theo gói là ticket sau. Phí kênh bên thứ ba (Brevo, SePay/Casso, Zalo OA) do khách tự đăng ký và tự trả.
+Hết lượt thì agent dừng và báo chủ, không tự tính vượt. Từ ONE-232 hệ thống tự đếm và chặn theo gói: agent, nguồn dữ liệu, người dùng, lượt chạy trong tháng (DATA-CONTRACT §156). Đặt gói ở trang quản trị nền tảng; tổ chức chưa đặt gói thì không bị chặn. Ngân sách model tháng vẫn chặn chi phí riêng. Phí kênh bên thứ ba (Brevo, SePay/Casso, Zalo OA) do khách tự đăng ký và tự trả.
 
 Phí cài đặt gồm: tạo tổ chức, hồ sơ doanh nghiệp, nối nguồn dữ liệu, đặt lịch agent, 1–2 buổi hướng dẫn chủ. Ghi bằng một hóa đơn riêng trong Sổ cái ONE.
 

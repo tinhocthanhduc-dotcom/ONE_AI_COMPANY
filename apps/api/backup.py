@@ -60,6 +60,10 @@ def public_key_from_env(name="ONE_BACKUP_PUBLIC_KEY"):
     return value
 
 
+def dumps(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 class Writer:
     """Streams JSON lines into an encrypted backup file object (opened in binary mode by the caller)."""
 
@@ -81,7 +85,7 @@ class Writer:
         self.index += 1
 
     def line(self, obj):
-        self.buffer += self.zip.compress(json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str).encode() + b"\n")
+        self.buffer += self.zip.compress(dumps(obj).encode() + b"\n")
         while len(self.buffer) >= CHUNK:
             self._frame(self.buffer[:CHUNK], False)
             del self.buffer[:CHUNK]
@@ -104,16 +108,38 @@ def _read(f, n):
     return data
 
 
-def open_file(private_b64, f):
-    """(header dict, iterator of plaintext gzip chunks) of an encrypted backup; BackupError if anything is off."""
-    private = PrivateKey(_key(private_b64, "private key"))
+def _sealed(f):
+    """The sealed header of an encrypted backup, leaving the file at its first chunk."""
     if _read(f, len(MAGIC)) != MAGIC:
         raise BackupError("not a ONE backup file")
     (size,) = struct.unpack(">H", _read(f, 2))
     if not 48 < size <= MAX_HEADER:
         raise BackupError("damaged header")
+    return _read(f, size)
+
+
+def unlock_code(private_b64, f):
+    """A code that opens this one backup file and no other (ONE-233): the private key itself stays where it is."""
     try:
-        header = json.loads(SealedBox(private).decrypt(_read(f, size)))
+        header = SealedBox(PrivateKey(_key(private_b64, "private key"))).decrypt(_sealed(f))
+    except CryptoError as exc:
+        raise BackupError("wrong key or damaged header") from exc
+    return base64.urlsafe_b64encode(header).decode()
+
+
+def open_file(private_b64, f):
+    """(header dict, iterator of plaintext gzip chunks) of an encrypted backup; BackupError if anything is off."""
+    private = PrivateKey(_key(private_b64, "private key"))
+    try:
+        plain = SealedBox(private).decrypt(_sealed(f))
+    except CryptoError as exc:
+        raise BackupError("wrong key or damaged header") from exc
+    return _open(plain, f)
+
+
+def _open(plain, f):
+    try:
+        header = json.loads(plain)
         box = SecretBox(base64.b64decode(header["k"]))
     except (CryptoError, ValueError, KeyError, TypeError) as exc:
         raise BackupError("wrong key or damaged header") from exc
@@ -151,20 +177,30 @@ def open_file(private_b64, f):
 def open_lines(private_b64, f):
     """(header, list-free iterator of decoded JSON lines) of a backup file object opened in binary mode."""
     header, chunks = open_file(private_b64, f)
+    return header, _lines(chunks)
 
-    def lines():
-        unzip = zlib.decompressobj(31)
-        rest = b""
-        for chunk in chunks:
-            rest += unzip.decompress(chunk)
-            *full, rest = rest.split(b"\n")
-            for line in full:
-                yield json.loads(line)
-        rest += unzip.flush()
-        if rest.strip():
-            yield json.loads(rest)
 
-    return header, lines()
+def open_with_code(code, f):
+    """Iterator of decoded JSON lines of the one backup file that `code` (unlock_code) belongs to."""
+    try:
+        plain = base64.urlsafe_b64decode("".join(code.split()).encode("ascii"))
+    except ValueError as exc:
+        raise BackupError("damaged code") from exc
+    _sealed(f)
+    return _lines(_open(plain, f)[1])
+
+
+def _lines(chunks):
+    unzip = zlib.decompressobj(31)
+    rest = b""
+    for chunk in chunks:
+        rest += unzip.decompress(chunk)
+        *full, rest = rest.split(b"\n")
+        for line in full:
+            yield json.loads(line)
+    rest += unzip.flush()
+    if rest.strip():
+        yield json.loads(rest)
 
 
 def generate_keypair():
@@ -192,6 +228,16 @@ def main(argv=None):
               f"Server .env: ONE_BACKUP_PUBLIC_KEY={public}\n"
               "Keep the file (private key) off the server: your own computer plus a USB copy.")
         return 0
+    if len(argv) == 3 and argv[0] == "unlock":
+        try:
+            private = read_private(argv[1])
+            with open(argv[2], "rb") as f:
+                code = unlock_code(private, f)
+        except (BackupError, OSError) as exc:
+            print(f"Refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"Code for this file only (paste it in the admin page, then forget it):\n{code}")
+        return 0
     if len(argv) == 4 and argv[0] == "open":
         created = False
         try:
@@ -211,7 +257,8 @@ def main(argv=None):
             return 2
         print(f"Opened backup {header['b']} of organization {header['o']}: {count} lines written to {argv[3]}.")
         return 0
-    print("usage: python backup.py keygen <key-file> | open <key-file> <file.onebk> <out.jsonl>", file=sys.stderr)
+    print("usage: python backup.py keygen <key-file> | open <key-file> <file.onebk> <out.jsonl> | "
+          "unlock <key-file> <file.onebk>", file=sys.stderr)
     return 2
 
 

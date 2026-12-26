@@ -24,6 +24,13 @@ export function foldUnused(groups, unused) {
     { title: UNUSED_TITLE, icon: "box", open: false, items: moved }];
 }
 
+// ONE-232: pages of channels the organization's plan does not include (/me "not_in_plan") leave the menu.
+export function withoutPlanPages(groups, pages) {
+  const out = new Set(Array.isArray(pages) ? pages : []);
+  if (!out.size) return groups;
+  return groups.map((g) => ({ ...g, items: g.items.filter((i) => !out.has(i.href)) })).filter((g) => g.items.length > 0);
+}
+
 // ONE-230: the busy owner's menu: the first SHORT_MAX of these the person may see. Chosen per browser (cookie).
 export const MENU_COOKIE = "one_menu";
 export const SHORT_MAX = 5;

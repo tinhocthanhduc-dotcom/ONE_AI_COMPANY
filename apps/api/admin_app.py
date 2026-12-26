@@ -17,8 +17,10 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import threading
 import time
+import zlib
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -28,7 +30,9 @@ from zoneinfo import ZoneInfo
 
 import backup
 import onboard
+import plans
 import platform_auth
+import restore_org
 import tenant_tables
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
@@ -41,7 +45,7 @@ from fastapi.responses import (
     Response,
 )
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 
 logger = logging.getLogger("one.admin")
 SESSION_COOKIE = "one_platform_session"
@@ -293,6 +297,7 @@ ERRORS = {
     "platform:has_ledger": "Tổ chức có sổ cái tiền (hóa đơn, thu, chi, vốn) của ONE: không làm sạch hay xóa được.",
     "platform:client_active": "ONE còn gói đang tính tiền tổ chức này: kết thúc gói trong sổ cái trước.",
     "platform:reset_blocked": "Làm sạch bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
+    "platform:invalid plan": "Gói hoặc số mua thêm không hợp lệ.",
     "platform:purge_wait": "Chưa đủ 30 ngày kể từ lúc xóa: chưa xóa hẳn được.",
     "platform:purge_blocked": "Xóa hẳn bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
 }
@@ -345,13 +350,18 @@ def organizations(request: Request):
         f"<td>{when(r['created_at'])}</td><td>{r['members']}</td><td>{r['owners']}</td><td>{when(r['last_login_at'])}</td></tr>"
         for r in rows) or '<tr><td colspan="7" class="muted">Chưa có tổ chức nào.</td></tr>'
     return page("Tổ chức", f"""{header(admin, token)}<h2>Tổ chức khách hàng ({len(rows)})</h2>
-<p><a href="/org/new">+ Tạo tổ chức mới</a></p>
+<p><a href="/org/new">+ Tạo tổ chức mới</a> · <a href="/org/from-backup">Khôi phục từ file sao lưu</a></p>
 <table><thead><tr><th>Tên</th><th>Mã</th><th>Trạng thái</th><th>Ngày tạo</th><th>Người dùng</th><th>Chủ</th>
 <th>Đăng nhập gần nhất</th></tr></thead><tbody>{body}</tbody></table>
 <p class="muted">Giờ Việt Nam. Bấm tên để sửa, tạm ngưng hoặc đặt lại mật khẩu chủ.</p>""")
 
 
 SALES_LABELS = {"": "Bán thông thường (cửa hàng, web, sàn)", "marketplace": "Chỉ bán trên sàn (Shopee/TikTok Shop)"}
+
+
+def plan_options(chosen):
+    names = {"": "Không giới hạn (không theo gói)", **{k: p["name"] for k, p in plans.PLANS.items()}}
+    return "".join(f'<option value="{k}"{" selected" if k == chosen else ""}>{html.escape(n)}</option>' for k, n in names.items())
 
 
 def new_org_form(admin, token, values=None, error=None, status=200):
@@ -366,8 +376,9 @@ def new_org_form(admin, token, values=None, error=None, status=200):
 <label>Mã (để trống = tự tạo từ tên; a-z, 0-9, -) <input name="slug" maxlength="40" value="{v.get('slug', '')}"></label>
 <label>Email chủ <input name="owner_email" type="email" required maxlength="254" value="{v.get('owner_email', '')}"></label>
 <label>Tên chủ <input name="owner_name" maxlength="200" value="{v.get('owner_name', '')}"></label>
-<label>Ngân sách model mỗi tháng (đồng, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
- maxlength="10" value="{v.get('monthly_vnd', '0')}"></label>
+<label>Gói <select name="plan">{plan_options((values or {}).get("plan", ""))}</select></label>
+<label>Ngân sách model mỗi tháng (đồng; để trống = theo gói, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
+ maxlength="10" value="{v.get('monthly_vnd', '')}"></label>
 <label>Cách bán hàng <select name="sales_model">{options}</select></label>
 <button type="submit">Tạo</button></form>
 <p class="muted">Mật khẩu chủ do hệ thống tạo và chỉ hiện một lần sau khi tạo.</p>""", status=status)
@@ -389,10 +400,14 @@ async def org_new(request: Request):
     data = await read_form(request)
     if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
         return bad_request()
-    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model")}
+    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model", "plan")}
+    plan = values["plan"] or None
+    if plan is not None and plan not in plans.PLANS:
+        return bad_request()
     password = new_owner_password()
     try:
-        monthly = int(values["monthly_vnd"].replace(".", "").replace(",", "").strip() or "0")
+        typed = values["monthly_vnd"].replace(".", "").replace(",", "").strip()
+        monthly = int(typed) if typed else plans.PLANS[plan]["monthly_vnd"] if plan else 0
     except ValueError:
         return new_org_form(admin, token, values, "Ngân sách phải là số nguyên.", 422)
     try:
@@ -410,7 +425,10 @@ async def org_new(request: Request):
                 {"h": digest(token), "name": req.org_name, "slug": req.slug, "email": req.owner_email,
                  "owner": req.owner_name, "hash": hasher.hash(password), "monthly": req.monthly_vnd,
                  "policy": json.dumps({**policy, "created_via": "platform_admin"}, ensure_ascii=False),
-                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(onboard.ROLES)}).one()
+                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(plans.ROLES.get(plan, onboard.ROLES))}).one()
+            if plan is not None:
+                c.execute(text("SELECT platform_org_set_plan(:h, :o, :p, 0, 0)"),
+                          {"h": digest(token), "o": row.new_organization_id, "p": plan})
     except DBAPIError as exc:
         message = db_error(exc)
         if message is None:
@@ -452,11 +470,28 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
 <form method="post" action="/org/{org['id']}/status"><input type="hidden" name="csrf" value="{csrf}">
 <input type="hidden" name="status" value="{target}">
 <label>Gõ lại mã <code>{html.escape(org['slug'])}</code> để xác nhận <input name="slug" required maxlength="40"
- autocomplete="off"></label><button type="submit">{verb}</button></form>""" + owners_section(token, org, csrf)
+ autocomplete="off"></label><button type="submit">{verb}</button></form>""" + plan_section(token, org, csrf) + owners_section(token, org, csrf)
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
 {backups_section(org, csrf)}{reset_section(org, csrf) + delete_section(org, csrf) if not deleted else ""}<p><a href="/">Về danh sách</a></p>""", status=status)
+
+
+def plan_section(token, org, csrf):
+    with engine().begin() as c:
+        p = c.execute(text("SELECT * FROM platform_org_plan(:h, :o)"), {"h": digest(token), "o": org["id"]}).mappings().one()
+    limits = plans.PLANS.get(p["plan"])
+    over = [] if limits is None else [
+        f"{label} đang có {have}, gói cho {limits[key]}" for key, label, have in
+        (("agents", "Agent", p["active_agents"]), ("users", "Người dùng", org["members"])) if have > limits[key]]
+    warn = f'<p class="err">{html.escape("; ".join(over))}. Cái đang có vẫn chạy, chỉ không thêm được.</p>' if over else ""
+    return f"""<h3>Gói</h3><p>Gói chặn việc thêm agent, nguồn dữ liệu, người dùng và số lượt agent chạy trong tháng.
+Đổi gói ở đây không đổi hóa đơn: ghi gói tính tiền ở Sổ cái ONE.</p>{warn}
+<form method="post" action="/org/{org['id']}/plan"><input type="hidden" name="csrf" value="{csrf}">
+<label>Gói <select name="plan">{plan_options(p['plan'] or "")}</select></label>
+<label>Lượt chạy mua thêm mỗi tháng <input name="extra_runs" inputmode="numeric" maxlength="6" value="{p['more_runs']}"></label>
+<label>Nguồn dữ liệu mua thêm <input name="extra_sources" inputmode="numeric" maxlength="3" value="{p['more_sources']}"></label>
+<button type="submit">Lưu gói</button></form>"""
 
 
 def owners_section(token, org, csrf):
@@ -536,6 +571,12 @@ async def owner_password(request: Request, org_id: str):
 <p class="muted">Người đó đã bị đăng xuất mọi nơi.</p><p><a href="/org/{org['id']}">Về tổ chức</a></p>""")
 
 
+@app.get("/org/from-backup")
+def org_from_backup_page(request: Request):
+    admin, token = signed_in(request)
+    return token if admin is None else restore_page(admin, token)
+
+
 @app.get("/org/{org_id}")
 def org_detail(request: Request, org_id: str):
     admin, token = signed_in(request)
@@ -582,6 +623,19 @@ async def org_status(request: Request, org_id: str):
         c.execute(text("SELECT platform_org_set_status(:h, :o, :s, :t)"),
                   {"h": h, "o": org, "s": data.get("status", ""), "t": data.get("slug", "").strip().lower()[:60]})
     return await org_action(request, org_id, call, "Đã cập nhật trạng thái.")
+
+
+@app.post("/org/{org_id}/plan")
+async def org_plan(request: Request, org_id: str):
+    def number(value):
+        value = value.strip() or "0"
+        return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else -1  # refused by the database
+
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_set_plan(:h, :o, :p, :r, :s)"),
+                  {"h": h, "o": org, "p": data.get("plan", "")[:20] or None, "r": number(data.get("extra_runs", "")),
+                   "s": number(data.get("extra_sources", ""))})
+    return await org_action(request, org_id, call, "Đã lưu gói.")
 
 
 # ONE-176 (ADR-0008 D8): encrypted backup of one organization, written under BACKUP_DIR/<organization id>/.
@@ -700,6 +754,109 @@ def org_backup_download(request: Request, org_id: str, name: str):
         return page("Không thấy", f'{header(admin, token)}<p class="err">Không thấy file.</p>', 404)
     logger.info("platform_backup_downloaded")
     return FileResponse(os.path.join(backup_dir(org["id"]), name), media_type="application/octet-stream", filename=name)
+
+
+# ONE-233 (DATA-CONTRACT §157): a new, suspended organization from a backup file and the code that opens that file.
+RESTORE_LIMIT = 200 * 1024 * 1024
+
+
+async def read_file_form(request, folder):
+    """({fields}, open file or None) of one multipart form: small text fields, then one file, written to disk as it comes."""
+    kind, _, rest = request.headers.get("content-type", "").partition(";")
+    match = re.fullmatch(r'\s*boundary="?([A-Za-z0-9\'()+_,./:=?-]{1,70})"?\s*', rest)
+    if kind.strip() != "multipart/form-data" or not match:
+        return {}, None
+    mark = b"\r\n--" + match[1].encode()
+    fields, out, head, buffer, size = {}, None, None, b"\r\n", 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > RESTORE_LIMIT:
+            return {}, None
+        buffer += chunk
+        while True:
+            if head is None:  # before a part: skip to its headers
+                start, end = buffer.find(mark), buffer.find(b"\r\n\r\n")
+                if start < 0 or end < start:
+                    if len(buffer) > FORM_LIMIT:
+                        return {}, None
+                    break
+                name = re.search(rb'name="([a-z_]{1,20})"', buffer[start:end])
+                head = name[1].decode() if name else ""
+                buffer = buffer[end + 4:]
+                if head == "file" and out is None:
+                    out = tempfile.TemporaryFile(dir=folder)  # noqa: SIM115 (the caller closes it)
+            stop = buffer.find(mark)
+            if head == "file":
+                keep = len(buffer) - len(mark) if stop < 0 else stop
+                if keep > 0:
+                    out.write(buffer[:keep])
+                    buffer = buffer[keep:]
+            elif stop >= 0:
+                fields[head] = buffer[:stop].decode("utf-8", "replace")
+                buffer = buffer[stop:]
+            elif len(buffer) > FORM_LIMIT:
+                return {}, None
+            if stop < 0:
+                break
+            head = None
+    if out is not None:
+        out.seek(0)
+    return fields, out
+
+
+def restore_page(admin, token, slug="", error=None, status=200):
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return page("Khôi phục từ file sao lưu", f"""{header(admin, token)}<h2>Khôi phục từ file sao lưu</h2>{message}
+<p>Tạo một tổ chức <strong>mới, đang tạm ngưng</strong> với dữ liệu trong file. Tổ chức cũ (nếu còn) không đổi gì.</p>
+<p>Trên máy tính giữ khóa riêng, chạy lệnh dưới để lấy mã mở file. Mã chỉ mở được đúng file đó; không đưa khóa riêng lên đây.</p>
+<pre>python backup.py unlock khoa-sao-luu-one.txt ten-file.onebk</pre>
+<form method="post" action="/org/from-backup" enctype="multipart/form-data" autocomplete="off">
+<input type="hidden" name="csrf" value="{csrf_for(token)}">
+<label>Mã tổ chức mới (a-z, 0-9, -) <input name="slug" required maxlength="40" value="{html.escape(slug)}"></label>
+<label>Mã mở file <input name="unlock" type="password" required maxlength="1000"></label>
+<label>Mã 6 số mới trên ứng dụng xác thực <input name="code" inputmode="numeric" pattern="[0-9]{{6}}" required maxlength="6"></label>
+<label>File sao lưu (.onebk) <input name="file" type="file" accept=".onebk" required></label>
+<button type="submit">Khôi phục thành tổ chức mới</button></form>
+<p class="muted">Mọi kết nối, khóa app, lịch chạy, quy trình tự động đều tắt sẵn; tin đang chờ gửi bị hủy, để bản khôi phục
+không nhắn trùng cho khách. Tối đa 3 lần mỗi 24 giờ.</p>""", status=status)
+
+
+@app.post("/org/from-backup")
+async def org_from_backup(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    folder = os.environ.get("BACKUP_DIR", "/backups")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    data, upload = await read_file_form(request, folder)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")) or upload is None:
+        return bad_request()
+    slug = data.get("slug", "").strip().lower()[:60]
+    with upload:
+        try:
+            step = totp_step(admin, data)
+        except platform_auth.PlatformAuthError:
+            return unavailable()
+        if step is None:
+            return restore_page(admin, token, slug, "Mã 6 số không đúng.", 401)
+        try:
+            with engine().begin() as c:
+                org, rows, dropped = restore_org.restore(c, digest(token), step, slug, data.get("unlock", ""), upload)
+        except (backup.BackupError, KeyError, TypeError, ValueError, AttributeError, zlib.error) as exc:
+            logger.warning("platform_restore_refused %s", type(exc).__name__)
+            return restore_page(admin, token, slug, "Không mở được file: sai mã mở file, hoặc file hỏng. Chưa ghi gì.", 409)
+        except DBAPIError as exc:
+            message = db_error(exc)
+            if getattr(exc.orig, "sqlstate", None) in ("55P03", "40P01"):  # lock timeout, deadlock
+                message = "ONE đang bận ghi dữ liệu. Chưa ghi gì, thử lại sau một phút."
+            if message is None and not isinstance(exc, (DataError, IntegrityError)):
+                raise
+            logger.warning("platform_restore_failed %s", getattr(getattr(exc.orig, "diag", None), "constraint_name", None))
+            return restore_page(admin, token, slug, message or "Dữ liệu trong file thiếu hoặc không khớp phiên bản ONE này. Chưa ghi gì.", 409)
+    logger.info("platform_org_from_backup")
+    lost = f" Phiên bản này không còn chỗ cho: {'; '.join(dropped)}." if dropped else ""
+    return org_page(admin, token, find_org(token, org), notice=f"Đã khôi phục {rows:,} dòng thành tổ chức mới, đang tạm ngưng."
+                    f"{lost} Việc tiếp: đặt lại mật khẩu chủ, bấm Mở lại, rồi chủ nhập lại khóa của các nguồn, kênh gửi và app.")
 
 
 # ONE-177 (ADR-0008 D9): reset = backup first, then empty the business data (tenant_tables.RESET) in the database.

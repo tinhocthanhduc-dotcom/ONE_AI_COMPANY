@@ -138,6 +138,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      # ONE-234: nơi nhận thư báo thao tác phá hủy trên trang quản trị nền tảng. Trống = không báo.
+      ONE_FOUNDER_EMAIL: ${ONE_FOUNDER_EMAIL:-}
       # ONE-046 (ADR-0006): đăng WordPress bài đã duyệt. Mặc định TẮT. Khóa bí mật kênh CHỈ ở worker.
       OUTBOUND_WORDPRESS_ENABLED: ${OUTBOUND_WORDPRESS_ENABLED:-0}
       # ONE-049: đăng Facebook Page bài đã duyệt. Mặc định TẮT.

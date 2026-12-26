@@ -1617,8 +1617,38 @@ Trang **Bắt đầu** (`/start`, admin xem, chủ làm): đưa dữ liệu vào
 
 - **Nối phần mềm một lần:** `POST /org/start/shop` (owner) `{"kind": "kiotviet"|"sapo", "shop", "secret"}` tạo đủ các nguồn phần mềm đó cho, trong một giao dịch, và xếp lịch đọc ngay. Khóa niêm phong riêng cho từng nguồn như mọi nguồn khác. Đã có nguồn cùng loại dữ liệu thì 409 (hai nguồn là đơn bị tính hai lần).
 - **Tải file đúng như phần mềm xuất ra:** `POST /org/start/file/{customers|products|orders|receivables|inventory}` (owner, body là file, tối đa 5 MB). API đọc riêng dòng tên cột trong tiến trình con có giới hạn (20 giây), so không dấu với danh sách tên thường gặp (`start_api.ALIASES`) và tạo nguồn `xlsx_upload` như ở Nguồn dữ liệu. Tên cột xuất hiện hai lần thì không đoán. Thiếu cột bắt buộc: 422 `Missing columns: …` (tên trường, không phải nội dung file). Trả `missing`: cột không bắt buộc nhưng thiếu thì việc nhắc không chạy được (mã khách của đơn, hạn trả của công nợ, điện thoại).
-- Tải lại file cùng loại dùng lại nguồn cũ; cột chủ đã tự chỉ mà file mới vẫn có thì giữ, trường còn thiếu mà file mới có cột thì nhận thêm (trang báo thiếu Hạn trả, chủ thêm cột rồi tải lại). Trang hiện các cột ONE đã nhận. Tải khách hoặc sản phẩm sau thì file đơn, công nợ, tồn kho đã có được đọc lại để khớp. `sync_due()` trả nguồn sản phẩm, khách trước các nguồn khác.
+- Tải lại file cùng loại dùng lại nguồn cũ; cột chủ đã tự chỉ mà file mới vẫn có thì giữ (kể cả khi file bớt một cột khác), trường còn thiếu mà file mới có cột thì nhận thêm (trang báo thiếu Hạn trả, chủ thêm cột rồi tải lại). Trang hiện các cột ONE đã nhận. Tải khách hoặc sản phẩm sau thì file đơn, công nợ, tồn kho đã có được đọc lại để khớp. `sync_due()` trả nguồn sản phẩm, khách trước các nguồn khác.
 - **Bật việc nhắc:** bảng `process_switches` (`collect`, `repurchase`, `review_ask`). **Không có dòng = tắt**: tổ chức mới không tự có Việc cho tới khi chủ bật. Migration bật sẵn cả ba cho mọi tổ chức đang có, nên không đổi gì với họ. Worker hỏi công tắc trước khi mở Việc; tắt chỉ dừng Việc mới, Việc đang mở vẫn tự đóng khi quá hạn như thường. `POST /org/start/processes` (owner) `{"key", "enabled"}`, có ghi audit `process.switch`.
 - `GET /org/start` (admin+): nguồn từng loại với lần đọc gần nhất, và số Việc mỗi quy trình đang tắt sẽ mở ở lượt đầu (chạy thử trong savepoint rồi hoàn tác, không ghi gì).
 - Bật không gửi gì cho khách: Việc mở ra vẫn theo các bước duyệt đang có.
 - Quay lại: tắt từng công tắc. `alembic downgrade 129_message_wordings` từ chối khi có công tắc đang tắt (bản cũ sẽ tự chạy lại); tổ chức mới chưa bật gì thì sau khi hạ sẽ có Việc như trước.
+
+## 156. Giới hạn theo gói (ONE-232) — E2 (migration 131; không gọi model, không đổi hóa đơn)
+
+- **`plan_limits`**: mỗi tổ chức tối đa một dòng (`KHOIDAU`, `TANGTRUONG`, `DOANHNGHIEP`, cộng lượt chạy và nguồn mua thêm). Chỉ trang quản trị nền tảng ghi được (`platform_org_set_plan`), tổ chức chỉ đọc dòng của mình. **Không có dòng = không giới hạn**: mọi tổ chức đang có không đổi gì cho tới khi đặt gói.
+- Mức từng gói nằm trong `plans.py`, khớp `docs/PRICING.md`.
+- **Cách đếm:** agent đang bật; nguồn = một hệ thống đã nối (một gian hàng KiotViet cho 5 loại dữ liệu là một nguồn, mọi file tải lên gộp là một); người dùng đang hoạt động, kể cả chủ; lượt = một lần agent chạy có gọi model trong tháng dương lịch giờ Việt Nam, gọi nhiều lần trong một lần chạy vẫn là một, lượt đã hoàn chi phí thì không tính.
+- **Chỉ chặn việc thêm:** thêm hoặc bật lại agent, người, nguồn quá mức trả 402 `Plan limit: agents|users|sources` và không ghi gì. Cái đang có vẫn chạy khi hạ gói. Hết lượt thì agent không gọi model nữa (như hết ngân sách), trang Sức khỏe hệ thống và Hôm nay báo chủ; lần chạy đang dở được chạy nốt.
+- **API:** `GET /org/plan` (admin+) → `{"plan": null | {code, name, limits[{what, used, limit}]}}`; `GET /me` thêm `not_in_plan` (gói Khởi đầu không có lịch nội dung, kênh đăng, số liệu kênh, quảng cáo: web bỏ khỏi menu, quyền không đổi).
+- **Tạo tổ chức theo gói:** chọn gói thì chỉ tạo agent của gói đó; để trống ngân sách thì lấy ngân sách của gói.
+- Gói ở đây tách khỏi gói tính tiền trong Sổ cái ONE: đổi một bên phải tự đổi bên kia.
+- Quay lại: chọn "Không giới hạn" cho từng tổ chức. `alembic downgrade 130_process_switches` từ chối khi còn tổ chức đang đặt gói.
+
+## 157. Khôi phục tổ chức từ file sao lưu (ONE-233) — E2 (migration 132; không gọi model, không gửi gì)
+
+File `.onebk` (ONE-176) thành một **tổ chức mới, đang tạm ngưng**. Tổ chức cũ, nếu còn, không đổi gì.
+
+- **Khóa riêng không lên máy chủ** (ADR-0008 D8): trên máy tính của founder, `python backup.py unlock <file khóa> <file.onebk>` in một mã chỉ mở được đúng file đó. Trang quản trị nhận file, mã mở, mã tổ chức mới và mã 6 số mới. File tải lên nằm trong file tạm không tên, đóng là mất; tối đa 200 MB, 3 lần mỗi 24 giờ.
+- **Mọi id đổi mới**, ở mọi chỗ id xuất hiện, kể cả trong JSON. Người dùng: tài khoản còn trên hệ thống (cùng id, hoặc cùng email) thì dùng lại; không còn thì tạo mới, **chưa có mật khẩu**.
+- **Tắt sẵn khi vào**, để hai bản của một tổ chức không cùng nhắn một khách: quy trình tự động và lịch agent tắt; quy tắc A+ dừng; khóa app thu hồi; kênh gửi gỡ; nguồn dữ liệu chờ nhập khóa mới; tin, thư, lượt đồng bộ, lượt agent đang chờ bị hủy; việc gửi chưa rõ kết quả giữ là chưa rõ và không gửi lại.
+- **Sổ đồng ý:** người đã từ chối giữ nguyên (đối chiếu bằng mã băm). Người đang đồng ý thành lịch sử, chủ nhập lại danh sách mới gửi được: địa chỉ cũ niêm phong theo id cũ nên không mở được.
+- **Không có trong file nên không khôi phục được:** mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong.
+- **Ghi trong một giao dịch**, lỗi ở đâu thì không còn gì. Khóa ngoại, CHECK, unique vẫn giữ; chỉ trigger chặn lúc thêm dòng (việc phải bắt đầu từ nháp…) tắt trong lúc ghi bảng đó, nên các bảng ấy khóa ghi tới khi xong; chờ khóa quá 10 giây thì từ chối. Cột hay bảng mà phiên bản này không còn thì bỏ và **ghi rõ số dòng bị bỏ** trên trang.
+- Hàm `platform_restore_begin/user/rows` chỉ role `one_platform` gọi được, và chỉ trong đúng giao dịch đã bắt đầu khôi phục, cho đúng tổ chức mới. Hai nhật ký đều ghi.
+
+## 158. Thư báo thao tác phá hủy (ONE-234) — E2 (migration 133; chỉ gửi cho founder)
+
+- Worker gửi một thư nội dung cố định tới `ONE_FOUNDER_EMAIL` khi trang quản trị nền tảng có: tạm ngưng, làm sạch, xóa, xóa hẳn, khôi phục từ file, đặt lại mật khẩu chủ. Trống = không gửi. Cần `SMTP_*`; không phụ thuộc `OUTBOUND_EMAIL_ENABLED` (công tắc đó là thư cho khách).
+- Địa chỉ lấy từ môi trường, không từ cơ sở dữ liệu: ai vào được trang quản trị cũng không đổi được nơi nhận.
+- `platform_notices`: mỗi sự kiện báo một lần; gửi lỗi thì thử lại sau 10 phút, tối đa 6 lần, rồi ghi lỗi vào log worker. Kết quả không rõ cũng thử lại, nên có thể nhận hai thư giống nhau. Sự kiện quá 3 ngày, hoặc trước migration này, không báo.
+- `one_app` chỉ gọi được hai hàm `platform_notice_next/sent`, không đọc bảng nền tảng nào. Nếu role này bị chiếm, kẻ đó đánh dấu "đã báo" được; nhật ký nền tảng vẫn còn nguyên.
