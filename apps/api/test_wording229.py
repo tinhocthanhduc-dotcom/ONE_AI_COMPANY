@@ -80,13 +80,18 @@ def test_nc_229_01_patterns_and_changes():
     w = [{"from_text": "B.", "to_text": "B {den_han}."}, {"from_text": "B {den_han}.", "to_text": "X."}]
     assert wording.apply("A. B. C.", w, V) == "A. X. C."
     assert wording.apply("A. B. C.", w, {}) == "A. B. C."  # no due date in this message: the template's sentence stays
+    assert wording.apply("A. B. C.", w[::-1], V) == "A. X. C."  # whichever was turned on first
+    grows = [{"from_text": "B.", "to_text": "B. Thêm."}, {"from_text": "A.", "to_text": "Z."}, {"from_text": "Z.", "to_text": "A."}]
+    assert wording.apply("A. B.", grows, V) == "A. B. Thêm."  # each change once, also when they lead back
 
 
 @pytest.mark.parametrize(("after", "code"), [
     ("Dạ {khach}, còn {so_tien}.", None), ("Dạ {khach}.", "keep"), ("Còn {so_tien}.", "keep"),
     ("Dạ {khach}, còn {so_tien}, xem abc.vn.", "link"), ("Dạ {khach}, còn {so_tien}, gọi 0912345678.", "personal"),
     ("Dạ {khach}, còn {so_tien}, giảm 50.000 đ.", "number"), ("Dạ {khach}, còn {so_tien} (1.500.000).", "number"),
-    ("Dạ {khach}, còn {so_tien} trước 30/12.", "number"), ("Dạ {khach}, còn {so_tien} {hang}.", "slot"),
+    ("Dạ {khach}, còn {so_tien} trước 30/12.", "number"),
+    ("Dạ {khach}, còn {so_tien} trước ngày 30 tháng 12.", "number"),
+    ("Dạ {khach}, còn {so_tien}, chuyển vào 19036912345.", "number"), ("Dạ {khach}, còn {so_tien} {hang}.", "slot"),
     ("Dạ {khach}, còn {so_tien} {tien}.", "slot"), ("Chào {khach}, nợ {so_tien}.", "text"),
     ("Dạ {khach}, còn {so_tien}. " + "x" * 700, "text"), ("", "keep")])
 def test_nc_229_02_what_may_become_a_template(after, code):
@@ -142,6 +147,59 @@ def test_nc_229_05_owner_changes_a_sentence_himself(wctx):
     bad = owner.post("/org/agent-staff/wordings", json={"template": KEY, "before": now, "after": "Trả tiền đi."})
     assert bad.status_code == 422 and bad.json()["detail"] == "keep"
     assert owner.post("/org/agent-staff/wordings", json=post | {"template": "x"}).status_code == 422
+
+
+def redraft(ctx):
+    [d] = pending(ctx)
+    assert ctx["client"].post(f"/org/agent-staff/drafts/{d['id']}/redraft").status_code == 200
+    return pending(ctx)[0]["body"]
+
+
+def rewrite(ctx, before, after):
+    return ctx["client"].post("/org/agent-staff/wordings", json={"template": KEY, "before": before, "after": after})
+
+
+def test_nc_229_11_the_page_shows_what_the_next_message_says(wctx):
+    ready(wctx, (1_000_000,))
+    old, more = "Cảm ơn quý khách!", "Cảm ơn quý khách! Em chúc anh chị vui ạ!"
+    template = page(wctx)["sentences"]
+    assert rewrite(wctx, old, more).status_code == 200
+    for _ in range(2):  # before and after a message was written with it
+        assert page(wctx)["sentences"] == [*template[:-1], old, "Em chúc anh chị vui ạ!"]
+        assert redraft(wctx).count("Em chúc anh chị vui ạ!") == 1
+    [w] = page(wctx)["wordings"]
+    assert use(wctx, w["id"], on=False).status_code == 200
+    assert page(wctx)["sentences"] == template  # off at once, although the last message still says it
+    assert rewrite(wctx, "Em chúc anh chị vui ạ!", "Vui ạ!").status_code == 409
+    assert rewrite(wctx, old, "Cảm ơn anh chị!").status_code == 200
+    assert page(wctx)["sentences"][-1] == "Cảm ơn anh chị!" and redraft(wctx).endswith("Cảm ơn anh chị!")
+
+
+def test_nc_229_12_a_change_on_a_change_survives_off_and_on(wctx):
+    ready(wctx, (1_000_000,))
+    assert rewrite(wctx, "Cảm ơn quý khách!", "Cảm ơn anh chị!").status_code == 200
+    assert rewrite(wctx, "Cảm ơn anh chị!", "Em cảm ơn ạ!").status_code == 200
+    first = next(w for w in page(wctx)["wordings"] if w["to"] == "Cảm ơn anh chị!")
+    use(wctx, first["id"], on=False)
+    assert redraft(wctx).endswith("Cảm ơn quý khách!")
+    use(wctx, first["id"])
+    assert redraft(wctx).endswith("Em cảm ơn ạ!") and page(wctx)["sentences"][-1] == "Em cảm ơn ạ!"
+
+
+def test_nc_229_13_a_price_and_one_customer_are_not_a_habit(wctx, monkeypatch):
+    ready(wctx, [1_000_000 + i for i in range(6)])
+    rewrite_all(wctx, "Cảm ơn quý khách!", "Cảm ơn, giảm 50.000 đ!", 3)
+    run(wctx)
+    assert page(wctx)["wordings"] == []  # a price the owner typed is never proposed
+    rewrite_all(wctx, "Cảm ơn quý khách!", "Cảm ơn anh chị!", 2)
+    with wctx["admin"].begin() as c:  # five messages, all to one customer
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("""UPDATE case_drafts SET facts = jsonb_set(facts, '{values,khach}', '"Một khách"'),
+          body = replace(replace(body, 'giảm 50.000 đ', 'anh chị'), facts->'values'->>'khach', 'Một khách')
+          WHERE organization_id=:a AND status='sent'"""), wctx)
+    assert run(wctx)["wordings"] == 0 and page(wctx)["wordings"] == []
+    monkeypatch.setattr(agent_staff, "MAX_BODY", 40)
+    assert len(redraft(wctx)) == 40
 
 
 def test_nc_229_06_use_in_other_words_and_one_change_per_sentence(wctx):

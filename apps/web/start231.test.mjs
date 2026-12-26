@@ -11,13 +11,14 @@ const view = (entities, processes = []) => pageView({ status: 200, body: { entit
 
 test("NC-231-21 the page says what is loaded, what is missing and what a switch would open", () => {
   const v = view([
-    { entity: "orders", sources: [{ kind: "xlsx_upload", run: "succeeded", rows_written: 12, rows_skipped: 1, missing: ["customer_external_id", "x"] }] },
+    { entity: "orders", sources: [{ kind: "xlsx_upload", run: "succeeded", rows_written: 12, rows_skipped: 1, missing: ["customer_external_id", "x"], columns: { total: "Khách cần trả", x: "y" } }] },
     { entity: "customers", sources: [{ kind: "kiotviet", run: "queued", missing: [] }] },
     { entity: "products", sources: [{ kind: "xlsx_upload", run: "failed" }] },
   ], [{ key: "collect", enabled: false, would_open: 3 }, { key: "repurchase", enabled: true, would_open: null }, { key: "x" }]);
   const by = Object.fromEntries(v.files.map((f) => [f.key, f]));
   assert.deepEqual(by.orders.lines, ["File, đã đọc: 12 dòng, bỏ qua 1"]);
   assert.deepEqual(by.orders.missing, ["Mã khách"]);
+  assert.deepEqual([by.orders.columns, by.customers.columns], [["Khách cần trả → Tổng tiền"], []]);
   assert.deepEqual([by.customers.canUpload, by.orders.canUpload, by.inventory.canUpload], [false, true, true]);
   assert.deepEqual([by.products.failed, v.reading, v.empty], [true, true, false]);
   assert.deepEqual(v.shops, ["KiotViet"]);

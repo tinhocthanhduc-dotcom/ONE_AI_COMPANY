@@ -467,6 +467,8 @@ def main():
                     with tenant_transaction(engine, TenantContext(org)) as conn:
                         if process_switches.on(conn, repurchase_p1.PROCESS_KEY):
                             repurchase_p1.open_due(conn, org)
+                        else:
+                            repurchase_p1.close_idle(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repurchase pass failed for organization %s", org)
         if restock_enabled and time.monotonic() >= next_restock:
@@ -560,6 +562,8 @@ def main():
                     with tenant_transaction(engine, TenantContext(org)) as conn:
                         if process_switches.on(conn, review_asks.PROCESS_KEY):
                             review_asks.open_due(conn, org)
+                        else:
+                            review_asks.expire_stale(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("review ask pass failed for organization %s", org)
                 try:  # ONE-164: ZNS follow-up after a repair, sent by the sales app

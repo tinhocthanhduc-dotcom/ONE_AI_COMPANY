@@ -45,7 +45,10 @@ export function pageView(res) {
       const rows = x?.run === "succeeded" ? `: ${count(x.rows_written)} dòng${count(x.rows_skipped) ? `, bỏ qua ${count(x.rows_skipped)}` : ""}` : "";
       return `${SHOPS[x?.kind] || (x?.kind === "xlsx_upload" ? "File" : "Nguồn khác")}, ${RUN[x?.run] || "chưa đọc"}${rows}`;
     });
-    return { key, label: SOURCE_ENTITIES[key].label, why: WHY[key], lines, failed: sources.some((x) => x?.run === "failed"),
+    // What ONE took from the file, so a wrong guess is seen: "Khách cần trả → Tổng tiền".
+    const columns = Object.entries(s?.columns && typeof s.columns === "object" ? s.columns : {})
+      .filter(([k, v]) => columnName(key, k) && typeof v === "string").map(([k, v]) => `${v} → ${columnName(key, k)}`);
+    return { key, columns, label: SOURCE_ENTITIES[key].label, why: WHY[key], lines, failed: sources.some((x) => x?.run === "failed"),
       reading: sources.some((x) => x?.run === "queued" || x?.run === "running"),
       canUpload: sources.length === 0 || (sources.length === 1 && s?.kind === "xlsx_upload"),
       missing: [...new Set(sources.flatMap((x) => list(x?.missing)))].map((k) => columnName(key, k)).filter(Boolean) };

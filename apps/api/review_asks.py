@@ -194,8 +194,10 @@ def open_due(conn, org, now=None):
     return opened
 
 
-def expire_stale(conn, org, now):
-    """ONE-197: open review asks older than STALE_DAYS close as not_needed (the customer was not asked in time)."""
+def expire_stale(conn, org, now=None):
+    """ONE-197: open review asks older than STALE_DAYS close as not_needed (the customer was not asked in time).
+    Also runs while the process is switched off (ONE-231)."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
     rows = conn.execute(text("""SELECT c.*, a.id AS ask_id FROM cases c
       JOIN review_asks a ON a.id = CAST(c.subject_ref AS uuid) AND a.result = 'pending'
       WHERE c.process_key = :p AND c.subject_type = :s AND c.status = 'open' AND c.created_at < :before

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import collections_p6
 import data_sources
+import main
 import process_switches
 import pytest
 import secret_box
@@ -18,6 +19,7 @@ from tenant import TenantContext, tenant_transaction
 from test_auth import context, sign_in  # noqa: F401  (fixture)
 from test_ledger import as_role
 from test_sync import sync_engine, yctx  # noqa: F401  (fixtures)
+from test_uploads import rezip, workbook
 
 TODAY = date.today()
 CUSTOMERS = "Mã khách hàng;Tên khách hàng;Điện thoại\nKH1;Quán Hoa Mai;0900000001\nKH2;Tiệm Sao Đêm;\n"
@@ -115,6 +117,33 @@ def test_nc_231_05_a_second_file_uses_the_same_source(sctx):
     assert scalar(sctx, "SELECT count(*) FROM data_sources WHERE organization_id=:a") == 1
 
 
+@pytest.mark.parametrize(("entity", "first", "second", "added"), [
+    ("receivables", "Mã khách hàng;Nợ hiện tại\nKH1;300000\n", "Mã khách hàng;Nợ hiện tại;Hạn trả\nKH1;300000;20/12/2026\n",
+     {"due_date": "Hạn trả"}),
+    ("customers", "Mã khách hàng;Tên khách hàng\nKH1;Quán Hoa Mai\n", CUSTOMERS, {"phone": "Điện thoại"}),
+])
+def test_nc_231_10_a_column_added_later_is_taken_in(sctx, entity, first, second, added):
+    r = send(sctx, entity, first).json()
+    assert r["missing"] == list(added)
+    read_all(sctx)
+    again = send(sctx, entity, second)
+    assert again.status_code == 201 and again.json()["missing"] == [] and again.json()["columns"] == r["columns"] | added
+    assert read_all(sctx) == {"succeeded": 1}
+    [source] = next(e for e in sctx["client"].get("/org/start").json()["entities"] if e["entity"] == entity)["sources"]
+    assert source["missing"] == [] and source["columns"] == again.json()["columns"]
+    if entity == "receivables":
+        assert scalar(sctx, "SELECT due_date FROM biz_receivables WHERE organization_id=:a") == date(2026, 12, 20)
+
+
+def test_nc_231_11_a_large_file_and_a_bad_workbook(sctx):
+    rows = "".join(f"KH{i};Khách thử {i};\n" for i in range(4000))
+    content = "Mã khách hàng;Tên khách hàng;Điện thoại\n" + rows
+    assert len(content.encode()) > main.MAX_BODY and send(sctx, "customers", content).status_code == 201
+    bomb = rezip(workbook([["Mã hàng", "Tên hàng"], ["A", "B"]]), add={"xl/media/pad.bin": b"\0" * 40_000_000})
+    r = sctx["client"].post("/org/start/file/products", content=bomb)
+    assert r.status_code == 422 and r.json()["detail"] == "File refused: zip_ratio"
+
+
 def test_nc_231_06_one_form_connects_a_shop_once(sctx, monkeypatch):
     _private, public = secret_box.generate_keypair()
     monkeypatch.setenv("ONE_SECRETS_PUBLIC_KEY", public)
@@ -145,6 +174,7 @@ def test_nc_231_08_only_the_owner_changes_and_each_switch_is_audited(sctx):
         other = as_role(sctx, role)
         assert other.post("/org/start/processes", json=on).status_code == 403
         assert send(sctx, "orders", ORDERS, other).status_code == 403
+        assert other.post("/org/start/shop", json={"kind": "sapo", "shop": "thu", "secret": "a:b"}).status_code == 403
         assert other.get("/org/start").status_code == (200 if role == "admin" else 403)
     owner = sign_in(sctx)
     before = scalar(sctx, "SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='process.switch'")
@@ -160,4 +190,7 @@ def test_nc_231_09_the_worker_asks_the_switch(sctx):
     source = Path(worker.__file__).read_text(encoding="utf-8")
     for name in ("collections_p6", "repurchase_p1", "review_asks"):
         assert re.search(rf"if process_switches\.on\(conn, {name}\.PROCESS_KEY\):\n\s+{name}\.open_due\(conn, org\)", source)
+    # Off stops new cases only: the ones already open still close by themselves.
+    for name, close in (("repurchase_p1", "close_idle"), ("review_asks", "expire_stale")):
+        assert re.search(rf"{name}\.open_due\(conn, org\)\n\s+else:\n\s+{name}\.{close}\(conn, org\)", source)
     assert set(process_switches.KEYS) == {"collect", "repurchase", "review_ask"} and collections_p6.PROCESS_KEY == "collect"

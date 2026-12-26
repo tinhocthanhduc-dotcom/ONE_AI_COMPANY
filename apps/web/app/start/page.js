@@ -34,6 +34,7 @@ function File({ f, owner }) {
     <li className="row"><div className="row-text">
       <span className="row-title">{f.label}</span>
       <span className="row-meta">{f.lines.length ? f.lines.join(" · ") : f.why}</span>
+      {f.columns.length ? <details><summary>Cột ONE đã nhận ({f.columns.length})</summary><p><small>{f.columns.join(" · ")}. Nếu sai, xóa nguồn này ở <Link href="/sources">Nguồn dữ liệu</Link> rồi tự chỉ cột.</small></p></details> : null}
       {f.failed ? <span className="note-warn">Đọc lỗi. <Link href="/sources">Xem lý do ở Nguồn dữ liệu</Link>.</span> : null}
       {f.missing.length ? <span className="note-warn">File chưa có cột {f.missing.join(", ")} nên ONE chưa nhắc được theo dữ liệu này.</span> : null}
       {owner && f.canUpload ? (

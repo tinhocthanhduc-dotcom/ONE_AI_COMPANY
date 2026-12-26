@@ -153,6 +153,7 @@ def get_start(request: Request):
           WHERE s.deleted_at IS NULL AND s.entity = ANY(:e) ORDER BY s.created_at, s.id"""), {"e": list(ENTITIES)}).mappings().all()
         sources = [{"entity": r["entity"], "kind": r["kind"], "status": r["status"], "run": r["run"], "error_code": r["error_code"],
                     "rows_written": r["rows_written"], "rows_skipped": r["rows_skipped"],
+                    "columns": r["mapping"] if r["kind"] == "xlsx_upload" else {},
                     "missing": [f for f in WANTED.get(r["entity"], ()) if f not in r["mapping"]] if r["kind"] == "xlsx_upload" else []}
                    for r in rows]
         processes = []
@@ -209,18 +210,17 @@ def _load_file(entity, request, content):
         if any(not _own_file(s) for s in live) or len(live) > 1:
             raise HTTPException(409, "Data of this kind already has a source")
         if live and set(live[0]["mapping"].values()) <= set(headers):
-            source_id, mapping = live[0]["id"], live[0]["mapping"]  # the columns named before still fit
+            # The columns named before still fit; a column added since (the page asks for it) is taken in too.
+            source_id, mapping = live[0]["id"], mapping | live[0]["mapping"]
         else:
             missing = sorted(required - set(mapping))
             if missing:
                 raise HTTPException(422, "Missing columns: " + ",".join(missing))
-            if live:
-                source_id = live[0]["id"]
-                c.execute(text("UPDATE data_sources SET mapping = CAST(:m AS jsonb), updated_at = now() WHERE id = :id"),
-                          {"m": json.dumps(mapping, ensure_ascii=False), "id": source_id})
-            else:
-                source_id = add_source(c, request, data_sources.SourceCreate(
-                    kind="xlsx_upload", entity=entity, name=f"{LABELS[entity]} (file)", mapping=mapping))["id"]
+            source_id = live[0]["id"] if live else add_source(c, request, data_sources.SourceCreate(
+                kind="xlsx_upload", entity=entity, name=f"{LABELS[entity]} (file)", mapping=mapping))["id"]
+        if live and mapping != live[0]["mapping"]:
+            c.execute(text("UPDATE data_sources SET mapping = CAST(:m AS jsonb), updated_at = now() WHERE id = :id"),
+                      {"m": json.dumps(mapping, ensure_ascii=False), "id": source_id})
         store_upload(c, source_id, request, content, file_format)
         for other in _live(c, FOLLOWERS.get(entity, ())):
             if _own_file(other) and c.scalar(text("SELECT EXISTS (SELECT 1 FROM source_files WHERE source_id = :id)"),

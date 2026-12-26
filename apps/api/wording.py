@@ -26,6 +26,7 @@ LEARN_ROWS = 500
 DROP_DAYS = 30
 DROP_MIN = 5        # the owner did the step himself this often, and at least as often as he sent the message
 MAX_TO = 700
+MAX_PATTERN = 3000  # case_drafts.facts holds 8000 characters in all
 LABELS = {"khach": "tên khách", "cong_ty": "tên công ty", "so_tien": "số tiền", "den_han": "ngày đến hạn",
           "qua_han": "số ngày quá hạn", "hang": "hàng khách mua", "link": "link đánh giá"}
 # What a message of each process can name.
@@ -39,7 +40,8 @@ TITLES = {"collect.remind1": "Nhắc nợ lần 1", "collect.remind2": "Nhắc n
           "review_ask.ask": "Xin đánh giá"}
 _SLOT = re.compile(r"\{(" + "|".join(LABELS) + r")\}")
 _END = re.compile(r"(?<=[.!?])\s+")
-_DATE = re.compile(r"\d{1,2}\s*[/-]\s*\d{1,2}|\d{1,3}(?:[.,]\d{3})+")  # 30/12, or 1.500.000 without a unit
+# 30/12, 30 tháng 12, 1.500.000 without a unit, or an account number
+_NUMBER = re.compile(r"\d{1,2}\s*[/-]\s*\d{1,2}|\d{1,2}\s*(?:tháng|thang)\s*\d|\d{1,3}(?:[.,]\d{3})+|\d{6,}", re.IGNORECASE)
 
 
 class WordingError(Exception):
@@ -107,18 +109,22 @@ def sentences(value):
 
 
 def apply(value, wordings, values=None):
-    """The pattern with the approved changes, in the order they were approved. A change that names something this
-    message has no value for (e.g. no due date) is left out."""
+    """The pattern with the approved changes. A change may build on another one, whichever was approved first, so they
+    are tried until none fits any more, each at most once. One that names something this message has no value for (e.g.
+    no due date) is left out."""
     now = sentences(value)
-    for w in wordings:
-        if values is not None and slots(w["to_text"]) - set(values):
-            continue
-        old, new = sentences(w["from_text"]), sentences(w["to_text"])
-        for i in range(len(now) - len(old) + 1):
-            if now[i:i + len(old)] == old:
-                now[i:i + len(old)] = new
+    left = [(sentences(w["from_text"]), sentences(w["to_text"])) for w in wordings
+            if values is None or not slots(w["to_text"]) - set(values)]
+    while True:
+        for change in left:
+            old, new = change
+            at = next((i for i in range(len(now) - len(old) + 1) if now[i:i + len(old)] == old), None)
+            if at is not None:
+                now[at:at + len(old)] = new
+                left.remove(change)
                 break
-    return " ".join(now)
+        else:
+            return " ".join(now)
 
 
 def active(conn, key=None):
@@ -134,11 +140,12 @@ def write(conn, key, render, row):
     if not body:
         return None, None
     values = _values(conn, row)
-    base = pattern(body, values)
+    base = used = pattern(body, values)
     changed = apply(base, active(conn, key), values)
     if changed and changed != base:
-        base, body = changed, fill(changed, values)
-    return body[:agent_staff.MAX_BODY], json.dumps({"pattern": base, "values": values}, ensure_ascii=False)
+        used, body = changed, fill(changed, values)
+    # "pattern" is what this message says (learn() compares with it); "base" is the template before any change.
+    return body[:agent_staff.MAX_BODY], json.dumps({"base": base, "pattern": used[:MAX_PATTERN], "values": values}, ensure_ascii=False)
 
 
 # ---- what the owner changed -----------------------------------------------------------------------------------------
@@ -175,7 +182,7 @@ def problem(key, before, after):
     if support.mask(left)[1]:
         return "personal"
     # An amount or a date typed by hand is one customer's, not the template's.
-    if text_guard.PRICE.search(left) or text_guard.PRICE_WORDS.search(left) or _DATE.search(left):
+    if text_guard.PRICE.search(left) or text_guard.PRICE_WORDS.search(left) or _NUMBER.search(left) or text_guard.PHONE_LIKE.search(left):
         return "number"
     return None
 
@@ -271,8 +278,9 @@ def _turn_off(conn, org, row, *, user_id, request):
 
 
 def current(conn, key):
-    """The sentences this template writes now, as last seen in a message; [] before the first one."""
-    last = conn.scalar(text("""SELECT facts->>'pattern' FROM case_drafts WHERE template_key=:k AND facts IS NOT NULL
+    """The sentences this template writes now: the template as last seen in a message, with today's changes; [] before
+    the first message."""
+    last = conn.scalar(text("""SELECT facts->>'base' FROM case_drafts WHERE template_key=:k AND facts IS NOT NULL
       ORDER BY created_at DESC, id LIMIT 1"""), {"k": key})
     return sentences(apply(last, active(conn, key))) if last else []
 
