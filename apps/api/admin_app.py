@@ -17,8 +17,10 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import threading
 import time
+import zlib
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -30,6 +32,7 @@ import backup
 import onboard
 import plans
 import platform_auth
+import restore_org
 import tenant_tables
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
@@ -42,7 +45,7 @@ from fastapi.responses import (
     Response,
 )
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 
 logger = logging.getLogger("one.admin")
 SESSION_COOKIE = "one_platform_session"
@@ -347,7 +350,7 @@ def organizations(request: Request):
         f"<td>{when(r['created_at'])}</td><td>{r['members']}</td><td>{r['owners']}</td><td>{when(r['last_login_at'])}</td></tr>"
         for r in rows) or '<tr><td colspan="7" class="muted">Chưa có tổ chức nào.</td></tr>'
     return page("Tổ chức", f"""{header(admin, token)}<h2>Tổ chức khách hàng ({len(rows)})</h2>
-<p><a href="/org/new">+ Tạo tổ chức mới</a></p>
+<p><a href="/org/new">+ Tạo tổ chức mới</a> · <a href="/org/from-backup">Khôi phục từ file sao lưu</a></p>
 <table><thead><tr><th>Tên</th><th>Mã</th><th>Trạng thái</th><th>Ngày tạo</th><th>Người dùng</th><th>Chủ</th>
 <th>Đăng nhập gần nhất</th></tr></thead><tbody>{body}</tbody></table>
 <p class="muted">Giờ Việt Nam. Bấm tên để sửa, tạm ngưng hoặc đặt lại mật khẩu chủ.</p>""")
@@ -568,6 +571,12 @@ async def owner_password(request: Request, org_id: str):
 <p class="muted">Người đó đã bị đăng xuất mọi nơi.</p><p><a href="/org/{org['id']}">Về tổ chức</a></p>""")
 
 
+@app.get("/org/from-backup")
+def org_from_backup_page(request: Request):
+    admin, token = signed_in(request)
+    return token if admin is None else restore_page(admin, token)
+
+
 @app.get("/org/{org_id}")
 def org_detail(request: Request, org_id: str):
     admin, token = signed_in(request)
@@ -745,6 +754,109 @@ def org_backup_download(request: Request, org_id: str, name: str):
         return page("Không thấy", f'{header(admin, token)}<p class="err">Không thấy file.</p>', 404)
     logger.info("platform_backup_downloaded")
     return FileResponse(os.path.join(backup_dir(org["id"]), name), media_type="application/octet-stream", filename=name)
+
+
+# ONE-233 (DATA-CONTRACT §157): a new, suspended organization from a backup file and the code that opens that file.
+RESTORE_LIMIT = 200 * 1024 * 1024
+
+
+async def read_file_form(request, folder):
+    """({fields}, open file or None) of one multipart form: small text fields, then one file, written to disk as it comes."""
+    kind, _, rest = request.headers.get("content-type", "").partition(";")
+    match = re.fullmatch(r'\s*boundary="?([A-Za-z0-9\'()+_,./:=?-]{1,70})"?\s*', rest)
+    if kind.strip() != "multipart/form-data" or not match:
+        return {}, None
+    mark = b"\r\n--" + match[1].encode()
+    fields, out, head, buffer, size = {}, None, None, b"\r\n", 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > RESTORE_LIMIT:
+            return {}, None
+        buffer += chunk
+        while True:
+            if head is None:  # before a part: skip to its headers
+                start, end = buffer.find(mark), buffer.find(b"\r\n\r\n")
+                if start < 0 or end < start:
+                    if len(buffer) > FORM_LIMIT:
+                        return {}, None
+                    break
+                name = re.search(rb'name="([a-z_]{1,20})"', buffer[start:end])
+                head = name[1].decode() if name else ""
+                buffer = buffer[end + 4:]
+                if head == "file" and out is None:
+                    out = tempfile.TemporaryFile(dir=folder)  # noqa: SIM115 (the caller closes it)
+            stop = buffer.find(mark)
+            if head == "file":
+                keep = len(buffer) - len(mark) if stop < 0 else stop
+                if keep > 0:
+                    out.write(buffer[:keep])
+                    buffer = buffer[keep:]
+            elif stop >= 0:
+                fields[head] = buffer[:stop].decode("utf-8", "replace")
+                buffer = buffer[stop:]
+            elif len(buffer) > FORM_LIMIT:
+                return {}, None
+            if stop < 0:
+                break
+            head = None
+    if out is not None:
+        out.seek(0)
+    return fields, out
+
+
+def restore_page(admin, token, slug="", error=None, status=200):
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return page("Khôi phục từ file sao lưu", f"""{header(admin, token)}<h2>Khôi phục từ file sao lưu</h2>{message}
+<p>Tạo một tổ chức <strong>mới, đang tạm ngưng</strong> với dữ liệu trong file. Tổ chức cũ (nếu còn) không đổi gì.</p>
+<p>Trên máy tính giữ khóa riêng, chạy lệnh dưới để lấy mã mở file. Mã chỉ mở được đúng file đó; không đưa khóa riêng lên đây.</p>
+<pre>python backup.py unlock khoa-sao-luu-one.txt ten-file.onebk</pre>
+<form method="post" action="/org/from-backup" enctype="multipart/form-data" autocomplete="off">
+<input type="hidden" name="csrf" value="{csrf_for(token)}">
+<label>Mã tổ chức mới (a-z, 0-9, -) <input name="slug" required maxlength="40" value="{html.escape(slug)}"></label>
+<label>Mã mở file <input name="unlock" type="password" required maxlength="1000"></label>
+<label>Mã 6 số mới trên ứng dụng xác thực <input name="code" inputmode="numeric" pattern="[0-9]{{6}}" required maxlength="6"></label>
+<label>File sao lưu (.onebk) <input name="file" type="file" accept=".onebk" required></label>
+<button type="submit">Khôi phục thành tổ chức mới</button></form>
+<p class="muted">Mọi kết nối, khóa app, lịch chạy, quy trình tự động đều tắt sẵn; tin đang chờ gửi bị hủy, để bản khôi phục
+không nhắn trùng cho khách. Tối đa 3 lần mỗi 24 giờ.</p>""", status=status)
+
+
+@app.post("/org/from-backup")
+async def org_from_backup(request: Request):
+    admin, token = signed_in(request)
+    if admin is None:
+        return token
+    folder = os.environ.get("BACKUP_DIR", "/backups")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    data, upload = await read_file_form(request, folder)
+    if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")) or upload is None:
+        return bad_request()
+    slug = data.get("slug", "").strip().lower()[:60]
+    with upload:
+        try:
+            step = totp_step(admin, data)
+        except platform_auth.PlatformAuthError:
+            return unavailable()
+        if step is None:
+            return restore_page(admin, token, slug, "Mã 6 số không đúng.", 401)
+        try:
+            with engine().begin() as c:
+                org, rows, dropped = restore_org.restore(c, digest(token), step, slug, data.get("unlock", ""), upload)
+        except (backup.BackupError, KeyError, TypeError, ValueError, AttributeError, zlib.error) as exc:
+            logger.warning("platform_restore_refused %s", type(exc).__name__)
+            return restore_page(admin, token, slug, "Không mở được file: sai mã mở file, hoặc file hỏng. Chưa ghi gì.", 409)
+        except DBAPIError as exc:
+            message = db_error(exc)
+            if getattr(exc.orig, "sqlstate", None) in ("55P03", "40P01"):  # lock timeout, deadlock
+                message = "ONE đang bận ghi dữ liệu. Chưa ghi gì, thử lại sau một phút."
+            if message is None and not isinstance(exc, (DataError, IntegrityError)):
+                raise
+            logger.warning("platform_restore_failed %s", getattr(getattr(exc.orig, "diag", None), "constraint_name", None))
+            return restore_page(admin, token, slug, message or "Dữ liệu trong file thiếu hoặc không khớp phiên bản ONE này. Chưa ghi gì.", 409)
+    logger.info("platform_org_from_backup")
+    lost = f" Phiên bản này không còn chỗ cho: {'; '.join(dropped)}." if dropped else ""
+    return org_page(admin, token, find_org(token, org), notice=f"Đã khôi phục {rows:,} dòng thành tổ chức mới, đang tạm ngưng."
+                    f"{lost} Việc tiếp: đặt lại mật khẩu chủ, bấm Mở lại, rồi chủ nhập lại khóa của các nguồn, kênh gửi và app.")
 
 
 # ONE-177 (ADR-0008 D9): reset = backup first, then empty the business data (tenant_tables.RESET) in the database.
