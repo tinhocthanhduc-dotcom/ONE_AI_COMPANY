@@ -371,7 +371,7 @@ def run(conn, org):
         if template_for(row):
             _draft(conn, org, row, owner, counts)
     counts["stale"] = mark_stale(conn)
-    import autonomy  # ONE-149: rules the owner approved take drafts in them (dry run); imported late (cycle)
+    import autonomy  # ONE-149: rules the owner approved take drafts in them; imported late (cycle)
     counts["auto"] = autonomy.run(conn, org)["taken"]
     import app_outbox  # ONE-153: close messages no app will send, then keep drafts an app still holds
     counts["outbox_closed"] = app_outbox.close_orphans(conn)
@@ -464,8 +464,10 @@ def _queued(conn, draft_id):
       AND status IN ('queued', 'claimed'))"""), {"id": draft_id})
 
 
-def decide(conn, org, draft_id, decision, *, user_id, request=None):
+def decide(conn, org, draft_id, decision, *, user_id, request=None, by_rule=False):
     """The owner sent the message (the case moves on) or does the step himself (the case goes to him).
+    by_rule (ONE-225): a rule he approved sent it; user_id is then the owner who approved the rule, and the case history
+    says a rule did it, not him.
     Returns "sent", "skip" or "stale"."""
     if decision not in DECISIONS:
         raise DraftError("decision")
@@ -495,8 +497,9 @@ def decide(conn, org, draft_id, decision, *, user_id, request=None):
         following = _following(process, step) if step is not None and step.form is None else None
         if following is None:
             raise DraftError("step")
-        cases.advance(conn, org, row, following, actor_type="user", actor_id=user_id,
-                      note="Chủ đã gửi tin do AI soạn")
+        cases.advance(conn, org, row, following, actor_type="system" if by_rule else "user",
+                      actor_id=None if by_rule else user_id,
+                      note="Quy tắc tự quyền đã gửi tin AI soạn" if by_rule else "Chủ đã gửi tin do AI soạn")
     else:
         conn.execute(text("""UPDATE cases SET assignee_type='user', assignee_id=:u, updated_at=now(), version=version+1
           WHERE id=:id"""), {"u": user_id, "id": row["id"]})
@@ -504,7 +507,8 @@ def decide(conn, org, draft_id, decision, *, user_id, request=None):
                     note="Chủ tự làm bước này, không dùng tin AI soạn")
     conn.execute(text("""UPDATE case_drafts SET status=:s, decided_by=:u, decided_at=now() WHERE id=:id"""),
                  {"s": "sent" if decision == "sent" else "skipped", "u": user_id, "id": draft_id})
-    audit.record(conn, org, f"agent_staff.{decision}", actor_id=user_id, request=request, target_type="case",
+    audit.record(conn, org, f"agent_staff.{decision}", actor_type="system" if by_rule else "user",
+                 actor_id=None if by_rule else user_id, request=request, target_type="case",
                  target_id=row["id"], metadata={"template": draft["template_key"]})
     return decision
 

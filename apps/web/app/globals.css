@@ -464,6 +464,12 @@ td .my-actions details[open] > form.my-act input:not([type="hidden"]):not([type=
 .rule-foot form { margin: 0; }
 .done-list details { background: none; border: 0; padding: 0; margin: 0; }
 .done-list details > summary { font-weight: 400; }
+.done-list details { min-width: 0; }
+.done-list details small { white-space: normal; }
+.auto-rule { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 12px; }
+.auto-rule label { display: flex; flex-direction: column; gap: 4px; }
+.auto-rule button { align-self: flex-end; }
+.auto-rule p { flex-basis: 100%; margin: 0; }
 
 /* ONE-161: Tin gửi đi — master switch band and per-kind switches (a form button each, no client JS). */
 .master { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }

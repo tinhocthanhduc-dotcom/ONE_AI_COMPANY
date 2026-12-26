@@ -672,6 +672,31 @@ def app_take_outbox(app: Annotated[dict, Depends(_sender_app)]):
     return {"items": items}
 
 
+class Reaction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    kind: Literal[tuple(app_outbox.REACTIONS)]
+
+
+class Reactions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[Reaction] = Field(max_length=50)
+
+
+async def _reactions_body(request: Request, app: Annotated[dict, Depends(_sender_app)]):
+    return await _body(request, Reactions)
+
+
+@router.post("/ext/v1/outbox/reactions")
+@access("public")
+def app_outbox_reactions(app: Annotated[dict, Depends(_sender_app)], data: Annotated[Reactions, Depends(_reactions_body)]):
+    """ONE-225: customers who complained or asked for no more messages after a message of ONE. The app calls this before
+    every take, with an empty list when there is nothing: without a recent call no rule of the owner sends."""
+    org = app["organization_id"]
+    with _tx(org) as c:
+        return {"recorded": app_outbox.record_reactions(c, org, app["app_id"], [i.model_dump() for i in data.items])}
+
+
 @router.post("/ext/v1/outbox/{outbox_id}/result")
 @access("public")
 def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)],
