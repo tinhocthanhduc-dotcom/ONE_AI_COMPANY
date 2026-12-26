@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import backup
 import onboard
+import plans
 import platform_auth
 import tenant_tables
 from argon2 import PasswordHasher
@@ -293,6 +294,7 @@ ERRORS = {
     "platform:has_ledger": "Tổ chức có sổ cái tiền (hóa đơn, thu, chi, vốn) của ONE: không làm sạch hay xóa được.",
     "platform:client_active": "ONE còn gói đang tính tiền tổ chức này: kết thúc gói trong sổ cái trước.",
     "platform:reset_blocked": "Làm sạch bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
+    "platform:invalid plan": "Gói hoặc số mua thêm không hợp lệ.",
     "platform:purge_wait": "Chưa đủ 30 ngày kể từ lúc xóa: chưa xóa hẳn được.",
     "platform:purge_blocked": "Xóa hẳn bị chặn do ràng buộc dữ liệu; chưa xóa gì.",
 }
@@ -354,6 +356,11 @@ def organizations(request: Request):
 SALES_LABELS = {"": "Bán thông thường (cửa hàng, web, sàn)", "marketplace": "Chỉ bán trên sàn (Shopee/TikTok Shop)"}
 
 
+def plan_options(chosen):
+    names = {"": "Không giới hạn (không theo gói)", **{k: p["name"] for k, p in plans.PLANS.items()}}
+    return "".join(f'<option value="{k}"{" selected" if k == chosen else ""}>{html.escape(n)}</option>' for k, n in names.items())
+
+
 def new_org_form(admin, token, values=None, error=None, status=200):
     v = {k: html.escape(str(x)) for k, x in (values or {}).items()}
     options = "".join(f'<option value="{html.escape(k)}"{" selected" if (values or {}).get("sales_model", "") == k else ""}>'
@@ -366,8 +373,9 @@ def new_org_form(admin, token, values=None, error=None, status=200):
 <label>Mã (để trống = tự tạo từ tên; a-z, 0-9, -) <input name="slug" maxlength="40" value="{v.get('slug', '')}"></label>
 <label>Email chủ <input name="owner_email" type="email" required maxlength="254" value="{v.get('owner_email', '')}"></label>
 <label>Tên chủ <input name="owner_name" maxlength="200" value="{v.get('owner_name', '')}"></label>
-<label>Ngân sách model mỗi tháng (đồng, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
- maxlength="10" value="{v.get('monthly_vnd', '0')}"></label>
+<label>Gói <select name="plan">{plan_options((values or {}).get("plan", ""))}</select></label>
+<label>Ngân sách model mỗi tháng (đồng; để trống = theo gói, 0 = agent chưa chạy) <input name="monthly_vnd" inputmode="numeric"
+ maxlength="10" value="{v.get('monthly_vnd', '')}"></label>
 <label>Cách bán hàng <select name="sales_model">{options}</select></label>
 <button type="submit">Tạo</button></form>
 <p class="muted">Mật khẩu chủ do hệ thống tạo và chỉ hiện một lần sau khi tạo.</p>""", status=status)
@@ -389,10 +397,14 @@ async def org_new(request: Request):
     data = await read_form(request)
     if not hmac.compare_digest(csrf_for(token), data.get("csrf", "")):
         return bad_request()
-    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model")}
+    values = {k: data.get(k, "")[:300] for k in ("org_name", "slug", "owner_email", "owner_name", "monthly_vnd", "sales_model", "plan")}
+    plan = values["plan"] or None
+    if plan is not None and plan not in plans.PLANS:
+        return bad_request()
     password = new_owner_password()
     try:
-        monthly = int(values["monthly_vnd"].replace(".", "").replace(",", "").strip() or "0")
+        typed = values["monthly_vnd"].replace(".", "").replace(",", "").strip()
+        monthly = int(typed) if typed else plans.PLANS[plan]["monthly_vnd"] if plan else 0
     except ValueError:
         return new_org_form(admin, token, values, "Ngân sách phải là số nguyên.", 422)
     try:
@@ -410,7 +422,10 @@ async def org_new(request: Request):
                 {"h": digest(token), "name": req.org_name, "slug": req.slug, "email": req.owner_email,
                  "owner": req.owner_name, "hash": hasher.hash(password), "monthly": req.monthly_vnd,
                  "policy": json.dumps({**policy, "created_via": "platform_admin"}, ensure_ascii=False),
-                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(onboard.ROLES)}).one()
+                 "profile": json.dumps(profile, ensure_ascii=False), "roles": list(plans.ROLES.get(plan, onboard.ROLES))}).one()
+            if plan is not None:
+                c.execute(text("SELECT platform_org_set_plan(:h, :o, :p, 0, 0)"),
+                          {"h": digest(token), "o": row.new_organization_id, "p": plan})
     except DBAPIError as exc:
         message = db_error(exc)
         if message is None:
@@ -452,11 +467,28 @@ def org_page(admin, token, org, notice=None, error=None, status=200):
 <form method="post" action="/org/{org['id']}/status"><input type="hidden" name="csrf" value="{csrf}">
 <input type="hidden" name="status" value="{target}">
 <label>Gõ lại mã <code>{html.escape(org['slug'])}</code> để xác nhận <input name="slug" required maxlength="40"
- autocomplete="off"></label><button type="submit">{verb}</button></form>""" + owners_section(token, org, csrf)
+ autocomplete="off"></label><button type="submit">{verb}</button></form>""" + plan_section(token, org, csrf) + owners_section(token, org, csrf)
     return page(org["name"], f"""{header(admin, token)}<h2>{html.escape(org['name'])}</h2>{flash}
 <p>Mã <code>{html.escape(org['slug'])}</code> · {html.escape('Đã xóa' if deleted else STATUS.get(org['status'], org['status']))}
  · tạo {when(org['created_at'])} · {org['members']} người dùng, {org['owners']} chủ</p>{actions}
 {backups_section(org, csrf)}{reset_section(org, csrf) + delete_section(org, csrf) if not deleted else ""}<p><a href="/">Về danh sách</a></p>""", status=status)
+
+
+def plan_section(token, org, csrf):
+    with engine().begin() as c:
+        p = c.execute(text("SELECT * FROM platform_org_plan(:h, :o)"), {"h": digest(token), "o": org["id"]}).mappings().one()
+    limits = plans.PLANS.get(p["plan"])
+    over = [] if limits is None else [
+        f"{label} đang có {have}, gói cho {limits[key]}" for key, label, have in
+        (("agents", "Agent", p["active_agents"]), ("users", "Người dùng", org["members"])) if have > limits[key]]
+    warn = f'<p class="err">{html.escape("; ".join(over))}. Cái đang có vẫn chạy, chỉ không thêm được.</p>' if over else ""
+    return f"""<h3>Gói</h3><p>Gói chặn việc thêm agent, nguồn dữ liệu, người dùng và số lượt agent chạy trong tháng.
+Đổi gói ở đây không đổi hóa đơn: ghi gói tính tiền ở Sổ cái ONE.</p>{warn}
+<form method="post" action="/org/{org['id']}/plan"><input type="hidden" name="csrf" value="{csrf}">
+<label>Gói <select name="plan">{plan_options(p['plan'] or "")}</select></label>
+<label>Lượt chạy mua thêm mỗi tháng <input name="extra_runs" inputmode="numeric" maxlength="6" value="{p['more_runs']}"></label>
+<label>Nguồn dữ liệu mua thêm <input name="extra_sources" inputmode="numeric" maxlength="3" value="{p['more_sources']}"></label>
+<button type="submit">Lưu gói</button></form>"""
 
 
 def owners_section(token, org, csrf):
@@ -582,6 +614,19 @@ async def org_status(request: Request, org_id: str):
         c.execute(text("SELECT platform_org_set_status(:h, :o, :s, :t)"),
                   {"h": h, "o": org, "s": data.get("status", ""), "t": data.get("slug", "").strip().lower()[:60]})
     return await org_action(request, org_id, call, "Đã cập nhật trạng thái.")
+
+
+@app.post("/org/{org_id}/plan")
+async def org_plan(request: Request, org_id: str):
+    def number(value):
+        value = value.strip() or "0"
+        return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else -1  # refused by the database
+
+    def call(c, h, org, data):
+        c.execute(text("SELECT platform_org_set_plan(:h, :o, :p, :r, :s)"),
+                  {"h": h, "o": org, "p": data.get("plan", "")[:20] or None, "r": number(data.get("extra_runs", "")),
+                   "s": number(data.get("extra_sources", ""))})
+    return await org_action(request, org_id, call, "Đã lưu gói.")
 
 
 # ONE-176 (ADR-0008 D8): encrypted backup of one organization, written under BACKUP_DIR/<organization id>/.

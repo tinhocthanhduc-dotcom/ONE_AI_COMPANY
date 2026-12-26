@@ -18,7 +18,7 @@ PERSON_TABLES = frozenset({"users", "user_credentials", "sessions"})
 CONFIG = frozenset({
     "agent_departments", "agent_schedules", "agents", "autonomy_rules", "budget_accounts", "business_profiles",
     "business_units", "channel_connections", "connected_apps", "data_sources", "effect_settings", "ledger_plans", "message_wordings",
-    "one_form_versions", "policy_versions", "process_switches", "review_settings", "send_switches", "staff_profiles", "support_templates",
+    "one_form_versions", "plan_limits", "policy_versions", "process_switches", "review_settings", "send_switches", "staff_profiles", "support_templates",
 })
 HISTORY = frozenset({"audit_events", "usage_ledger", "budget_reservations"})
 BUSINESS = frozenset({

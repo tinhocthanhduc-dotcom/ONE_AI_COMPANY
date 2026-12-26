@@ -15,6 +15,7 @@ export function withParam(path, key, value) {
 // API status → short code shown on the page (never the API's own text).
 export function errorCode(status) {
   if (status === 401) return "session";
+  if (status === 402) return "plan"; // ONE-232: the plan has no room
   if (status === 403) return "forbidden";
   if (status === 404) return "notfound";
   if (status === 409) return "conflict";

@@ -18,6 +18,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import biz_metrics
+import plans
 from fastapi import APIRouter, Request
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
@@ -213,12 +214,21 @@ def _apps(conn, now, tz, problems):
     return out
 
 
+def _plan(conn, problems):
+    """ONE-232: the month's agent runs are used up, so agents stand still."""
+    plan = plans.current(conn)
+    if plan and plans.used(conn, "runs") >= plan["runs"]:
+        problems.append({"key": "plan_runs", "text": f"Đã dùng hết {plan['runs']} lượt chạy agent tháng này của gói "
+                                                     f"{plan['name']}: agent dừng đến đầu tháng sau"})
+
+
 def status(conn):
     """Health as the connection's tenant sees it. Read only; call inside a tenant transaction."""
     now, tz, problems = conn.scalar(text("SELECT now()")), biz_metrics._timezone(conn), []
     worker, steps = _worker(conn, now, tz, problems)
     sources, source_counts = _sources(conn, problems)
     apps = _apps(conn, now, tz, problems)
+    _plan(conn, problems)
     return {"ok": not problems, "checked_at": now.isoformat(), "timezone": tz, "problems": problems, "worker": worker,
             "steps": steps, "sources": sources, "source_counts": source_counts, "apps": apps}
 

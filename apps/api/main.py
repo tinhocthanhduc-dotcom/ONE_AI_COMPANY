@@ -56,6 +56,7 @@ import one_leads_api
 import order_recipients
 import outbound_api
 import owner_requests
+import plans
 import profit_api
 import prospects_api
 import repairs_api
@@ -124,6 +125,12 @@ _rate_lock = threading.Lock()
 async def invalid_request(_request, _exc):
     # Validation errors must never reflect submitted passwords or other PII.
     return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
+
+@app.exception_handler(plans.PlanLimit)
+async def plan_full(_request, exc):
+    # ONE-232: 402 so that the web can say it is the plan, not a wrong input.
+    return JSONResponse({"detail": f"Plan limit: {exc.what}"}, status_code=402)
 
 
 @app.exception_handler(ChannelHeld)
@@ -442,8 +449,18 @@ def me(request: Request):
         model = business_profile.sales_model(c)
         # unused (ONE-230): pages with nothing on them yet; the web folds them away.
         unused = menu.unused(c) if s["role"] in ("owner", "admin") else []
+        not_in_plan = plans.hidden(c)  # ONE-232: pages of channels the plan does not include
     return {"user_id": str(s["user_id"]), "organization_id": str(s["organization_id"]), "role": s["role"],
-            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model, "unused": unused}
+            "ledger": s["organization_id"] == ledger.house_org_id(), "sales_model": model, "unused": unused,
+            "not_in_plan": not_in_plan}
+
+
+@app.get("/org/plan")
+@access("admin")
+def get_plan(request: Request):
+    """The organization's plan with what is used of it; {"plan": null} when nothing limits it (ONE-232)."""
+    with tenant_transaction(engine(), TenantContext(request.state.session["organization_id"])) as c:
+        return {"plan": plans.view(c)}
 
 
 @app.get("/org/business-units")
@@ -512,6 +529,7 @@ def create_agent(data: AgentCreate, request: Request):
             raise HTTPException(409, "Agent limit reached")
         row = c.execute(text("INSERT INTO agents(id,organization_id,role_key,status) VALUES (:id,:org,:role,'active') RETURNING *"),
                         {"id": uuid4(), "org": s["organization_id"], "role": data.role_key}).mappings().one()
+        plans.check(c, "agents")
         audit.record(c, s["organization_id"], "agent.create", actor_id=s["user_id"], target_type="agent",
                      target_id=row["id"], request=request, metadata={"role_key": data.role_key})
     return agent_view(row)
@@ -528,6 +546,8 @@ def set_agent_status(agent_id: UUID, data: AgentStatus, request: Request):
         if row["status"] != data.status:
             row = c.execute(text("UPDATE agents SET status=:status WHERE id=:id RETURNING *"),
                             {"status": data.status, "id": agent_id}).mappings().one()
+            if data.status == "active":
+                plans.check(c, "agents")
             audit.record(c, s["organization_id"], "agent.status", actor_id=s["user_id"], target_type="agent",
                          target_id=agent_id, request=request, metadata={"status": data.status})
     return agent_view(row)
@@ -582,6 +602,8 @@ def update_membership(membership_id: UUID, data: MembershipUpdate, request: Requ
                                 {"not_found": "Not found", "forbidden": "Forbidden", "last_owner": "Last owner",
                                  "invalid": "Invalid membership update"}[reason]) from None
         role, status = row["new_role"], row["new_status"]
+        if status == "active" and row["old_status"] != "active":
+            plans.check(c, "users")
         audit.record(c, org, "membership.update", actor_id=s["user_id"], target_type="membership",
                      target_id=membership_id, request=request,
                      metadata={"role": [row["old_role"], role], "status": [row["old_status"], status]})
@@ -927,6 +949,7 @@ def add_source(c, request, data):
        "config": json.dumps(data.config, ensure_ascii=False), "mapping": json.dumps(data.mapping, ensure_ascii=False),
        "schedule": data.schedule_minutes, "code": data_sources.new_verify_code(), "ct": sealed, "kid": key_id,
        "user": s["user_id"]})
+    plans.check(c, "sources")
     audit.record(c, org, "source.create", actor_id=s["user_id"], target_type="data_source", target_id=source_id,
                  request=request, metadata={"kind": data.kind, "entity": data.entity, "has_secret": sealed is not None})
     return _source_or_404(c, source_id)

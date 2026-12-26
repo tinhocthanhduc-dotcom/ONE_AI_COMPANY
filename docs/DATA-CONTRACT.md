@@ -1622,3 +1622,14 @@ Trang **Bắt đầu** (`/start`, admin xem, chủ làm): đưa dữ liệu vào
 - `GET /org/start` (admin+): nguồn từng loại với lần đọc gần nhất, và số Việc mỗi quy trình đang tắt sẽ mở ở lượt đầu (chạy thử trong savepoint rồi hoàn tác, không ghi gì).
 - Bật không gửi gì cho khách: Việc mở ra vẫn theo các bước duyệt đang có.
 - Quay lại: tắt từng công tắc. `alembic downgrade 129_message_wordings` từ chối khi có công tắc đang tắt (bản cũ sẽ tự chạy lại); tổ chức mới chưa bật gì thì sau khi hạ sẽ có Việc như trước.
+
+## 156. Giới hạn theo gói (ONE-232) — E2 (migration 131; không gọi model, không đổi hóa đơn)
+
+- **`plan_limits`**: mỗi tổ chức tối đa một dòng (`KHOIDAU`, `TANGTRUONG`, `DOANHNGHIEP`, cộng lượt chạy và nguồn mua thêm). Chỉ trang quản trị nền tảng ghi được (`platform_org_set_plan`), tổ chức chỉ đọc dòng của mình. **Không có dòng = không giới hạn**: mọi tổ chức đang có không đổi gì cho tới khi đặt gói.
+- Mức từng gói nằm trong `plans.py`, khớp `docs/PRICING.md`.
+- **Cách đếm:** agent đang bật; nguồn = một hệ thống đã nối (một gian hàng KiotViet cho 5 loại dữ liệu là một nguồn, mọi file tải lên gộp là một); người dùng đang hoạt động, kể cả chủ; lượt = một lần agent chạy có gọi model trong tháng dương lịch giờ Việt Nam, gọi nhiều lần trong một lần chạy vẫn là một, lượt đã hoàn chi phí thì không tính.
+- **Chỉ chặn việc thêm:** thêm hoặc bật lại agent, người, nguồn quá mức trả 402 `Plan limit: agents|users|sources` và không ghi gì. Cái đang có vẫn chạy khi hạ gói. Hết lượt thì agent không gọi model nữa (như hết ngân sách), trang Sức khỏe hệ thống và Hôm nay báo chủ; lần chạy đang dở được chạy nốt.
+- **API:** `GET /org/plan` (admin+) → `{"plan": null | {code, name, limits[{what, used, limit}]}}`; `GET /me` thêm `not_in_plan` (gói Khởi đầu không có lịch nội dung, kênh đăng, số liệu kênh, quảng cáo: web bỏ khỏi menu, quyền không đổi).
+- **Tạo tổ chức theo gói:** chọn gói thì chỉ tạo agent của gói đó; để trống ngân sách thì lấy ngân sách của gói.
+- Gói ở đây tách khỏi gói tính tiền trong Sổ cái ONE: đổi một bên phải tự đổi bên kia.
+- Quay lại: chọn "Không giới hạn" cho từng tổ chức. `alembic downgrade 130_process_switches` từ chối khi còn tổ chức đang đặt gói.

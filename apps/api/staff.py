@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import audit
 import cases
+import plans
 import processes
 from argon2 import PasswordHasher
 from onboard import EMAIL_RE, MAX_PASSWORD, MIN_PASSWORD
@@ -212,6 +213,7 @@ def add_account(conn, org, *, actor_id, actor_session, email, name, role, depart
         if refusal is None:
             raise
         raise refusal from None
+    plans.check(conn, "users")
     if department is not None:
         set_profile(conn, org, user_id, department, [], 10, actor_id=actor_id, request=request)
     audit.record(conn, org, "staff.account_add", actor_id=actor_id, target_type="user", target_id=user_id,
@@ -249,6 +251,8 @@ def set_status(conn, org, user_id, status, *, actor_id, actor_session, request=N
         if "membership:" not in str(getattr(exc, "orig", exc)):
             raise
         raise StaffError("forbidden") from None
+    if status == "active":
+        plans.check(conn, "users")
     released = 0
     if status == "suspended":
         for case in conn.execute(text("""SELECT * FROM cases WHERE status='open' AND assignee_type='user'
