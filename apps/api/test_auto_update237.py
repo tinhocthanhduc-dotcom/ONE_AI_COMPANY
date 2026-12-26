@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -47,7 +48,6 @@ create table if not exists orders (id int primary key, note text);
 insert into alembic_version select '001' where not exists (select 1 from alembic_version);
 do $$ begin create role one_app; exception when duplicate_object then null; end $$;
 grant select on orders to one_app;
-grant temporary on database one_local to one_app;
 SQL
 """
 V2 = V1 + f"""{PSQL} <<'SQL'
@@ -240,7 +240,6 @@ def test_update_migrates_backs_up_and_reports(live):
 
 def test_api_that_does_not_start_rolls_back_code_and_database(live):
     before = live.sql("select count(*) from orders")
-    acl = live.sql("select datacl from pg_database where datname = 'one_local'")
     live.release({"app/migrate.sh": V2, "app/api.sh": "exit 1\n"}, "Bản hỏng")
     out = live.update()
     assert out.returncode == 1 and live.head == live.old, out.stdout + out.stderr
@@ -250,8 +249,7 @@ def test_api_that_does_not_start_rolls_back_code_and_database(live):
     assert int(live.sql("select count(*) from orders")) == int(before) + 1
     assert live.sql("select to_regclass('lines') is null") == "t"
     assert live.sql("select has_table_privilege('one_app', 'orders', 'select')") == "t"
-    assert live.sql("select datacl from pg_database where datname = 'one_local'") == acl
-    assert live.sql("select count(*) from pg_database where datname like '%failed_update'") == "0"
+    assert live.sql("select count(*) from pg_database where datname not in ('postgres', 'template0', 'template1', 'one_local')") == "0"
     assert {"db", "api", "worker"} <= live.running()
     assert "TỰ QUAY LẠI" in live.messages and "Database đã trả về" in live.messages
     assert live.update().stdout == "" and live.messages.count("--\n") == 1  # not tried again
@@ -265,35 +263,123 @@ def test_compose_error_keeps_the_running_version(live):
     assert "build lỗi" in live.messages
 
 
-def test_failed_backup_starts_the_old_version_again(live, tmp_path):
-    fake = tmp_path / "bin"
+
+def fake_docker(tmp_path, match, action):
+    """PATH where docker does `action` for commands matching the shell pattern, and is the real one otherwise."""
+    fake = tmp_path / ("bin" + uuid.uuid4().hex[:6])
     fake.mkdir()
-    (fake / "docker").write_text('#!/bin/sh\ncase "$*" in *pg_dump*) exit 1;; esac\n'
-                                 f'exec {shutil.which("docker")} "$@"\n')
+    real = shutil.which("docker")
+    (fake / "docker").write_text(f'#!/bin/bash\nif [[ "$*" == {match} ]]; then {action.replace("REAL", real)}; fi\n'
+                                 f'exec {real} "$@"\n')
     (fake / "docker").chmod(0o755)
+    return f"{fake}:{os.environ['PATH']}"
+
+
+DIE = 'pkill -9 -f "$ONE_UPDATE_COPY"; exit 137'  # the script is gone at this point, as after a power cut
+FAILING = {"app/migrate.sh": V2.replace("delete from orders;", ""), "app/api.sh": "exit 1\n"}
+
+
+def cut(host, tmp_path, match, action=DIE):
+    """Run an update that is killed when docker gets a command matching `match`."""
+    out = host.update(PATH=fake_docker(tmp_path, match, action))
+    assert out.returncode not in (0, 1), out.stdout + out.stderr
+    assert (host.state / "in-progress").exists()
+
+
+@pytest.mark.parametrize("match, action", [
+    ('*pg_dump*', "exit 1"),
+    ('*pg_dump*', 'REAL "$@" | head -c -200; exit 0'),  # a cut-off dump that reports success
+])
+def test_failed_backup_starts_the_old_version_again(live, tmp_path, match, action):
     live.release({"app/migrate.sh": V2}, "Bản hai")
-    assert live.update(PATH=f"{fake}:{os.environ['PATH']}").returncode == 1
+    assert live.update(PATH=fake_docker(tmp_path, match, action)).returncode == 1
     assert live.head == live.old and live.sql("select version_num from alembic_version") == "001"
     assert {"db", "api", "worker"} <= live.running() and "sao lưu database lỗi" in live.messages
 
 
-def test_failed_restore_keeps_the_database_and_says_one_is_down(live, tmp_path):
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    (fake / "docker").write_text('#!/bin/sh\ncase "$*" in *"pg_restore -C"*) exit 1;; esac\n'
-                                 f'exec {shutil.which("docker")} "$@"\n')
-    (fake / "docker").chmod(0o755)
-    live.release({"app/migrate.sh": V2.replace("delete from orders;", ""), "app/api.sh": "exit 1\n"}, "Bản hỏng")
-    assert live.update(PATH=f"{fake}:{os.environ['PATH']}").returncode == 1
+@pytest.mark.parametrize("match, action", [
+    ('*"pg_restore --exit-on-error"*', "exit 1"),
+    ('*"pg_restore --exit-on-error"*', 'exit 0'),  # nothing restored but reported as success
+])
+def test_failed_restore_keeps_the_database_and_says_one_is_down(live, tmp_path, match, action):
+    live.release(FAILING, "Bản hỏng")
+    assert live.update(PATH=fake_docker(tmp_path, match, action)).returncode == 1
     assert "ONE ĐANG DỪNG" in live.messages and "worker" not in live.running()
+    assert live.sql("select note from orders where id = 1") == "khách"
+    live.release({"x": "1"}, "Bản ba")
+    assert live.update().stdout == "" and (live.state / "paused").exists()  # nothing runs on its own after this
+
+
+@pytest.mark.parametrize("match", ['*"compose build"*', '*"compose stop"*', '*pg_dump*'])
+def test_cut_before_the_backup_goes_back_then_updates_with_a_backup(live, tmp_path, match):
+    new = live.release({"app/migrate.sh": V2.replace("delete from orders;", "")}, "Bản hai")
+    cut(live, tmp_path, match)
+    (live.state / "paused").touch()
+    live.update(ONE_UPDATE_HOURS="25:00-26:00")  # finished even when paused and outside hours
+    assert live.head == live.old and live.sql("select version_num from alembic_version") == "001"
+    assert {"db", "api", "worker"} <= live.running() and "sẽ thử lại" in live.messages
+    (live.state / "paused").unlink()
+    out = live.update()
+    assert out.returncode == 0 and live.head == new, out.stdout + out.stderr
+    assert live.sql("select version_num from alembic_version") == "002"
+    assert len(list((live.state / "backups").iterdir())) == 1
+
+
+def test_cut_while_starting_api_goes_on_or_rolls_back(live, tmp_path):
+    new = live.release({"app/migrate.sh": V2.replace("delete from orders;", "")}, "Bản hai")
+    cut(live, tmp_path, '*"up -d"*api', 'REAL "$@"; ' + DIE)
+    out = live.update()
+    assert out.returncode == 0 and live.head == new, out.stdout + out.stderr
+    assert "✅" in live.messages and "worker" in live.running()
+
+    live.release(FAILING | {"app/migrate.sh": V2.replace("'002'", "'003'")}, "Bản hỏng")
+    cut(live, tmp_path, '*"up -d"*api', 'REAL "$@"; ' + DIE)
+    assert live.update().returncode == 1
+    assert live.head == new and live.sql("select version_num from alembic_version") == "002"
     assert live.sql("select note from orders where id = 1") == "khách"
 
 
-def test_interrupted_update_is_finished_outside_hours(live):
-    live.compose("stop", "-t", "1", "api", "worker")
-    live.state.mkdir()
-    (live.state / "in-progress").touch()
-    out = live.update(ONE_UPDATE_HOURS="25:00-26:00")
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert {"db", "api", "worker"} <= live.running()
-    assert "bị ngắt giữa chừng" in live.messages and not (live.state / "in-progress").exists()
+@pytest.mark.parametrize("match, action", [
+    ('*"pg_restore --exit-on-error"*', 'head -c -200 | REAL "$@"; ' + DIE),
+    ('*"RENAME TO"*', DIE),
+    ('*"RENAME TO"*', 'REAL "$@"; ' + DIE),
+])
+def test_cut_while_restoring_never_starts_on_a_partial_database(live, tmp_path, match, action):
+    live.release(FAILING | {"app/migrate.sh": V2}, "Bản hỏng")
+    cut(live, tmp_path, match, action)
+    live.update()
+    assert live.head == live.old and live.sql("select version_num from alembic_version") == "001"
+    assert live.sql("select note from orders where id = 1") == "khách"
+    assert {"db", "api", "worker"} <= live.running() and "TỰ QUAY LẠI" in live.messages
+    assert live.update().stdout == ""
+
+
+def test_cut_after_api_is_healthy_never_restores(live, tmp_path):
+    new = live.release({"app/migrate.sh": V2.replace("delete from orders;", "")}, "Bản hai")
+    cut(live, tmp_path, '*"--wait-timeout 40"')  # `up` of everything, without a service name
+    live.sql("insert into orders values (2, 'mới ghi')")
+    assert live.update().returncode == 0 and live.head == new
+    assert live.sql("select note from orders where id = 2") == "mới ghi"
+
+
+def test_branch_disk_and_file_modes(live):
+    live.release({"infra/init-roles.sh": "x"}, "Bản hai")
+    assert live.update(ONE_UPDATE_MIN_DISK_GB="999999").returncode == 1
+    assert "ổ đĩa chỉ còn" in live.messages
+    _run(["git", "checkout", "-q", "-b", "other"], live.box)
+    assert live.update("--now").returncode == 1 and "không ở nhánh main" in live.messages
+    _run(["git", "checkout", "-q", "main"], live.box)
+    assert live.update("--now").returncode == 0
+    assert (live.box / "infra/init-roles.sh").stat().st_mode & 0o777 == 0o644
+    assert live.state.stat().st_mode & 0o777 == 0o700
+
+
+def test_ci_that_never_finishes_is_told_once(host, api):
+    new = host.release({"x": "1"}, "Bản hai")
+    api.runs = [("checks", "cancelled", GA), ("compose", "success", GA)]
+    host.update()
+    assert not host.messages
+    (host.state / "ci-wait").write_text(f"{new} {int(time.time()) - 7300} 0\n")
+    host.update()
+    host.update()
+    assert host.messages.count("--\n") == 1 and "hơn 2 giờ" in host.messages

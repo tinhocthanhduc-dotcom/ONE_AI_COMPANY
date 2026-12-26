@@ -13,13 +13,17 @@ Founder yêu cầu ngày 26/12/2026: "cài tự động cập nhật cho one". Y
 6. `api` khỏe thì bật web, worker, sync, admin. Từ lúc này **không** khôi phục database nữa vì dữ liệu mới có thể đã được ghi; phần nào không lên thì báo để xem tay.
 7. Báo kết quả. Bản đã lỗi không thử lại tới khi có bản mới hơn.
 
-ONE ngừng khoảng một tới vài phút ở bước 4–6. Mất điện giữa chừng: lần cron sau tự bật lại ONE, kể cả ngoài khung giờ.
+ONE ngừng khoảng một tới vài phút ở bước 4–6. Mỗi bước được ghi vào `~/.one-update/in-progress` trước khi làm. Mất điện giữa chừng thì lần cron sau làm nốt, kể cả ngoài khung giờ hay đang tạm dừng: chưa sao lưu xong thì về bản cũ rồi lần tới cập nhật lại từ đầu; đã sao lưu thì đi tiếp nếu `api` lên được, không thì quay lại bản cũ kèm database. Database khôi phục vào tên tạm, đủ rồi mới đổi vào tên thật.
+
+Khôi phục database lỗi: ONE dừng, tự cập nhật chuyển sang tạm dừng, có tin báo để xem tay. Chờ CI quá 2 giờ: báo một lần.
 
 ## Bản cần làm tay trước
 Bản cần việc trước khi lên (ví dụ app khác phải lên trước, phải thêm biến bắt buộc vào `.env`): ghi một dòng trong nội dung commit squash khi merge:
 ```
 Z2-Hold: lên app bán hàng #570 trước
 ```
+PR có migration xóa hay làm mất dữ liệu, hoặc khó đảo ngược, **bắt buộc** có dòng này: GOVERNANCE vẫn đòi Founder duyệt riêng loại đó và script không tự nhận ra.
+
 Máy chủ sẽ không tự lên mà báo dòng này. Làm xong thì chạy `--now`.
 
 Thay đổi trong `infra/ops` phần kiểm vận hành đêm vẫn cần `sudo sh infra/ops/install.sh`; biến mới trong `.env.example` chưa có trong `.env`: tin báo sẽ nhắc cả hai.
