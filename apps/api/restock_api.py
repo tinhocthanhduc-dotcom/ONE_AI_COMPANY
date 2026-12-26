@@ -59,8 +59,9 @@ def build(conn):
     owed = conn.execute(text(f"""SELECT b.external_id, b.supplier_name, b.remaining_minor FROM biz_payables b
       WHERE b.remaining_minor > 0 AND {live.format(t="b")} ORDER BY b.remaining_minor DESC, b.id LIMIT :n"""),
                         {"n": MAX_ROWS}).mappings().all()
-    known, owed_total = conn.execute(text(f"""SELECT count(*), coalesce(sum(b.remaining_minor) FILTER (WHERE b.remaining_minor > 0), 0)
-      FROM biz_payables b WHERE {live.format(t="b")}""")).one()
+    owed_at = biz_metrics.part_read_at(conn, "payables")
+    owed_total = conn.scalar(text(f"""SELECT coalesce(sum(b.remaining_minor) FILTER (WHERE b.remaining_minor > 0), 0)
+      FROM biz_payables b WHERE {live.format(t="b")}"""))
     has_stock = conn.scalar(text("SELECT EXISTS (SELECT 1 FROM data_sources WHERE entity = 'inventory' AND deleted_at IS NULL)"))
     return {
         "has_stock": has_stock, "fresh": restock_p7.fresh(conn), "cover_days": restock_p7.COVER_DAYS,
@@ -71,7 +72,7 @@ def build(conn):
                   | {"total_minor": c["list"]["total_minor"] if c["list"] else None} for c in open_cases(conn)],
         "on_the_way": [{**p, "supplier_name": p["supplier_name"] or p["supplier_ref"]} for p in map(dict, coming)],
         "owed": [{"name": r["supplier_name"] or r["external_id"], "remaining_minor": r["remaining_minor"]} for r in owed],
-        "owed_total_minor": int(owed_total) if known else None,
+        "owed_total_minor": int(owed_total) if owed_at else None, "owed_as_of": owed_at,
     }
 
 

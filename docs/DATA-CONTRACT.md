@@ -1564,3 +1564,29 @@ Hàng sắp hết thành một Việc "Nhập hàng" cho mỗi nhà cung cấp; 
 - **Duyệt buổi sáng** thêm loại `restock`: không bao giờ chọn sẵn; id là id **danh sách**, danh sách đã đổi sau khi mở trang thì không được duyệt. Bản tin sáng nhắc số đề xuất đang chờ.
 - Người được giao đặt hàng thấy bản chủ duyệt ngay trên Việc của tôi (`/org/my/cases` trường `restock`: nhà cung cấp, lời dặn, mã, tên, số lượng), không có giá nhập và công nợ.
 - Quay lại: `RESTOCK_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 125_auto_zalo` từ chối khi đã có Việc nhập hàng; các bảng chép từ app thì bỏ được.
+
+## 151. Theo dõi sửa máy (ONE-227, PROCESSES P4) — E2 (migration 127; ONE không nhắn khách, không gọi model, không ghi ngược vào app)
+
+Phần mềm bán hàng tự điều phối việc sửa và tự nhắc nhân viên về báo giá chờ khách, máy chờ trả, phiếu trễ hẹn. ONE **không mở Việc** cho ba mục này (chủ chốt 26/12/2026: app đã có), chỉ đọc số để trả lời và gom lên một màn. ONE chỉ mở Việc báo khách có máy sắp hết bảo hành.
+
+- **Dữ liệu đọc thêm, không thêm nguồn và không đổi khóa.** Nguồn phiếu dịch vụ của API app (chế độ `primary`) đọc kèm `/one/v1/service-jobs`. App bản cũ trả 404 hoặc lỗi tạm thời thì bỏ qua (`jobs_unread`), giữ số cũ, phiếu vẫn được ghi. Đọc được danh sách rỗng nghĩa là không còn phiếu mở.
+- **`biz_service_jobs`** (RLS, `one_app` chỉ đọc, `one_sync` ghi): mỗi phiếu đang mở một dòng, xong thì rời bảng. `stage`: `waiting_customer` (báo giá đã gửi, hoặc thợ chờ khách duyệt), `ready` (sửa xong hoặc khách không sửa, chờ trả), `open`. `waiting_since`, `due_at` (ngày hẹn trả tới 18:00, không có thì hạn của phần mềm; chỉ phiếu `open`), `quote_no`, `quote_minor`, `quote_valid_until`, `quote_opened`, `approved`, `repaired`. Không lưu triệu chứng, ghi chú, liên hệ, link báo giá.
+- **`data_sources.parts_synced_at`** `{phần: giờ}`: lần gần nhất đọc trọn từng phần đọc kèm (`purchases`, `payables`, `jobs`), kể cả khi danh sách rỗng. `last_synced_at` của nguồn không nói thay được: nó vẫn mới khi app từ chối riêng phần đó. Phần chưa đọc lần nào thì `/org/repairs` trả `known=false`; `owed_total_minor` là `null`; quá 24 giờ thì `fresh=false`, không hiện nợ nhà cung cấp trên Việc nhập hàng, và đơn mua cũ thì không mở đề xuất nhập mới.
+- **Quy trình `warranty_end`** (worker mỗi 30 phút, `REPAIR_ENABLED=1` mặc định, tối đa 10 Việc mở): bảo hành hết trong 14 ngày (nguồn máy của khách) → `tell` (Chăm sóc khách hàng), người ghi kết quả; mỗi khách mỗi tháng một lần. Nguồn dừng quá 24 giờ thì không mở.
+- **API:** `GET /org/repairs` (admin+), màn `/repairs`: báo giá chờ khách từ 3 ngày, máy chờ trả từ 3 ngày, phiếu trễ quá 24 giờ, máy sắp hết bảo hành. Tên khách trên tiêu đề Việc được che số điện thoại, email.
+- Quay lại: `REPAIR_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 126_restock` từ chối khi đã có Việc báo hết bảo hành.
+
+## 152. Hỏi ONE bằng lời (ONE-228) — E2 (migration 128 chỉ thêm quyền `answers.read`; chỉ đọc, không gọi model, không gửi ra ngoài)
+
+Chủ gõ câu thường, ONE trả số từ dữ liệu đã đồng bộ. Mã nguồn (`ask.py`) tính mọi con số; không có model viết SQL hay soạn câu trả lời.
+
+- **Danh mục cố định, 19 loại:** khách nợ nhiều nhất, nợ quá hạn, một khách nợ bao nhiêu (theo tên hoặc mã), doanh thu, tiền đã thu, hàng bán chạy, khách mua nhiều, khách lâu không mua, cần nhập gì, hàng tồn lâu, nợ nhà cung cấp, báo giá sửa chờ khách, máy chưa lấy, phiếu trễ, số phiếu sửa, sắp hết bảo hành, Việc quá hạn, giá trị tồn kho, lãi. Số lấy cùng hàm với các màn đang có.
+- **Hiểu câu hỏi:** so từ khóa, gõ có dấu hay không dấu đều được; luật hẹp xét trước. Có dấu thì "nợ" khác "nó", "mình nợ" khác khách tên Minh. Doanh thu và tiền thu so với kỳ liền trước cùng số ngày.
+- **Thời gian:** hôm nay, hôm qua, hôm kia, ngày 20/12, từ ngày A đến ngày B, tuần/tháng/quý/năm này và trước, từ đầu năm, N ngày/tuần/tháng/năm qua, tháng N, quý N, năm N; câu không nhắc thời gian thì là tháng này. Còn chữ chỉ thời gian mà ONE không đọc được ("cuối tháng trước", "tháng 13", "sáng nay") thì **không trả số**, chỉ nói những kỳ ONE hiểu. Lãi lỗ cộng đủ các tháng trong kỳ, thiếu tháng nào thì nói.
+- **Điều kiện ONE không lọc được** ("doanh thu của công ty Minh An") thì dòng đầu nói rõ số tính chung tất cả. Hỏi đơn chưa giao, đơn hủy thì không lấy doanh thu ra trả lời.
+- **Phần đọc kèm** (phiếu sửa đang mở, nợ nhà cung cấp) dùng giờ đọc riêng (§151): chưa đọc lần nào thì nói chưa đọc được, không nói "không có"; cũ quá 24 giờ thì báo cũ.
+- **Không đoán:** câu ngoài danh mục trả `understood: false` kèm câu gợi ý. Câu trả lời luôn ghi lại câu ONE đã hiểu, khoảng ngày và giờ đọc số; nguồn cũ quá 24 giờ thì báo. Hàng tồn lâu chỉ trả lời khi có đủ 90 ngày bán hàng.
+- **API web:** `POST /org/ask` `{"question"}` (admin+, 1–200 ký tự) → `{understood, key, title, period, lines[], rows[{name, value}], more, href, as_of, stale, note, suggestions[]}`. Dùng POST để câu hỏi (có thể có tên khách) không nằm trong nhật ký truy cập. Câu hỏi không lưu, không ghi log.
+- **API cho app:** `POST /ext/v1/ask` (khóa app, quyền mới `answers.read`, không tích sẵn) → `{understood, text, suggestions}`; `text` là một tin chữ thường tối đa 1.900 ký tự. App chỉ được đưa cho giám đốc của chính công ty. Đường này **không bao giờ** trả lãi, giá vốn hay giá trị tồn kho.
+- Tên khách che số điện thoại, email như các màn khác. Mỗi câu trả lời đọc trong một giao dịch chỉ đọc, giới hạn 15 giây.
+- Quay lại: bỏ tích quyền `answers.read` ở App kết nối là app hết hỏi được. `alembic downgrade 127_repair_jobs` từ chối khi còn app giữ quyền này.

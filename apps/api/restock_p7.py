@@ -48,8 +48,16 @@ class RestockError(Exception):
         self.code = code
 
 
+def _recent(conn, at):
+    return at > conn.scalar(text("SELECT now()")) - STALE
+
+
 def fresh(conn):
-    """Every live stock source was read in the last STALE hours; old stock must not turn into a purchase."""
+    """Every live stock source was read in the last STALE hours, and so were the purchase orders where the business has
+    them: old stock, or an order placed since, must not turn into a purchase."""
+    bought = biz_metrics.part_read_at(conn, "purchases")
+    if bought is not None and not _recent(conn, bought):
+        return False
     return bool(conn.scalar(text("""SELECT count(*) > 0 AND bool_and(coalesce(last_synced_at > now() - :stale, false))
       FROM data_sources WHERE entity = 'inventory' AND deleted_at IS NULL AND status IN ('active', 'failed')"""),
                             {"stale": STALE}))
@@ -189,8 +197,10 @@ def order_lists(conn, case_ids):
 
 
 def debt(conn, subject_ref):
-    """What the business owes this supplier now, as its software counts it; None when unknown."""
-    if subject_ref == NO_SUPPLIER:
+    """What the business owes this supplier now, as its software counts it; None when unknown or
+    last read too long ago."""
+    at = biz_metrics.part_read_at(conn, "payables")
+    if subject_ref == NO_SUPPLIER or at is None or not _recent(conn, at):
         return None
     return conn.scalar(text(f"""SELECT sum(b.remaining_minor)::bigint FROM biz_payables b
       WHERE left(b.external_id, 120) = :ref AND {_LIVE.format(t="b")}"""), {"ref": subject_ref})
@@ -249,10 +259,14 @@ def received(conn, row):
         return None
     if any(p["status"] == "received" for p in purchases):
         return CheckResult(DONE, "Phần mềm ghi hàng đã về đủ.", "received")
-    if purchases:
-        # Ordered in the software before the owner decided here: a new order needs the owner's yes first.
-        back = "order" if latest(conn, row["id"])["kind"] == "approved" else "decide"
-        return CheckResult(back, f"Đơn mua {_number(purchases[0])} đã hủy trong phần mềm, cần đặt lại.")
+    # A cancelled order sends the case back once: after that the person may have ordered again, not in the software yet.
+    said = set(conn.execute(text("SELECT note FROM case_events WHERE case_id = :id AND to_step IN ('order', 'decide')"),
+                            {"id": row["id"]}).scalars())
+    for p in purchases:
+        note = f"Đơn mua {_number(p)} đã hủy trong phần mềm, cần đặt lại."
+        if note not in said:
+            # Ordered in the software before the owner decided here: a new order needs the owner's yes first.
+            return CheckResult("order" if latest(conn, row["id"])["kind"] == "approved" else "decide", note)
     return None
 
 

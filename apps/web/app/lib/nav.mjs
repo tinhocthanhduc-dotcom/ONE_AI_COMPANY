@@ -10,7 +10,7 @@
 export const HIDDEN_FOR_SALES_MODEL = {
   "": new Set(["/stock", "/profit"]),
   marketplace: new Set(["/effect", "/inquiries", "/quotes", "/contracts", "/repurchase", "/new-customers", "/support",
-    "/reviews", "/messages", "/prospects", "/consents", "/app-work", "/apps", "/restock"]),
+    "/reviews", "/messages", "/prospects", "/consents", "/app-work", "/apps", "/restock", "/repairs"]),
 };
 
 export function navGroups(role, ledger = false, salesModel = "") {
@@ -21,11 +21,11 @@ export function navGroups(role, ledger = false, salesModel = "") {
   // (Kinh doanh) → won customers → finding customers → the agent/app workforce → ONE's own books → settings.
   // `icon` names a glyph in NavLinks; `open` groups start expanded (the group of the current page always does).
   const groups = [
-    { title: "Điều hành", icon: "home", open: true, items: [["/", "Hôm nay"], admin && ["/team", "Đội AI hôm nay"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/goals", "Mục tiêu & KPI"], admin && ["/metrics", "Số liệu bán hàng"], admin && ["/effect", "Hiệu quả ONE"]] },
+    { title: "Điều hành", icon: "home", open: true, items: [["/", "Hôm nay"], admin && ["/ask", "Hỏi ONE"], admin && ["/team", "Đội AI hôm nay"], admin && ["/brief", "Bản tin"], admin && ["/board", "Bảng tuần"], admin && ["/goals", "Mục tiêu & KPI"], admin && ["/metrics", "Số liệu bán hàng"], admin && ["/effect", "Hiệu quả ONE"]] },
     { title: "Việc & duyệt", icon: "check", open: true, items: [role === "owner" && ["/morning", "Duyệt buổi sáng"], canGive && ["/my", "Việc của tôi"], admin && ["/requests", "Yêu cầu giao phòng ban"], admin && ["/cases", "Tất cả việc"], ["/approvals", "Chờ duyệt"], role === "owner" && ["/ai-staff", "AI làm thay"], admin && ["/outbound", "Thư và bài chờ gửi"]] },
     // ONE-116: Kinh doanh = the path from a question to money (inquiry → quote → order → contract → revenue);
     // Khách hàng = customers already won; finding new customers is Marketing. Shared by every client of ONE.
-    { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/restock", "Nhập hàng"], admin && ["/stock", "Kho hàng"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/profit", "Lãi thật"]] },
+    { title: "Kinh doanh", icon: "sales", items: [admin && ["/inquiries", "Khách hỏi"], admin && ["/quotes", "Báo giá"], admin && ["/orders", "Đơn hàng"], admin && ["/contracts", "Hợp đồng"], admin && ["/restock", "Nhập hàng"], admin && ["/repairs", "Sửa máy"], admin && ["/stock", "Kho hàng"], admin && ["/revenue", "Doanh thu tháng"], admin && ["/profit", "Lãi thật"]] },
     { title: "Khách hàng", icon: "people", items: [admin && ["/repurchase", "Khách cũ mua lại"], admin && ["/new-customers", "Duyệt khách mới"], admin && ["/support", "Chăm sóc khách"], admin && ["/reviews", "Đánh giá & giới thiệu"], admin && ["/messages", "Tin gửi đi"]] },
     { title: "Marketing", icon: "megaphone", items: [admin && ["/channel-board", "Số liệu theo kênh"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Agent & app", icon: "bot", items: [canGive && ["/tasks/new", "Giao việc cho agent"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"], admin && ["/app-work", "Giao việc cho app"], admin && ["/costs", "Chi phí AI"]] },

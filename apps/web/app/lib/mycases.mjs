@@ -5,6 +5,7 @@ export const KINDS = {
   inquiry: "Khách hỏi", quote: "Báo giá", collect: "Thu nợ", repurchase: "Mua lại", prospect: "Tìm khách",
   review_ask: "Xin đánh giá", app_task: "Việc từ app", ad_plan: "Quảng cáo", one_lead: "Khách của ONE",
   one_billing: "Thu tiền ONE", manual: "Việc giao tay",
+  restock: "Nhập hàng", warranty_end: "Bảo hành",
 };
 
 export function kindLabel(c) {

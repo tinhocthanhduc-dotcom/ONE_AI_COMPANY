@@ -16,10 +16,12 @@ export const SCOPES = {
   "sends.log": "Đọc công tắc Tin gửi đi và báo tin đã gửi",
   "channels.public": "App giữ kênh web, Facebook, Messenger, email hàng loạt (ONE không tự đăng/gửi ở các kênh này)",
   "targets.read": "Đọc chỉ tiêu ONE chia cho từng nhân viên bán hàng (theo mã người bán)",
+  "answers.read": "Hỏi ONE thay giám đốc qua Zalo (có tên khách và số nợ, không có lãi và giá vốn)",
 };
 // Not ticked when adding an app: sending to customers (ONE-153), reading the owner's brief (ONE-158), posting review
-// replies on Google (ONE-160) and holding the public channels (ONE-203) are given on purpose.
-export const OFF_BY_DEFAULT = ["messages.send", "reports.read", "reviews.reply", "channels.public"];
+// replies on Google (ONE-160) and holding the public channels (ONE-203), answers that name
+// customers (ONE-228) are given on purpose.
+export const OFF_BY_DEFAULT = ["messages.send", "reports.read", "reviews.reply", "channels.public", "answers.read"];
 const DEPARTMENT = /^[a-z][a-z_]{0,29}$/;
 const BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 

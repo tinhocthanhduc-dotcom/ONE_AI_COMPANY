@@ -42,6 +42,7 @@ STEP_VI = {
     "messenger intake": "khách hỏi từ Messenger", "month plan": "kế hoạch tháng", "new customer fee": "phí theo khách mới",
     "prospect": "Việc gọi, ghé doanh nghiệp", "repurchase": "Việc khách đến hạn mua lại",
     "restock": "mở Việc nhập hàng",
+    "repair": "mở Việc theo dõi sửa máy",
     "review ask": "Việc xin đánh giá", "sales push": "Việc gọi lại khách cũ và bán thêm", "schedule": "lịch chạy agent",
     "top-up plan": "giao bù bài khi thiếu khách hỏi", "web form": "khách hỏi từ website", "week plan": "kế hoạch tuần",
     "worker polling": "chạy agent và gửi tin đã duyệt", "zns follow-up": "tin ZNS theo dõi",
