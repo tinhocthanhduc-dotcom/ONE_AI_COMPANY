@@ -290,6 +290,7 @@ export default async function MyCases({ searchParams }) {
                         <h3 className="my-card-title">{text(shortTitle(c))}</h3>
                         <QuoteView quote={c.quote} />
                         <RestockView list={c.restock} />
+                        {text(c.brief) ? <p className="row-meta">{text(c.brief)}</p> : null}
                         {prospectOf.has(c.id) ? (
                           <span className="row-meta">Gọi: {phoneLink(prospectOf.get(c.id).phone)} · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
                         ) : null}

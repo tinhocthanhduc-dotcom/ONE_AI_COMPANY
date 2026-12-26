@@ -43,7 +43,10 @@ export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữ
   // ONE-114: work reported by a department app
   handled_in_app: "Đã xử lý trong app",
   // ONE-226: purchase proposals (P7)
-  skipped: "Không nhập đợt này", received: "Hàng đã về đủ" };
+  skipped: "Không nhập đợt này", received: "Hàng đã về đủ",
+  // ONE-227: repair follow-up (P4)
+  agreed: "Khách đồng ý sửa", refused: "Khách không sửa", resolved: "Phiếu đã chuyển bước", collected: "Máy đã giao hoặc đã hẹn giao",
+  kept: "Khách hẹn lấy sau", informed: "Đã báo khách" };
 const STEP = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_NOTE = 1000;
 

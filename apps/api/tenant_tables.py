@@ -28,7 +28,7 @@ BUSINESS = frozenset({
     "biz_customers", "biz_equipment", "biz_ink_calls", "biz_inventory", "biz_order_fees", "biz_order_lines", "biz_order_recipients",
     "biz_orders", "biz_payables", "biz_pl_months", "biz_purchase_lines", "biz_purchase_orders",
     "biz_post_metrics", "biz_products", "biz_quotes", "biz_receipts", "biz_receivables", "biz_reviews",
-    "biz_search_terms", "biz_service_lines", "biz_service_tickets", "bulk_email_recipients", "case_drafts", "case_events", "case_quotes",
+    "biz_search_terms", "biz_service_jobs", "biz_service_lines", "biz_service_tickets", "bulk_email_recipients", "case_drafts", "case_events", "case_quotes",
     "cases", "collection_subjects", "contact_consents", "content_plan_items", "contract_items", "contracts",
     "daily_briefs", "dev_tickets", "effect_assignments", "goals", "inquiries", "kpi_targets", "ledger_capital",
     "ledger_customers", "ledger_einvoice_refs", "ledger_expenses", "ledger_invoices", "ledger_new_customer_months",
