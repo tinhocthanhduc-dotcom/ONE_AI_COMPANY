@@ -42,7 +42,7 @@ FIELDS = {
     "orders": ({"external_id", "ordered_at", "total"}, {"customer_external_id", "status", "discount", "channel", "campaign",
                                                        "one_ref", "seller"}),
     "order_lines": ({"external_id", "order_external_id", "quantity", "unit_price", "line_total"}, {"product_external_id"}),
-    "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at"}),
+    "inventory": ({"external_id", "quantity"}, {"product_external_id", "warehouse", "snapshot_at", "reserved", "min_level"}),
     # ONE-152: source_type/source_external_id name the document owed, as receipts name it.
     "receivables": ({"external_id", "amount"}, {"customer_external_id", "paid", "due_date", "status", "source_type",
                                                 "source_external_id"}),
@@ -106,7 +106,7 @@ THANHDUC_API_FIELDS = {
     "customers": ("external_id", "display_name", "code", "segment", "phone", "tax_code"),
     "orders": ("external_id", "ordered_at", "total", "customer_external_id", "status", "discount", "channel", "campaign",
                "one_ref", "seller"),
-    "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at"),
+    "inventory": ("external_id", "quantity", "product_external_id", "warehouse", "snapshot_at", "reserved", "min_level"),
     "receivables": ("external_id", "amount", "customer_external_id", "paid", "due_date", "status", "source_type",
                     "source_external_id"),
     "quotes": ("external_id", "quoted_at", "total", "customer_external_id", "number", "status", "one_ref"),

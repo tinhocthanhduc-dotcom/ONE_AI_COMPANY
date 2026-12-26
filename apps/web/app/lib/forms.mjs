@@ -316,7 +316,7 @@ export const SOURCE_ENTITIES = {
   order_lines: { label: "Dòng đơn hàng", fields: [["external_id", "Mã dòng", true], ["order_external_id", "Số đơn", true], ["quantity", "Số lượng", true],
     ["unit_price", "Đơn giá", true], ["line_total", "Thành tiền", true], ["product_external_id", "Mã sản phẩm", false]] },
   inventory: { label: "Tồn kho", fields: [["external_id", "Mã dòng tồn", true], ["quantity", "Số lượng", true], ["product_external_id", "Mã sản phẩm", false],
-    ["warehouse", "Kho", false], ["snapshot_at", "Ngày chốt", false]] },
+    ["warehouse", "Kho", false], ["snapshot_at", "Ngày chốt", false], ["reserved", "Đang giữ cho đơn", false], ["min_level", "Mức tồn tối thiểu", false]] },
   receivables: { label: "Công nợ", fields: [["external_id", "Mã khoản nợ", true], ["amount", "Số tiền", true], ["customer_external_id", "Mã khách", false],
     ["paid", "Đã trả", false], ["due_date", "Hạn trả", false], ["status", "Trạng thái", false],
     ["source_type", "Nợ của (order/service_ticket/opening_debt)", false], ["source_external_id", "Mã chứng từ nợ", false]] },

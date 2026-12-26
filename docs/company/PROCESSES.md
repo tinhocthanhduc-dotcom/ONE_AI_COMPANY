@@ -228,6 +228,8 @@ Quy tắc chung cho mọi quy trình:
 
 **KPI:** ngày hết hàng top 20; giá trị tồn chậm; độ chính xác đề xuất (đã đặt / đề xuất).
 
+**Bản code (ONE-226, DATA-CONTRACT §150):** bước 1, 2 (code, mỗi giờ), bước 3 (chủ sửa số lượng rồi duyệt, nhân viên đặt), bước 4 (theo đơn mua của phần mềm nguồn), bước 6 (đóng khi đơn mua về đủ). Bước 5 làm trong phần mềm nguồn; bước 7 và báo trễ cho Việc đang chờ hàng làm sau.
+
 ## P8. Marketing nội dung
 **Kích hoạt:** lịch nội dung tháng (ngày 25), hằng tuần Thứ Hai. **Kết thúc:** bài đăng đúng lịch, có số đo 7/30 ngày.
 

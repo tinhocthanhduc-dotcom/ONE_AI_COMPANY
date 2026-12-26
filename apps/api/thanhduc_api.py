@@ -38,6 +38,12 @@ PATHS = {"products": "/one/v1/products", "customers": "/one/v1/customers", "orde
 # payroll closed after the month still reaches ONE); older months stay as last read.
 PL_MONTHS = 3
 COSTS_PATH = "/one/v1/product-costs"
+# ONE-226: read together with the stock by the same (primary) source, so the owner adds no source and pastes no key.
+SUPPLIERS_PATH, PURCHASES_PATH, PAYABLES_PATH = "/one/v1/suppliers", "/one/v1/purchase-orders", "/one/v1/payables"
+# Purchase orders older than this are left out unless still open: enough for lead times and the last supplier.
+PURCHASE_DAYS = 400
+PURCHASE_STATUS = {"NHAP": "draft", "DA_DAT": "ordered", "NHAN_MOT_PHAN": "partial", "DA_NHAN": "received",
+                   "DA_HUY": "cancelled"}
 # tdai_ + the app's token_urlsafe body.
 KEY = re.compile(r"^tdai_[A-Za-z0-9_-]{20,200}$")
 MODES = ("compare", "primary")
@@ -246,8 +252,57 @@ def quote_rows(items, now):
 
 def inventory_rows(items, as_of):
     return [{"external_id": i.get("external_id"), "product_external_id": i.get("product_external_id"),
-             "warehouse": i.get("warehouse"), "quantity": i.get("quantity"), "snapshot_at": as_of}
+             "warehouse": i.get("warehouse"), "quantity": i.get("quantity"), "reserved": i.get("reserved"),
+             "min_level": i.get("min_level"), "snapshot_at": as_of}
             for i in items if isinstance(i, dict)]
+
+
+def purchase_rows(items, names, now):
+    """ONE-226: purchase orders with their lines; no note, staff name or tax code. first_receipt_on = the first
+    receipt that was not voided."""
+    since = now.astimezone(VN).date() - timedelta(days=PURCHASE_DAYS)
+    rows = []
+    for i in items:
+        if not isinstance(i, dict):
+            continue
+        status = PURCHASE_STATUS.get(i.get("status_raw"))
+        ordered = i.get("order_date")
+        if status not in ("ordered", "partial") and isinstance(ordered, str) and ordered < since.isoformat():
+            continue
+        receipts = i.get("receipts") if isinstance(i.get("receipts"), list) else []
+        days = [r["date"] for r in receipts if isinstance(r, dict) and isinstance(r.get("date"), str) and not r.get("voided_at")]
+        supplier = i.get("supplier_external_id")
+        rows.append({"external_id": i.get("external_id"), "number": i.get("number"), "supplier_ref": supplier,
+                     "supplier_name": names.get(supplier), "ordered_on": ordered, "expected_on": i.get("expected_date"),
+                     "first_receipt_on": min(days) if days else None, "created_at": _moment(i.get("created_at")),
+                     "status": status, "total": _money(i.get("total_with_vat")),
+                     "lines": [{"external_id": ln.get("external_id") or f"{i.get('external_id')}:{ln.get('line_no')}",
+                                "product_external_id": ln.get("product_external_id"), "quantity": ln.get("quantity"),
+                                "received": ln.get("received_qty"), "unit_cost": _money(ln.get("unit_cost"))}
+                               for ln in (i.get("lines") if isinstance(i.get("lines"), list) else []) if isinstance(ln, dict)]})
+    return rows
+
+
+def payable_rows(items, names):
+    """ONE-226: what is still owed to each supplier (the app's own balance; negative = paid ahead)."""
+    return [{"external_id": i.get("external_id"), "supplier_name": names.get(i.get("supplier_external_id")),
+             "remaining": _signed(i.get("remaining"))} for i in items if isinstance(i, dict)]
+
+
+def read_purchasing(reader, now):
+    """{"purchases": rows, "payables": rows}; a part the key or this version of the app does not serve is None, and the
+    rows ONE already holds stay. The stock itself is never lost to a purchasing problem."""
+    def part(read):
+        try:
+            return read()
+        except AppApiError as exc:
+            if exc.code == "provider_auth_failed":
+                raise
+            return None
+    listed = part(lambda: reader.all(SUPPLIERS_PATH)) or []
+    names = {s.get("external_id"): _text(s.get("name")) for s in listed if isinstance(s, dict)}
+    return {"purchases": part(lambda: purchase_rows(reader.all(PURCHASES_PATH), names, now)),
+            "payables": part(lambda: payable_rows(reader.all(PAYABLES_PATH), names))}
 
 
 def receivable_rows(items):
@@ -271,7 +326,12 @@ def ticket_rows(items):
              "customer_external_id": i.get("customer_external_id"), "kind": i.get("kind"), "status": i.get("status"),
              "priced_at": _moment(i.get("priced_at")), "completed_at": _moment(i.get("completed_at")),
              "total": _money(i.get("subtotal")), "vat_total": _money(i.get("vat_total")),
-             "receivable": _money(i.get("receivable"))}
+             "receivable": _money(i.get("receivable")),
+             # ONE-226: goods used on the ticket (they leave the stock like a sale does); labour lines carry no product.
+             "lines": [{"external_id": f"{i.get('external_id')}:{ln.get('line_no')}", "quantity": ln.get("quantity"),
+                        "product_external_id": ln.get("product_external_id")}
+                       for ln in (i.get("lines") if isinstance(i.get("lines"), list) else [])
+                       if isinstance(ln, dict) and ln.get("product_external_id")]}
             for i in items if isinstance(i, dict)]
 
 
@@ -390,7 +450,11 @@ def make_connector(client_factory=None, allowed=None, own=None, now=None, sleep=
             host, port = pg_source.check_host(config.get("host")), pg_source.check_port(config.get("port"))
             address = pg_source.resolve_target(host, port, allowlist() if allowed is None else allowed, own)
             with (client_factory or client)() as http:
-                rows = read_entity(Reader(http, host, address, port, secret, sleep), source.get("entity"), now)
+                reader = Reader(http, host, address, port, secret, sleep)
+                rows = read_entity(reader, source.get("entity"), now)
+                extra = {}
+                if source.get("entity") == "inventory" and config.get("mode") == "primary":
+                    extra = read_purchasing(reader, now or datetime.now(UTC))
         except pg_source.PgSourceError as exc:
             raise SyncFailed(exc.code) from None
         except AppApiError as exc:
@@ -398,5 +462,5 @@ def make_connector(client_factory=None, allowed=None, own=None, now=None, sleep=
         except httpx.HTTPError:
             raise SyncFailed("provider_unavailable") from None
         # A key the app accepted is the proof of control.
-        return SourceData(verify_value=source["verify_code"], rows=rows)
+        return SourceData(verify_value=source["verify_code"], rows=rows, extra=extra)
     return connector

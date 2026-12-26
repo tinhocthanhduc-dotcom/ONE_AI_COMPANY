@@ -96,6 +96,8 @@ class FakeApp:
             return httpx.Response(429, headers={"Retry-After": str(wait)}, json={"error": "ONE_RATE_LIMIT"})
         if path in self.status:
             return httpx.Response(self.status[path], json={"error": "X"})
+        if path not in self.data:  # a version of the app that does not serve this part (ONE-226)
+            return httpx.Response(404, json={"error": "NOT_FOUND"})
         items = self.data[path]
         size = self.page_size or int(request.url.params["limit"])
         start = int(request.url.params.get("cursor", "0"))
@@ -343,7 +345,7 @@ def test_nc_123_10_purge_and_downgrade(actx, keys):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "app API sources or receipts/service ticket sources would be lost" in result.stderr
     with actx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "125_auto_zalo"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "126_restock"
     assert actx["client"].delete(f"/org/data-sources/{api['id']}").status_code == 200
     with actx["admin"].begin() as c:
         c.execute(text("UPDATE data_sources SET deleted_at = now() - interval '31 days' WHERE id=:s"), {"s": api["id"]})

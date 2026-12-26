@@ -5,6 +5,8 @@ import { MAX_DECIDE } from "./aistaff.mjs";
 import { appLink } from "./apps.mjs";
 import { ROLE_LABELS, oneOf } from "./forms.mjs";
 import { text } from "./report.mjs";
+import { MAX_LINES, amount as restockAmount } from "./restock.mjs";
+import { qty } from "./stock.mjs";
 
 const int = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -38,6 +40,13 @@ export const SECTIONS = {
     title: "Việc CEO đề xuất giao cho agent", button: "Duyệt các việc đã chọn", moreHref: "/approvals?type=task",
     note: "Duyệt thì agent bắt đầu làm, có tốn tiền AI. Muốn từ chối thì mở trang Chờ duyệt.",
     row: (i) => ({ href: `/approvals?type=task#${i.id}`, meta: i.role_key ? `Giao cho ${byName(i.role_key)}` : "", body: text(i.brief), warn: "" }),
+  },
+  // ONE-226: the id is the list's; a list that changed since the page was opened stays.
+  restock: {
+    title: "Đề xuất nhập hàng", button: "Duyệt nhập các đề xuất đã chọn", moreHref: "/restock",
+    note: "Duyệt đúng số lượng đang hiện; muốn sửa số lượng hoặc bỏ bớt mã thì mở Việc. Nhân viên đặt hàng sau khi anh/chị duyệt.",
+    row: (i) => ({ href: isUuid(i.case_id) ? `/cases/${i.case_id}` : "/restock", meta: `Khoảng ${restockAmount(i.total_minor, i.unpriced)}`,
+      works: list(i.lines).slice(0, MAX_LINES).map((l) => `${join(text(l?.code), text(l?.label))} × ${qty(l?.quantity)}${Number.isInteger(l?.days_left) ? ` (còn ${l.days_left} ngày bán)` : ""}`), warn: "" }),
   },
 };
 

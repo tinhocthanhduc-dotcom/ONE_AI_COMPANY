@@ -30,8 +30,10 @@ def case(ctx, case_id):
 
 
 def test_nc_196_01_app_step_is_quiet_others_still_escalate(apps):
-    assert processes.quiet_steps() == ["app_task.do"]
-    assert all(s.escalate for p in processes.REGISTRY.values() for s in p.steps if p.key != "app_task")
+    # ONE-226: a restock proposal is already with the owner, so there is nobody to escalate to.
+    quiet = {"app_task.do", "restock.decide"}
+    assert set(processes.quiet_steps()) == quiet
+    assert all(s.escalate for p in processes.REGISTRY.values() for s in p.steps if f"{p.key}.{s.key}" not in quiet)
 
 
 def test_nc_196_02_overdue_app_item_never_reaches_the_owner(apps):

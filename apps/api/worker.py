@@ -46,6 +46,7 @@ import quote_p2  # noqa: F401  (registers the quote process for the case tick)
 import recurring_p5  # noqa: F401  (ONE-094: P5 removed; registers the ink process so old cases still close)
 import repurchase_p1
 import research_agent
+import restock_p7
 import review_asks
 import sales_agent
 import sales_push
@@ -257,6 +258,7 @@ def process_once(engine, org, worker_id, handler, lease_seconds=300, run_timeout
 
 
 REPURCHASE_EVERY = 3600  # seconds between two repurchase scans
+RESTOCK_EVERY = 3600  # ONE-226: seconds between two looks at the stock
 BILLING_EVERY = 3600  # seconds between two passes of ONE's own billing round (ONE-089)
 INQUIRY_MATCH_EVERY = 600  # seconds between two first-order matching passes (ONE-099)
 PROSPECTS_EVERY = 900  # seconds between two passes opening call/visit cases (ONE-100)
@@ -373,6 +375,9 @@ def main():
     # ONE-085 (ADR-0007 C06): open a "Khách đến hạn mua lại" case per customer due to buy again; internal only.
     repurchase_enabled = cases_enabled and os.environ.get("REPURCHASE_ENABLED", "1") == "1"
     next_repurchase = 0.0
+    # ONE-226: a "Nhập hàng" case per supplier with stock running out; internal only, RESTOCK_ENABLED=0 turns it off.
+    restock_enabled = cases_enabled and os.environ.get("RESTOCK_ENABLED", "1") == "1"
+    next_restock = 0.0
     # ONE-099: match inquiries with their first order; internal only, INQUIRY_MATCH_ENABLED=0 turns it off.
     inquiry_match_enabled = cases_enabled and os.environ.get("INQUIRY_MATCH_ENABLED", "1") == "1"
     next_inquiry_match = 0.0
@@ -457,6 +462,19 @@ def main():
                         repurchase_p1.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repurchase pass failed for organization %s", org)
+        if restock_enabled and time.monotonic() >= next_restock:
+            next_restock = time.monotonic() + RESTOCK_EVERY
+            try:
+                restock_orgs = restock_p7.due_organizations(engine)
+            except Exception:  # noqa: BLE001
+                LOGGER.error("restock discovery failed")
+                restock_orgs = []
+            for org in restock_orgs:
+                try:
+                    with tenant_transaction(engine, TenantContext(org)) as conn:
+                        restock_p7.open_due(conn, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("restock pass failed for organization %s", org)
         if web_form_key is not None and time.monotonic() >= next_web_form:
             next_web_form = time.monotonic() + web_form.PULL_EVERY
             try:

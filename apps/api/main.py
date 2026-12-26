@@ -57,6 +57,7 @@ import owner_requests
 import profit_api
 import prospects_api
 import request_plan
+import restock_api
 import revenue_trend
 import review_asks_api
 import sales_pages
@@ -1648,6 +1649,8 @@ app.router.routes.extend(autonomy_api.router.routes)
 app.router.routes.extend(send_switches_api.router.routes)
 # ONE-170: the shop's own stock book (sắp hết / bán chậm), for shops with no sales software keeping stock.
 app.router.routes.extend(stock_api.router.routes)
+# ONE-226: stock running out becomes a purchase proposal the owner approves.
+app.router.routes.extend(restock_api.router.routes)
 # ONE-171: real profit after marketplace fees.
 app.router.routes.extend(profit_api.router.routes)
 
