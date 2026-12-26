@@ -150,7 +150,7 @@ def test_nc_217_09_every_loop_error_of_the_worker_has_a_vietnamese_title():
 
 def test_nc_221_01_steps_only_one_runs_for_itself_are_not_shown_to_customers():
     loop = inspect.getsource(worker.main)
-    for step in ("billing pass failed", "new customer fee pass failed", "lead case pass failed"):
+    for step in ("billing pass failed", "new customer fee pass failed", "lead case pass failed", "platform notice failed"):
         assert f'LOGGER.error("{step} for organization %s", house)' in loop
 
 

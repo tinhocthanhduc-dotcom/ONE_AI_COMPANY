@@ -11,7 +11,7 @@ The platform admin's backup, reset and purge (ADR-0008 PR 4–6) go by these gro
 test_platform168 fails when a migration adds a table that is not listed here, so a new table must be placed on purpose.
 """
 
-PLATFORM = frozenset({"alembic_version", "platform_admins", "platform_sessions", "platform_audit_events"})
+PLATFORM = frozenset({"alembic_version", "platform_admins", "platform_sessions", "platform_audit_events", "platform_notices"})
 IDENTITY = frozenset({"organizations", "memberships", "users", "user_credentials", "sessions"})
 # Tables without organization_id, other than PLATFORM: removed per person on purge, never by organization_id.
 PERSON_TABLES = frozenset({"users", "user_credentials", "sessions"})

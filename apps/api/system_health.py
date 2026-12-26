@@ -41,7 +41,7 @@ STEP_VI = {
     "day plan": "kế hoạch ngày", "day plan split": "chia Việc của kế hoạch ngày", "inquiry match": "ghép khách hỏi với đơn đầu",
     "late plan items": "Việc cho bài đăng trễ", "lead case": "Việc khách tiềm năng của ONE",
     "messenger intake": "khách hỏi từ Messenger", "month plan": "kế hoạch tháng", "new customer fee": "phí theo khách mới",
-    "prospect": "Việc gọi, ghé doanh nghiệp", "repurchase": "Việc khách đến hạn mua lại",
+    "platform notice": "email báo thao tác phá hủy ở trang quản trị nền tảng", "prospect": "Việc gọi, ghé doanh nghiệp", "repurchase": "Việc khách đến hạn mua lại",
     "restock": "mở Việc nhập hàng",
     "repair": "mở Việc theo dõi sửa máy",
     "review ask": "Việc xin đánh giá", "sales push": "Việc gọi lại khách cũ và bán thêm", "schedule": "lịch chạy agent",

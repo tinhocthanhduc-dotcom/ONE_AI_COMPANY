@@ -1633,3 +1633,22 @@ Trang **Bắt đầu** (`/start`, admin xem, chủ làm): đưa dữ liệu vào
 - **Tạo tổ chức theo gói:** chọn gói thì chỉ tạo agent của gói đó; để trống ngân sách thì lấy ngân sách của gói.
 - Gói ở đây tách khỏi gói tính tiền trong Sổ cái ONE: đổi một bên phải tự đổi bên kia.
 - Quay lại: chọn "Không giới hạn" cho từng tổ chức. `alembic downgrade 130_process_switches` từ chối khi còn tổ chức đang đặt gói.
+
+## 157. Khôi phục tổ chức từ file sao lưu (ONE-233) — E2 (migration 132; không gọi model, không gửi gì)
+
+File `.onebk` (ONE-176) thành một **tổ chức mới, đang tạm ngưng**. Tổ chức cũ, nếu còn, không đổi gì.
+
+- **Khóa riêng không lên máy chủ** (ADR-0008 D8): trên máy tính của founder, `python backup.py unlock <file khóa> <file.onebk>` in một mã chỉ mở được đúng file đó. Trang quản trị nhận file, mã mở, mã tổ chức mới và mã 6 số mới. File tải lên nằm trong file tạm không tên, đóng là mất; tối đa 200 MB, 3 lần mỗi 24 giờ.
+- **Mọi id đổi mới**, ở mọi chỗ id xuất hiện, kể cả trong JSON. Người dùng: tài khoản còn trên hệ thống (cùng id, hoặc cùng email) thì dùng lại; không còn thì tạo mới, **chưa có mật khẩu**.
+- **Tắt sẵn khi vào**, để hai bản của một tổ chức không cùng nhắn một khách: quy trình tự động và lịch agent tắt; quy tắc A+ dừng; khóa app thu hồi; kênh gửi gỡ; nguồn dữ liệu chờ nhập khóa mới; tin, thư, lượt đồng bộ, lượt agent đang chờ bị hủy; việc gửi chưa rõ kết quả giữ là chưa rõ và không gửi lại.
+- **Sổ đồng ý:** người đã từ chối giữ nguyên (đối chiếu bằng mã băm). Người đang đồng ý thành lịch sử, chủ nhập lại danh sách mới gửi được: địa chỉ cũ niêm phong theo id cũ nên không mở được.
+- **Không có trong file nên không khôi phục được:** mật khẩu, phiên đăng nhập, người nhận đơn sàn đã niêm phong.
+- **Ghi trong một giao dịch**, lỗi ở đâu thì không còn gì. Khóa ngoại, CHECK, unique vẫn giữ; chỉ trigger chặn lúc thêm dòng (việc phải bắt đầu từ nháp…) tắt trong lúc ghi bảng đó, nên các bảng ấy khóa ghi tới khi xong; chờ khóa quá 10 giây thì từ chối. Cột hay bảng mà phiên bản này không còn thì bỏ và **ghi rõ số dòng bị bỏ** trên trang.
+- Hàm `platform_restore_begin/user/rows` chỉ role `one_platform` gọi được, và chỉ trong đúng giao dịch đã bắt đầu khôi phục, cho đúng tổ chức mới. Hai nhật ký đều ghi.
+
+## 158. Thư báo thao tác phá hủy (ONE-234) — E2 (migration 133; chỉ gửi cho founder)
+
+- Worker gửi một thư nội dung cố định tới `ONE_FOUNDER_EMAIL` khi trang quản trị nền tảng có: tạm ngưng, làm sạch, xóa, xóa hẳn, khôi phục từ file, đặt lại mật khẩu chủ. Trống = không gửi. Cần `SMTP_*`; không phụ thuộc `OUTBOUND_EMAIL_ENABLED` (công tắc đó là thư cho khách).
+- Địa chỉ lấy từ môi trường, không từ cơ sở dữ liệu: ai vào được trang quản trị cũng không đổi được nơi nhận.
+- `platform_notices`: mỗi sự kiện báo một lần; gửi lỗi thì thử lại sau 10 phút, tối đa 6 lần, rồi ghi lỗi vào log worker. Kết quả không rõ cũng thử lại, nên có thể nhận hai thư giống nhau. Sự kiện quá 3 ngày, hoặc trước migration này, không báo.
+- `one_app` chỉ gọi được hai hàm `platform_notice_next/sent`, không đọc bảng nền tảng nào. Nếu role này bị chiếm, kẻ đó đánh dấu "đã báo" được; nhật ký nền tảng vẫn còn nguyên.
