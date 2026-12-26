@@ -2,6 +2,7 @@
 // sends them himself (phone/Zalo) and marks them sent. Nothing here sends anything outside ONE.
 import { isUuid } from "./api.mjs";
 import { field, oneOf, uuid } from "./forms.mjs";
+import { WORDING_OPS } from "./wordings.mjs";
 
 export const DEPARTMENTS = ["finance", "sales", "customer_care", "marketing", "operations", "strategy", "product", "engineering", "auditor"];
 export const WORK_ONLY = DEPARTMENTS.slice(5); // ONE-223: these only do internal work given to them
@@ -93,6 +94,7 @@ export const OPS = {
     return id ? [`/org/autonomy/rules/${id}/pause`, {}, "auto_paused"] : null;
   },
   stop_all: () => ["/org/autonomy/stop-all", {}, "auto_stopped"],
+  ...WORDING_OPS, // ONE-229
 };
 
 // ONE-195 (A1): after "Gửi qua Zalo các tin đã chọn", say when some messages stayed with the owner.

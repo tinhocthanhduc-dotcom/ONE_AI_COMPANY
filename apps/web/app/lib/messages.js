@@ -7,6 +7,7 @@ import { TableCards } from "./TableCards.js";
 
 const ERRORS = {
   input: "Dữ liệu nhập chưa hợp lệ.",
+  wording: "Chưa đổi mẫu: câu mới phải giữ [tên khách], [số tiền], [link đánh giá] nếu câu cũ có, và không ghi tay số tiền, ngày, số điện thoại, email hay link.",
   morning_pick: "Chưa chọn mục nào.",
   forbidden: "Vai trò của anh/chị không có quyền thao tác này.",
   notfound: "Không tìm thấy dữ liệu.",
@@ -119,6 +120,8 @@ const OKS = {
   ai_sent: "Đã ghi các tin đã gửi. Việc tự sang bước kế.",
   ai_skip: "Đã chuyển các Việc này cho anh/chị tự làm.",
   ai_edited: "Đã lưu tin anh/chị sửa. Sao chép tin mới rồi gửi.",
+  wording_on: "Đã đổi mẫu. Tin soạn từ bây giờ dùng câu mới; tin đang chờ thì bấm Soạn lại nếu muốn đổi.",
+  wording_off: "Đã bỏ. Tin sau dùng câu cũ.",
   ai_redrafted: "AI đã soạn lại tin theo số liệu mới nhất.",
   ai_zalo: "Đã giao tin cho app gửi Zalo. Gửi xong Việc tự sang bước kế.",
   app_source: "Đã lưu nguồn khách của app. Tin Gửi qua Zalo chỉ đi tới khách của nguồn này.",

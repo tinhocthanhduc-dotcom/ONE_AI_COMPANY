@@ -284,10 +284,10 @@ def _draft(conn, org, row, owner, counts):
       AND decided_at > now() - make_interval(hours => :h))"""), {"c": row["id"], "h": MIN_GAP_HOURS})
     if exists or recent:
         return
-    body = None
+    import wording  # ONE-229: the owner's approved wording; imported late (cycle)
     try:
         with conn.begin_nested():
-            body = render(conn, row)
+            body, facts = wording.write(conn, key, render, row)
     except Exception:  # noqa: BLE001 - one bad case must not stop the pass
         LOGGER.error("draft failed process=%s step=%s", row["process_key"], row["step_key"])
         return
@@ -297,9 +297,10 @@ def _draft(conn, org, row, owner, counts):
             counts["to_owner"] += 1
         return
     conn.execute(text("""INSERT INTO case_drafts(id, organization_id, case_id, step_key, step_started_at,
-        template_key, body, agent_id) VALUES (:id, :org, :c, :s, :t, :k, :b, :a)"""),
+        template_key, body, agent_id, facts)
+      VALUES (:id, :org, :c, :s, :t, :k, :b, :a, CAST(:f AS jsonb))"""),
                  {"id": uuid4(), "org": org, "c": row["id"], "s": row["step_key"], "t": row["step_started_at"],
-                  "k": key, "b": body[:MAX_BODY], "a": row["assignee_id"]})
+                  "k": key, "b": body, "a": row["assignee_id"], "f": facts})
     cases.event(conn, org, row["id"], "note", actor_type="agent", actor_id=row["assignee_id"],
                 from_step=row["step_key"], note="AI đã soạn tin, chờ chủ gửi (trang AI làm thay)")
     audit.record(conn, org, "agent_staff.draft", actor_type="agent", actor_id=row["assignee_id"],
@@ -371,6 +372,8 @@ def run(conn, org):
         if template_for(row):
             _draft(conn, org, row, owner, counts)
     counts["stale"] = mark_stale(conn)
+    import wording  # ONE-229: imported late (cycle)
+    counts["wordings"] = wording.learn(conn, org)  # before the retention below removes the messages
     import autonomy  # ONE-149: rules the owner approved take drafts in them; imported late (cycle)
     counts["auto"] = autonomy.run(conn, org)["taken"]
     import app_outbox  # ONE-153: close messages no app will send, then keep drafts an app still holds
@@ -551,16 +554,17 @@ def redraft(conn, org, draft_id, *, user_id, request=None):
     found = TEMPLATES.get((row["process_key"], row["step_key"]))
     if found is None or found[0] != draft["template_key"]:
         raise DraftError("step")
+    import wording  # imported late (cycle)
     try:
         with conn.begin_nested():
-            body = found[1](conn, row)
+            body, facts = wording.write(conn, found[0], found[1], row)
     except Exception:  # noqa: BLE001 - a failed render leaves the draft as it was
         LOGGER.error("redraft failed process=%s step=%s", row["process_key"], row["step_key"])
         raise DraftError("no_data") from None
     if not body:
         raise DraftError("no_data")
-    conn.execute(text("UPDATE case_drafts SET body=:b, edited_by=NULL, edited_at=NULL WHERE id=:id"),
-                 {"b": body[:MAX_BODY], "id": draft_id})
+    conn.execute(text("""UPDATE case_drafts SET body=:b, facts=CAST(:f AS jsonb), edited_by=NULL, edited_at=NULL
+      WHERE id=:id"""), {"b": body, "f": facts, "id": draft_id})
     audit.record(conn, org, "agent_staff.redraft", actor_id=user_id, request=request, target_type="case",
                  target_id=draft["case_id"], metadata={"template": draft["template_key"]})
     return "redrafted"

@@ -3,6 +3,7 @@
 export const PARTS = [
   { key: "drafts", label: "Tin chờ gửi" },
   { key: "calls", label: "Anh gọi hôm nay" },
+  { key: "words", label: "Mẫu tin" },
   { key: "auto", label: "Tự quyền (A+)" },
   { key: "depts", label: "Phòng giao AI" },
 ];
