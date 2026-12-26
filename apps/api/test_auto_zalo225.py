@@ -223,6 +223,17 @@ def test_nc_225_07_checked_again_when_the_app_takes_it(z):
     assert outbox(z)[0]["status"] == "cancelled" and rule_row(z, rule)["status"] == "active"
 
 
+def test_nc_225_17_a_message_left_from_yesterday_goes_back_to_the_owner(z):
+    app, _debts, rule = ready(z)
+    run(z)
+    sql(z, "UPDATE app_outbox SET queued_at = now() - interval '25 hours' WHERE organization_id=:a", a=z["a"])
+    assert take(z, app) == []
+    assert outbox(z)[0]["status"] == "cancelled" and rule_row(z, rule)["status"] == "active"
+    with z["admin"].connect() as c:
+        assert c.scalar(text("SELECT count(*) FROM case_events WHERE organization_id=:a AND note=:n"),
+                        {"a": z["a"], "n": autonomy.BACK["day"]}) == 1
+
+
 @pytest.mark.parametrize("op", ["pause", "stop_all", "expire"])
 def test_nc_225_08_stopping_takes_queued_messages_back(z, op):
     app, _debts, rule = ready(z)
@@ -282,7 +293,8 @@ def test_nc_225_11_one_message_per_customer_and_the_organizations_own_limit(z, m
 def test_nc_225_12_debts_over_the_cap_do_not_fill_the_pass(z, monkeypatch):
     monkeypatch.setattr(autonomy, "PER_PASS", 1)
     app, debts, _rule = ready(z, 2)
-    first = min(debts, key=lambda d: drafts(z, case_for(z, d)["id"])[0]["created_at"])
+    order = {d: drafts(z, case_for(z, d)["id"])[0] for d in debts}
+    first = min(debts, key=lambda d: (order[d]["created_at"], order[d]["id"]))
     sql(z, "UPDATE biz_receivables SET amount_minor = 9000000 WHERE id=:id", id=first)
     assert run(z)["auto"] == 1
     assert len(take(z, app)) == 1
