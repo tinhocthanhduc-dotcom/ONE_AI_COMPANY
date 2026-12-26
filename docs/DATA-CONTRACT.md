@@ -1610,3 +1610,15 @@ Chủ sửa cùng một câu cho nhiều khách thì ONE đề xuất sửa mẫ
 - **Menu gọn 5 mục** cho owner và admin: Hôm nay, Duyệt buổi sáng, Chờ duyệt, Việc của tôi, Hỏi ONE; mục nào vai trò không thấy thì thay bằng Hiệu quả ONE, Doanh thu tháng. Chọn ở cuối menu, nhớ theo trình duyệt (cookie `one_menu`), mặc định tắt. Thanh luồng việc và đường dẫn trực tiếp vẫn đủ mọi trang.
 - Ẩn theo loại hình bán hàng (ONE-166) giữ nguyên; ẩn theo gói đi cùng giới hạn theo gói.
 - Quay lại: bấm "Hiện đủ menu"; hoặc revert.
+
+## 155. Mở khách mới trong một buổi (ONE-231) — E2 (migration 130; không gọi model, không gửi gì ra ngoài)
+
+Trang **Bắt đầu** (`/start`, admin xem, chủ làm): đưa dữ liệu vào rồi bật từng việc nhắc. Không cần lệnh máy chủ sau khi tổ chức đã được tạo ở trang quản trị nền tảng.
+
+- **Nối phần mềm một lần:** `POST /org/start/shop` (owner) `{"kind": "kiotviet"|"sapo", "shop", "secret"}` tạo đủ các nguồn phần mềm đó cho, trong một giao dịch, và xếp lịch đọc ngay. Khóa niêm phong riêng cho từng nguồn như mọi nguồn khác. Đã có nguồn cùng loại dữ liệu thì 409 (hai nguồn là đơn bị tính hai lần).
+- **Tải file đúng như phần mềm xuất ra:** `POST /org/start/file/{customers|products|orders|receivables|inventory}` (owner, body là file, tối đa 5 MB). API đọc riêng dòng tên cột trong tiến trình con có giới hạn (20 giây), so không dấu với danh sách tên thường gặp (`start_api.ALIASES`) và tạo nguồn `xlsx_upload` như ở Nguồn dữ liệu. Tên cột xuất hiện hai lần thì không đoán. Thiếu cột bắt buộc: 422 `Missing columns: …` (tên trường, không phải nội dung file). Trả `missing`: cột không bắt buộc nhưng thiếu thì việc nhắc không chạy được (mã khách của đơn, hạn trả của công nợ, điện thoại).
+- Tải lại file cùng loại dùng lại nguồn cũ; cột chủ đã tự chỉ mà file mới vẫn có thì giữ. Tải khách hoặc sản phẩm sau thì file đơn, công nợ, tồn kho đã có được đọc lại để khớp. `sync_due()` trả nguồn sản phẩm, khách trước các nguồn khác.
+- **Bật việc nhắc:** bảng `process_switches` (`collect`, `repurchase`, `review_ask`). **Không có dòng = tắt**: tổ chức mới không tự có Việc cho tới khi chủ bật. Migration bật sẵn cả ba cho mọi tổ chức đang có, nên không đổi gì với họ. Worker hỏi công tắc trước khi mở Việc; tắt chỉ dừng Việc mới. `POST /org/start/processes` (owner) `{"key", "enabled"}`, có ghi audit `process.switch`.
+- `GET /org/start` (admin+): nguồn từng loại với lần đọc gần nhất, và số Việc mỗi quy trình đang tắt sẽ mở ở lượt đầu (chạy thử trong savepoint rồi hoàn tác, không ghi gì).
+- Bật không gửi gì cho khách: Việc mở ra vẫn theo các bước duyệt đang có.
+- Quay lại: tắt từng công tắc. `alembic downgrade 129_message_wordings` từ chối khi có công tắc đang tắt (bản cũ sẽ tự chạy lại); tổ chức mới chưa bật gì thì sau khi hạ sẽ có Việc như trước.

@@ -49,6 +49,17 @@ Chuẩn bị: thông tin khách hàng (tên doanh nghiệp, email người chủ
    - **Giao task** thử một việc bằng model giả, xem báo cáo.
    - Chỉ khi cần model thật: bật theo README mục ONE-025 rồi đổi model cho từng agent (tốn tiền thật).
 
+## Đưa dữ liệu vào và bật việc nhắc (ONE-231)
+
+Làm trên web, chủ đăng nhập rồi mở **Thiết lập › Bắt đầu**:
+
+1. **Đưa dữ liệu vào:** nối KiotViet hoặc Sapo bằng một form, hoặc xuất file từ phần mềm đang dùng rồi tải lên (khách hàng, sản phẩm, đơn hàng, công nợ, tồn kho). Giữ nguyên tên cột; thiếu cột nào trang sẽ nói tên cột đó. Có file mẫu để tải.
+2. Đợi khoảng một phút, tải lại trang: xem đã đọc bao nhiêu dòng.
+3. **Bật việc ONE nhắc:** nhắc nợ đến hạn, mời khách cũ mua lại, xin đánh giá sau đơn. Trang nói trước sẽ mở bao nhiêu Việc. Tổ chức mới mặc định tắt cả ba.
+4. Thêm nhân viên và điền hồ sơ doanh nghiệp.
+
+Khách chỉ bán trên Shopee / TikTok Shop vẫn tải file đơn của sàn ở **Nguồn dữ liệu**.
+
 ## Thêm nhân viên (ONE-081, ADR-0007 D7)
 
 Nhân viên đăng nhập web ONE với vai trò `operator` và làm việc ở trang **Việc của tôi**.

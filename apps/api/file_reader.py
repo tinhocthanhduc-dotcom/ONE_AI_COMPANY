@@ -144,7 +144,7 @@ def sheet_rows(ws, last_row):
         yield values
 
 
-def read_xlsx(content, sheet=None, max_rows=50_000):
+def read_xlsx(content, sheet=None, max_rows=50_000, headers_only=False):
     if not DEFUSEDXML:
         raise FileRejected("reader_unsafe")  # defusedxml must be installed (requirements.txt)
     check_zip(content)
@@ -166,6 +166,8 @@ def read_xlsx(content, sheet=None, max_rows=50_000):
         header_row = next(lines, None)
         if header_row is None:
             return []
+        if headers_only:
+            return headers_of(list(header_row))
         return rows_of(headers_of(list(header_row)), (list(r) for r in lines), max_rows)
     except FileRejected:
         raise
@@ -175,7 +177,7 @@ def read_xlsx(content, sheet=None, max_rows=50_000):
         book.close()
 
 
-def read_csv(content, max_rows=50_000):
+def read_csv(content, max_rows=50_000, headers_only=False):
     text = bytes(content).decode("utf-8-sig")
     sample = text[:20_000]
     try:
@@ -189,23 +191,25 @@ def read_csv(content, max_rows=50_000):
         header_row = next(lines, None)
         if header_row is None:
             return []
+        if headers_only:
+            return headers_of(header_row)
         return rows_of(headers_of(header_row), ([v if v != "" else None for v in r] for r in lines), max_rows)
     except csv.Error:
         raise FileRejected("bad_csv") from None
 
 
-def _read(content, file_format, sheet, max_rows):
+def _read(content, file_format, sheet, max_rows, headers_only=False):
     if detect_format(content) != file_format:
         raise FileRejected("format_mismatch")
     if file_format == "xlsx":
-        return read_xlsx(content, sheet, max_rows)
-    return read_csv(content, max_rows)
+        return read_xlsx(content, sheet, max_rows, headers_only)
+    return read_csv(content, max_rows, headers_only)
 
 
-def _child(conn, content, file_format, sheet, max_rows, memory):
+def _child(conn, content, file_format, sheet, max_rows, memory, headers_only=False):
     try:
         resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
-        conn.send(("ok", _read(content, file_format, sheet, max_rows)))
+        conn.send(("ok", _read(content, file_format, sheet, max_rows, headers_only)))
     except FileRejected as exc:
         conn.send(("rejected", exc.code))
     except MemoryError:
@@ -216,13 +220,14 @@ def _child(conn, content, file_format, sheet, max_rows, memory):
         conn.close()
 
 
-def read_file(content, file_format, sheet=None, max_rows=50_000, timeout=None, memory=None):
-    """Parse in a separate process with a time and memory limit; returns rows or FileRejected."""
+def read_file(content, file_format, sheet=None, max_rows=50_000, timeout=None, memory=None, headers_only=False):
+    """Parse in a separate process with a time and memory limit; returns rows (or the first line's column names)
+    or FileRejected."""
     timeout = PARSE_TIMEOUT_SECONDS if timeout is None else timeout
     ctx = multiprocessing.get_context("spawn")
     parent, child = ctx.Pipe(duplex=False)
     proc = ctx.Process(target=_child, args=(child, bytes(content), file_format, sheet, max_rows,
-                                            memory or PARSE_MEMORY_BYTES), daemon=True)
+                                            memory or PARSE_MEMORY_BYTES, headers_only), daemon=True)
     proc.start()
     child.close()
     try:

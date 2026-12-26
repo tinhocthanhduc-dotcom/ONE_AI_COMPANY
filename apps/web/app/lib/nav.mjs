@@ -56,7 +56,7 @@ export function navGroups(role, ledger = false, salesModel = "") {
     { title: "Marketing", icon: "megaphone", items: [admin && ["/channel-board", "Số liệu theo kênh"], admin && ["/prospects", "Tìm khách quanh đây"], admin && ["/ads", "Quảng cáo Google"], admin && ["/content-plan", "Lịch nội dung"], admin && ["/channels", "Kênh đăng bài"], admin && ["/consents", "Sổ đồng ý nhận tin"]] },
     { title: "Agent & app", icon: "bot", items: [canGive && ["/tasks/new", "Giao việc cho agent"], ["/tasks", "Việc đã giao"], ["/agents", "Đội agent"], admin && ["/schedules", "Lịch chạy tự động"], admin && ["/app-work", "Giao việc cho app"], admin && ["/costs", "Chi phí AI"]] },
     { title: "Công ty ONE", icon: "book", items: [admin && ledger && ["/ledger", "Sổ cái ONE"], admin && ledger && ["/one-leads", "Khách tiềm năng ONE"], admin && ledger && ["/einvoice", "Hóa đơn điện tử"]] },
-    { title: "Thiết lập", icon: "gear", items: [["/profile", "Hồ sơ doanh nghiệp"], admin && ["/staff", "Nhân viên"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/health", "Sức khỏe hệ thống"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Chính sách & ngân sách"]] },
+    { title: "Thiết lập", icon: "gear", items: [admin && ["/start", "Bắt đầu"], ["/profile", "Hồ sơ doanh nghiệp"], admin && ["/staff", "Nhân viên"], admin && ["/sources", "Nguồn dữ liệu"], admin && ["/health", "Sức khỏe hệ thống"], role === "owner" && ["/apps", "App kết nối"], role === "owner" && ["/setup", "Chính sách & ngân sách"]] },
   ];
   return groups
     .map((g) => ({ title: g.title, icon: g.icon, open: Boolean(g.open), items: g.items.filter((i) => i && !hidden.has(i[0])).map(([href, label]) => ({ href, label })) }))

@@ -40,6 +40,7 @@ import outbound_facebook
 import outbound_messenger
 import outbound_wordpress
 import plan_daily
+import process_switches
 import product_agent
 import prospects
 import quote_p2  # noqa: F401  (registers the quote process for the case tick)
@@ -449,7 +450,8 @@ def main():
             for org in collection_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        collections_p6.open_due(conn, org)
+                        if process_switches.on(conn, collections_p6.PROCESS_KEY):
+                            collections_p6.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("collection pass failed for organization %s", org)
         if repurchase_enabled and time.monotonic() >= next_repurchase:
@@ -463,7 +465,8 @@ def main():
             for org in repurchase_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        repurchase_p1.open_due(conn, org)
+                        if process_switches.on(conn, repurchase_p1.PROCESS_KEY):
+                            repurchase_p1.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repurchase pass failed for organization %s", org)
         if restock_enabled and time.monotonic() >= next_restock:
@@ -555,7 +558,8 @@ def main():
             for org in ask_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        review_asks.open_due(conn, org)
+                        if process_switches.on(conn, review_asks.PROCESS_KEY):
+                            review_asks.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("review ask pass failed for organization %s", org)
                 try:  # ONE-164: ZNS follow-up after a repair, sent by the sales app
