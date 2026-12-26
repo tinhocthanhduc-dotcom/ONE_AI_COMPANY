@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import cases
+import httpx
 import pytest
 import restock_p7
 import thanhduc_api
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
 from test_auth import context, sign_in  # noqa: F401
 from test_biz_metrics import Seed, mctx  # noqa: F401
+from test_staff081 import as_role
 from test_sync import sync_engine, yctx  # noqa: F401
 from test_thanhduc_api123 import FakeApp, actx, add, body, keys, run  # noqa: F401
 
@@ -20,10 +22,10 @@ TABLES = ("restock_lists", "case_events", "cases", "staff_profiles", "biz_purcha
           "biz_service_lines")
 
 
-def clean(ctx):
+def clean(ctx, tables=TABLES):
     with ctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in TABLES:
+        for table in tables:
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), ctx)
 
 
@@ -170,6 +172,11 @@ def test_nc_226_03_one_case_per_supplier_then_owner_order_and_goods_in(rctx):
     assert case(rctx)["step_key"] == "order"  # the purchase from before the case is not this order
     with rctx["admin"].begin() as c:
         shop.s.conn = c
+        shop.purchase(one, B, quantity=9, created=datetime.now(UTC), number="ELSE")  # another supplier
+    due(rctx, row["id"])
+    assert case(rctx)["step_key"] == "order"
+    with rctx["admin"].begin() as c:
+        shop.s.conn = c
         shop.purchase(two, A, quantity=9, created=datetime.now(UTC), number="OTHER")  # not on the approved list
     due(rctx, row["id"])
     assert case(rctx)["step_key"] == "order"
@@ -202,7 +209,7 @@ def test_nc_226_04_cancelled_order_goes_back_and_owner_may_skip(rctx):
     with rctx["admin"].begin() as c:
         c.execute(text("UPDATE biz_purchase_orders SET status='cancelled' WHERE id=:id"), {"id": po})
     due(rctx, row["id"])
-    assert case(rctx)["step_key"] == "order"
+    assert case(rctx)["step_key"] == "decide"  # never approved here: back to the owner, not to the person who orders
     assert rctx["client"].post(f"/org/cases/{row['id']}/cancel", json={}).status_code == 200
     assert open_due(rctx) == 0  # rests for a week
     with rctx["admin"].begin() as c:
@@ -258,6 +265,47 @@ def test_nc_226_06_enough_again_closes_and_old_stock_decides_nothing(rctx):
         c.execute(text("UPDATE cases SET closed_at = now() - interval '9 days' WHERE id=:id"), {"id": row["id"]})
         c.execute(text("UPDATE data_sources SET last_synced_at = now() - interval '30 hours' WHERE id=:s"), {"s": shop.s.source})
     assert open_due(rctx) == 0
+
+
+def test_nc_226_11_rest_after_a_case(rctx):
+    with rctx["admin"].begin() as c:
+        Shop(rctx, c).product("P1", 0, sold=STEADY, supplier=A)
+    for outcome, days, opened in (("received", 1, 0), ("received", 3, 1), ("not_needed", 1, 0), ("not_needed", 3, 1),
+                                  ("skipped", 3, 0), ("skipped", 8, 1)):
+        clean(rctx, ("case_events", "restock_lists", "cases"))
+        open_due(rctx)
+        with rctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("""UPDATE cases SET status='done', step_due_at=NULL, next_check_at=NULL, outcome_code=:o,
+              closed_at = now() - make_interval(days => :d) WHERE organization_id=:a"""), {"a": rctx["a"], "o": outcome, "d": days})
+        assert open_due(rctx) == opened, (outcome, days)
+
+
+def test_nc_226_12_who_may_and_what_the_person_who_orders_sees(rctx):
+    with rctx["admin"].begin() as c:
+        shop = Shop(rctx, c)
+        products = [shop.product(f"CODE-{n:02}-" + "X" * 40, 0, sold=STEADY, supplier=A) for n in range(restock_p7.MAX_LINES)]
+        shop.s.row("biz_payables", external_id="NCC1", supplier_name="Mực Việt", remaining_minor=7_654_321)
+    open_due(rctx)
+    row = case(rctx)
+    url, sent = f"/org/cases/{row['id']}/restock", {"lines": [{"product_id": str(p), "quantity": 7} for p in products[1:]],
+                                                    "note": "Lấy hàng hộp mới"}
+    for role, page in (("viewer", 403), ("operator", 403), ("admin", 200)):
+        client = as_role(rctx, role)
+        assert (client.get("/org/restock").status_code, client.post(url, json=sent).status_code) == (page, 403), role
+    assert sign_in(rctx).post(url, json=sent).status_code == 200
+    with rctx["admin"].begin() as c:
+        c.execute(text("UPDATE cases SET assignee_type='user', assignee_id=:v, version=version+1 WHERE id=:id"),
+                  {"v": rctx["viewer"], "id": row["id"]})
+    staff = as_role(rctx, "operator")
+    (mine,) = staff.get("/org/my/cases").json()["cases"]
+    assert mine["title"] == "Nhập hàng Mực Việt: 29 mã" and mine["restock"]["note"] == "Lấy hàng hộp mới"
+    assert [x["quantity"] for x in mine["restock"]["lines"]] == [7] * 29
+    assert set(mine["restock"]) == {"supplier_name", "note", "lines"}
+    assert set(mine["restock"]["lines"][0]) == {"product_id", "code", "label", "quantity"}
+    one = staff.get(f"/org/my/cases/{row['id']}").json()
+    assert one["restock"] == mine["restock"] and "Lấy hàng hộp mới" in one["events"][-1]["note"]
+    assert "7654321" not in str(one) + str(mine) and "100000" not in str(one) + str(mine)
 
 
 def test_nc_226_07_caps_and_other_organizations(rctx):
@@ -319,6 +367,22 @@ def test_nc_226_08_purchasing_comes_with_the_stock_source(sctx, keys):
     result = last_run(sctx, source, app, keys)
     assert result["status"] == "succeeded" and result["skip_reasons"] == {"purchases_unread": 1, "payables_unread": 1}
     assert len(rows(sctx, "biz_purchase_orders")) == 1 and len(rows(sctx, "biz_payables")) == 1
+    # A slow or broken connection on any of these paths does not stop the stock either (review #472 M1).
+    plain = app.handler
+    for path in PURCHASING:
+        def slow(request, path=path):
+            if request.url.path == path:
+                raise httpx.ReadTimeout("slow", request=request)
+            return plain(request)
+        app.status, app.handler = {}, slow
+        result = last_run(sctx, source, app, keys)
+        assert result["status"] == "succeeded" and result["rows_written"] > 0, path
+        assert len(rows(sctx, "biz_purchase_orders")) == 1 and len(rows(sctx, "biz_payables")) == 1
+    app.handler = plain
+    # Most of a read unusable: nothing ONE holds is removed on its word.
+    app.data["/one/v1/purchase-orders"] = [PO | {"external_id": "12"}] + [PO | {"external_id": None}] * 2
+    run(sctx, source, app, keys)
+    assert [r["external_id"] for r in rows(sctx, "biz_purchase_orders")] == ["12", "9"]
     # A purchase the app no longer lists goes, with its lines.
     app.status, app.data["/one/v1/purchase-orders"] = {}, [PO | {"external_id": "10", "lines": []}]
     run(sctx, source, app, keys)

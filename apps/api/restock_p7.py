@@ -151,15 +151,15 @@ def plan(conn):
 
 # ---- lists --------------------------------------------------------------------------------------------------------
 
-def _store(conn, org, case_id, kind, name, lines, user_id=None):
+def _store(conn, org, case_id, kind, name, lines, user_id=None, note=""):
     lines = lines[:MAX_LINES]
     list_id = uuid4()
     conn.execute(text("""INSERT INTO restock_lists(id, organization_id, case_id, kind, supplier_name, lines, total_minor,
-        unpriced, created_by, created_at)
-      VALUES (:id, :org, :case, :kind, :name, CAST(:lines AS jsonb), :total, :unpriced, :by, clock_timestamp())"""),
+        unpriced, note, created_by, created_at)
+      VALUES (:id, :org, :case, :kind, :name, CAST(:lines AS jsonb), :total, :unpriced, :note, :by, clock_timestamp())"""),
                  {"id": list_id, "org": org, "case": case_id, "kind": kind, "name": name,
                   "lines": json.dumps(lines, ensure_ascii=False), "total": total(lines),
-                  "unpriced": sum(x["line_total_minor"] is None for x in lines), "by": user_id})
+                  "unpriced": sum(x["line_total_minor"] is None for x in lines), "note": note[:500], "by": user_id})
     return list_id
 
 
@@ -172,13 +172,20 @@ def latest_many(conn, case_ids):
     if not case_ids:
         return {}
     rows = conn.execute(text("""SELECT DISTINCT ON (case_id) case_id, id, kind, supplier_name, lines, total_minor, unpriced,
-        created_at FROM restock_lists WHERE case_id = ANY(:ids) ORDER BY case_id, created_at DESC, id DESC"""),
+        note, created_at FROM restock_lists WHERE case_id = ANY(:ids) ORDER BY case_id, created_at DESC, id DESC"""),
                         {"ids": list(case_ids)}).mappings().all()
     return {r["case_id"]: {k: v for k, v in r.items() if k != "case_id"} | {"id": str(r["id"])} for r in rows}
 
 
 def latest(conn, case_id):
     return latest_many(conn, [case_id]).get(case_id)
+
+
+def order_lists(conn, case_ids):
+    """What the person who orders sees, by case id: the approved goods and the owner's note, never a price or a debt."""
+    return {case_id: {"supplier_name": x["supplier_name"], "note": x["note"],
+                      "lines": [{k: line[k] for k in ("product_id", "code", "label", "quantity")} for line in x["lines"]]}
+            for case_id, x in latest_many(conn, case_ids).items() if x["kind"] == "approved"}
 
 
 def debt(conn, subject_ref):
@@ -243,7 +250,9 @@ def received(conn, row):
     if any(p["status"] == "received" for p in purchases):
         return CheckResult(DONE, "Phần mềm ghi hàng đã về đủ.", "received")
     if purchases:
-        return CheckResult("order", f"Đơn mua {_number(purchases[0])} đã hủy trong phần mềm, cần đặt lại.")
+        # Ordered in the software before the owner decided here: a new order needs the owner's yes first.
+        back = "order" if latest(conn, row["id"])["kind"] == "approved" else "decide"
+        return CheckResult(back, f"Đơn mua {_number(purchases[0])} đã hủy trong phần mềm, cần đặt lại.")
     return None
 
 
@@ -259,7 +268,7 @@ RESTOCK = processes.register(Process(
         Step("order", "Đặt hàng nhà cung cấp và ghi đơn mua vào phần mềm", "operations", "person", timedelta(hours=24),
              ("receive",), check=ordered, check_every=H, assign_to="department", form_only=True),
         Step("receive", "Chờ hàng về, nhận và nhập kho trong phần mềm", "operations", "person", timedelta(days=7),
-             (DONE, "order"), check=received, check_every=H),
+             (DONE, "order"), check=received, check_every=H, check_only=("decide",)),
     ),
 ))
 
@@ -287,10 +296,12 @@ def approve(conn, org, row, lines, *, user_id, note=""):
                            "line_total_minor": None if cost is None else int((quantity * cost).quantize(Decimal(1)))})
     if not out:
         raise RestockError("lines")
-    _store(conn, org, row["id"], "approved", current["supplier_name"], out, user_id)
+    _store(conn, org, row["id"], "approved", current["supplier_name"], out, user_id, note)
+    conn.execute(text("UPDATE cases SET title = :title, version = version + 1 WHERE id = :id"),
+                 {"id": row["id"], "title": f"Nhập hàng {current['supplier_name'] or '(chưa rõ nhà cung cấp)'}: {len(out)} mã"[:200]})
     # No cost in the note: the person who orders reads the timeline.
     items = "; ".join(f"{x['code'] or x['label']} × {x['quantity']}" for x in out)
-    text_note = f"Chủ duyệt nhập {len(out)} mã: {items}" + (f". {note}" if note else "")
+    text_note = f"Chủ duyệt nhập {len(out)} mã. " + (f"{note.rstrip('.')}. " if note else "") + items
     cases.advance(conn, org, row, "order", actor_type="user", actor_id=user_id, note=text_note[:cases.MAX_NOTE])
     return {"lines": out, "total_minor": total(out)}
 
@@ -298,10 +309,10 @@ def approve(conn, org, row, lines, *, user_id, note=""):
 # ---- opening cases ------------------------------------------------------------------------------------------------
 
 def _resting(conn, subject_ref):
-    """The supplier's last case ended too recently: skipped or cancelled 7 days ago, or bought 2 days ago."""
+    """The supplier's last case ended too recently: skipped or cancelled 7 days ago, or bought, or not needed after all, 2 days ago."""
     return conn.scalar(text("""SELECT EXISTS (SELECT 1 FROM cases WHERE process_key = :p AND subject_type = :s
         AND subject_ref = :ref AND status <> 'open' AND closed_at > now() - CASE
-          WHEN outcome_code IN ('received', 'completed') THEN CAST(:done AS interval) ELSE CAST(:skip AS interval) END)"""),
+          WHEN outcome_code IN ('received', 'completed', 'not_needed') THEN CAST(:done AS interval) ELSE CAST(:skip AS interval) END)"""),
                        {"p": PROCESS_KEY, "s": SUBJECT, "ref": subject_ref, "done": DONE_COOLDOWN, "skip": SKIP_COOLDOWN})
 
 

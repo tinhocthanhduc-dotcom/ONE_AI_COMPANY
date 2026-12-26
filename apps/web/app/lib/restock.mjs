@@ -36,6 +36,12 @@ export function caseList(raw) {
     total: amount(raw.total_minor, raw.unpriced), debt: Number.isSafeInteger(raw.debt_minor) ? raw.debt_minor : null };
 }
 
+// The approved goods on the card of the person who orders (/org/my/cases); no price reaches this page.
+export function orderList(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.lines) || !raw.lines.length) return null;
+  return { supplier: text(raw.supplier_name) || "Chưa rõ nhà cung cấp", note: text(raw.note) || "", lines: lines(raw.lines) };
+}
+
 // Form fields q_<product id>; empty or 0 = do not buy this one. null when a quantity is unreadable or nothing is left.
 export function approveBody(form) {
   const out = [];

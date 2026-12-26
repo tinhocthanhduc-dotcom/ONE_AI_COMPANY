@@ -18,6 +18,7 @@ import cases_api
 import kpis
 import processes
 import quote_p2
+import restock_p7
 import staff
 import staff_targets
 import support
@@ -159,12 +160,14 @@ def my_cases(request: Request):
           ORDER BY (c.status = 'open') DESC, c.step_due_at NULLS LAST, c.updated_at DESC, c.id LIMIT :limit"""),
           {"me": me, "days": RECENT_DAYS, "limit": MY_LIMIT}).mappings().all()
         flags = _flags(c, [r["id"] for r in rows if r["status"] == "open"], me)
+        restocks = restock_p7.order_lists(c, [r["id"] for r in rows if r["process_key"] == restock_p7.PROCESS_KEY])
         quotes = quote_p2.latest_many(c, [r["id"] for r in rows if r["process_key"] == quote_p2.PROCESS_KEY])
     items = []
     for r in rows:
         done = flags.get(r["id"], set())
         items.append(cases_api._case(r) | {"accepted": "accept" in done, "started": "start" in done,
-                                           "quote": staff_quote(quotes.get(r["id"]))})
+                                           "quote": staff_quote(quotes.get(r["id"])),
+                                           "restock": restocks.get(r["id"])})
     open_items = [i for i in items if i["status"] == "open"]
     return {"cases": items, "counts": {"open": len(open_items), "new": sum(not i["accepted"] for i in open_items),
                                        "overdue": sum(bool(i["overdue"]) for i in open_items)}}
@@ -186,8 +189,9 @@ def my_case(case_id: UUID, request: Request):
           FROM case_events e WHERE e.case_id = :id ORDER BY e.created_at, e.id LIMIT 500"""), {"id": case_id}).mappings()]
         done = _flags(c, [row["id"]], s["user_id"]).get(row["id"], set()) if row["status"] == "open" else set()
         quote = staff_quote(quote_p2.latest(c, case_id))
+        restock = restock_p7.order_lists(c, [case_id]).get(case_id)
     return {"case": cases_api._case(row) | {"accepted": "accept" in done, "started": "start" in done}, "events": events,
-            "quote": quote}
+            "quote": quote, "restock": restock}
 
 
 @router.post("/org/my/cases", status_code=201)

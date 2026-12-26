@@ -299,6 +299,8 @@ def read_purchasing(reader, now):
             if exc.code == "provider_auth_failed":
                 raise
             return None
+        except httpx.HTTPError:  # a slow purchase history must not stop the stock (review #472 M1)
+            return None
     listed = part(lambda: reader.all(SUPPLIERS_PATH)) or []
     names = {s.get("external_id"): _text(s.get("name")) for s in listed if isinstance(s, dict)}
     return {"purchases": part(lambda: purchase_rows(reader.all(PURCHASES_PATH), names, now)),

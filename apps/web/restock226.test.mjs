@@ -4,7 +4,7 @@ import { allowedPost } from "./app/lib/api.mjs";
 import { OPS } from "./app/lib/cases.mjs";
 import { SECTIONS, morningView } from "./app/lib/morning.mjs";
 import { navGroups } from "./app/lib/nav.mjs";
-import { amount, approveBody, caseList, pageView, reason } from "./app/lib/restock.mjs";
+import { amount, approveBody, caseList, orderList, pageView, reason } from "./app/lib/restock.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const form = (values) => { const f = new FormData(); for (const [k, v] of Object.entries(values)) f.set(k, v); return f; };
@@ -44,4 +44,12 @@ test("NC-226-W4 page data and menu", () => {
   const hrefs = (g) => g.flatMap((x) => x.items.map((i) => i.href));
   assert.ok(hrefs(navGroups("admin")).includes("/restock") && !hrefs(navGroups("operator")).includes("/restock"));
   assert.ok(!hrefs(navGroups("owner", false, "marketplace")).includes("/restock"));
+});
+
+test("NC-226-25 the person who orders sees goods, quantities and the owner's note, or nothing", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const v = orderList({ supplier_name: "Mực Việt", note: "Lấy hàng mới", lines: [{ product_id: id, code: "12A", label: "Hộp mực", quantity: 7 }] });
+  assert.deepEqual([v.supplier, v.note, v.lines[0].code, v.lines[0].quantity], ["Mực Việt", "Lấy hàng mới", "12A", 7]);
+  assert.equal(orderList(null), null);
+  assert.equal(orderList({ lines: [] }), null);
 });

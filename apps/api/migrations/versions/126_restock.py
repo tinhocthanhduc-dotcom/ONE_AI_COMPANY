@@ -100,6 +100,7 @@ def upgrade():
       lines jsonb NOT NULL CHECK (jsonb_typeof(lines) = 'array' AND jsonb_array_length(lines) BETWEEN 1 AND 30),
       total_minor bigint NOT NULL CHECK (total_minor BETWEEN 0 AND 1000000000000000),
       unpriced integer NOT NULL DEFAULT 0 CHECK (unpriced BETWEEN 0 AND 30),
+      note varchar(500) NOT NULL DEFAULT '',
       created_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
       CHECK ((kind = 'approved') = (created_by IS NOT NULL)),
       FOREIGN KEY (organization_id, case_id) REFERENCES cases(organization_id, id),
