@@ -9,6 +9,9 @@
 - POST /org/agent-staff/drafts/{id}/redraft: AI writes it again from today's data (ONE-146).
 - POST /org/agent-staff/drafts/{id}/zalo: the owner sends this message through the sending app's Zalo (ONE-153);
   POST /org/agent-staff/drafts/{id}/zalo-cancel takes it back before the app took it.
+- GET /org/agent-staff/wordings: the templates' sentences, the changes ONE proposes from the messages the owner rewrote,
+  and those in use (ONE-229); POST /org/agent-staff/wordings: he changes one sentence; POST
+  /org/agent-staff/wordings/{id}: he uses a change (in his own words if he likes) or turns it off.
 Nothing here sends anything outside ONE itself: the connected app takes queued messages (POST /ext/v1/outbox/take).
 """
 from typing import Literal
@@ -16,6 +19,7 @@ from uuid import UUID
 
 import agent_staff
 import app_outbox
+import wording
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from tenant import TenantContext, tenant_transaction
@@ -164,3 +168,51 @@ def send_zalo_many(body: ZaloMany, request: Request):
 @access("owner")
 def cancel_zalo(draft_id: UUID, request: Request):
     return _draft_op(app_outbox.cancel, request, draft_id)
+
+
+# ---- ONE-229: the wording of the templates ----
+
+WORDING_ERRORS = {"not_found": 404, "changed": 409}
+
+
+class Rewrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    template: Literal[tuple(wording.TITLES)]
+    before: str = Field(min_length=1, max_length=agent_staff.MAX_BODY)
+    after: str = Field(max_length=wording.MAX_TO)
+
+
+class Use(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+    after: str | None = Field(default=None, max_length=wording.MAX_TO)
+
+
+def _wording(request, fn):
+    s = request.state.session
+    try:
+        with _tx(s["organization_id"]) as c:
+            return {"result": fn(c, s["organization_id"], s["user_id"])}
+    except wording.WordingError as e:
+        raise HTTPException(WORDING_ERRORS.get(e.code, 422), e.code) from None
+
+
+@router.get("/org/agent-staff/wordings")
+@access("owner")
+def wordings(request: Request):
+    with _tx(request.state.session["organization_id"]) as c:
+        return wording.overview(c)
+
+
+@router.post("/org/agent-staff/wordings")
+@access("owner")
+def rewrite_wording(body: Rewrite, request: Request):
+    return _wording(request, lambda c, org, user: wording.rewrite(c, org, body.template, body.before, body.after,
+                                                                  user_id=user, request=request))
+
+
+@router.post("/org/agent-staff/wordings/{wording_id}")
+@access("owner")
+def use_wording(wording_id: UUID, body: Use, request: Request):
+    return _wording(request, lambda c, org, user: wording.decide(c, org, wording_id, body.on, after=body.after,
+                                                                 user_id=user, request=request))

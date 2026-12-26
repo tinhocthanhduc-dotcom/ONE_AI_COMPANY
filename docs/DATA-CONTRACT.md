@@ -1595,3 +1595,16 @@ Chủ gõ câu thường, ONE trả số từ dữ liệu đã đồng bộ. Mã
 - **API cho app:** `POST /ext/v1/ask` (khóa app, quyền mới `answers.read`, không tích sẵn) → `{understood, text, suggestions}`; `text` là một tin chữ thường tối đa 1.900 ký tự. App chỉ được đưa cho giám đốc của chính công ty. Đường này **không bao giờ** trả lãi, giá vốn hay giá trị tồn kho.
 - Tên khách che số điện thoại, email như các màn khác. Mỗi câu trả lời đọc trong một giao dịch chỉ đọc, giới hạn 15 giây.
 - Quay lại: bỏ tích quyền `answers.read` ở App kết nối là app hết hỏi được. `alembic downgrade 127_repair_jobs` từ chối khi còn app giữ quyền này.
+
+## 153. ONE học từ tin chủ sửa (ONE-229) — E2 (migration 129; không gọi model, không gửi gì thêm; chỉ đổi chữ khi chủ duyệt)
+
+Chủ sửa cùng một câu cho nhiều khách thì ONE đề xuất sửa mẫu. Chủ duyệt thì tin soạn sau đó mới dùng câu mới.
+
+- **`case_drafts.facts`**: tin AI soạn ở dạng mẫu (`{khach}`, `{cong_ty}`, `{so_tien}`, `{den_han}`, `{qua_han}`, `{hang}`, `{link}`) và giá trị đã điền. Cùng quyền xem và cùng hạn xóa 90 ngày với tin. Trigger không cho đổi khi tin đã quyết.
+- **Học** (`wording.py`, mỗi lượt AI làm thay): lấy tin chủ đã sửa rồi gửi, thay tên, số tiền… bằng ô, so từng câu với mẫu. Cùng một thay đổi ở ít nhất 3 khách thì tạo một dòng `message_wordings` trạng thái `proposed`. Câu chủ đã quyết (dùng, bỏ, tắt) không đề xuất lại. Tin soạn trước migration này không có `facts` nên không học.
+- **Câu mới phải:** giữ `{khach}`, `{so_tien}`, `{link}` nếu câu cũ có; chỉ dùng ô mà loại tin đó có; tối đa 700 ký tự; không có link, số điện thoại, email, số tiền hay ngày gõ tay (422 `text|slot|keep|link|personal|number`).
+- **Áp dụng:** thay đúng câu trùng nguyên văn trong mẫu, theo thứ tự duyệt; mỗi câu gốc chỉ một thay đổi đang dùng. Tin không có câu đó, hoặc thiếu giá trị (ví dụ nợ không có ngày hạn), giữ câu gốc. Tin đang chờ không đổi, trừ khi chủ bấm Soạn lại. Chỉ trong tổ chức đó; mẫu gốc trong mã không đổi.
+- **Tự quyền A+:** câu đang dùng nằm trong hash mẫu của quy tắc (`autonomy.live_hashes`). Đổi hay bỏ một câu là quy tắc của loại tin đó dừng (`template_changed`), chủ phải duyệt lại. Loại tin chưa đổi câu nào thì hash như cũ, quy tắc đang chạy không bị dừng khi lên bản này.
+- **Hay bị bỏ:** 30 ngày qua chủ tự làm từ 5 tin một loại và không ít hơn số tin đã gửi thì trang nhắc xem lại mẫu.
+- **API (chỉ owner):** `GET /org/agent-staff/wordings`; `POST /org/agent-staff/wordings` `{"template", "before", "after"}` (chủ tự sửa một câu; 409 `changed` khi câu đó không còn); `POST /org/agent-staff/wordings/{id}` `{"on", "after"?}`. Màn: AI làm thay › Mẫu tin, hiện ô dạng [tên khách].
+- Quay lại: tắt từng câu ở Mẫu tin. `alembic downgrade 128_answers_read` từ chối khi chủ đã quyết câu nào.
