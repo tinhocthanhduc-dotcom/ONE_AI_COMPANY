@@ -22,6 +22,7 @@ from sqlalchemy import text
 ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 BATCH_ROWS = 500
 BATCH_CHARS = 4_000_000
+SWITCHES = {"agent_departments"}  # a row means "AI làm thay" is on: the copy starts without, the owner turns it on again
 NEVER = tenant_tables.PLATFORM | tenant_tables.PERSON_TABLES | {"organizations", "biz_order_recipients"}
 
 
@@ -169,7 +170,7 @@ def restore(conn, session_hash, step, slug, code, f):
     # The file is read once per level of foreign keys, so it never has to fit in memory.
     for level in levels:
         for table, row in rows():
-            if table not in level or table in NEVER:
+            if table not in level or table in NEVER or table in SWITCHES:
                 continue
             for column in [k for k in row if k not in known[table]]:
                 if column not in known.get("generated:" + table, ()) and row[column] is not None:

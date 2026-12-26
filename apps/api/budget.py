@@ -56,7 +56,7 @@ def available(conn, org, agent_id):
           {"scope": scope, "scope_id": scope_id, "instant": instant}).mappings().all()
         if not rows or any(a["overrun_at"] is not None or a["reserved_minor"] + a["spent_minor"] >= a["limit_minor"] for a in rows):
             return False
-    return True
+    return plans.runs_left(conn)  # ONE-232: a plan without runs left is a budget that is used up
 
 
 def reserve(conn, org, agent_id, call_id, amount, task_run_id, provider, model):

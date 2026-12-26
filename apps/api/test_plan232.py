@@ -1,11 +1,13 @@
 """ONE-232 (DATA-CONTRACT §156): a plan stops adding, never what already runs; no plan stops nothing."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, BrokenBarrierError
 from uuid import uuid4
 
 import onboard
 import plans
 import pytest
 import system_health
-from budget import reserve
+from budget import available, reconcile, reserve
 from main import engine
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -14,6 +16,7 @@ from test_admin169 import admin, csrf, setup  # noqa: F401  (fixtures)
 from test_admin173 import create, ctx, org_id, signed_in  # noqa: F401  (fixture)
 from test_auth import context, sign_in  # noqa: F401  (fixture)
 from test_budget import budget_context  # noqa: F401  (fixture)
+from test_ledger import as_role
 
 FILE = {"kind": "xlsx_upload", "entity": "products", "name": "F", "mapping": {"external_id": "Mã", "name": "Tên"}}
 SHEET = {"kind": "google_sheets", "entity": "products", "name": "S", "source_ref": "a" * 30, "config": {"sheet": "S"},
@@ -120,6 +123,75 @@ def test_nc_232_04_runs_are_counted_once_and_a_started_run_goes_on(pctx, monkeyp
         assert any(p["key"] == "plan_runs" for p in system_health.status(c)["problems"])
     put(pctx, "KHOIDAU", runs=1)
     assert call(pctx, other)
+
+
+def test_nc_232_07_no_runs_left_is_a_budget_used_up(pctx, monkeypatch):
+    monkeypatch.setitem(plans.PLANS, "KHOIDAU", {**plans.PLANS["KHOIDAU"], "runs": 1})
+    put(pctx, "KHOIDAU")
+
+    def room():  # what the scheduler and "AI làm Việc" ask before they make a task
+        with tenant(pctx) as c:
+            return available(c, pctx["a"], pctx["agent"])
+    assert room()
+    held = uuid4()
+    with tenant(pctx) as c:
+        assert reserve(c, pctx["a"], pctx["agent"], held, 10, pctx["run"], "fake", "fake")
+    assert not room()
+    with pctx["admin"].begin() as c:  # a run of last month does not count
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE usage_ledger SET created_at = now() - interval '32 days' WHERE organization_id = :a"), pctx)
+    assert room()
+    with pctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE usage_ledger SET created_at = now() WHERE organization_id = :a"), pctx)
+    assert not room()
+    with tenant(pctx) as c:  # nothing was used and the money is given back
+        assert reconcile(c, pctx["a"], held, 0)
+    assert room()
+
+
+def test_nc_232_08_two_agents_at_once_and_people_let_back_in(pctx, monkeypatch):
+    owner = pctx["client"]
+    ids = [owner.post("/org/agents", json={"role_key": "sales"}).json()["id"] for _ in range(2)]
+    for i in ids:
+        owner.post(f"/org/agents/{i}/status", json={"status": "suspended"})
+    monkeypatch.setitem(plans.PLANS, "KHOIDAU", {**plans.PLANS["KHOIDAU"], "agents": 3})  # the fixture has 2
+    put(pctx, "KHOIDAU")
+    inside = Barrier(2, timeout=10)
+    real = plans.current
+
+    def current(conn):  # both have switched their agent on and neither has committed
+        plan = real(conn)
+        try:
+            inside.wait()
+        except BrokenBarrierError:
+            pass
+        return plan
+    monkeypatch.setattr(plans, "current", current)
+    others = [sign_in(pctx) for _ in ids]
+    with ThreadPoolExecutor(2) as pool:
+        got = list(pool.map(lambda x: x[0].post(f"/org/agents/{x[1]}/status", json={"status": "active"}).status_code,
+                            zip(others, ids, strict=True)))
+    assert sorted(got) == [200, 402]
+    monkeypatch.setattr(plans, "current", real)
+    member = pctx["member_viewer"]
+    with pctx["admin"].connect() as c:
+        user, people = c.execute(text("""SELECT (SELECT user_id FROM memberships WHERE id = :m), count(*) FROM memberships
+          WHERE organization_id = :a AND status = 'active' AND deleted_at IS NULL"""), {**pctx, "m": member}).one()
+    monkeypatch.setitem(plans.PLANS, "KHOIDAU", {**plans.PLANS["KHOIDAU"], "users": people - 1})
+    assert owner.patch(f"/org/memberships/{member}", json={"role": "operator"}).status_code == 200  # already in: not an addition
+    for call_, path in ((owner.patch, f"/org/memberships/{member}"), (owner.post, f"/org/staff/{user}/status")):
+        assert call_(path, json={"status": "suspended"}).status_code == 200
+        assert call_(path, json={"status": "active"}).status_code == 402
+        assert owner.patch(f"/org/memberships/{member}", json={"status": "suspended"}).status_code == 200
+        put(pctx, "DOANHNGHIEP")
+        assert call_(path, json={"status": "active"}).status_code == 200
+        put(pctx, "KHOIDAU")
+
+
+def test_nc_232_09_who_sees_the_plan(pctx):
+    for role, status in (("admin", 200), ("operator", 403), ("viewer", 403)):
+        assert as_role(pctx, role).get("/org/plan").status_code == status, role
 
 
 def test_nc_232_05_the_platform_admin_sets_the_plan(ctx):  # noqa: F811

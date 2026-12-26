@@ -24,6 +24,14 @@ def saved(world, keys):  # noqa: F811
     with engine.begin() as c:
         c.execute(text("""INSERT INTO process_switches(organization_id, process_key, enabled) VALUES (:o, 'collect', true)
           ON CONFLICT (organization_id, process_key) DO UPDATE SET enabled = true"""), {"o": a})
+        c.execute(text("""INSERT INTO agent_departments(organization_id, department, enabled_by)
+          SELECT :o, 'sales', user_id FROM memberships WHERE organization_id = :o AND role = 'owner'"""), {"o": a})
+        c.execute(text("SET LOCAL session_replication_role = replica"))  # one customer whose organization is gone, one here
+        for client_org in (uuid4(), world["b"]):
+            c.execute(text("""INSERT INTO ledger_customers(id, organization_id, name, client_org_id, created_by)
+              SELECT gen_random_uuid(), :o, 'Khách', :b, user_id FROM memberships WHERE organization_id = :o AND role = 'owner'"""),
+                      {"o": a, "b": client_org})
+        c.execute(text("SET LOCAL session_replication_role = origin"))
         for status in ("withdrawn", "granted"):
             c.execute(text("""INSERT INTO contact_consents(id, organization_id, channel, address_hash, address_sealed,
                 address_key_id, address_hint, label, source, consent_at, evidence, status, status_at, status_via, recorded_by)
@@ -37,7 +45,7 @@ def saved(world, keys):  # noqa: F811
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         orgs = c.execute(text("SELECT id FROM organizations WHERE slug LIKE 'admin173-%'")).scalars().all()
-        for table in ("contact_consents", "process_switches"):
+        for table in ("contact_consents", "process_switches", "agent_departments", "ledger_customers"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id = ANY(:o)"), {"o": orgs})
 
 
@@ -85,6 +93,8 @@ def test_nc_233_01_the_copy_is_whole_new_and_quiet(saved):
     assert rows(engine, "connected_apps", new)[0]["key_hash"] != before["connected_apps"][0]["key_hash"]
     assert rows(engine, "data_sources", new)[0]["status"] == "failed"
     assert [r["enabled"] for r in rows(engine, "process_switches", new)] == [False]
+    assert rows(engine, "agent_departments", new) == []
+    assert {r["client_org_id"] for r in rows(engine, "ledger_customers", new)} == {None, str(saved["b"])}
     said_no = {r["address_hash"] for r in rows(engine, "contact_consents", a) if r["status"] == "withdrawn"}
     kept = rows(engine, "contact_consents", new)
     assert {r["status"] for r in kept} == {"withdrawn"} and said_no < {r["address_hash"] for r in kept}
@@ -149,6 +159,11 @@ def test_nc_233_04_another_version_or_a_foreign_row(saved, keys):  # noqa: F811
     def newer(line):
         if line.get("t") == "goals":
             return {**line, "r": {**line["r"], "cot_la": 1}}
+
+    def one_row_less(line):
+        if line.get("end"):
+            return {**line, "rows": {**line["rows"], "goals": line["rows"]["goals"] + 1}}
+    assert upload(saved, **forged(saved, keys[0], one_row_less)).status_code == 409 and nothing_new(engine)
     broken = upload(saved, **forged(saved, keys[0], missing_case))
     assert broken.status_code == 409 and "thiếu hoặc không khớp" in broken.text and nothing_new(engine)
     assert upload(saved, **forged(saved, keys[0], foreign)).status_code == 409 and nothing_new(engine)
@@ -182,6 +197,14 @@ def test_nc_233_06_every_status_that_acts_is_made_quiet():
             ("outbound_actions", {"status": "sending", "last_error_code": None},
              {"status": "needs_reconciliation", "last_error_code": "restored"}),
             ("outbound_actions", {"status": "sent", "last_error_code": None}, {"status": "sent", "last_error_code": None}),
+            ("outbound_actions", {"status": "failed", "last_error_code": "uncertain_idempotent"},
+             {"status": "failed", "last_error_code": "restored"}),
+            ("review_replies", {"status": "claimed", "done_at": None}, {"status": "cancelled", "done_at": now}),
+            ("bulk_email_recipients", {"status": "sending", "error_code": None}, {"status": "skipped", "error_code": "restored"}),
+            ("app_task_decisions", {"status": "taken", "error": None}, {"status": "failed", "error": "restored"}),
+            ("sync_runs", {"status": "running", "lease_owner": "w"}, {"status": "cancelled", "lease_owner": None}),
+            ("task_runs", {"status": "running", "finished_at": None}, {"status": "cancelled", "finished_at": now}),
+            ("agent_work", {"status": "checking", "reason": None}, {"status": "dropped", "reason": "restored"}),
             ("agent_schedules", {"status": "active", "next_run_at": now}, {"status": "paused", "next_run_at": None}),
             ("autonomy_rules", {"status": "active", "stopped_at": None}, {"status": "paused", "stopped_at": now}),
             ("channel_connections", {"status": "active", "secret_ciphertext": "x"}, {"status": "deleted", "secret_ciphertext": None}),

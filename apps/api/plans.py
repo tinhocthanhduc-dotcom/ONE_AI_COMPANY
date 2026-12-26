@@ -74,13 +74,21 @@ def hidden(conn):
 def check(conn, what):
     """Raise PlanLimit when what was just added goes over the plan. Call after the insert, in the same transaction."""
     plan = current(conn)
-    if plan is not None and plan[what] is not None and used(conn, what) > plan[what]:
+    if plan is None or plan[what] is None:
+        return
+    # Two additions at the same time: the second one waits here and then counts the first one too.
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('plan:' || current_setting('app.organization_id'), 0))"))
+    if used(conn, what) > plan[what]:
         raise PlanLimit(what)
+
+
+def runs_left(conn):
+    """Is there room for one more agent run this month?"""
+    plan = current(conn)
+    return plan is None or used(conn, "runs") < plan["runs"]
 
 
 def run_allowed(conn, task_run_id):
     """May this task run call a model? A run that already called one goes on."""
-    plan = current(conn)
-    if plan is None or conn.scalar(text("SELECT EXISTS (SELECT 1 FROM usage_ledger WHERE task_run_id = :id)"), {"id": task_run_id}):
-        return True
-    return used(conn, "runs") < plan["runs"]
+    return runs_left(conn) or conn.scalar(text("SELECT EXISTS (SELECT 1 FROM usage_ledger WHERE task_run_id = :id)"),
+                                          {"id": task_run_id})

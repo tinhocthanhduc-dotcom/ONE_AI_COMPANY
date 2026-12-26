@@ -83,6 +83,16 @@ def test_nc_234_02_refused_mail_is_tried_again_six_times(quiet):
     assert drain(good) == []
 
 
+def test_nc_234_06_a_delivered_mail_is_never_sent_again(quiet):
+    eid = event(quiet["engine"], "platform.org_reset")
+    mail = Mail()
+    assert drain(mail) == [True]
+    with quiet["engine"].begin() as c:
+        assert c.scalar(text("SELECT sent_at IS NOT NULL FROM platform_notices WHERE event_id = :e"), {"e": eid})
+        c.execute(text("UPDATE platform_notices SET tried_at = now() - interval '11 minutes' WHERE event_id = :e"), {"e": eid})
+    assert drain(mail) == [] and len(mail.sent) == 1
+
+
 def test_nc_234_03_only_destructive_and_recent(quiet):
     for action in ("platform.login", "platform.backup", "platform.org_rename", "platform.org_create", "platform.org_restore"):
         event(quiet["engine"], action)
