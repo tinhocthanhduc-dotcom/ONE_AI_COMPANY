@@ -206,17 +206,28 @@ def topic_sources(engine, org):
     return keywords[:TOPIC_SOURCES], products[:PRODUCT_TOPICS], today
 
 
-_MEASURE = re.compile(r"\d+(?:mg|g|gr|gram|gsm|kg|ml|l|lit|lít|mm|cm|m|gb|tb|w|v|k|tr|trang|cái|chai|hộp|bộ|cuộn)")
+# Sizes and counts: "140g", "1 kg", "500 tờ"; units that also end model names ("107w") or stand after one ("2385 chai")
+# count only when written together with the number, or not at all.
+_MEASURE = re.compile(r"\b\d+(?:[.,]\d+)*(?:\s?(?:mg|g|gr|gram|gsm|kg|ml|lit|lít|mm|cm|gb|tb|tờ|trang)|(?:l|cái|chai|hộp|bộ|cuộn))\b")
 _PAPER = re.compile(r"a[3-6]")
+_LONG_MODEL = re.compile(r"[^\W\d_]*(\d{4,})[^\W\d_]*")  # "tn2385", "6030w", "l2321dn": the number is the model
+_MODEL = re.compile(r"[^\W\d_]+(\d{3}[^\W\d_]*)")  # "lbp611cn"
+
+
+def _model(word):
+    """The model code of a word with a digit, or None: "TN2385", "TN-2385" and "2385" are one model, "107w" and "135w"
+    two."""
+    if _PAPER.fullmatch(word) or len(word) < (3 if word.isdigit() else 2) or not any(ch.isdigit() for ch in word):
+        return None
+    match = _LONG_MODEL.fullmatch(word) or _MODEL.fullmatch(word)
+    return match.group(1) if match else word
 
 
 def topic_name(label):
     """What a product name or search term is about: (first word, model codes, all words), sizes and paper formats left
     out. "Mực nạp chai 12A 140g" and "Mực nạp 12A/ 303" share the first word and a code; "Trống drum 12A" does not."""
-    words = [w for w in re.findall(r"[^\W_]+", unicodedata.normalize("NFC", label or "").lower())
-             if not _MEASURE.fullmatch(w)]
-    codes = frozenset(w for w in words if any(ch.isdigit() for ch in w) and not _PAPER.fullmatch(w)
-                      and (len(w) >= 3 if w.isdigit() else len(w) >= 2))
+    words = re.findall(r"[^\W_]+", _MEASURE.sub(" ", unicodedata.normalize("NFC", label or "").lower()))
+    codes = frozenset(code for code in map(_model, words) if code)
     return (words[0] if words else "", codes, tuple(words))
 
 
@@ -561,8 +572,9 @@ def refresh_videos(data: VideoRefresh, request: Request):
               AND e.actor_type = 'user' AND e.target_id = i.id AND e.metadata->'fields' <> '["status"]'::jsonb)
           ORDER BY planned_on, id FOR UPDATE OF i"""), {"m": first, "today": today}).mappings().all()
         uses = video_uses(c, first, [r["id"] for r in rows])
-        skip, items = replacements(pool, [(r["id"], video_use(r["planned_on"], r["topic"], r["label"])) for r in rows],
-                                   uses)
+        # Without products (source down, no recent order) nothing is better than what is planned.
+        planned = [(r["id"], video_use(r["planned_on"], r["topic"], r["label"])) for r in rows]
+        skip, items = replacements(pool, planned, uses) if products else ([], [])
         if skip:
             c.execute(text("""UPDATE content_plan_items SET status='skipped', skipped_by_app=false, updated_at=now()
               WHERE id = ANY(:ids)"""), {"ids": skip})

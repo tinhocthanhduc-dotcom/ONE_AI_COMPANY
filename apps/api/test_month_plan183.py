@@ -163,3 +163,17 @@ def test_nc_183_06_week_plan_monday_once(ctx):
     assert "cần 70.000.000 đ" in case["note"] and "2 bài web" in case["note"] and "1 bài Facebook" in case["note"]
     assert "App marketing: 1 yêu cầu đang chạy, 1 hết hạn trong tuần." in case["note"]
     assert month_plan.run_week(engine(), ctx["a"], now=MONDAY) is None and len(week_cases(ctx)) == 1
+
+
+def test_nc_236_13_the_25th_plan_looks_at_this_month_videos(ctx):
+    last_plan_by_person(ctx, video_per_week=2)
+    with ctx["admin"].begin() as conn:
+        conn.execute(text("""INSERT INTO content_plan_items(id, organization_id, month, planned_on, channel, topic,
+            campaign, created_by, platforms, product)
+          VALUES (:id, :a, '2026-12-01', '2026-12-30', 'video', 'Video giới thiệu: Mực HP 12A', 'ONE-ABCDEFGH', :o,
+            ARRAY['tiktok'], 'Mực HP 12A')"""), {**ctx, "id": uuid4(), "o": ctx["owner"]})
+    assert run(ctx)["content"] == "made"
+    with ctx["admin"].begin() as conn:
+        first = conn.execute(text("""SELECT product FROM content_plan_items WHERE organization_id=:a
+          AND month='2027-01-01' ORDER BY planned_on LIMIT 1"""), ctx).scalar()
+    assert first == "Máy in Canon 2900"

@@ -145,3 +145,13 @@ def test_nc_184_07_a_channel_with_only_skipped_items_is_not_in_use(ctx):
         conn.execute(text("UPDATE content_plan_items SET status='skipped' WHERE organization_id=:a"), ctx)
     summary = month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)
     assert summary["channels"] == ["facebook_page"] and {r["channel"] for r in added(ctx)} == {"facebook_page"}
+
+
+def test_nc_236_14_topup_passes_the_planned_videos_on(ctx, monkeypatch):
+    target(ctx, 5)
+    plan_item(ctx, date(2026, 12, 10), "video")
+    got = []
+    real = month_plan.topup_items
+    monkeypatch.setattr(month_plan, "topup_items", lambda *a: got.append(a[-1]) or real(*a))
+    assert month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)["channels"] == ["video"]
+    assert [u["day"] for u in got[0]] == [date(2026, 12, 10)]

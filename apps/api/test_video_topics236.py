@@ -1,8 +1,9 @@
 """ONE-236: planned videos do not crowd on a few products, and two videos about one product are two scripts
 (synthetic data)."""
 # ruff: noqa: F811
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import biz_metrics
 import campaign
@@ -10,6 +11,7 @@ import content_plan
 import month_plan
 import pytest
 from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
 from test_app_briefs121 import as_app, connect, ctx  # noqa: F401
 from test_auth import context, sign_in  # noqa: F401
 from test_biz_metrics import mctx  # noqa: F401
@@ -39,6 +41,13 @@ def nearest(items):
     ("Mực nạp Brother 140g", "Mực nạp Canon 140g", False),
     ("Máy in A4 Canon 2900", "Máy in A4 Brother L2321D", False),
     ("Áo thun trắng", "Áo thun đen", False),
+    ("Máy in HP 107w", "Máy in HP 135w", False),
+    ("Máy in Canon 6030w", "Máy in Canon 243w", False),
+    ("Máy in Canon LBP 6030w", "Máy in Canon LBP6030", True),
+    ("Hộp mực TN2385", "Hộp mực Brother TN-2385", True),
+    ("Hộp mực TN 2385 chai 100 g", "Hộp mực TN2385", True),
+    ("Giấy A4 Double A 500 tờ", "Giấy A4 IK 500 tờ", False),
+    ("Giấy A4 IK 500 tờ", "Giấy A4 IK", True),
 ])
 def test_nc_236_01_same_product_under_other_names(a, b, same):
     assert content_plan.same_topic(content_plan.topic_name(a), content_plan.topic_name(b)) is same
@@ -77,6 +86,9 @@ def test_nc_236_05_topup_video_keeps_away_and_changes_angle():
     uses = [content_plan.video_use(date(2027, 1, 19), "Video giới thiệu: A", "A")]
     items = month_plan.topup_items(FIRST, today, ["video"], [], ["A", "B"], ["A"], set(), 1, uses)
     assert items[0]["topic"] == "Giao bù: Video giới thiệu: B"
+    # Most viewed first even when another product was made less often.
+    seen = [content_plan.video_use(date(2026, 12, 1), "Video giới thiệu: A", "A")]
+    assert month_plan.topup_items(FIRST, today, ["video"], [], ["B", "A"], ["A"], set(), 1, seen)[0]["product"] == "A"
     alone = month_plan.topup_items(FIRST, today, ["video"], [], ["A"], ["A"], set(), 1, uses)
     assert alone[0]["topic"] == "Giao bù: Video cách chọn đúng: A"
 
@@ -176,3 +188,51 @@ def test_nc_236_09_raising_the_pace_keeps_new_videos_away_from_planned_ones(vctx
     assert r.status_code == 201 and r.json()["added"] > 0
     planned = [i for i in r.json()["items"] if i["status"] == "planned"]
     assert len({i["product"] for i in planned}) == len(planned)
+
+
+def test_nc_236_10_without_products_nothing_is_replaced(vctx, monkeypatch):
+    sign_in(vctx)
+    first = content_plan.parse_month(next_month())
+    for n in (2, 4):
+        put(vctx, first + timedelta(days=n), PRODUCTS[0])
+    real = content_plan.topic_sources
+    monkeypatch.setattr(content_plan, "topic_sources", lambda engine, org: (["mực in"], [], real(engine, org)[2]))
+    assert refresh(vctx).json()["replaced"] == 0
+
+
+def test_nc_236_11_refresh_from_tomorrow_never_nearer_and_audited(vctx, monkeypatch):
+    sign_in(vctx)
+    sources(monkeypatch, PRODUCTS)
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    now, later = put(vctx, today, PRODUCTS[0]), put(vctx, today, PRODUCTS[0])
+    r = refresh(vctx, today.isoformat()[:7])
+    assert r.json()["replaced"] == 0 and {i["id"] for i in r.json()["items"]} == {now, later}
+    with vctx["admin"].begin() as c:
+        assert c.scalar(text("""SELECT metadata FROM audit_events WHERE organization_id=:a
+          AND action='content_plan.video_refresh'"""), vctx) == {"month": today.isoformat()[:7], "replaced": 0}
+    # A repeated topic far from its twin stays when the only other angle would land nearer another video.
+    pool, intro = [("p", PRODUCTS[0])], f"Video giới thiệu: {PRODUCTS[0]}"
+    twin = [content_plan.video_use(FIRST, intro, PRODUCTS[0])]
+    far = content_plan.video_use(FIRST + timedelta(days=20), intro, PRODUCTS[0])
+    skip, items = content_plan.replacements(pool, [("x", far)], twin)
+    assert skip == ["x"] and items[0]["topic"].startswith("Video cách chọn đúng")
+    near = [content_plan.video_use(FIRST + timedelta(days=21), "Video giới thiệu: Trống 9X1", "Trống 9X1")]
+    skip, items = content_plan.replacements([("p", "Trống 9X1")], [("x", far)], [*twin, *near])
+    assert skip == [] and items == []
+
+
+def test_nc_236_12_plans_look_at_the_videos_of_the_months_before(vctx, monkeypatch):
+    sign_in(vctx)
+    sources(monkeypatch, PRODUCTS[:2])
+    first = content_plan.parse_month(next_month())
+    put(vctx, first - timedelta(days=1), PRODUCTS[0])
+    old = put(vctx, content_plan.add_months(first, -content_plan.RECENT_MONTHS - 1), PRODUCTS[1])
+    import main
+    with tenant_transaction(main.engine(), TenantContext(vctx["a"])) as c:
+        assert [u["day"] for u in content_plan.video_uses(c, first)] == [first - timedelta(days=1)]
+        assert content_plan.video_uses(c, content_plan.add_months(first, -1))[0]["day"].month == (
+            content_plan.add_months(first, -4).month)
+    made = vctx["client"].post("/org/content-plan", json={"month": next_month(), "web_per_week": 0,
+                                                          "facebook_per_week": 0, "video_per_week": 3}).json()["items"]
+    assert made[0]["product"] == PRODUCTS[1] and old
+    assert next(i for i in made if i["product"] == PRODUCTS[0])["topic"].startswith("Video cách chọn đúng")
