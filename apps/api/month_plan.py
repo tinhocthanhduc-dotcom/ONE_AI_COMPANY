@@ -152,7 +152,7 @@ def _content(engine, org, owner, month, keywords, products, today):
         items = content_plan.build_items(month, today, cadence["web_per_week"], cadence["facebook_per_week"], keywords,
                                          products, cadence["video_per_week"], cadence["oa_per_week"],
                                          cadence["oa_broadcasts"], cadence["google_per_week"],
-                                         content_plan.recent_counts(c, month))
+                                         content_plan.recent_counts(c, month), content_plan.video_uses(c, month))
         if not items or not content_plan.insert_plan(c, org, month, items, cadence, len(keywords), len(products),
                                                      user_id=owner, auto=True, beside=planned):
             return {"content": "exists" if items or planned else "no_items"}
@@ -301,7 +301,7 @@ def run_week(engine, org, now=None):
     return summary
 
 
-TOPUP_PREFIX = "Giao bù: "
+TOPUP_PREFIX = content_plan.TOPUP_PREFIX
 TOPUP_PER_ITEM = 5  # inquiries one extra post is counted on to bring, only to size the top-up
 TOPUP_MAX_ITEMS = 6
 TOPUP_CHANNELS = ("facebook_page", "zalo_oa", "video")  # posts the marketing app makes and that bring messages
@@ -330,10 +330,11 @@ def _norm(value):
     return " ".join((value or "").lower().split())
 
 
-def topup_items(first, today, channels, keywords, products, best, used, count):
+def topup_items(first, today, channels, keywords, products, best, used, count, videos=()):
     """`count` extra items from tomorrow to the month's end, channels in turn; topics: those the most viewed items named
     first (`best`), then best sellers, then search terms; topics already topped up this month (named in `used`, the
-    texts of those items) last. [] when no day is left. Website/Facebook items carry no product (schema), only the
+    texts of those items) last. A video keeps away from the `videos` planned around it (content_plan.pick_video) and
+    takes another angle. [] when no day is left. Website/Facebook items carry no product (schema), only the
     topic text and, for a search term, the keyword."""
     last = kpis.last_day(first)
     days = [today + timedelta(days=n) for n in range(1, (last - today).days + 1)]
@@ -347,7 +348,7 @@ def topup_items(first, today, channels, keywords, products, best, used, count):
 
     pool.sort(key=order)
     pool = pool or [("g", None)]
-    items = []
+    items, videos = [], list(videos)
     for n, day in enumerate(content_plan.spread(days, min(count, len(days)))):
         channel = channels[n % len(channels)]
         kind, label = pool[n % len(pool)]
@@ -355,7 +356,8 @@ def topup_items(first, today, channels, keywords, products, best, used, count):
         if kind == "g":
             item["topic"] = content_plan.GENERIC.get(channel, "Bài giới thiệu cửa hàng và dịch vụ")
         elif channel == "video":
-            item |= content_plan._video_texts(kind, label)
+            turn = n % len(pool)
+            item = content_plan.pick_video(pool[turn:] + pool[:turn], day, videos, in_order=True)
         elif channel == "zalo_oa":
             item |= content_plan._post_texts(channel, kind, label)
         else:
@@ -401,7 +403,8 @@ def run_topup(engine, org, now=None):
                              {"m": first, "prefix": TOPUP_PREFIX + "%"}).scalars())
         best = learned(c, today - timedelta(days=LEARN_DAYS), channels)
         count = min(TOPUP_MAX_ITEMS, -(-shortfall // TOPUP_PER_ITEM))
-        items = topup_items(first, today, channels, keywords, products, best, used, count)
+        items = topup_items(first, today, channels, keywords, products, best, used, count,
+                            content_plan.video_uses(c, first))
         ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup")
         summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
                    "actual": k["actual"], "shortfall": shortfall, "content_items": len(ids),

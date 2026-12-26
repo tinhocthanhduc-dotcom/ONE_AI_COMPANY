@@ -27,12 +27,15 @@ owner approves in the app, and reports `oa_posts` and `oa_broadcasts` for the re
 
 ONE-214 (DATA-CONTRACT §141): Google Business posts (`google_per_week`) work like Zalo OA posts, without broadcasts.
 ONE-215 (§142): set_pace changes the posts a week of any channel for the rest of a month that may already have a plan.
+ONE-236 (§159): videos of one product are kept VIDEO_GAP_DAYS apart and each takes another angle (pick_video);
+refresh_videos does the same for a month already planned.
 
 "Orders with the code" is a sure match. Search clicks are the post's own page. Nothing here says a
 post caused a sale; the web page states that.
 """
 import calendar
 import re
+import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
@@ -80,6 +83,12 @@ TOPIC_CHARS = 300
 KEYWORD_CHARS = 200
 PRODUCT_DAYS = 90
 TOPIC_SOURCES = 10
+# ONE-236: products a plan draws topics from, and how many best sellers are read to find that many different ones
+# (one product sold in several sizes or under several names counts once, see topic_name).
+PRODUCT_TOPICS = 20
+PRODUCTS_READ = 60
+REFRESH_ROUNDS = 10
+VIDEO_GAP_DAYS = 14  # days between two videos about the same product, when there are enough products
 MEASURE_DAYS = (7, 30)
 COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, product, key_message, cta, platforms, "
            "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, created_at, updated_at")
@@ -177,7 +186,7 @@ def topic_sources(engine, org):
         today = datetime.now(ZoneInfo(tz)).date()
         params = {"start": today - timedelta(days=PRODUCT_DAYS - 1), "stop": today + timedelta(days=1), "tz": tz,
                   "cancelled": list(biz_metrics.CANCELLED)}
-        items, _more = biz_metrics._top_products(conn, params)
+        items, _more = biz_metrics._top_products(conn, params, PRODUCTS_READ)
     queries = []
     if found:
         queries = [i["query"] for i in found["opportunities"]] + [i["query"] for i in found["top_queries"]]
@@ -192,9 +201,40 @@ def topic_sources(engine, org):
             keywords.append(k)
     for i in range(len(names)):
         p = clean_label(clean.get(f"p{i}"), 200)
-        if p and model_input.REDACTED not in p and p not in products:
+        if p and model_input.REDACTED not in p and not any(same_topic(topic_name(p), topic_name(x)) for x in products):
             products.append(p)
-    return keywords[:TOPIC_SOURCES], products[:TOPIC_SOURCES], today
+    return keywords[:TOPIC_SOURCES], products[:PRODUCT_TOPICS], today
+
+
+# Sizes and counts: "140g", "1 kg", "500 tờ"; units that also end model names ("107w") or stand after one ("2385 chai")
+# count only when written together with the number, or not at all.
+_MEASURE = re.compile(r"\b\d+(?:[.,]\d+)*(?:\s?(?:mg|g|gr|gram|gsm|kg|ml|lit|lít|mm|cm|gb|tb|tờ|trang)|(?:l|cái|chai|hộp|bộ|cuộn))\b")
+_PAPER = re.compile(r"a[3-6]")
+_LONG_MODEL = re.compile(r"[^\W\d_]*(\d{4,})[^\W\d_]*")  # "tn2385", "6030w", "l2321dn": the number is the model
+_MODEL = re.compile(r"[^\W\d_]+(\d{3}[^\W\d_]*)")  # "lbp611cn"
+
+
+def _model(word):
+    """The model code of a word with a digit, or None: "TN2385", "TN-2385" and "2385" are one model, "107w" and "135w"
+    two."""
+    if _PAPER.fullmatch(word) or len(word) < (3 if word.isdigit() else 2) or not any(ch.isdigit() for ch in word):
+        return None
+    match = _LONG_MODEL.fullmatch(word) or _MODEL.fullmatch(word)
+    return match.group(1) if match else word
+
+
+def topic_name(label):
+    """What a product name or search term is about: (first word, model codes, all words), sizes and paper formats left
+    out. "Mực nạp chai 12A 140g" and "Mực nạp 12A/ 303" share the first word and a code; "Trống drum 12A" does not."""
+    words = re.findall(r"[^\W_]+", _MEASURE.sub(" ", unicodedata.normalize("NFC", label or "").lower()))
+    codes = frozenset(code for code in map(_model, words) if code)
+    return (words[0] if words else "", codes, tuple(words))
+
+
+def same_topic(a, b):
+    """Two topic_name values about the same thing: same kind of product (first word) for a shared model code, or the
+    same words when a name has no code."""
+    return a[2] == b[2] or (a[0] == b[0] and bool(a[1] & b[1]))
 
 
 def topic_pool(channel, keywords, products):
@@ -205,17 +245,21 @@ def topic_pool(channel, keywords, products):
 
 
 def build_items(first, today, web_per_week, fb_per_week, keywords, products, video_per_week=0, oa_per_week=0,
-                oa_broadcasts=0, google_per_week=0, used=None):
+                oa_broadcasts=0, google_per_week=0, used=None, videos=()):
     """The plan as dicts (planned_on, channel, topic, keyword, and for videos and Zalo OA posts product, key_message,
     cta; platforms for videos; broadcast for OA posts). Website posts lead with keywords (search traffic), the others
     with products; each falls back to the other list, then a generic topic. The texts are a starting point the owner
     edits. `oa_broadcasts` OA posts, spread over the month, are marked as broadcasts. `used` {channel: items of recent
     months} (recent_counts) makes Zalo OA and Google posts go on where they stopped, so a daily channel does not start
-    over with the same topics each month (Google treats repeated posts as spam)."""
-    items = []
+    over with the same topics each month (Google treats repeated posts as spam). `videos` (video_uses): the videos
+    planned around this month, which pick_video keeps away from."""
+    items, videos = [], list(videos)
     for channel, per_week in (("wordpress", web_per_week), ("facebook_page", fb_per_week), ("video", video_per_week),
                               ("zalo_oa", oa_per_week), ("google_business", google_per_week)):
         pool = topic_pool(channel, keywords, products)
+        if channel == "video":
+            items += [pick_video(pool, day, videos) for day in plan_days(first, today, per_week)]
+            continue
         start = (used or {}).get(channel, 0) if channel in DAILY_CHANNELS else 0
         items += [plan_item(channel, pool, n, day) for n, day in enumerate(plan_days(first, today, per_week), start)]
     oa = [i for i in items if i["channel"] == "zalo_oa"]
@@ -227,12 +271,10 @@ def build_items(first, today, web_per_week, fb_per_week, keywords, products, vid
 
 
 def plan_item(channel, pool, n, day):
-    """The item a channel gets for `day` with the n-th topic of its pool (topic_pool), going round."""
+    """The item a channel gets for `day` with the n-th topic of its pool (topic_pool), going round. Videos: pick_video."""
     kind, label = pool[n % len(pool)]
     item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
-    if channel == "video":
-        item |= _video_texts(kind, label)
-    elif channel in DAILY_CHANNELS:
+    if channel in DAILY_CHANNELS:
         item |= _post_texts(channel, kind, label, n // len(pool))
     elif kind == "kw":
         item["topic"] = f"Bài về từ khóa: {label}"
@@ -275,18 +317,76 @@ def _post_texts(channel, kind, label, turn=0):
             "broadcast": False}
 
 
-def _video_texts(kind, label):
+# Angles a video takes on the same product or search term (ONE-236): each video about it takes one not used in the last
+# months, so two videos about one product are two different scripts.
+VIDEO_ANGLES = {
+    "p": (
+        ("Video giới thiệu: {}", "{}: dùng cho ai, lợi ích chính, vì sao nên mua ở cửa hàng"),
+        ("Video cách chọn đúng: {}", "Cách nhận biết và chọn đúng {}: quay cận cảnh điểm cần xem, tránh mua nhầm"),
+        ("Video hướng dẫn dùng: {}", "Làm mẫu từng bước dùng {}, quay cận tay thao tác, chỉ chỗ hay làm sai"),
+        ("Video lỗi hay gặp: {}", "Một lỗi khách hay gặp với {}: dấu hiệu, nguyên nhân, cách xử lý"),
+        ("Video hỏi đáp: {}", "Trả lời một câu khách hay hỏi trước khi mua {}"),
+        ("Video hậu trường: {}", "Cửa hàng kiểm tra {} thế nào trước khi giao cho khách"),
+    ),
+    "kw": (
+        ("Video trả lời khách tìm: {}", "Trả lời ngắn, dễ hiểu câu khách hay tìm \"{}\" và cách cửa hàng giúp"),
+        ("Video kinh nghiệm: {}", "Kinh nghiệm thực tế về \"{}\": nên xem gì trước, tránh gì"),
+        ("Video tự làm hay gọi thợ: {}", "Với \"{}\": việc nào tự làm được, khi nào nên gọi cửa hàng"),
+    ),
+    "g": (("{}", "Cửa hàng làm gì, cho ai, vì sao nên chọn"),),
+}
+TOPUP_PREFIX = "Giao bù: "  # month_plan.topup_items puts it before the topic
+
+
+def _video_texts(kind, label, angle=0):
     """Topic, product, key message, call to action and platforms of a planned video (no figures, no prices)."""
-    if kind == "p":
-        topic, product = f"Video giới thiệu: {label}", label[:PRODUCT_CHARS]
-        message = f"{label}: dùng cho ai, lợi ích chính, vì sao nên mua ở cửa hàng"
-    elif kind == "kw":
-        topic, product = f"Video trả lời khách tìm: {label}", None
-        message = f"Trả lời ngắn, dễ hiểu câu khách hay tìm \"{label}\" và cách cửa hàng giúp"
-    else:
-        topic, product, message = label, None, "Cửa hàng làm gì, cho ai, vì sao nên chọn"
-    return {"topic": topic, "product": product, "key_message": message[:MESSAGE_CHARS], "cta": DEFAULT_CTA,
+    title, message = VIDEO_ANGLES[kind][angle]
+    return {"topic": title.format(label), "product": label[:PRODUCT_CHARS] if kind == "p" else None,
+            "key_message": message.format(label)[:MESSAGE_CHARS], "cta": DEFAULT_CTA,
             "platforms": list(DEFAULT_PLATFORMS)}
+
+
+def video_use(day, topic, label):
+    """One planned video as pick_video compares it."""
+    return {"day": day, "topic": (topic or "").removeprefix(TOPUP_PREFIX), "name": topic_name(label or topic)}
+
+
+def video_uses(c, first, without=()):
+    """Videos planned (not skipped) from RECENT_MONTHS before `first`'s month on, those with an id in `without` left
+    out."""
+    return [video_use(r.planned_on, r.topic, r.label) for r in c.execute(text("""SELECT planned_on, topic,
+        coalesce(product, keyword, topic) AS label FROM content_plan_items
+      WHERE channel='video' AND status='planned' AND month >= :since AND id <> ALL(CAST(:without AS uuid[]))
+      ORDER BY planned_on, id"""), {"since": add_months(first, -RECENT_MONTHS), "without": [str(i) for i in without]})]
+
+
+def _video_gap(day, name, uses):
+    """Days between `day` and the nearest video about `name`; None when there is none."""
+    return min((abs((day - u["day"]).days) for u in uses if same_topic(u["name"], name)), default=None)
+
+
+def pick_video(pool, day, uses, *, in_order=False):
+    """The video for `day`: the topic of `pool` with no video less than VIDEO_GAP_DAYS away, the least used first, then
+    pool order (`in_order`: pool order alone); with too few topics, the one whose nearest video is furthest. It takes
+    the first angle not used on that topic yet, or the one used longest ago. The pick is added to `uses`."""
+    def rank(n):
+        name = topic_name(pool[n][1])
+        gap = _video_gap(day, name, uses)
+        if gap is None or gap >= VIDEO_GAP_DAYS:
+            return (0, 0 if in_order else sum(same_topic(u["name"], name) for u in uses), n)
+        return (1, -gap, n)
+
+    kind, label = pool[min(range(len(pool)), key=rank)]
+    name = topic_name(label)
+    last = {}
+    for n, (title, _message) in enumerate(VIDEO_ANGLES[kind]):
+        last[n] = max((u["day"] for u in uses if same_topic(u["name"], name)
+                       and u["topic"].startswith(title.format("").strip())), default=date.min)
+    item = {"planned_on": day, "channel": "video", "keyword": label if kind == "kw" else None}
+    item |= _video_texts(kind, label, min(last, key=lambda n: (last[n], n)))
+    item["topic"] = item["topic"][:TOPIC_CHARS]
+    uses.append(video_use(day, item["topic"], label))
+    return item
 
 
 def script_brief(item):
@@ -331,6 +431,11 @@ class PlanPace(BaseModel):
     google_per_week: int | None = Field(default=None, ge=0, le=MAX_GOOGLE_PER_WEEK)
 
 
+class VideoRefresh(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    month: str = Field(min_length=7, max_length=7)
+
+
 class ItemChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     planned_on: date | None = None
@@ -365,9 +470,9 @@ def create_plan(data: PlanCreate, request: Request):
     if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
         raise HTTPException(422, "Month out of range")
     with _tx(org) as c:
-        used = recent_counts(c, first)
+        used, videos = recent_counts(c, first), video_uses(c, first)
     items = build_items(first, today, data.web_per_week, data.facebook_per_week, keywords, products,
-                        data.video_per_week, data.oa_per_week, data.oa_broadcasts, data.google_per_week, used)
+                        data.video_per_week, data.oa_per_week, data.oa_broadcasts, data.google_per_week, used, videos)
     if not items:
         raise HTTPException(422, "No days left in this month")
     cadence = {k: getattr(data, k) for k in CADENCE}
@@ -425,7 +530,11 @@ def set_pace(data: PlanPace, request: Request):
                 skip += drop
                 over += max(0, len(held) - len(drop) - want)
             pool = topic_pool(channel, keywords, products)
-            items += [plan_item(channel, pool, n, day) for n, day in enumerate(days, used.get(channel, 0))]
+            if channel == "video":
+                videos = video_uses(c, first, skip)
+                items += [pick_video(pool, day, videos) for day in sorted(days)]
+            else:
+                items += [plan_item(channel, pool, n, day) for n, day in enumerate(days, used.get(channel, 0))]
         if skip:
             c.execute(text("""UPDATE content_plan_items SET status='skipped', broadcast=false, skipped_by_app=false,
               updated_at=now() WHERE id = ANY(:ids)"""), {"ids": skip})
@@ -434,6 +543,76 @@ def set_pace(data: PlanPace, request: Request):
                      request=request, metadata={"month": data.month, "added": len(ids), "skipped": len(skip), "kept_over": over, **pace})
         return {"month": data.month, "added": len(ids), "skipped": len(skip), "kept_over": over,
                 "items": _items(c, first), "pace": current_pace(c, first, today)}
+
+
+@router.post("/videos/refresh", status_code=201)
+@access("admin")
+def refresh_videos(data: VideoRefresh, request: Request):
+    """ONE-236: replace the videos of a planned month, from tomorrow on, that are too close to another one about the same
+    product or repeat its angle. A replaced item is skipped and a new one takes its day, so an app that took it drops it
+    and takes the new one (the app copies an item once, it would not see a changed topic). Kept: videos posted or edited
+    by a person, and those no topic would improve; asking again changes nothing more."""
+    s = request.state.session
+    org = s["organization_id"]
+    try:
+        first = parse_month(data.month)
+    except ValueError:
+        raise HTTPException(422, "Invalid month") from None
+    keywords, products, today = topic_sources(_engine(), org)
+    this_month = today.replace(day=1)
+    if not this_month <= first <= add_months(this_month, MAX_MONTHS_AHEAD):
+        raise HTTPException(422, "Month out of range")
+    pool = topic_pool("video", keywords, products)
+    with _tx(org) as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
+        rows = c.execute(text("""SELECT id, planned_on, topic, coalesce(product, keyword, topic) AS label
+          FROM content_plan_items i WHERE month=:m AND channel='video' AND status='planned' AND planned_on > :today
+            AND posted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM audit_events e WHERE e.action = 'content_plan.change'
+              AND e.actor_type = 'user' AND e.target_id = i.id AND e.metadata->'fields' <> '["status"]'::jsonb)
+          ORDER BY planned_on, id FOR UPDATE OF i"""), {"m": first, "today": today}).mappings().all()
+        uses = video_uses(c, first, [r["id"] for r in rows])
+        # Without products (source down, no recent order) nothing is better than what is planned.
+        planned = [(r["id"], video_use(r["planned_on"], r["topic"], r["label"])) for r in rows]
+        skip, items = replacements(pool, planned, uses) if products else ([], [])
+        if skip:
+            c.execute(text("""UPDATE content_plan_items SET status='skipped', skipped_by_app=false, updated_at=now()
+              WHERE id = ANY(:ids)"""), {"ids": skip})
+        add_items(c, org, first, items, user_id=s["user_id"], source="video_refresh")
+        audit.record(c, org, "content_plan.video_refresh", actor_id=s["user_id"], target_type="content_plan",
+                     target_id=None, request=request, metadata={"month": data.month, "replaced": len(skip)})
+        return {"month": data.month, "replaced": len(skip), "items": _items(c, first)}
+
+
+def replacements(pool, planned, fixed):
+    """(ids to skip, items to put in their place) for the `planned` videos [(id, video_use)] by day, next to the
+    `fixed` ones (video_use). First the videos that are fine as they are stay, so a crowded one never takes their
+    product; then each other one is replaced when that is better: further from the next video about its product, or a
+    topic text not used yet where it repeats one. Gone over again until nothing changes, so asking twice changes
+    nothing more."""
+    now, items = dict(planned), {}
+    for _round in range(REFRESH_ROUNDS):
+        fine, crowded = list(fixed), []
+        for item_id, use in now.items():
+            gap = _video_gap(use["day"], use["name"], fine)
+            if (gap is None or gap >= VIDEO_GAP_DAYS) and use["topic"] not in {u["topic"] for u in fine}:
+                fine.append(use)
+            else:
+                crowded.append(item_id)
+        changed = False
+        for item_id in crowded:
+            use, others = now[item_id], [*fixed, *(u for i, u in now.items() if i != item_id)]
+            gap, texts = _video_gap(use["day"], use["name"], others), {u["topic"] for u in others}
+            trial = list(others)
+            item = pick_video(pool, use["day"], trial)
+            new_gap = _video_gap(use["day"], trial[-1]["name"], others)
+            nearer = new_gap is not None and new_gap < min(VIDEO_GAP_DAYS, VIDEO_GAP_DAYS if gap is None else gap)
+            further = gap is not None and gap < VIDEO_GAP_DAYS and (new_gap is None or new_gap > gap)
+            if further or (use["topic"] in texts and item["topic"] not in texts and not nearer):
+                now[item_id], items[item_id], changed = trial[-1], item, True
+        if not changed:
+            break
+    return list(items), list(items.values())
 
 
 def pace_week(days, want, active):

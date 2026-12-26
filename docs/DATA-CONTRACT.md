@@ -1653,3 +1653,14 @@ File `.onebk` (ONE-176) thành một **tổ chức mới, đang tạm ngưng**. 
 - Địa chỉ lấy từ môi trường, không từ cơ sở dữ liệu: ai vào được trang quản trị cũng không đổi được nơi nhận.
 - `platform_notices`: mỗi sự kiện báo một lần; gửi lỗi thì thử lại sau 10 phút, tối đa 6 lần, rồi ghi lỗi vào log worker. Kết quả không rõ cũng thử lại, nên có thể nhận hai thư giống nhau. Sự kiện quá 3 ngày, hoặc trước migration này, không báo.
 - `one_app` chỉ gọi được hai hàm `platform_notice_next/sent`, không đọc bảng nền tảng nào. Nếu role này bị chiếm, kẻ đó đánh dấu "đã báo" được; nhật ký nền tảng vẫn còn nguyên.
+
+## 159. Video trong lịch không dồn vào vài sản phẩm (ONE-236) — E2 (không migration; ONE không gửi ra ngoài, không gọi model)
+
+Founder 26/12/2026: lịch video tháng 1 lặp một sản phẩm 4–5 lần, có hai video cách nhau 2 ngày, ý chính giống hệt nhau. Nguyên nhân: danh sách chỉ lấy 10 mã bán chạy, một sản phẩm bán dưới nhiều tên chiếm nhiều chỗ, chia lần lượt không nhìn ngày và tháng trước; video chỉ có một mẫu ý chính.
+
+- **Nguồn chủ đề** (mọi kênh, Giao bù): đọc 60 mã bán chạy 90 ngày, gộp mã cùng sản phẩm, giữ 20. Cùng sản phẩm = cùng chữ đầu và chung một mã model ("Mực nạp chai 12A 140g" và "Mực nạp 12A / 303"; "Trống drum 12A" là sản phẩm khác); tên không có mã thì phải giống mọi chữ. Dung tích, khối lượng, số tờ, khổ giấy không tính là mã; mã từ 4 số chỉ so phần số ("TN2385", "TN-2385"; "6030w", "6030"), mã ngắn hơn so cả đuôi ("107w" khác "135w").
+- **Chọn video** (`content_plan.pick_video`; lập lịch tay, tự lập ngày 25, tăng số bài, Giao bù): sản phẩm không có video nào trong vòng 14 ngày trước và sau, ít làm nhất trong 3 tháng trước, rồi tới bán chạy hơn. Không đủ sản phẩm thì lấy sản phẩm cách xa nhất. Giao bù giữ thứ tự chủ đề xem nhiều trước, vẫn cách 14 ngày.
+- **Góc nội dung**: sản phẩm có 6 góc (giới thiệu, cách chọn đúng, hướng dẫn dùng, lỗi hay gặp, hỏi đáp, hậu trường), từ khóa 3 góc; mỗi video lấy góc chưa dùng cho sản phẩm đó, hết góc thì lấy góc lâu nhất chưa dùng. Vẫn là mẫu câu, không giá, không số liệu.
+- `POST /org/content-plan/videos/refresh` (admin+) `{"month"}` → `{"month", "replaced", "items"}`: từ ngày mai, video quá gần video cùng sản phẩm hoặc trùng chủ đề được chuyển "bỏ qua" và một mục mới (mã chiến dịch mới) vào đúng ngày đó, chỉ khi mục mới tốt hơn. App đã nhận mục cũ đọc thấy `skipped` rồi bỏ, nhận mục mới như mọi mục. Giữ nguyên: video đã đăng, video người đã lưu sửa. Bấm lại không đổi thêm; ONE không đọc được sản phẩm nào thì không thay gì. Audit `content_plan.video_refresh {month, replaced}`.
+- Lịch đã lập không tự đổi; chủ bấm "Thay video trùng sản phẩm" ở Lịch nội dung. Bài web và Facebook vẫn chia lần lượt như cũ.
+- Quay lại: revert PR; mục đã thay vẫn dùng được.
