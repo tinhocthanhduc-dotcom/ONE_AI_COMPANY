@@ -4,7 +4,7 @@
 - POST /org/autonomy/rules: the department agent proposes a rule; it waits on Chờ duyệt (approval autonomy.rule).
 - POST /org/autonomy/rules/{id}/pause: stop one active rule.
 - POST /org/autonomy/stop-all: "Dừng tất cả tự quyền".
-This version is a dry run: nothing here or in the worker sends anything outside ONE.
+Channel dry_run only records; channel app_zalo (ONE-225) queues messages for the connected sales app.
 """
 from typing import Literal
 from uuid import UUID
@@ -17,7 +17,7 @@ from tenant import TenantContext, tenant_transaction
 router = APIRouter()
 
 ERRORS = {"not_found": 404, "not_active": 409, "no_agent": 409, "no_policy": 409, "template": 409, "rule": 409, "running": 409,
-          "hash": 409}
+          "hash": 409, "no_app": 409, "many_apps": 409, "no_source": 409, "app_old": 409}
 
 
 def access(role):

@@ -1533,3 +1533,19 @@ Founder 25/12/2026, phần 3 "đo tiền trước": mỗi tuần một con số,
 - Bản tin sáng **thứ Hai** thêm `effect_week` (tuần vừa xong, kèm `lines`), hiện ở trang Bản tin và trong chữ Zalo của bản tin (app bán hàng gửi như cũ, không thêm tin). Chưa đo, chưa tốn gì thì không có. Agent CEO không nhận phần này.
 - Web: khối "Theo tuần" đầu trang Hiệu quả ONE.
 - Quay lại: revert, không có dữ liệu mới.
+
+## 149. Quy tắc tự quyền gửi thật tin nhắc nợ qua Zalo (ONE-225, GOVERNANCE "Gửi theo quy tắc tự quyền (A+)") — E2 (migration 125; có gửi ra ngoài, **mặc định tắt**)
+
+Founder 26/12/2026 06:57 VN chọn "Cho làm, mặc định tắt". Mở rộng §101 (quy tắc) và hộp thư app (`app_outbox`, ONE-153). Merge hay migration **không bật gì**: chỉ khi owner duyệt một quy tắc kênh `app_zalo` ở Chờ duyệt thì mới có tin tự gửi. Quy tắc cũ vẫn là chạy thử.
+
+- **Kênh** `app_zalo` bên cạnh `dry_run` (mặc định của API và form). ONE xếp tin vào `app_outbox` với `rule_id`; app kết nối có quyền `messages.send` gửi qua Zalo như tin chủ duyệt tay. ONE không gọi Zalo.
+- **Phê duyệt kỹ thuật (điều 5):** mỗi tin có một dòng `autonomy_sends` (quy tắc, tin nháp, hash chữ, số nợ) và một dòng `app_outbox` cùng hash. Với kênh này hai bảng đó giữ vai `outbound_actions` + phê duyệt kỹ thuật của ADR-0005 D9, vì tin đi qua app chứ không qua bộ gửi của ONE. Trigger DB từ chối tin mang `rule_id` nếu quy tắc không đang chạy, thiếu dòng `autonomy_sends` khớp, hoặc `queued_by` khác người duyệt quy tắc; và từ chối giao cho app khi quy tắc đã dừng. Mỗi tin nháp chỉ được lấy một lần mỗi kênh. Tin `failed` hay chưa rõ không tự gửi lại.
+- **Điều kiện tạo hay duyệt quy tắc gửi thật** (409): `no_app`, `many_apps`, `no_source` (app chưa gắn nguồn mã khách), `app_old` (app chưa báo phản ứng khách trong 60 phút). `GET /org/autonomy` trả `zalo_problem`.
+- **Lúc xếp hàng:** như §101 (đúng mẫu, chưa ai sửa, số liệu mới, trong giờ, dưới mức nợ, dưới số tin/ngày), cộng: công tắc nhắc nợ đang bật (§110), trong `PER_DAY` của tổ chức, khách có mã ở app, mỗi khách cách nhau ít nhất 48 giờ dù có nhiều khoản nợ, và khách từng phàn nàn hay xin ngừng sau tin của ONE thì không bao giờ tự nhắn nữa (chủ vẫn gửi tay được).
+- **Lúc app lấy tin** (`POST /ext/v1/outbox/take`): khóa quy tắc trước, xét ngắt mạch, rồi kiểm lại giờ gửi, app còn báo phản ứng, số liệu, và chữ soạn lại phải trùng. Ngoài giờ thì chờ; qua ngày thì rút về chủ; chữ khác thì rút về chủ.
+- **Ngắt mạch (điều 6)**, tính từ lúc duyệt: khách phàn nàn (`complaint`: app báo hoặc phiếu hỗ trợ loại phàn nàn), xin ngừng (`opt_out`), 3 tin lỗi của quy tắc trong 24 giờ (`failed`), báo cáo Kiểm soát có cờ (`auditor`), chạm hạn mức (`limit`, sau khi app đã lấy hết tin trong hạn mức), đổi mẫu, hết hạn, Dừng, Dừng tất cả. Dừng là rút mọi tin app chưa nhận về chủ. Tin app đã nhận thì không rút được.
+- **`POST /ext/v1/outbox/reactions`** `{"items": [{"id": <tin>, "kind": "complaint|opt_out"}]}` (≤50, quyền `messages.send`) → `{"recorded": n}`. App gọi trước mỗi lần lấy tin, danh sách rỗng nghĩa là đã xem và không có gì. Không gửi chữ hay tên khách. Tin không phải của app đó thì bỏ qua. Bảng `outbox_reactions` (RLS, chỉ thêm) và `connected_apps.reactions_at`.
+- **Lịch sử nói thật:** Việc và audit ghi hệ thống gửi theo quy tắc, không ghi chủ bấm; `case_drafts.decided_by` là người duyệt quy tắc.
+- **Giới hạn còn lại:** nhận ra khách phàn nàn dựa vào từ khóa ở app, có thể sót; khách trả lời qua điện thoại thì phải mở phiếu phàn nàn ở ONE.
+- Web: form chọn cách chạy (mặc định chạy thử), Chờ duyệt ghi rõ GỬI THẬT, "Đã tự làm hôm nay" hiện kết quả từng tin.
+- Quay lại: bấm Dừng tất cả tự quyền là ngừng ngay. `alembic downgrade 124_more_agent_work` từ chối khi đã có quy tắc gửi thật hoặc phản ứng của khách (không xóa dữ liệu).

@@ -33,7 +33,7 @@ BUSINESS = frozenset({
     "daily_briefs", "dev_tickets", "effect_assignments", "goals", "inquiries", "kpi_targets", "ledger_capital",
     "ledger_customers", "ledger_einvoice_refs", "ledger_expenses", "ledger_invoices", "ledger_new_customer_months",
     "ledger_payments", "ledger_subscriptions", "messenger_intake_status", "messenger_seen", "new_customer_reviews",
-    "one_leads", "outbound_actions", "owner_requests", "request_items", "prospects", "recurring_plans", "review_asks", "review_replies", "sent_messages",
+    "one_leads", "outbound_actions", "outbox_reactions", "owner_requests", "request_items", "prospects", "recurring_plans", "review_asks", "review_replies", "sent_messages",
     "service_health",
     "source_comparisons", "source_files", "staff_targets", "stock_items", "stock_moves", "support_tickets", "sync_runs", "task_runs", "tasks",
     "web_form_status",

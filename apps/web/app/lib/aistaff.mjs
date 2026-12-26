@@ -16,6 +16,20 @@ export const ZALO_STATE = {
 };
 // ONE-149: A+ rules (GOVERNANCE v0.5). Limits mirror the API (autonomy.py); the API is the authority.
 export const AUTO = { maxAmount: 5_000_000, maxDaily: 200, maxDays: 30, firstHour: 8, lastHour: 20 };
+// ONE-225: a rule only records (dry_run, the default) or really sends by Zalo through the connected sales app.
+export const CHANNEL = { dry_run: "Chạy thử (chỉ ghi lại)", app_zalo: "Gửi thật qua Zalo" };
+export const ZALO_PROBLEM = {
+  no_app: "Chưa có app nào kết nối được phép gửi tin.",
+  many_apps: "Đang có nhiều app cùng được phép gửi tin; chỉ để một app.",
+  no_source: "App gửi tin chưa gắn với nguồn dữ liệu khách ở trang App kết nối.",
+  app_old: "App bán hàng chưa báo về khách phàn nàn hay xin ngừng nhận tin trong 1 giờ qua. Cập nhật app hoặc kiểm tra app có đang chạy.",
+};
+// What became of a message a sending rule took.
+export function autoSent(t) {
+  if (t?.mode === "dry_run") return "Chạy thử (chưa gửi)";
+  return { queued: "Đang chờ app gửi Zalo", claimed: "App đang gửi Zalo", sent: "Đã gửi qua Zalo", no_chat: "Chưa gửi: khách chưa gắn Zalo",
+    failed: "Gửi Zalo lỗi", cancelled: "Đã rút lại, chưa gửi" }[t?.zalo] || "Chưa rõ kết quả gửi";
+}
 
 function int(f, name, lo, hi) {
   const v = f.get(name);
@@ -69,8 +83,9 @@ export const OPS = {
     const from = int(f, "send_from_hour", AUTO.firstHour, AUTO.lastHour - 1);
     const to = int(f, "send_to_hour", AUTO.firstHour + 1, AUTO.lastHour);
     const days = int(f, "valid_days", 1, AUTO.maxDays);
-    if (!kind || daily === null || cap === null || from === null || to === null || days === null || from >= to) return null;
-    return ["/org/autonomy/rules", { kind, channel: "dry_run", daily_limit: daily, max_amount_minor: cap,
+    const channel = f.has("channel") ? oneOf(f, "channel", Object.keys(CHANNEL)) : "dry_run";
+    if (!kind || !channel || daily === null || cap === null || from === null || to === null || days === null || from >= to) return null;
+    return ["/org/autonomy/rules", { kind, channel, daily_limit: daily, max_amount_minor: cap,
       send_from_hour: from, send_to_hour: to, valid_days: days }, "auto_proposed"];
   },
   pause: (f) => {

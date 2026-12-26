@@ -3,7 +3,8 @@
 Founder 13/12/2026 13:23 VN: ONE decides who is reminded and writes the message; the department app only sends it.
 The owner still approves every message (GOVERNANCE: outbound approved one by one): "Gửi qua Zalo" on a pending
 draft queues exactly the text he sees. The app (scope messages.send) takes queued messages, sends each through its
-Zalo bot to the customer with that code, and reports:
+Zalo bot to the customer with that code, and reports (ONE-225: a message may also be queued by a rule the owner approved,
+app_outbox.rule_id; autonomy.py decides whether it may go, again when the app takes it):
 
 - sent: the case moves on exactly as when the owner marks the message sent himself;
 - no_chat: the customer has no Zalo chat linked in the app; the draft stays with the owner to send by hand;
@@ -197,7 +198,8 @@ def close_orphans(conn):
 
 
 OLD_FACTS = {"old_amount": "Tin chưa gửi: số nợ đã đổi sau khi chủ duyệt, tin quay về chủ",
-             "old_data": "Tin chưa gửi: số liệu nguồn đã dừng hoặc quá cũ, tin quay về chủ"}
+             "old_data": "Tin chưa gửi: số liệu nguồn đã dừng hoặc quá cũ, tin quay về chủ",
+             "old_text": "Tin tự quyền chưa gửi: chữ không còn đúng mẫu với số liệu hôm nay, tin quay về chủ"}
 
 
 def _old_facts(conn, r):
@@ -210,6 +212,10 @@ def take(conn, app_id, now=None):
     A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead; so is one whose
     figures changed or stopped since the owner approved it (ONE-218), which goes back to the owner with a note."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    # ONE-225: first of all, the rules that may send now (this stops a rule whose breaker tripped and takes its messages
+    # back). Locking the rules before the messages keeps "Dừng tất cả tự quyền" and this pass in one order.
+    import autonomy  # imported late (cycle)
+    rules = autonomy.gate(conn)
     # ONE-161: kinds the owner paused stay queued (not handed out); held longer than HOLD_MAX they go back to the owner.
     held = send_switches.paused(conn)
     kind = send_switches.outbox_kind_sql("o.template_key")
@@ -220,12 +226,12 @@ def take(conn, app_id, now=None):
         cases.event(conn, r.organization_id, r.case_id, "note", actor_type="system",
                     note="Tin bị giữ quá 24 giờ vì loại tin đang tạm dừng: tin quay về chủ gửi tay")
     rows = conn.execute(text(f"""SELECT o.id, o.status, o.claimed_at, o.customer_code, o.template_key, o.body,
-        o.queued_at, o.organization_id, o.case_id, d.status AS draft_status
+        o.queued_at, o.organization_id, o.case_id, o.rule_id, d.status AS draft_status
       FROM app_outbox o JOIN case_drafts d ON d.id = o.draft_id
-      WHERE o.app_id = :app AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
+      WHERE o.app_id = :app AND (o.rule_id IS NULL OR o.rule_id = ANY(:rules)) AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
         OR (o.status = 'claimed' AND o.claimed_at < :again AND NOT ({kind} = ANY(:held))))
       ORDER BY o.queued_at, o.id LIMIT :n FOR UPDATE OF o SKIP LOCKED"""),
-      {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE, "held": held}).mappings().all()
+      {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE, "held": held, "rules": rules}).mappings().all()
     out = []
     for r in rows:
         if r["status"] == "queued" and r["draft_status"] != "pending":
@@ -234,6 +240,8 @@ def take(conn, app_id, now=None):
             continue
         # Only a message never handed out: one handed out already may have reached the customer, so it is not taken back.
         old = _old_facts(conn, r) if r["status"] == "queued" else None
+        if old is None and r["status"] == "queued" and r["rule_id"] and not autonomy.still_template(conn, r):
+            old = "old_text"
         if old is not None:
             conn.execute(text("UPDATE app_outbox SET status='cancelled', done_at=:now WHERE id=:id"),
                          {"now": now, "id": r["id"]})
@@ -266,7 +274,8 @@ def report(conn, org, app_id, outbox_id, result, app_ref=None):
         if draft == "pending":
             try:
                 with conn.begin_nested():
-                    moved = agent_staff.decide(conn, org, row["draft_id"], "sent", user_id=row["queued_by"])
+                    moved = agent_staff.decide(conn, org, row["draft_id"], "sent", user_id=row["queued_by"],
+                                               by_rule=row["rule_id"] is not None)
             except (agent_staff.DraftError, cases.CaseError):
                 moved = None
         if moved != "sent":
@@ -277,3 +286,32 @@ def report(conn, org, app_id, outbox_id, result, app_ref=None):
     audit.record(conn, org, f"app_outbox.{result}", actor_type="system", target_type="case", target_id=row["case_id"],
                  metadata={"template": row["template_key"], "app_id": str(app_id)})
     return result
+
+
+REACTIONS = {"complaint": "Khách phàn nàn sau tin ONE gửi qua Zalo", "opt_out": "Khách xin ngừng nhận tin sau tin ONE gửi qua Zalo"}
+
+
+def record_reactions(conn, org, app_id, items):
+    """ONE-225: what customers answered to messages of this app: [{"id": outbox id, "kind": complaint|opt_out}]. An empty
+    list is the app saying it looked and found nothing. A new reaction stops every rule that sends (autonomy.gate).
+    Returns how many are new; ids that are not this app's, or never went out, are ignored."""
+    import autonomy  # imported late (cycle)
+    autonomy._active(conn)  # the rules are locked before anything else, as in take()
+    conn.execute(text("""UPDATE connected_apps SET reactions_at=now(), updated_at=now(), version=version+1
+      WHERE id=:id AND status='active'"""), {"id": app_id})
+    new = 0
+    for item in items:
+        row = conn.execute(text("""INSERT INTO outbox_reactions(id, organization_id, outbox_id, kind)
+          SELECT :id, o.organization_id, o.id, :kind FROM app_outbox o
+          WHERE o.id = :outbox AND o.app_id = :app AND o.status IN ('claimed', 'sent', 'failed')
+          ON CONFLICT (organization_id, outbox_id, kind) DO NOTHING RETURNING outbox_id"""),
+                           {"id": uuid4(), "kind": item["kind"], "outbox": item["id"], "app": app_id}).first()
+        if row is None:
+            continue
+        new += 1
+        case_id = conn.scalar(text("SELECT case_id FROM app_outbox WHERE id=:id"), {"id": row.outbox_id})
+        cases.event(conn, org, case_id, "note", actor_type="system", note=REACTIONS[item["kind"]])
+        audit.record(conn, org, f"app_outbox.{item['kind']}", actor_type="system", target_type="case", target_id=case_id,
+                     metadata={"app_id": str(app_id)})
+    autonomy.gate(conn)
+    return new

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isUuid } from "../lib/api.mjs";
-import { AUTO, DEPARTMENTS, MAX_BODY, MAX_DECIDE, ZALO_STATE, prechecked, zaloManyLabel } from "../lib/aistaff.mjs";
+import { AUTO, CHANNEL, DEPARTMENTS, MAX_BODY, MAX_DECIDE, ZALO_PROBLEM, ZALO_STATE, autoSent, prechecked, zaloManyLabel } from "../lib/aistaff.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { LoadError, PageHead } from "../lib/PageParts.js";
@@ -19,11 +19,12 @@ function n(value) {
 // ONE-149: A+ rules (GOVERNANCE v0.5): status and why a rule stopped.
 const RULE_STATUS = { pending: "Chờ anh/chị duyệt", active: "Đang chạy", rejected: "Đã từ chối", paused: "Đã dừng", expired: "Hết hạn" };
 const STOP_REASON = { owner: "anh/chị bấm dừng", stop_all: "Dừng tất cả tự quyền", limit: "chạm hạn mức tin/ngày",
-  template_changed: "mẫu tin đã đổi", expired: "hết hạn", rejected: "bị từ chối" };
+  template_changed: "mẫu tin đã đổi", expired: "hết hạn", rejected: "bị từ chối",
+  complaint: "có khách phàn nàn", opt_out: "có khách xin ngừng nhận tin", failed: "nhiều tin gửi lỗi", auditor: "Kiểm soát nêu cảnh báo" };
 const money = (v) => `${n(v).toLocaleString("vi-VN")} đ`;
 
 // ONE-139: departments the owner hands to AI, and the messages AI prepared for him to send (phone/Zalo).
-// ONE sends nothing: "Đã gửi" records that the owner sent it, and the case moves to its next step.
+// "Đã gửi" records that the owner sent it, and the case moves to its next step.
 // ONE-151: four parts behind tabs (?xem=), messages filtered by kind (?loai=), each message short until opened.
 const one = (v) => (typeof v === "string" ? v : "");
 const TONE = { over: "due due-over", today: "due due-today" };
@@ -54,7 +55,9 @@ export default async function AiStaff({ searchParams }) {
   const ab = auto?.status === 200 && auto.body && typeof auto.body === "object" ? auto.body : null;
   const rules = Array.isArray(ab?.rules) ? ab.rules.filter((r) => isUuid(r?.id)) : [];
   const done = Array.isArray(ab?.today) ? ab.today.filter((t) => isUuid(t?.id) && isUuid(t?.case_id)) : [];
-  const running = rules.some((r) => r.status === "active");
+  const running = rules.filter((r) => r.status === "active");
+  // ONE-225: why no rule can really send now (from the API); null when it can.
+  const zaloProblem = typeof ab?.zalo_problem === "string" ? ZALO_PROBLEM[ab.zalo_problem] || ZALO_PROBLEM.no_app : null;
   const enabled = departments.filter((d) => d.enabled).length;
   const counts = { drafts: drafts.length, calls: calls.length, auto: rules.filter((r) => r.status === "active").length, depts: enabled };
   const part = pickPart(one(params?.xem), counts);
@@ -72,7 +75,7 @@ export default async function AiStaff({ searchParams }) {
   return (
     <main>
       <Nav role={me.body?.role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
-      <PageHead title="AI làm thay (việc với khách)" intro="AI soạn sẵn tin gửi khách cho phòng chưa có người, theo từng Việc. Anh/chị sao chép, gửi qua Zalo hoặc điện thoại, rồi bấm Đã gửi. ONE không tự gửi tin nào. Việc nội bộ trong app quản lý (điều phối thợ, nhắc hẹn, nhắc chấm công) do Nhân viên AI của app đó làm, không đặt ở đây." />
+      <PageHead title="AI làm thay (việc với khách)" intro="AI soạn sẵn tin gửi khách cho phòng chưa có người, theo từng Việc. Anh/chị sao chép, gửi qua Zalo hoặc điện thoại, rồi bấm Đã gửi. ONE chỉ tự gửi tin nhắc nợ khi anh/chị đã duyệt một quy tắc gửi thật ở phần Tự quyền. Việc nội bộ trong app quản lý (điều phối thợ, nhắc hẹn, nhắc chấm công) do Nhân viên AI của app đó làm, không đặt ở đây." />
       <Notice ok={ok} error={error} />
       <LoadError status={data.status} forbidden="Chỉ chủ doanh nghiệp xem được trang này." />
       {body ? (
@@ -195,7 +198,11 @@ export default async function AiStaff({ searchParams }) {
           {part === "auto" && ab ? (
             <div className="my-layout">
               <section className="my-main" aria-label="Tự quyền (A+): AI tự làm theo quy tắc anh/chị duyệt">
-                <p className="note-warn">Bản này là <strong>chạy thử</strong>: ONE chỉ ghi lại tin nào quy tắc sẽ tự gửi, anh/chị vẫn tự gửi như ở Tin chờ gửi. Khi có Zalo OA + ZNS, quy tắc mới mới được gửi thật. Chỉ nhắc nợ khách đã mua hàng, khoản đến {money(AUTO.maxAmount)}, {AUTO.firstHour}h–{AUTO.lastHour}h, tối đa {AUTO.maxDays} ngày mỗi lần duyệt.</p>
+                {running.some((r) => r.channel === "app_zalo") ? (
+                  <p className="note-warn"><strong>Đang gửi thật:</strong> ONE tự gửi tin nhắc nợ qua Zalo theo quy tắc anh/chị đã duyệt, không hỏi từng tin. Bấm Dừng tất cả tự quyền để ngừng ngay.</p>
+                ) : null}
+                {zaloProblem ? <p className="note-warn"><strong>Chưa gửi thật qua Zalo được.</strong> {zaloProblem}</p> : null}
+                <p><strong>Chạy thử</strong>: ONE chỉ ghi lại tin nào sẽ tự gửi, anh/chị vẫn tự gửi. <strong>Gửi thật qua Zalo</strong>: app bán hàng gửi đúng tin mẫu cho khách đã gắn Zalo. Chỉ nhắc nợ khách đã mua hàng, khoản đến {money(AUTO.maxAmount)}, {AUTO.firstHour}h–{AUTO.lastHour}h, tối đa {AUTO.maxDays} ngày mỗi lần duyệt.</p>
                 {rules.length === 0 ? <p className="empty">Chưa có quy tắc nào.</p> : (
                   <ul className="my-cards">
                     {rules.map((r) => (
@@ -204,7 +211,7 @@ export default async function AiStaff({ searchParams }) {
                           <h3 className="my-card-title">{text(r.title)}</h3>
                           <span className={r.status === "active" ? "due due-new" : r.status === "pending" ? "due due-today" : "due"}>{RULE_STATUS[r.status] || text(r.status)}</span>
                         </div>
-                        <span className="row-meta">{r.channel === "dry_run" ? "Chạy thử" : text(r.channel)} · {n(r.daily_limit)} tin/ngày · nợ đến {money(r.max_amount_minor)} · {n(r.send_from_hour)}h–{n(r.send_to_hour)}h{r.status === "active" && vnDateTime(r.valid_until) ? ` · đến ${vnDateTime(r.valid_until)}` : ""}{r.stopped_reason && r.status !== "active" ? ` · ${STOP_REASON[r.stopped_reason] || text(r.stopped_reason)}` : ""}</span>
+                        <span className="row-meta">{CHANNEL[r.channel] || text(r.channel)} · {n(r.daily_limit)} tin/ngày · nợ đến {money(r.max_amount_minor)} · {n(r.send_from_hour)}h–{n(r.send_to_hour)}h{r.status === "active" && vnDateTime(r.valid_until) ? ` · đến ${vnDateTime(r.valid_until)}` : ""}{r.stopped_reason && r.status !== "active" ? ` · ${STOP_REASON[r.stopped_reason] || text(r.stopped_reason)}` : ""}</span>
                         <div className="rule-foot">
                           <span>Hôm nay: <strong>{n(r.today)}</strong></span>
                           {r.status === "active" ? (
@@ -226,16 +233,20 @@ export default async function AiStaff({ searchParams }) {
                     <form method="post" action="/actions/ai-staff" className="auto-rule">
                       <input type="hidden" name="op" value="rule" />
                       <input type="hidden" name="kind" value="collect_remind" />
+                      <label>Cách chạy <select name="channel" defaultValue="dry_run">
+                        <option value="dry_run">{CHANNEL.dry_run}</option>
+                        <option value="app_zalo" disabled={zaloProblem !== null}>{CHANNEL.app_zalo}</option>
+                      </select></label>
                       <label>Tối đa tin/ngày <input type="number" name="daily_limit" min={1} max={AUTO.maxDaily} defaultValue={10} required /></label>
                       <label>Khoản nợ tối đa (đ) <input type="number" name="max_amount_minor" min={1000} max={AUTO.maxAmount} step={1000} defaultValue={AUTO.maxAmount} required /></label>
                       <label>Từ giờ <input type="number" name="send_from_hour" min={AUTO.firstHour} max={AUTO.lastHour - 1} defaultValue={AUTO.firstHour} required /></label>
                       <label>Đến giờ <input type="number" name="send_to_hour" min={AUTO.firstHour + 1} max={AUTO.lastHour} defaultValue={AUTO.lastHour} required /></label>
                       <label>Hiệu lực (ngày) <input type="number" name="valid_days" min={1} max={AUTO.maxDays} defaultValue={AUTO.maxDays} required /></label>
                       <button type="submit" className="btn">Gửi quy tắc sang Chờ duyệt</button>
-                      <p><small>Agent phòng Tài chính đề xuất quy tắc; anh/chị duyệt ở Chờ duyệt thì mới chạy. Chạm hạn mức ngày, đổi mẫu tin hoặc hết hạn thì quy tắc tự dừng.</small></p>
+                      <p><small>Agent phòng Tài chính đề xuất quy tắc; anh/chị duyệt ở Chờ duyệt thì mới chạy. Chạm hạn mức ngày, đổi mẫu tin hoặc hết hạn thì quy tắc tự dừng. Quy tắc gửi thật còn tự dừng khi có khách phàn nàn, xin ngừng nhận tin, 3 tin lỗi trong 24 giờ, hoặc Kiểm soát nêu cảnh báo; tin chưa gửi quay về anh/chị.</small></p>
                     </form>
                   </details>
-                  {running ? (
+                  {running.length ? (
                     <form method="post" action="/actions/ai-staff">
                       <input type="hidden" name="op" value="stop_all" />
                       <button type="submit" className="btn-danger">Dừng tất cả tự quyền</button>
@@ -252,7 +263,7 @@ export default async function AiStaff({ searchParams }) {
                         <li key={t.id}>
                           <details>
                             <summary><Link href={`/cases/${t.case_id}`}>{text(t.case_title)}</Link></summary>
-                            <small>{t.mode === "dry_run" ? "Chạy thử (chưa gửi)" : "Đã gửi"} · {money(t.amount_minor)}{vnDateTime(t.created_at) ? ` · ${vnDateTime(t.created_at)}` : ""}{t.draft_status === "pending" ? " · tin vẫn chờ anh/chị gửi" : ""}</small>
+                            <small>{autoSent(t)} · {money(t.amount_minor)}{vnDateTime(t.created_at) ? ` · ${vnDateTime(t.created_at)}` : ""}{t.draft_status === "pending" && t.zalo !== "queued" && t.zalo !== "claimed" ? " · tin vẫn chờ anh/chị gửi" : ""}</small>
                             {typeof t.body === "string" ? <pre className="content-box">{text(t.body)}</pre> : null}
                           </details>
                         </li>
