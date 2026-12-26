@@ -56,6 +56,7 @@ import outbound_api
 import owner_requests
 import profit_api
 import prospects_api
+import repairs_api
 import request_plan
 import restock_api
 import revenue_trend
@@ -1651,6 +1652,7 @@ app.router.routes.extend(send_switches_api.router.routes)
 app.router.routes.extend(stock_api.router.routes)
 # ONE-226: stock running out becomes a purchase proposal the owner approves.
 app.router.routes.extend(restock_api.router.routes)
+app.router.routes.extend(repairs_api.router.routes)
 # ONE-171: real profit after marketplace fees.
 app.router.routes.extend(profit_api.router.routes)
 

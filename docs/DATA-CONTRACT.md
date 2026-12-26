@@ -1564,3 +1564,22 @@ Hàng sắp hết thành một Việc "Nhập hàng" cho mỗi nhà cung cấp; 
 - **Duyệt buổi sáng** thêm loại `restock`: không bao giờ chọn sẵn; id là id **danh sách**, danh sách đã đổi sau khi mở trang thì không được duyệt. Bản tin sáng nhắc số đề xuất đang chờ.
 - Người được giao đặt hàng thấy bản chủ duyệt ngay trên Việc của tôi (`/org/my/cases` trường `restock`: nhà cung cấp, lời dặn, mã, tên, số lượng), không có giá nhập và công nợ.
 - Quay lại: `RESTOCK_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 125_auto_zalo` từ chối khi đã có Việc nhập hàng; các bảng chép từ app thì bỏ được.
+
+## 151. Theo dõi sửa máy (ONE-227, PROCESSES P4) — E2 (migration 127; ONE không nhắn khách, không gọi model, không ghi ngược vào app)
+
+Phần mềm bán hàng tự điều phối việc sửa từng giờ. ONE chỉ mở Việc khi tiền hoặc khách bị bỏ quên lâu hơn mức nhắc của phần mềm.
+
+- **Dữ liệu đọc thêm, không thêm nguồn và không đổi khóa.** Nguồn phiếu dịch vụ của API app (chế độ `primary`) đọc kèm `/one/v1/service-jobs`. App bản cũ trả 404 hoặc lỗi tạm thời thì bỏ qua (`jobs_unread`), giữ số cũ, phiếu vẫn được ghi. Đọc được danh sách rỗng nghĩa là không còn phiếu mở.
+- **`biz_service_jobs`** (RLS, `one_app` chỉ đọc, `one_sync` ghi): mỗi phiếu đang mở một dòng, xong thì rời bảng. `stage`: `waiting_customer` (báo giá đã gửi, hoặc thợ chờ khách duyệt), `ready` (sửa xong hoặc khách không sửa, chờ trả), `open`. `waiting_since`, `due_at` (ngày hẹn trả tới 18:00, không có thì hạn của phần mềm; chỉ phiếu `open`), `quote_no`, `quote_minor`, `quote_valid_until`, `quote_opened`, `approved`, `repaired`. Không lưu triệu chứng, ghi chú, liên hệ, link báo giá.
+- **Bốn quy trình** (worker mỗi 30 phút, `REPAIR_ENABLED=1` mặc định, tối đa 10 Việc mở mỗi loại):
+
+| process | Mở khi | Bước | Đóng theo dữ liệu | Mở lại |
+| --- | --- | --- | --- | --- |
+| `repair_quote` | báo giá gửi từ 3 ngày, khách chưa trả lời; tiền lớn trước | `call` (Bán hàng) → `wait` 3 ngày → `again` | `agreed`, `refused`, `resolved` | không, trừ lần báo giá mới |
+| `repair_pickup` | máy chờ trả từ 3 ngày; chờ lâu trước | `call` (Dịch vụ) → `wait` 4 ngày → `again` | `collected` | sau 14 ngày |
+| `repair_late` | trễ hẹn quá 24 giờ | `fix` (Dịch vụ) | `resolved` | sau 3 ngày |
+| `warranty_end` | bảo hành hết trong 14 ngày (nguồn máy của khách) | `tell` (Chăm sóc khách hàng) | không, người ghi kết quả | không, một lần mỗi khách mỗi tháng |
+
+- Nguồn dừng quá 24 giờ thì không mở và không tự đóng Việc nào.
+- **API:** `GET /org/repairs` (admin+), màn `/repairs`. Tên khách trên tiêu đề Việc được che số điện thoại, email.
+- Quay lại: `REPAIR_ENABLED=0` là ngừng mở Việc mới. `alembic downgrade 126_restock` từ chối khi đã có Việc thuộc bốn quy trình.

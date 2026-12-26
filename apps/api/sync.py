@@ -720,7 +720,27 @@ def _write_payable(conn, org, source_id, row, _cache, _counts):
     return external_id
 
 
-EXTRA = {"purchases": ("biz_purchase_orders", _write_purchase), "payables": ("biz_payables", _write_payable)}
+def _flag(value):
+    return value if isinstance(value, bool) else None
+
+
+def _write_job(conn, org, source_id, row, cache, _counts):
+    external_id = _required(clean_text(row.get("external_id"), 200))
+    quote_no = row.get("quote_no")
+    _upsert(conn, "biz_service_jobs", org, source_id, {
+        "external_id": external_id, "number": (clean_text(row.get("number"), 200) or "")[:40] or None,
+        "customer_id": _lookup(conn, "biz_customers", clean_text(row.get("customer_external_id"), 200), cache),
+        "kind": (clean_text(row.get("kind"), 200) or "")[:40] or None, "stage": row["stage"],
+        "waiting_since": row.get("waiting_since"), "due_at": row.get("due_at"), "opened_at": row.get("opened_at"),
+        "quote_no": quote_no if isinstance(quote_no, int) and 0 <= quote_no < 10_000 else None,
+        "quote_minor": parse_minor(row.get("quote_total")), "quote_valid_until": parse_date(row.get("quote_valid_until")),
+        "quote_opened": _flag(row.get("quote_opened")), "approved": row.get("approved") is True,
+        "repaired": _flag(row.get("repaired"))})
+    return external_id
+
+
+EXTRA = {"purchases": ("biz_purchase_orders", _write_purchase), "payables": ("biz_payables", _write_payable),
+         "jobs": ("biz_service_jobs", _write_job)}
 
 
 def write_extra(conn, org, source_id, extra, cache, counts):
@@ -739,7 +759,8 @@ def write_extra(conn, org, source_id, extra, cache, counts):
             except ValueError as exc:
                 bad += 1
                 _reason(counts, exc, f"{name}_")
-        if seen and bad <= len(seen):
+        # No open ticket at all is a normal day; no supplier or purchase order at all is not.
+        if (seen or (name == "jobs" and not rows)) and bad <= len(seen):
             conn.execute(text(f"DELETE FROM {table} WHERE source_id=:s AND external_id <> ALL(:seen)"),
                          {"s": source_id, "seen": seen})
 
@@ -1084,7 +1105,8 @@ REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventor
                                ("biz_purchase_lines", "product_id"), ("biz_service_lines", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"),
                                 ("biz_receipts", "customer_id"), ("biz_service_tickets", "customer_id"),
-                                ("biz_ink_calls", "customer_id"), ("biz_contracts", "customer_id"), ("biz_equipment", "customer_id"))}
+                                ("biz_ink_calls", "customer_id"), ("biz_contracts", "customer_id"), ("biz_equipment", "customer_id"),
+                                ("biz_service_jobs", "customer_id"))}
 
 
 def remove_missing(conn, entity, source_id, seen):
@@ -1114,6 +1136,7 @@ def purge(engine, org):
                                       ("biz_ink_calls", "customer_id", "biz_customers"),
                                       ("biz_contracts", "customer_id", "biz_customers"),
                                       ("biz_equipment", "customer_id", "biz_customers"),
+                                      ("biz_service_jobs", "customer_id", "biz_customers"),
                                       ("biz_equipment", "product_id", "biz_products"),
                                       ("biz_purchase_lines", "product_id", "biz_products"),
                                       ("biz_service_lines", "product_id", "biz_products")):
@@ -1122,7 +1145,7 @@ def purge(engine, org):
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
         c.execute(text("DELETE FROM source_comparisons WHERE source_id = ANY(:ids)"), p)
-        for table in ("biz_purchase_orders", "biz_payables", "biz_pl_months", "biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        for table in ("biz_service_jobs", "biz_purchase_orders", "biz_payables", "biz_pl_months", "biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:

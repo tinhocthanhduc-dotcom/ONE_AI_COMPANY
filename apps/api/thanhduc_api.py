@@ -20,7 +20,8 @@ import json
 import os
 import re
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -39,6 +40,7 @@ PATHS = {"products": "/one/v1/products", "customers": "/one/v1/customers", "orde
 PL_MONTHS = 3
 COSTS_PATH = "/one/v1/product-costs"
 # ONE-226: read together with the stock by the same (primary) source, so the owner adds no source and pastes no key.
+JOBS_PATH = "/one/v1/service-jobs"  # ONE-227: read along with the service tickets
 SUPPLIERS_PATH, PURCHASES_PATH, PAYABLES_PATH = "/one/v1/suppliers", "/one/v1/purchase-orders", "/one/v1/payables"
 # Purchase orders older than this are left out unless still open: enough for lead times and the last supplier.
 PURCHASE_DAYS = 400
@@ -292,19 +294,10 @@ def payable_rows(items, names):
 def read_purchasing(reader, now):
     """{"purchases": rows, "payables": rows}; a part the key or this version of the app does not serve is None, and the
     rows ONE already holds stay. The stock itself is never lost to a purchasing problem."""
-    def part(read):
-        try:
-            return read()
-        except AppApiError as exc:
-            if exc.code == "provider_auth_failed":
-                raise
-            return None
-        except httpx.HTTPError:  # a slow purchase history must not stop the stock (review #472 M1)
-            return None
-    listed = part(lambda: reader.all(SUPPLIERS_PATH)) or []
+    listed = _part(lambda: reader.all(SUPPLIERS_PATH)) or []
     names = {s.get("external_id"): _text(s.get("name")) for s in listed if isinstance(s, dict)}
-    return {"purchases": part(lambda: purchase_rows(reader.all(PURCHASES_PATH), names, now)),
-            "payables": part(lambda: payable_rows(reader.all(PAYABLES_PATH), names))}
+    return {"purchases": _part(lambda: purchase_rows(reader.all(PURCHASES_PATH), names, now)),
+            "payables": _part(lambda: payable_rows(reader.all(PAYABLES_PATH), names))}
 
 
 def receivable_rows(items):
@@ -335,6 +328,54 @@ def ticket_rows(items):
                        for ln in (i.get("lines") if isinstance(i.get("lines"), list) else [])
                        if isinstance(ln, dict) and ln.get("product_external_id")]}
             for i in items if isinstance(i, dict)]
+
+
+def _end_of_day(value):
+    """A promised day (YYYY-MM-DD) is kept until 18:00 in Vietnam."""
+    try:
+        return datetime.combine(date.fromisoformat(value), dt_time(18), VN) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def job_rows(items):
+    """ONE-227: open service tickets. `ready` = done (or declined) and waiting for its owner; `waiting_customer` = a quote
+    was sent, or the technician waits for a yes; anything else is `open` and has a time to keep: the day promised to the
+    customer, or the app's own deadline for the step."""
+    out = []
+    for i in items:
+        if not isinstance(i, dict):
+            continue
+        quote = i.get("quote") if isinstance(i.get("quote"), dict) else {}
+        if i.get("ready") is True:
+            stage, since = "ready", i.get("ready_since")
+        elif quote:
+            stage, since = "waiting_customer", quote.get("sent_at")
+        elif i.get("hold_reason") == "CHO_KHACH_DUYET":
+            stage, since = "waiting_customer", i.get("updated_at")
+        else:
+            stage, since = "open", None
+        due = _end_of_day(i.get("promised_return_on")) or _moment(i.get("due_at"))
+        out.append({"external_id": i.get("external_id"), "number": i.get("number"),
+                    "customer_external_id": i.get("customer_external_id"), "kind": _text(i.get("kind")), "stage": stage,
+                    "waiting_since": _moment(since), "due_at": due if stage == "open" else None,
+                    "opened_at": _moment(i.get("created_at")), "quote_no": quote.get("no"),
+                    "quote_total": _money(quote.get("total_with_vat")), "quote_valid_until": quote.get("valid_until"),
+                    "quote_opened": quote.get("opened"), "approved": i.get("quote_approved_at") is not None,
+                    "repaired": i.get("repaired")})
+    return out
+
+
+def _part(read):
+    """What is read beside an entity: None when the key or this version of the app does not serve it."""
+    try:
+        return read()
+    except AppApiError as exc:
+        if exc.code == "provider_auth_failed":
+            raise
+        return None
+    except httpx.HTTPError:  # a slow purchase history must not stop the stock (review #472 M1)
+        return None
 
 
 def ink_call_rows(items):
@@ -457,6 +498,8 @@ def make_connector(client_factory=None, allowed=None, own=None, now=None, sleep=
                 extra = {}
                 if source.get("entity") == "inventory" and config.get("mode") == "primary":
                     extra = read_purchasing(reader, now or datetime.now(UTC))
+                elif source.get("entity") == "service_tickets" and config.get("mode") == "primary":
+                    extra = {"jobs": _part(lambda: job_rows(reader.all(JOBS_PATH)))}
         except pg_source.PgSourceError as exc:
             raise SyncFailed(exc.code) from None
         except AppApiError as exc:

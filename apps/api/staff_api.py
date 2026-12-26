@@ -18,6 +18,7 @@ import cases_api
 import kpis
 import processes
 import quote_p2
+import repair_p4
 import restock_p7
 import staff
 import staff_targets
@@ -161,13 +162,14 @@ def my_cases(request: Request):
           {"me": me, "days": RECENT_DAYS, "limit": MY_LIMIT}).mappings().all()
         flags = _flags(c, [r["id"] for r in rows if r["status"] == "open"], me)
         restocks = restock_p7.order_lists(c, [r["id"] for r in rows if r["process_key"] == restock_p7.PROCESS_KEY])
+        briefs = repair_p4.briefs(c, [r["id"] for r in rows if r["process_key"] in repair_p4.KEYS])
         quotes = quote_p2.latest_many(c, [r["id"] for r in rows if r["process_key"] == quote_p2.PROCESS_KEY])
     items = []
     for r in rows:
         done = flags.get(r["id"], set())
         items.append(cases_api._case(r) | {"accepted": "accept" in done, "started": "start" in done,
                                            "quote": staff_quote(quotes.get(r["id"])),
-                                           "restock": restocks.get(r["id"])})
+                                           "restock": restocks.get(r["id"]), "brief": briefs.get(r["id"])})
     open_items = [i for i in items if i["status"] == "open"]
     return {"cases": items, "counts": {"open": len(open_items), "new": sum(not i["accepted"] for i in open_items),
                                        "overdue": sum(bool(i["overdue"]) for i in open_items)}}
