@@ -9,6 +9,7 @@ import { AskForms } from "../lib/reviewaskviews.js";
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { text } from "../lib/report.mjs";
+import { orderList } from "../lib/restock.mjs";
 import { load } from "../lib/session.js";
 import { STATUS, figure } from "../lib/goals.mjs";
 import { NOT_MEASURED, TARGET_SOURCE } from "../lib/staff.mjs";
@@ -126,6 +127,18 @@ function QuoteView({ quote }) {
     <div className="row-meta">
       Báo giá: {quote.lines.map((l, i) => <span key={i}>{i ? "; " : ""}{text(l.code)} {text(l.label)} × {Number(l.quantity) || 0} = {money(l.line_total_minor)}</span>)}
       {" "}· <strong>Tổng {money(quote.total_minor)}</strong>{flags.length ? ` · ${flags.map((f) => FLAGS[f]).join(", ")}` : ""}
+    </div>
+  );
+}
+
+// ONE-226: what the owner approved, for the person who orders and receives it.
+function RestockView({ list }) {
+  const v = orderList(list);
+  if (!v) return null;
+  return (
+    <div className="row-meta">
+      Nhà cung cấp: <strong>{v.supplier}</strong>{v.note ? <> · Chủ dặn: <strong>{v.note}</strong></> : null}
+      <ul>{v.lines.map((l) => <li key={l.id}>{l.code} {l.label} × <strong>{l.quantity}</strong></li>)}</ul>
     </div>
   );
 }
@@ -276,6 +289,7 @@ export default async function MyCases({ searchParams }) {
                         </div>
                         <h3 className="my-card-title">{text(shortTitle(c))}</h3>
                         <QuoteView quote={c.quote} />
+                        <RestockView list={c.restock} />
                         {prospectOf.has(c.id) ? (
                           <span className="row-meta">Gọi: {phoneLink(prospectOf.get(c.id).phone)} · {text(prospectOf.get(c.id).address)} {text(prospectOf.get(c.id).district)}</span>
                         ) : null}

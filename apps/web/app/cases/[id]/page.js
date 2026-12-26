@@ -10,6 +10,7 @@ import { load } from "../../lib/session.js";
 import { AssigneeOptions } from "../../lib/caseviews.js";
 import { FLAGS, QUOTE_ROWS, money } from "../../lib/quote.mjs";
 import { vnDateTime } from "../../lib/datetime.mjs";
+import { caseList, reason } from "../../lib/restock.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ export default async function CaseDetail({ params, searchParams }) {
   const app = appTask(data.body, me.body?.role);
   const work = agentWork(data.body?.agent_work);
   const quote = data.body?.quote && Array.isArray(data.body.quote.lines) ? data.body.quote : null;
+  const restock = caseList(data.body?.restock);
+  const buying = c?.status === "open" && c.form === "restock" && me.body?.role === "owner" && restock !== null;
   const outcomes = Array.isArray(c?.outcomes) ? c.outcomes.filter((o) => Object.hasOwn(OUTCOMES, o)) : [];
   return (
     <main>
@@ -83,6 +86,31 @@ export default async function CaseDetail({ params, searchParams }) {
                 ))}
                 <label>Ghi chú <input name="note" maxLength={500} size={50} /></label> <button type="submit">Ghi báo giá</button>
               </form>
+            </>
+          ) : null}
+          {restock ? (
+            <>
+              <h2>{restock.approved ? "Số lượng chủ đã duyệt" : "ONE đề xuất nhập"}</h2>
+              <p>Nhà cung cấp <strong>{restock.supplier}</strong> · khoảng <strong>{restock.total}</strong> theo giá nhập gần nhất{restock.debt !== null ? ` · đang nợ ${money(restock.debt)}` : ""}</p>
+              <form method="post" action="/actions/cases">
+                <input type="hidden" name="op" value="restock" />
+                <input type="hidden" name="case_id" value={c.id} />
+                <table>
+                  <thead><tr><th scope="col">Hàng</th><th scope="col">Số lượng nhập</th><th scope="col">Giá nhập gần nhất</th><th scope="col">Còn bán được</th><th scope="col">Đang về</th><th scope="col">Bán 30 ngày</th><th scope="col">Vì sao</th></tr></thead>
+                  <tbody>{restock.lines.map((l) => (
+                    <tr key={l.id}><td>{l.code} {l.label}</td>
+                      <td>{buying ? <input name={`q_${l.id}`} defaultValue={l.quantity} inputMode="decimal" size={6} aria-label={`Số lượng nhập ${l.code || l.label}`} /> : l.quantity}</td>
+                      <td>{l.cost}</td><td>{l.free}</td><td>{l.incoming}</td><td>{l.sold}</td><td>{reason(l)}</td></tr>
+                  ))}</tbody>
+                </table>
+                {buying ? (
+                  <>
+                    <p><small>Để 0 hoặc trống nếu không nhập mã đó. Không nhập cả đợt thì chọn Hoàn thành, kết quả &ldquo;Không nhập đợt này&rdquo; bên dưới.</small></p>
+                    <label>Ghi chú cho người đặt <input name="note" maxLength={500} size={50} /></label> <button type="submit">Duyệt nhập</button>
+                  </>
+                ) : null}
+              </form>
+              <p><small>ONE không tự đặt hàng: nhân viên đặt nhà cung cấp và ghi đơn mua trong phần mềm bán hàng, ONE theo dõi tới khi hàng về.</small></p>
             </>
           ) : null}
           {c.form === "app" ? (

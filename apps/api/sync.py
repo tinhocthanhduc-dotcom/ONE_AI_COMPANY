@@ -61,6 +61,8 @@ class SyncFailed(Exception):
 class SourceData:
     verify_value: str | None
     rows: list = field(default_factory=list)  # list of {column header: cell value}
+    # ONE-226: canonical rows read with the entity (the app's purchasing with its stock); None = could not be read.
+    extra: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- connectors
@@ -345,6 +347,12 @@ def map_row(entity, mapping, row, org=None):
             out[canonical] = _pl_value(canonical, value)
         elif canonical in MONEY:
             out[canonical] = parse_minor(value)
+        elif canonical in ("reserved", "min_level"):
+            # ONE-226: a bad extra figure must not cost the stock row itself.
+            try:
+                out[canonical] = parse_quantity(value)
+            except ValueError:
+                out[canonical] = None
         elif canonical == "quantity":
             out[canonical] = parse_quantity(value, allow_negative=entity == "inventory")
         elif entity == "reviews" and canonical in REVIEW_PARSERS:
@@ -532,7 +540,8 @@ def write_row(conn, org, source_id, entity, v, cache):
     elif entity == "inventory":
         _upsert(conn, "biz_inventory", org, source_id, {"external_id": v["external_id"],
                 "product_id": _lookup(conn, "biz_products", v.get("product_external_id"), cache),
-                "warehouse": v.get("warehouse"), "quantity": v["quantity"],
+                "warehouse": v.get("warehouse"), "quantity": v["quantity"], "reserved": v.get("reserved"),
+                "min_level": v.get("min_level"),
                 "snapshot_at": v.get("snapshot_at") or datetime.now(VN)})
     elif entity == "search_terms":
         if v["clicks"] > 2**31 - 1 or v["impressions"] > 2**31 - 1 or v["position"] > 999999:
@@ -632,6 +641,107 @@ def write_lines(conn, org, source_id, order_external_id, lines, cache, counts):
             counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
     conn.execute(text("""DELETE FROM biz_order_lines WHERE source_id=:s AND order_id=:o AND external_id <> ALL(:kept)"""),
                  {"s": source_id, "o": order, "kept": kept})
+
+
+# ---------------------------------------------------------------- purchasing (ONE-226)
+
+PURCHASE_STATUSES = ("draft", "ordered", "partial", "received", "cancelled")
+
+
+def _reason(counts, exc, prefix):
+    code = prefix + (str(exc) if re.fullmatch(r"[a-z_]{1,25}", str(exc)) else "bad_value")
+    counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
+
+
+def _supplier_name(value):
+    """A supplier may be a person: e-mail addresses and phone numbers in the name are masked before storing."""
+    masked, _hits = model_input._clean_text(clean_text(value, 300) or "")
+    return masked.strip()[:300] or None
+
+
+def _required(value):
+    if value is None:
+        raise ValueError("missing_required")
+    return value
+
+
+def write_service_lines(conn, org, source_id, ticket_external_id, lines, cache, counts):
+    """The goods used on one service ticket, written with it; lines no longer on it go."""
+    ticket = conn.scalar(text("SELECT id FROM biz_service_tickets WHERE source_id=:s AND external_id=:x"),
+                         {"s": source_id, "x": ticket_external_id})
+    kept = []
+    for line in lines if isinstance(lines, list) else []:
+        try:
+            external_id = _required(clean_text(line.get("external_id"), 200))
+            product = clean_text(line.get("product_external_id"), 200)
+            _upsert(conn, "biz_service_lines", org, source_id, {"external_id": external_id, "ticket_id": ticket,
+                    "product_id": _lookup(conn, "biz_products", product, cache),
+                    "quantity": _required(parse_quantity(line.get("quantity")))})
+            kept.append(external_id)
+        except ValueError as exc:
+            _reason(counts, exc, "line_")
+    conn.execute(text("DELETE FROM biz_service_lines WHERE source_id=:s AND ticket_id=:t AND external_id <> ALL(:kept)"),
+                 {"s": source_id, "t": ticket, "kept": kept})
+
+
+def _write_purchase(conn, org, source_id, row, cache, counts):
+    external_id = _required(clean_text(row.get("external_id"), 200))
+    status = row.get("status")
+    _upsert(conn, "biz_purchase_orders", org, source_id, {
+        "external_id": external_id, "number": (clean_text(row.get("number"), 200) or "")[:40] or None,
+        "supplier_ref": clean_text(row.get("supplier_ref"), 200), "supplier_name": _supplier_name(row.get("supplier_name")),
+        "status": status if status in PURCHASE_STATUSES else None, "ordered_on": parse_date(row.get("ordered_on")),
+        "expected_on": parse_date(row.get("expected_on")), "first_receipt_on": parse_date(row.get("first_receipt_on")),
+        "source_created_at": row.get("created_at"), "total_minor": parse_minor(row.get("total"))})
+    order = conn.scalar(text("SELECT id FROM biz_purchase_orders WHERE source_id=:s AND external_id=:x"),
+                        {"s": source_id, "x": external_id})
+    kept = []
+    for line in row.get("lines") or []:
+        try:
+            line_id = _required(clean_text(line.get("external_id"), 200))
+            product = clean_text(line.get("product_external_id"), 200)
+            _upsert(conn, "biz_purchase_lines", org, source_id, {"external_id": line_id, "purchase_id": order,
+                    "product_id": _lookup(conn, "biz_products", product, cache),
+                    "quantity": _required(parse_quantity(line.get("quantity"))),
+                    "received": parse_quantity(line.get("received")) or 0, "unit_cost_minor": parse_minor(line.get("unit_cost"))})
+            kept.append(line_id)
+        except ValueError as exc:
+            _reason(counts, exc, "purchase_line_")
+    conn.execute(text("DELETE FROM biz_purchase_lines WHERE source_id=:s AND purchase_id=:o AND external_id <> ALL(:kept)"),
+                 {"s": source_id, "o": order, "kept": kept})
+    return external_id
+
+
+def _write_payable(conn, org, source_id, row, _cache, _counts):
+    external_id = _required(clean_text(row.get("external_id"), 200))
+    _upsert(conn, "biz_payables", org, source_id, {"external_id": external_id,
+            "supplier_name": _supplier_name(row.get("supplier_name")),
+            "remaining_minor": _required(parse_signed_minor(row.get("remaining")))})
+    return external_id
+
+
+EXTRA = {"purchases": ("biz_purchase_orders", _write_purchase), "payables": ("biz_payables", _write_payable)}
+
+
+def write_extra(conn, org, source_id, extra, cache, counts):
+    """The rows read with the entity. A part that could not be read keeps what ONE holds; a complete read removes the
+    rows the app no longer lists, unless most of it was unusable."""
+    for name, rows in extra.items():
+        table, write = EXTRA[name]
+        if rows is None:
+            counts["reasons"][f"{name}_unread"] = 1
+            continue
+        seen, bad = [], 0
+        for row in rows:
+            try:
+                with conn.begin_nested():
+                    seen.append(write(conn, org, source_id, row, cache, counts))
+            except ValueError as exc:
+                bad += 1
+                _reason(counts, exc, f"{name}_")
+        if seen and bad <= len(seen):
+            conn.execute(text(f"DELETE FROM {table} WHERE source_id=:s AND external_id <> ALL(:seen)"),
+                         {"s": source_id, "seen": seen})
 
 
 # ---------------------------------------------------------------- compare mode (ONE-123)
@@ -908,6 +1018,8 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                     code = write_row(c, org, source["id"], source["entity"], values, cache)
                     if code is None and carries_lines(source):
                         write_lines(c, org, source["id"], values["external_id"], row.get("lines"), cache, counts)
+                    if code is None and source["entity"] == "service_tickets" and "lines" in row:
+                        write_service_lines(c, org, source["id"], values["external_id"], row["lines"], cache, counts)
                     if code is None and is_marketplace(source):
                         write_recipient(c, org, source["id"], values["external_id"], row.get("recipient"), counts)
                         write_fees(c, source["id"], values["external_id"], row.get("fees"), "estimate")
@@ -923,6 +1035,7 @@ def execute(engine, org, run_id, worker_id, connectors=None, private_key=None):
                 counts["reasons"][code] = counts["reasons"].get(code, 0) + 1
             else:
                 counts["written"] += 1
+        write_extra(c, org, source["id"], data.extra, cache, counts)
         # Rows are removed only after a mostly valid read: an empty, wholly or largely broken file is
         # more likely a wrong file than a shop that sold everything (review ONE-035 L1).
         trusted = counts["written"] > 0 and counts["skipped"] <= counts["written"]
@@ -967,7 +1080,8 @@ ENTITY_TABLES = {"products": "biz_products", "customers": "biz_customers", "orde
                  "receipts": "biz_receipts", "service_tickets": "biz_service_tickets",
                  "ink_calls": "biz_ink_calls", "contracts": "biz_contracts", "equipment": "biz_equipment", "pl_months": "biz_pl_months"}
 # Rows of other tables (any source) that point at a canonical row; they lose the link when it goes.
-REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id"), ("biz_equipment", "product_id")),
+REFERENCES = {"biz_products": (("biz_order_lines", "product_id"), ("biz_inventory", "product_id"), ("biz_equipment", "product_id"),
+                               ("biz_purchase_lines", "product_id"), ("biz_service_lines", "product_id")),
               "biz_customers": (("biz_orders", "customer_id"), ("biz_receivables", "customer_id"), ("biz_quotes", "customer_id"),
                                 ("biz_receipts", "customer_id"), ("biz_service_tickets", "customer_id"),
                                 ("biz_ink_calls", "customer_id"), ("biz_contracts", "customer_id"), ("biz_equipment", "customer_id"))}
@@ -1000,13 +1114,15 @@ def purge(engine, org):
                                       ("biz_ink_calls", "customer_id", "biz_customers"),
                                       ("biz_contracts", "customer_id", "biz_customers"),
                                       ("biz_equipment", "customer_id", "biz_customers"),
-                                      ("biz_equipment", "product_id", "biz_products")):
+                                      ("biz_equipment", "product_id", "biz_products"),
+                                      ("biz_purchase_lines", "product_id", "biz_products"),
+                                      ("biz_service_lines", "product_id", "biz_products")):
             c.execute(text(f"""UPDATE {table} SET {column}=NULL WHERE source_id <> ALL(:ids)
               AND {column} IN (SELECT id FROM {parent} WHERE source_id = ANY(:ids))"""), p)
         total = c.execute(text("""DELETE FROM biz_order_lines WHERE source_id = ANY(:ids)
           OR order_id IN (SELECT id FROM biz_orders WHERE source_id = ANY(:ids))"""), p).rowcount
         c.execute(text("DELETE FROM source_comparisons WHERE source_id = ANY(:ids)"), p)
-        for table in ("biz_pl_months", "biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
+        for table in ("biz_purchase_orders", "biz_payables", "biz_pl_months", "biz_ink_calls", "biz_contracts", "biz_equipment", "biz_receipts", "biz_service_tickets", "biz_quotes", "biz_inventory", "biz_receivables", "biz_orders", "biz_customers", "biz_products", "biz_search_terms",
                       "biz_post_metrics", "biz_reviews", "biz_conversations"):
             total += c.execute(text(f"DELETE FROM {table} WHERE source_id = ANY(:ids)"), p).rowcount
         if total:

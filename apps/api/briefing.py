@@ -45,6 +45,7 @@ ACTIONS = {
     "debt_behind": "Công nợ quá hạn vượt mức anh/chị đặt: giao Finance/Sales soạn tin nhắc nợ để duyệt.",
     "no_goals": "Tháng này chưa có mục tiêu: đặt ở trang Mục tiêu & KPI để CEO chia chỉ tiêu cho các phòng.",
     "approvals": "Có {n} việc chờ duyệt: xem trang Chờ duyệt.",
+    "restock": "Có {n} đề xuất nhập hàng chờ anh/chị chốt số lượng: trang Duyệt buổi sáng.",
     "brief_drafts": "Có {n} yêu cầu nháp cho app chờ anh gửi: trang Giao việc cho app.",
     "overdue": "Có {n} Việc quá hạn: nhắc người phụ trách hoặc dời hạn.",
     # ONE-091: only in the ONE organization
@@ -86,7 +87,7 @@ def _headline(month_view):
 
 def _actions(facts):
     order = ["exceptions", "escalated", "one_leads_late", "one_overdue", "one_drafts", "unassigned", "revenue_behind",
-             "debt_behind", "no_goals", "approvals", "brief_drafts", "overdue"]
+             "debt_behind", "no_goals", "approvals", "restock", "brief_drafts", "overdue"]
     out = []
     for key in order:
         n = facts.get(key)
@@ -120,7 +121,8 @@ def morning(conn, org, day):
     facts = counts | {"revenue_behind": "sales.revenue" in behind_keys,
                       "debt_behind": "finance.receivables_overdue" in behind_keys,
                       "no_goals": all(g["target_minor"] is None for g in month_view["goals"]),
-                      "brief_drafts": work["brief_drafts"]}
+                      "brief_drafts": work["brief_drafts"],
+                      "restock": _count(conn, "c.status = 'open' AND c.process_key = 'restock' AND c.step_key = 'decide'")}
     # ONE-091 (plan O6): the ONE organization also sees its own business (subscriptions, invoices, leads).
     one = one_billing.brief_facts(conn, day) if org is not None and org == ledger.house_org_id() else None
     if one is not None:

@@ -1,4 +1,5 @@
 // ONE-073 (ADR-0007 C01): "Việc" forms, checked before anything reaches the API (the API is the authority).
+import { approveBody as restockBody } from "./restock.mjs";
 import { isUuid } from "./api.mjs";
 import { field, uuid } from "./forms.mjs";
 import { amount } from "./goals.mjs";
@@ -40,7 +41,9 @@ export const OUTCOMES = { completed: "Đã xong", not_needed: "Không cần nữ
   // ONE-090: leads of ONE
   won: "Đã chốt khách", lost: "Khách không mua",
   // ONE-114: work reported by a department app
-  handled_in_app: "Đã xử lý trong app" };
+  handled_in_app: "Đã xử lý trong app",
+  // ONE-226: purchase proposals (P7)
+  skipped: "Không nhập đợt này", received: "Hàng đã về đủ" };
 const STEP = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_NOTE = 1000;
 
@@ -90,6 +93,12 @@ export const OPS = {
     const id = uuid(f, "case_id");
     const body = quoteBody(f);
     return id && body ? [`/org/cases/${id}/quote`, body, "case_quoted"] : null;
+  },
+  // ONE-226: the owner's quantities for a purchase proposal.
+  restock: (f) => {
+    const id = uuid(f, "case_id");
+    const body = restockBody(f);
+    return id && body ? [`/org/cases/${id}/restock`, body, "case_restocked"] : null;
   },
   create: (f) => {
     const title = field(f, "title", 200);

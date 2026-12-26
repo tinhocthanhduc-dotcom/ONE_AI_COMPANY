@@ -73,6 +73,9 @@ class Step:
     # ONE-196 (A2): an overdue step that does not escalate (no reminder, no CEO, never "waiting for the owner"): the
     # work lives elsewhere (a department app closes it), so the overdue mark is all ONE shows.
     escalate: bool = True
+    # ONE-226: steps only this step's own data check may move to, never a person or an agent (e.g. past an approval
+    # that the business software shows as already carried out).
+    check_only: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.assign_to not in (None, "creator", "last_actor", "department", "owner"):
@@ -83,7 +86,7 @@ class Step:
             raise ValueError(f"unknown department {self.department}")
         if not self.next:
             raise ValueError("a step needs at least one next step")
-        if self.form not in (None, "quote", "inquiry", "prospect", "review_ask", "ad_plan", "app"):
+        if self.form not in (None, "quote", "inquiry", "prospect", "review_ask", "ad_plan", "app", "restock"):
             raise ValueError(f"unknown form {self.form}")
         if self.actor_of is not None and self.assign_to != "last_actor":
             raise ValueError("actor_of needs assign_to='last_actor'")
@@ -115,6 +118,8 @@ class Process:
                 raise ValueError(f"{self.key}.{s.key} staff outcomes must be process outcomes on a closing step")
             if s.actor_of is not None and s.actor_of not in mapping:
                 raise ValueError(f"{self.key}.{s.key} takes the actor of unknown step {s.actor_of}")
+            if not set(s.check_only) <= set(mapping) or (s.check_only and s.check is None):
+                raise ValueError(f"{self.key}.{s.key} check_only needs a check and known steps")
             if s.promise_to is not None and s.promise_to not in mapping:
                 raise ValueError(f"{self.key}.{s.key} promises to unknown step {s.promise_to}")
         object.__setattr__(self, "by_key", mapping)

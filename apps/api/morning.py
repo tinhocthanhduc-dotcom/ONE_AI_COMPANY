@@ -5,12 +5,14 @@ money_cards (ONE-210) on the same page:
 - posts: a department app's waiting item it lets the owner approve in one click (ONE-207);
 - accept: Việc on an acceptance step, his own or already waiting for the owner, with the result the person wrote;
 - requests: his requests to departments whose Việc are all closed;
-- subtasks: tasks the CEO agent proposes (approval "ceo.subtask").
+- subtasks: tasks the CEO agent proposes (approval "ceo.subtask");
+- restock (ONE-226): purchase proposals per supplier, the quantities as listed (to change them he opens the Việc).
 What needs reading in full (mail, posts sent by ONE itself, A+ rules) and Việc waiting for a real choice are only
 counted, with a link to their page: `others` and `exceptions`.
 
 `checked` is the default tick: on only when the screen shows all he needs to say yes (a result was written; every Việc
-of the request is done; the whole proposal). Never on for a post: ONE does not hold its text, he opens it in the app.
+of the request is done; the whole proposal). Never on for a post (ONE does not hold its text, he opens it in the app)
+nor for a purchase (it spends money).
 
 POST approves the ticked ids of one list. Each id goes through the same function as its own page, in its own
 transaction, so every check, audit line and limit is the same; one that no longer fits is skipped and stays listed.
@@ -27,6 +29,7 @@ import ceo_agent
 import connected_apps
 import owner_requests
 import processes
+import restock_api
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -116,13 +119,23 @@ def _subtasks(conn):
                                        "brief": r["p"].get("brief"), "checked": True} for r in rows]}
 
 
+def _restock(conn):
+    # The id is the list's, not the Việc's: a list ONE changed after the page was opened is not approved unseen.
+    items = [{"id": c["list"]["id"], "case_id": c["id"], "title": c["title"], "total_minor": c["list"]["total_minor"],
+              "unpriced": c["list"]["unpriced"], "lines": [{k: x[k] for k in ("code", "label", "quantity", "days_left")}
+                                                           for x in c["list"]["lines"]], "checked": False}
+             for c in restock_api.open_cases(conn, step="decide") if c["list"]]
+    return {"total": len(items), "items": items}
+
+
 def build(conn, user_id):
     others = conn.scalar(text(f"SELECT count(*) FROM approvals WHERE {LIVE_APPROVAL} AND action_type <> :kind"),
                          {"kind": ceo_agent.ACTION_TYPE})
     exceptions = conn.scalar(text("""SELECT count(*) FROM cases WHERE status = 'open' AND escalation >= 3
       AND NOT (process_key || '.' || step_key) = ANY(:accept)"""), {"accept": cases_api.step_keys()[0]})
     return {"posts": _posts(conn), "accept": _accept(conn, user_id), "requests": _requests(conn),
-            "subtasks": _subtasks(conn), "others": others, "exceptions": exceptions}
+            "subtasks": _subtasks(conn), "restock": _restock(conn),
+            "others": others, "exceptions": exceptions}
 
 
 @router.get("/org/morning")
@@ -135,7 +148,7 @@ def get_morning(request: Request):
 
 class Approve(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["posts", "accept", "requests", "subtasks"]
+    kind: Literal["posts", "accept", "requests", "subtasks", "restock"]
     ids: list[UUID] = Field(min_length=1, max_length=MAX_ITEMS)
 
 
@@ -157,6 +170,8 @@ def _approve(kind, item_id, request):
         cases_api.advance_case(item_id, cases_api.CaseAdvance(to_step=processes.DONE, outcome=ACCEPT_OUTCOME), request)
     elif kind == "requests":
         owner_requests.decide(item_id, owner_requests.Decide(verdict="accept"), request)
+    elif kind == "restock":
+        restock_api.approve_list(item_id, request)
     else:
         _is(org, "SELECT 1 FROM approvals WHERE id = :id AND action_type = :kind", item_id, kind=ceo_agent.ACTION_TYPE)
         main.decide_approval(item_id, main.ApprovalDecision(decision="approved"), request)

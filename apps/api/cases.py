@@ -164,7 +164,8 @@ def advance(conn, org, row, to_step, *, actor_type, actor_id=None, note="", outc
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     process, step = _process_step(row)
     # A data check may always close the case (e.g. the debt was paid), whatever step it is on (ONE-084).
-    by_check = actor_type == "system" and step.check is not None and to_step == processes.DONE
+    by_check = actor_type == "system" and step.check is not None and (
+        to_step == processes.DONE or to_step in step.check_only)
     if to_step not in step.next and not by_check:
         raise CaseError("step")
     if outcome_code is not None and to_step != processes.DONE:
