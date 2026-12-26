@@ -56,6 +56,8 @@ const OKS = {
   wp_deleted: "Đã xóa kết nối WordPress.",
   plan_pace: "Đã lưu số bài mỗi tuần. App Marketing nhận thay đổi ở lượt đồng bộ tới (mỗi giờ).",
   plan_pace_kept: "Đã lưu số bài mỗi tuần, nhưng tháng này còn nhiều hơn số anh chọn vì ONE giữ lại bài đã đăng, bài đang chờ duyệt hoặc đã duyệt ở ONE, bài broadcast, bài anh đã sửa và video app đang làm. Số hiện bên dưới là số thực còn lại; các tháng sau theo số anh vừa chọn.",
+  plan_videos: "Đã thay các video trùng sản phẩm. App Marketing bỏ mục cũ và nhận mục mới ở lượt đồng bộ tới (mỗi giờ).",
+  plan_videos_same: "Không có video nào cần thay: các video cùng sản phẩm đã cách nhau đủ xa, hoặc chưa có sản phẩm nào hợp hơn.",
   plan_pace_same: "Số bài không đổi, không có gì để lưu.",
   plan_created: "Đã lập lịch nội dung tháng. Chưa đăng gì: soạn bài từ báo cáo Marketing rồi chọn mục lịch.",
   plan_changed: "Đã lưu mục lịch.",

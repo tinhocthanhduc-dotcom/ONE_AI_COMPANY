@@ -130,15 +130,15 @@ def _sales(conn, params):
     return sales
 
 
-def _top_products(conn, params):
+def _top_products(conn, params, limit=TOP_N):
     rows = conn.execute(text(f"""{_LINES}
       SELECT product_id, max(name) AS name, sum(line_total_minor) AS revenue_minor, sum(quantity) AS units
       FROM lines GROUP BY product_id
-      ORDER BY revenue_minor DESC, product_id NULLS LAST LIMIT :limit"""), params | {"limit": TOP_N + 1}).mappings().all()
+      ORDER BY revenue_minor DESC, product_id NULLS LAST LIMIT :limit"""), params | {"limit": limit + 1}).mappings().all()
     items = [{"key": str(r["product_id"]) if r["product_id"] else "unmatched",
               "label": r["name"] if r["product_id"] else None,
-              "revenue_minor": _num(r["revenue_minor"]), "units": _num(r["units"])} for r in rows[:TOP_N]]
-    return items, len(rows) > TOP_N
+              "revenue_minor": _num(r["revenue_minor"]), "units": _num(r["units"])} for r in rows[:limit]]
+    return items, len(rows) > limit
 
 
 def _top_channels(conn, params):
