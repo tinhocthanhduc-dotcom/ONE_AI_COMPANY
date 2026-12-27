@@ -1,7 +1,7 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
 import { CHANNEL_LABELS, DAILY_CHANNELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PACE, paceOf, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
-import { byDay, dayTitle, daysLate, GRID_HEAD, isOut, monthCells, monthRange, monthTitle, pickView, planHref, shortDay, shortTopic, TABS, toneOf, vnToday } from "../lib/contentplanview.mjs";
+import { actionsOf, byDay, dayTitle, daysLate, GRID_HEAD, isOut, isSkipped, markerOf, monthCells, monthRange, monthTitle, movedTo, nextStep, pickView, planHref, shortDay, shortTopic, TABS, toneOf, vnToday } from "../lib/contentplanview.mjs";
 import { isUuid } from "../lib/api.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
 import { formatVnd, number, text } from "../lib/report.mjs";
@@ -66,17 +66,6 @@ function resultCell(i) {
 
 const BADGE = { ok: "badge state-ok", bad: "badge state-bad", warn: "badge state-warn", late: "badge state-warn", busy: "badge state-busy" };
 
-// What the owner can do now about an item that waits or is late; null when nothing is needed.
-function NextStep({ i, late }) {
-  if (i.state === "awaiting_approval" && isUuid(i.approval_id)) return <a href={`/approvals#${i.approval_id}`}>Xem và duyệt</a>;
-  if (i.state === "failed" || i.state === "needs_reconciliation") return <a href="/outbound">Xem lỗi ở Thư và bài chờ gửi</a>;
-  if (i.state === "rejected" || i.state === "expired") return "Soạn lại từ báo cáo Marketing, dời ngày hoặc bỏ qua.";
-  if (!late) return null;
-  if (i.state === "in_app") return i.channel === "video" ? "Tải video thành phẩm lên app Marketing, dời ngày hoặc bỏ qua." : "App Marketing chưa báo đã đăng: xem bài trong app, dời ngày hoặc bỏ qua.";
-  if (i.state === "approved") return "Đã duyệt nhưng chưa thấy đăng: xem ở Thư và bài chờ gửi.";
-  return "Chưa ai soạn: dời ngày hoặc bỏ qua.";
-}
-
 function Keep({ month, view, id }) {
   return (
     <>
@@ -92,12 +81,12 @@ function EditForm({ i, id, month, view }) {
   const range = monthRange(month);
   const video = i.channel === "video";
   const daily = DAILY_CHANNELS.includes(i.channel);
+  const marker = markerOf(i.channel);
   const chosen = new Set(Array.isArray(i.platforms) ? i.platforms : []);
   return (
     <form method="post" action={`/actions/content-plan-item#muc-${id}`}>
       <Keep month={month} view={view} id={id} />
-      {video ? <input type="hidden" name="video" value="1" /> : null}
-      {daily ? <input type="hidden" name={i.channel === "google_business" ? "google" : "oa"} value="1" /> : null}
+      {marker ? <input type="hidden" name={marker} value="1" /> : null}
       <div className="field-grid">
         <label className="field">Ngày đăng<input name="planned_on" type="date" min={range.first} max={range.last} defaultValue={text(i.planned_on)} required /></label>
         <label className="field">Từ khóa<input name="keyword" maxLength={MAX_KEYWORD} defaultValue={text(i.keyword)} placeholder="Để trống nếu không có" /></label>
@@ -131,10 +120,11 @@ function PlanRow({ i, month, view, today, focus }) {
   const late = daysLate(i, today);
   const tone = toneOf(i, today);
   const out = isOut(i);
-  const skipped = i.state === "skipped";
+  const skipped = isSkipped(i);
+  const actions = actionsOf(i);
   const orders = Number(i.orders_with_code) || 0;
   const stats = statsText(i.app_stats);
-  const next = NextStep({ i, late });
+  const next = nextStep(i, today);
   return (
     <li id={`muc-${id}`} className={skipped ? "plan-row off" : "plan-row"}>
       <div className="plan-text">
@@ -143,6 +133,7 @@ function PlanRow({ i, month, view, today, focus }) {
           {i.broadcast ? <span className="kind-pill">broadcast</span> : null}
           <span className="plan-states">
             {late ? <span className="badge state-bad">Trễ {late} ngày</span> : null}
+            {skipped && i.state !== "skipped" ? <span className="badge">{STATE_LABELS.skipped}</span> : null}
             <span className={BADGE[tone] || "badge"}>{STATE_LABELS[i.state] || text(i.state)}</span>
           </span>
         </div>
@@ -153,15 +144,15 @@ function PlanRow({ i, month, view, today, focus }) {
             {postLink(i.post_url) ? <> <a href={postLink(i.post_url)} target="_blank" rel="noopener noreferrer nofollow">xem bài</a></> : null}
           </p>
         ) : null}
-        {next ? <p className="plan-next">{next}</p> : null}
+        {next ? <p className="plan-next">{next.href ? <a href={next.href}>{next.text}</a> : next.text}</p> : null}
         {focus.saved ? <p className="plan-saved" role="status">Đã lưu mục này.</p> : null}
         {focus.failed ? <p role="alert">Chưa lưu được mục này. Lý do ở đầu trang.</p> : null}
       </div>
       <div className="plan-actions">
         <details open={focus.open}>
-          <summary className="btn btn-quiet">{out || skipped ? "Chi tiết" : "Chi tiết, sửa"}</summary>
+          <summary className="btn btn-quiet">{actions.edit ? "Chi tiết, sửa" : "Chi tiết"}</summary>
           <div className="plan-detail">
-            {out || skipped ? (
+            {!actions.edit ? (
               <dl className="plan-facts">
                 {i.product ? <div><dt>Sản phẩm</dt><dd>{text(i.product)}</dd></div> : null}
                 {i.key_message ? <div><dt>Ý chính</dt><dd>{text(i.key_message)}</dd></div> : null}
@@ -182,10 +173,10 @@ function PlanRow({ i, month, view, today, focus }) {
             ) : null}
           </div>
         </details>
-        {out ? null : (
+        {!actions.status ? null : (
           <form method="post" action={`/actions/content-plan-item#muc-${id}`}>
             <Keep month={month} view={view} id={id} />
-            <input type="hidden" name="status" value={skipped ? "planned" : "skipped"} />
+            <input type="hidden" name="status" value={actions.status} />
             <button type="submit" className="btn btn-quiet">{skipped ? "Khôi phục" : "Bỏ qua"}</button>
           </form>
         )}
@@ -240,6 +231,7 @@ export default async function ContentPlan({ searchParams }) {
   const view = pickView(items, { xem, kenh, kieu }, today);
   const days = view.grid ? [] : byDay(view.shown, view.tab);
   const orders = items.reduce((sum, i) => sum + (Number(i.orders_with_code) || 0), 0);
+  const moved = typeof ok === "string" ? movedTo(items, view, muc, today) : null;
   const focusOf = (i) => {
     const mine = isUuid(muc) && i.id === muc;
     const saved = mine && typeof ok === "string";
@@ -251,6 +243,9 @@ export default async function ContentPlan({ searchParams }) {
       <Nav role={role} ledger={me.body?.ledger === true} sales={me.body?.sales_model} />
       <PageHead title={`Lịch nội dung tháng ${monthTitle(month)}`} intro="Bài web, mạng xã hội, video và bài Google của cả tháng. Trang này không tự đăng gì." />
       <Notice ok={ok} error={error} />
+      {moved ? (
+        <p>&quot;{text(moved.item.topic)}&quot; giờ ở ô <a href={`${planHref({ month, xem: moved.tab.key, muc: moved.item.id })}#muc-${text(moved.item.id)}`}>{moved.tab.label}</a>.</p>
+      ) : null}
       <div className="plan-bar">
         <nav className="chips" aria-label="Tháng">
           {months.map((m) => <a key={m} className="chip" href={planHref({ month: m, kenh: view.channel, kieu })} aria-current={m === month ? "true" : undefined}>{monthTitle(m)}</a>)}
@@ -317,7 +312,7 @@ export default async function ContentPlan({ searchParams }) {
               trống; giảm thì ONE bỏ qua bớt bài chưa đăng, app Marketing tự gỡ các bài đó ở lượt đồng bộ sau.
             </p>
           </form>
-          {items.some((i) => i.channel === "video" && i.state !== "skipped") ? (
+          {items.some((i) => i.channel === "video" && !isSkipped(i)) ? (
             <form method="post" action="/actions/content-plan-videos">
               <input type="hidden" name="month" value={text(month)} />
               <button type="submit" className="btn btn-quiet">Thay video trùng sản phẩm</button>

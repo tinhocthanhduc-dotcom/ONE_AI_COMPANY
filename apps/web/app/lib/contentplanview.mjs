@@ -23,27 +23,65 @@ export function vnToday(now = new Date()) {
 
 export const isOut = (item) => OUT.has(item?.state);
 
+// Skipped by the owner or the app and not posted. The API's `state` follows the approval once a post was prepared,
+// so a skipped item can still read "rejected" or "awaiting_approval": `status` is what says it is skipped.
+export const isSkipped = (item) => !isOut(item) && (item?.status === "skipped" || item?.state === "skipped");
+
+// What a row offers: the edit form, and which status its button asks for (null: no button).
+export function actionsOf(item) {
+  if (isOut(item)) return { edit: false, status: null };
+  return isSkipped(item) ? { edit: false, status: "planned" } : { edit: true, status: "skipped" };
+}
+
+// The hidden field that tells itemBody which texts the row carries; none for a website / Facebook post.
+export function markerOf(channel) {
+  return { video: "video", zalo_oa: "oa", google_business: "google" }[channel] ?? null;
+}
+
+// What the owner can do now about an item: { text, href? }, or null when nothing is needed.
+export function nextStep(item, today) {
+  const { state } = item;
+  const approval = isUuid(item.approval_id) ? `/approvals#${item.approval_id}` : "/approvals";
+  if (isOut(item)) return null;
+  if (state === "failed" || state === "needs_reconciliation") return { text: "Xem lỗi ở Thư và bài chờ gửi", href: "/outbound" };
+  if (isSkipped(item)) {
+    // Skipping never withdraws a post that was already prepared.
+    if (state === "awaiting_approval") return { text: "Bài đã soạn vẫn chờ duyệt: mở để từ chối", href: approval };
+    if (state === "approved") return { text: "Bài đã duyệt vẫn có thể đăng: xem ở Thư và bài chờ gửi", href: "/outbound" };
+    return null;
+  }
+  if (state === "awaiting_approval") return { text: "Xem và duyệt", href: approval };
+  if (state === "rejected" || state === "expired") return { text: "Soạn lại từ báo cáo Marketing, hoặc bỏ qua." };
+  if (!daysLate(item, today)) return null;
+  if (state === "in_app") {
+    return { text: item.channel === "video" ? "Tải video thành phẩm lên app Marketing, dời ngày hoặc bỏ qua."
+      : "App Marketing chưa báo đã đăng: xem bài trong app, dời ngày hoặc bỏ qua." };
+  }
+  if (state === "approved") return { text: "Đã duyệt nhưng chưa thấy đăng: xem ở Thư và bài chờ gửi", href: "/outbound" };
+  return { text: "Chưa ai soạn: dời ngày hoặc bỏ qua." };
+}
+
 function utc(day) {
   return typeof day === "string" && DAY.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
 }
 
 // Days past the planned day for an item that has not gone out; 0 when it is not late.
 export function daysLate(item, today) {
-  if (isOut(item) || item?.state === "skipped") return 0;
+  if (isOut(item) || isSkipped(item)) return 0;
   const late = Math.round((utc(today) - utc(item?.planned_on)) / 86400000);
   return late > 0 ? late : 0;
 }
 
 // The one tab (besides "Tất cả") an item sits in.
 export function tabOf(item, today) {
-  if (item?.state === "skipped") return "bo-qua";
+  if (isSkipped(item)) return "bo-qua";
   if (isOut(item)) return "da-dang";
   return Object.hasOwn(STUCK, item?.state ?? "") || daysLate(item, today) ? "can-xu-ly" : "sap-dang";
 }
 
 export function toneOf(item, today) {
   if (isOut(item)) return "ok";
-  if (item?.state === "skipped") return "off";
+  if (isSkipped(item)) return "off";
   if (Object.hasOwn(STUCK, item?.state ?? "")) return STUCK[item.state];
   if (daysLate(item, today)) return "late";
   return item?.state === "in_app" || item?.state === "approved" ? "busy" : "";
@@ -64,13 +102,20 @@ export function pickView(items, { xem, kenh, kieu } = {}, today) {
   const inTab = (i) => tab === "tat-ca" || tabOf(i, today) === tab;
   const grid = kieu === "lich";
   // The month grid shows the whole month, so its channel numbers are not cut by a tab; skipped items stay out of it.
-  const counted = (i) => (grid ? i.state !== "skipped" : inTab(i));
+  const counted = (i) => (grid ? !isSkipped(i) : inTab(i));
   return {
     tab, channel, grid, counts,
     channels: channels.map((key) => ({ key, label: CHANNEL_LABELS[key], count: items.filter((i) => i.channel === key && counted(i)).length })),
     channelTotal: items.filter(counted).length,
     shown: mine.filter(counted),
   };
+}
+
+// The row just saved when it is no longer in the list shown (skipped, restored, moved to another day): where it went.
+export function movedTo(items, view, muc, today) {
+  const item = isUuid(muc) ? items.find((i) => i.id === muc) : null;
+  if (!item || view.shown.includes(item)) return null;
+  return { item, tab: TABS.find((t) => t.key === tabOf(item, today)) };
 }
 
 // Items by day, earliest first; posted items newest first (the last post is the one the owner checks).

@@ -134,8 +134,10 @@ export function itemBody(form) {
   if (oaRow) body.broadcast = form.get("broadcast") === "1";
   if (form.get("video") === "1" || oaRow || googleRow) {
     for (const [key, max, required] of [["product", MAX_PRODUCT, false], ["key_message", MAX_MESSAGE, true], ["cta", MAX_CTA, false]]) {
-      const value = form.get(key);
-      if (typeof value !== "string") continue;
+      const raw = form.get(key);
+      if (typeof raw !== "string") continue;
+      // ONE-238: the key message is typed in a box of several lines; it is stored as one line.
+      const value = key === "key_message" ? raw.replace(/[ \t]*[\r\n]+[ \t]*/g, " ") : raw;
       if (value.length > max || CONTROLS.test(value) || (required && !value.trim())) return null;
       body[key] = value.trim();
     }

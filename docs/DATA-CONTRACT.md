@@ -1671,5 +1671,6 @@ Founder 27/12/2026: "thiết kế lại trang lịch nội dung để dễ quả
 
 - Địa chỉ `/content-plan?month=&xem=&kenh=&kieu=&muc=`; giá trị lạ bị bỏ qua. `xem`: `can-xu-ly`, `sap-dang`, `da-dang`, `bo-qua`, `tat-ca`; `kenh`: khóa kênh; `kieu=lich`: lịch tháng (không hiện mục bỏ qua); `muc`: mục vừa lưu hoặc vừa bấm từ lịch tháng.
 - **Cần để ý** = chưa đăng và đã qua ngày (giờ Việt Nam), hoặc lỗi đăng, cần đối soát, bị từ chối, hết hạn duyệt, chờ chủ duyệt. Web tự tính từ `state` và `planned_on`; không lưu gì mới.
+- **Bỏ qua** xét theo `status` (bài chưa đăng), không theo `state`: bài đã soạn có `state` theo phiếu duyệt. Bỏ qua không hủy phiếu duyệt; dòng đó vẫn có link tới phiếu.
 - Form sửa gấp trong "Chi tiết, sửa" và không gửi `status`; nút "Bỏ qua" / "Khôi phục" chỉ gửi `status`. Bài đã đăng không còn form sửa; mục bỏ qua phải khôi phục trước khi sửa.
 - Quay lại: revert PR.
