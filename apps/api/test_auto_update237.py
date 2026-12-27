@@ -24,6 +24,7 @@ x-app: &app
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment: {POSTGRES_USER: boot, POSTGRES_PASSWORD: boot, POSTGRES_DB: one_local}
     volumes: ["pg:/var/lib/postgresql/data"]
     healthcheck: {test: ["CMD-SHELL", "psql -U boot -d one_local -h 127.0.0.1 -c 'select 1'"], interval: 1s, retries: 60}
@@ -34,11 +35,13 @@ services:
   api:
     <<: *app
     command: ["sh", "/app/api.sh"]
+    restart: unless-stopped
     healthcheck: {test: ["CMD", "test", "-e", "/tmp/ok"], interval: 1s, retries: 5}
     depends_on: {migrate: {condition: service_completed_successfully}}
   worker:
     <<: *app
     command: ["sh", "/app/worker.sh"]
+    restart: unless-stopped
     depends_on: {migrate: {condition: service_completed_successfully}}
 volumes: {pg: {}}
 """
