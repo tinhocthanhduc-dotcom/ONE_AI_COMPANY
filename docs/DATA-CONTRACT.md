@@ -1664,3 +1664,13 @@ Founder 26/12/2026: lịch video tháng 1 lặp một sản phẩm 4–5 lần, 
 - `POST /org/content-plan/videos/refresh` (admin+) `{"month"}` → `{"month", "replaced", "items"}`: từ ngày mai, video quá gần video cùng sản phẩm hoặc trùng chủ đề được chuyển "bỏ qua" và một mục mới (mã chiến dịch mới) vào đúng ngày đó, chỉ khi mục mới tốt hơn. App đã nhận mục cũ đọc thấy `skipped` rồi bỏ, nhận mục mới như mọi mục. Giữ nguyên: video đã đăng, video người đã lưu sửa. Bấm lại không đổi thêm; ONE không đọc được sản phẩm nào thì không thay gì. Audit `content_plan.video_refresh {month, replaced}`.
 - Lịch đã lập không tự đổi; chủ bấm "Thay video trùng sản phẩm" ở Lịch nội dung. Bài web và Facebook vẫn chia lần lượt như cũ.
 - Quay lại: revert PR; mục đã thay vẫn dùng được.
+
+## 160. Lịch nội dung: ô tình trạng, danh sách gọn, lịch tháng (ONE-238) — chỉ web (không đổi API, không migration)
+
+Founder 27/12/2026: "thiết kế lại trang lịch nội dung để dễ quản lý". Bảng cũ mở sẵn form sửa ở mọi dòng, không lọc được, không thấy mục trễ.
+
+- Địa chỉ `/content-plan?month=&xem=&kenh=&kieu=&muc=`; giá trị lạ bị bỏ qua. `xem`: `can-xu-ly`, `sap-dang`, `da-dang`, `bo-qua`, `tat-ca`; `kenh`: khóa kênh; `kieu=lich`: lịch tháng (không hiện mục bỏ qua); `muc`: mục vừa lưu hoặc vừa bấm từ lịch tháng.
+- **Cần để ý** = chưa đăng và đã qua ngày (giờ Việt Nam), hoặc lỗi đăng, cần đối soát, bị từ chối, hết hạn duyệt, chờ chủ duyệt. Web tự tính từ `state` và `planned_on`; không lưu gì mới.
+- **Bỏ qua** xét theo `status` (bài chưa đăng), không theo `state`: bài đã soạn có `state` theo phiếu duyệt. Bỏ qua không hủy phiếu duyệt; dòng đó vẫn có link tới phiếu.
+- Form sửa gấp trong "Chi tiết, sửa" và không gửi `status`; nút "Bỏ qua" / "Khôi phục" chỉ gửi `status`. Bài đã đăng không còn form sửa; mục bỏ qua phải khôi phục trước khi sửa.
+- Quay lại: revert PR.
