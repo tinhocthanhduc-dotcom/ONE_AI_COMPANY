@@ -7,8 +7,8 @@ COMPOSE = pathlib.Path(__file__).resolve().parents[2] / "compose.yaml"
 
 def test_long_running_services_come_back_after_a_reboot():
     text = COMPOSE.read_text(encoding="utf-8").split("\nservices:\n", 1)[-1].split("\nvolumes:\n", 1)[0]
-    parts = re.split(r"^  ([a-z_]+):\n", text, flags=re.M)[1:]
-    policy = {name: re.findall(r"^    restart: (.+)$", body, flags=re.M)
+    parts = re.split(r"^  ([a-z_]+):\n", text, flags=re.MULTILINE)[1:]
+    policy = {name: re.findall(r"^    restart: (.+)$", body, flags=re.MULTILINE)
               for name, body in zip(parts[::2], parts[1::2], strict=True)}
     assert {"db", "api", "worker", "web"} <= policy.keys()
     # migrate runs once and exits: a restart policy would run it again and again.
