@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:17-alpine
+    # unless-stopped: comes back by itself after the server reboots; a manual stop (or auto_update.sh) stays stopped.
+    restart: unless-stopped
     # Only what postgres and infra/init-roles.sh read; .env also holds secrets for other services.
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
@@ -33,6 +35,7 @@ services:
         condition: service_healthy
   api:
     build: ./apps/api
+    restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL}
       # ONE-108: login only (role one_auth: password hashes, issuing sessions). Empty = login answers 503.
@@ -115,6 +118,7 @@ services:
         condition: service_completed_successfully
   worker:
     build: ./apps/api
+    restart: unless-stopped
     command: ["python", "-m", "worker"]
     environment:
       DATABASE_URL: ${DATABASE_URL}
@@ -209,6 +213,7 @@ services:
       retries: 10
   web:
     build: ./apps/web
+    restart: unless-stopped
     environment:
       API_URL: http://api:8000
     ports: ["127.0.0.1:3000:3000"]
