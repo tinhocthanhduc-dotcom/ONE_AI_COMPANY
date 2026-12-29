@@ -35,12 +35,12 @@ def ctx(mctx, monkeypatch):
     yield mctx
     with mctx["admin"].begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for table in ("auto_plans", "content_plan_items", "staff_targets", "kpi_targets", "goals", "case_events",
+        for table in ("auto_plans", "content_plan_items", "staff_targets", "action_plans", "kpi_targets", "goals", "case_events",
                       "cases", "app_results", "app_briefs", "app_tasks", "connected_apps"):
             c.execute(text(f"DELETE FROM {table} WHERE organization_id IN (:a, :b)"), mctx)
         c.execute(text("""DELETE FROM audit_events WHERE organization_id IN (:a, :b) AND (action LIKE 'connected_app.%'
           OR action LIKE 'app_%' OR action LIKE 'case.%' OR action LIKE 'kpi.%' OR action LIKE 'goal.%'
-          OR action LIKE 'content_plan.%' OR action LIKE 'auto_plan.%')"""), mctx)
+          OR action LIKE 'content_plan.%' OR action LIKE 'auto_plan.%' OR action LIKE 'action_plan.%')"""), mctx)
 
 
 def set_goal(c, month=JAN):
@@ -94,7 +94,7 @@ def test_nc_183_02_full_plan_once(ctx):
       ORDER BY created_at DESC LIMIT 1""") == "system"
     [case] = plan_cases(ctx)
     assert case["title"] == "Duyệt kế hoạch tháng 01/2027" and case["assignee_id"] == ctx["owner"]
-    assert case["department"] == "owner" and "App Marketing tự nhận các mục lịch nội dung" in case["note"]
+    assert case["department"] == "owner" and "CHỜ ANH DUYỆT" in case["note"] and "hạn 07/01/2027" in case["note"]
     assert run(ctx) is None and len(plan_cases(ctx)) == 1  # once a month
     assert scalar(ctx, "SELECT count(*) FROM auto_plans WHERE organization_id=:a AND kind='month'") == 1
 
@@ -105,6 +105,8 @@ def test_nc_183_03_no_goals_no_cadence_asks_owner(ctx):
     assert scalar(ctx, "SELECT count(*) FROM kpi_targets WHERE organization_id=:a") == 0
     [case] = plan_cases(ctx)
     assert "Chưa có mục tiêu" in case["note"] and "chưa có lịch tháng trước" in case["note"]
+    assert "CHỜ ANH DUYỆT" not in case["note"]  # nothing for the apps, nothing to approve
+    assert scalar(ctx, "SELECT status FROM action_plans WHERE organization_id=:a") == "empty"
 
 
 def test_nc_183_04_month_plan_drafts_no_campaign_brief_since_one_193(ctx):
@@ -118,6 +120,9 @@ def test_nc_183_05_auto_plans_are_append_only_and_downgrade_refuses(ctx):
     run(ctx)
     with pytest.raises(Exception), tenant_transaction(engine(), TenantContext(ctx["a"])) as conn:  # noqa: B017
         conn.execute(text("DELETE FROM auto_plans"))
+    with ctx["admin"].begin() as conn:  # the newer refusal (ONE-239) would answer first
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("DELETE FROM action_plans WHERE organization_id = :a"), ctx)
     result = subprocess.run(["alembic", "downgrade", "106_brief_outcome"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     raised = [line for line in result.stderr.splitlines() if line.startswith("sqlalchemy.exc.")]

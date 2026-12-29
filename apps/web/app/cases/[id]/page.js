@@ -113,6 +113,7 @@ export default async function CaseDetail({ params, searchParams }) {
               <p><small>ONE không tự đặt hàng: nhân viên đặt nhà cung cấp và ghi đơn mua trong phần mềm bán hàng, ONE theo dõi tới khi hàng về.</small></p>
             </>
           ) : null}
+          {c.form === "plan" && c.status === "open" ? <p><a className="btn" href="/action-plans">Xem và duyệt kế hoạch</a> <small>Đóng Việc này không phải là duyệt: kế hoạch chưa duyệt thì app không nhận.</small></p> : null}
           {c.form === "app" ? (
             <>
               {c.status === "open" && app.canApprove ? (

@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
+import action_plans
 import ads_api
 import agent_staff_api
 import ask_api
@@ -1665,6 +1666,8 @@ app.router.routes.extend(command_center.router.routes)
 app.router.routes.extend(money_cards.router.routes)
 # ONE-222: the owner's approvals of the morning on one screen.
 app.router.routes.extend(morning.router.routes)
+# ONE-239: plans of ONE that wait for the owner before the apps see them.
+app.router.routes.extend(action_plans.router.routes)
 # ONE-217: is ONE itself working (worker, sources, connected apps).
 app.router.routes.extend(system_health.router.routes)
 app.router.routes.extend(team_board.router.routes)

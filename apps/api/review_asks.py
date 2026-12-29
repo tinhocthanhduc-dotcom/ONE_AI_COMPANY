@@ -19,6 +19,8 @@ ZNS_PER_DAY a day and one per customer per ZNS_COOL_DOWN_DAYS (any review ask co
 sends one ZNS and reports once: sent -> asked; no_phone / blocked / failed -> unreachable; dropped -> not_needed.
 The owner's switch `zns_followup` ("Tin gửi đi") pauses the hand-out. Asks not handed out within HAND_DAYS, or handed
 out and not reported within REPORT_DAYS, close as not_needed.
+ONE-239 (ADR-0010): the sales app picks these customers itself again, so the worker opens no new one; open_followups
+stays for the asks a later plan may propose, and what was handed out still reports or runs out.
 """
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit

@@ -10,7 +10,7 @@ time zone), once per organization and month (auto_plans), for the next month:
 2. Content: when the month has no content plan, one is made at the cadence of the last plan a person made
    (posts per week per channel, read from its audit event), with the same topics a person would get.
 3. Work for the apps: none drafted any more (ONE-193, Founder 19/12/2026: "không đụng tới chiến dịch trên app"); the
-   marketing app takes the content plan's items itself (ONE-190) and reports figures each day (ONE-191).
+   marketing app takes the approved content plan items itself (ONE-190) and reports figures each day (ONE-191).
 4. One "Duyệt kế hoạch tháng" case for the owner with what was done and what is missing.
 
 Each Monday from WEEK_HOUR (same time zone), once per organization and week (auto_plans kind "week"), ONE breaks the
@@ -25,7 +25,12 @@ ONE-184 (DATA-CONTRACT §119), changed by ONE-193 (§125): from Wednesday TOPUP_
 month's marketing inquiries KPI is behind (projected below target) and the month is past its TOPUP_MIN_ELAPSED-th
 day, ONE adds extra content plan items ("Giao bù: …") from tomorrow to the month's end: one per TOPUP_PER_ITEM
 inquiries short (at most TOPUP_MAX_ITEMS), on the posting channels the month already uses, topics that the app's
-figures showed most viewed first (LEARN_DAYS). The app takes them like any item. One "Giao bù" case for the owner.
+figures showed most viewed first (LEARN_DAYS). The app takes them once approved. One "Giao bù" case for the owner.
+
+ONE-239 (ADR-0010, Founder 29/12/2026): what 1, 2 and the top-up write for the apps is a proposal (action_plans.py). The
+apps see it only after the owner approved the plan; unanswered by its last day it is void: day MONTH_ANSWER_DAY of the
+planned month, and for a top-up the Tuesday before the next one (never past the month). The month's department targets
+are ONE's own figures and need no approval.
 
 Internal only: nothing is sent outside, no model is called; figures and counts only in the summary.
 """
@@ -35,6 +40,7 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import action_plans
 import audit
 import biz_metrics
 import cases
@@ -51,6 +57,7 @@ PLAN_DAY = 25
 WEEK_HOUR = 7
 WEEK_PROCESS_KEY = "week_plan"
 TOPUP_PROCESS_KEY = "topup_plan"
+MONTH_ANSWER_DAY = 7  # an unanswered month plan is void after this day of the planned month
 TOPUP_WEEKDAY = 2  # Wednesday: the first half of the week shows whether the month is on track
 TOPUP_HOUR = 9
 TOPUP_MIN_DAYS = 7
@@ -59,13 +66,13 @@ LEARN_DAYS = 90
 CHANNEL_VI = {"wordpress": "bài web", "facebook_page": "bài Facebook", "video": "video", "zalo_oa": "bài Zalo OA",
               "google_business": "bài Google"}
 PROCESS_KEY = "month_plan"
-SUBJECT = "auto_plan"
+SUBJECT = action_plans.SUBJECT
 
 MONTH_PLAN = processes.register(Process(
     key=PROCESS_KEY, version=1, title="Duyệt kế hoạch tháng", outcomes=("completed", "not_needed"),
     steps=(
-        Step("review", "Chủ xem kế hoạch tháng sau, gửi yêu cầu cho app, sửa chỉ tiêu nếu cần", "owner", "person",
-             timedelta(days=4), (DONE,)),
+        Step("review", "Chủ xem kế hoạch tháng sau, bỏ dòng không muốn rồi duyệt để giao cho app", "owner", "person",
+             timedelta(days=4), (DONE,), form="plan"),
     ),
 ))
 
@@ -82,7 +89,8 @@ WEEK_PLAN = processes.register(Process(
 TOPUP_PLAN = processes.register(Process(
     key=TOPUP_PROCESS_KEY, version=1, title="Giao bù khi chậm chỉ tiêu", outcomes=("completed", "not_needed"),
     steps=(
-        Step("review", "Chủ xem yêu cầu giao bù, gửi cho app hoặc bỏ", "owner", "person", timedelta(days=2), (DONE,)),
+        Step("review", "Chủ duyệt các mục giao bù cho app, hoặc bỏ", "owner", "person", timedelta(days=2), (DONE,),
+             form="plan"),
     ),
 ))
 
@@ -121,7 +129,7 @@ def last_cadence(c):
     return cadence if any(cadence[k] for k in content_plan.PACE_KEYS.values()) else None
 
 
-def _targets(engine, org, owner, month, tz):
+def _targets(engine, org, owner, month, tz, plan_id):
     with tenant_transaction(engine, TenantContext(org)) as c:
         if not kpis.goals_of(c, month):
             return {"goals": "missing"}
@@ -130,17 +138,20 @@ def _targets(engine, org, owner, month, tz):
         sellers = staff_targets.history(c, month, tz)
     with tenant_transaction(engine, TenantContext(org)) as c:
         written, kept, missing = kpis.split(c, org, month, base, actor_id=owner, auto=True)
-        staff_targets.split(c, org, month, sellers, actor_id=owner, auto=True)
+        if not staff_targets.split_by_person(c, month):
+            staff_targets.split(c, org, month, sellers, actor_id=owner, auto=True, plan_id=plan_id)
     return {"goals": "set", "targets_written": len(written), "targets_kept": len(kept),
             "targets_missing": [m["kpi"] for m in missing]}
 
 
-def _content(engine, org, owner, month, keywords, products, today):
+def _content(engine, org, owner, month, keywords, products, today, plan_id=None):
     with tenant_transaction(engine, TenantContext(org)) as c:
+        if plan_id is not None and (made := action_plans.counts(c, plan_id)[0]):
+            return {"content": "made", "content_items": made}  # by a pass that died before it finished
         # ONE-215: a month that so far only got its daily posts (the owner pressed "one post a day" before this plan
         # ran) still gets the other channels.
-        planned = set(c.execute(text("SELECT DISTINCT channel FROM content_plan_items WHERE month=:m"),
-                                {"m": month}).scalars())
+        planned = set(c.execute(text(f"""SELECT DISTINCT channel FROM content_plan_items WHERE month=:m
+          AND {content_plan.ALIVE}"""), {"m": month}).scalars())
         if planned - set(content_plan.DAILY_CHANNELS):
             return {"content": "exists"}
         cadence = last_cadence(c)
@@ -154,27 +165,31 @@ def _content(engine, org, owner, month, keywords, products, today):
                                          cadence["oa_broadcasts"], cadence["google_per_week"],
                                          content_plan.recent_counts(c, month), content_plan.video_uses(c, month))
         if not items or not content_plan.insert_plan(c, org, month, items, cadence, len(keywords), len(products),
-                                                     user_id=owner, auto=True, beside=planned):
+                                                     user_id=owner, auto=True, beside=planned, plan_id=plan_id):
             return {"content": "exists" if items or planned else "no_items"}
         return {"content": "made", "content_items": len(items)}
 
 
-def summary_text(month, s):
-    lines = [f"Kế hoạch tháng {month.month:02d}/{month.year} ONE đã lập:"]
+def summary_text(month, s, expires_on=None):
+    """`expires_on`: the last day to answer, or None when the plan has nothing for the apps."""
+    lines = [f"Kế hoạch tháng {month.month:02d}/{month.year} ONE đề xuất:"]
+    if expires_on is not None:
+        lines.append(f"- CHỜ ANH DUYỆT ở trang Kế hoạch chờ duyệt, hạn {expires_on:%d/%m/%Y}. Chưa duyệt thì app chưa "
+                     "nhận gì; quá hạn thì kế hoạch hết hiệu lực.")
     if s.get("goals") == "missing":
         lines.append("- Chưa có mục tiêu tháng này: anh đặt ở trang Mục tiêu & KPI rồi bấm Chia chỉ tiêu.")
     else:
-        lines.append(f"- Đã chia chỉ tiêu: {s.get('targets_written', 0)} chỉ tiêu theo công thức, "
+        lines.append(f"- Chia chỉ tiêu: {s.get('targets_written', 0)} chỉ tiêu theo công thức, "
                      f"giữ {s.get('targets_kept', 0)} chỉ tiêu anh đặt tay.")
         if s.get("targets_missing"):
             lines.append(f"- Chưa chia được {len(s['targets_missing'])} chỉ tiêu (thiếu số liệu cũ), anh đặt tay.")
     content = s.get("content")
-    lines.append({"made": f"- Đã lập lịch nội dung: {s.get('content_items', 0)} mục, cùng nhịp tháng trước.",
+    lines.append({"made": f"- Lịch nội dung đề xuất: {s.get('content_items', 0)} mục, cùng nhịp tháng trước.",
                   "exists": "- Lịch nội dung tháng này đã có, giữ nguyên.",
                   "no_cadence": "- Chưa lập lịch nội dung: chưa có lịch tháng trước để theo nhịp."}.get(
                       content, "- Chưa lập lịch nội dung: không còn ngày trống."))
-    lines.append("- App Marketing tự nhận các mục lịch nội dung, đăng và báo số mỗi ngày; ONE không soạn chiến dịch "
-                 "cho app (ONE-193).")
+    lines.append("- Hai app vẫn tự chạy phần của mình; kế hoạch này là phần ONE giao thêm. ONE không soạn chiến dịch "
+                 "cho app.")
     return "\n".join(lines)[:1000]
 
 
@@ -190,15 +205,20 @@ def run(engine, org, now=None):
     if _done(engine, org, "month", month):
         return None
     summary = {"month": month.isoformat()[:7]}
-    summary |= _targets(engine, org, owner, month, tz)
-    keywords, products, _today = content_plan.topic_sources(engine, org)
-    summary |= _content(engine, org, owner, month, keywords, products, today)
+    expires_on = month.replace(day=MONTH_ANSWER_DAY)
     with tenant_transaction(engine, TenantContext(org)) as c:
-        plan_id = uuid4()
+        plan_id = action_plans.start(c, org, "month", month, expires_on)
+    if plan_id is None:
+        return None
+    summary |= _targets(engine, org, owner, month, tz, plan_id)
+    keywords, products, _today = content_plan.topic_sources(engine, org)
+    summary |= _content(engine, org, owner, month, keywords, products, today, plan_id)
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        nothing = action_plans.close_if_empty(c, plan_id)
         title = f"Duyệt kế hoạch tháng {month.month:02d}/{month.year}"
         case_id, _created = cases.open_case(c, org, MONTH_PLAN, title=title, assignee_type="user", assignee_id=owner,
                                             subject_type=SUBJECT, subject_ref=str(plan_id),
-                                            note=summary_text(month, summary))
+                                            note=summary_text(month, summary, None if nothing else expires_on))
         inserted = c.execute(text("""INSERT INTO auto_plans(id, organization_id, kind, period_start, summary, case_id)
           VALUES (:id, :org, 'month', :p, CAST(:s AS jsonb), :case) ON CONFLICT DO NOTHING RETURNING id"""),
                              {"id": plan_id, "org": org, "p": month, "s": json.dumps(summary, sort_keys=True),
@@ -393,6 +413,10 @@ def run_topup(engine, org, now=None):
     with tenant_transaction(engine, TenantContext(org)) as c:
         present = set(c.execute(text("""SELECT DISTINCT channel FROM content_plan_items WHERE month = :m
           AND status <> 'skipped'"""), {"m": first}).scalars())
+        plan_id = action_plans.start(c, org, "topup", monday,
+                                     min(monday + timedelta(days=7 + TOPUP_WEEKDAY - 1), kpis.last_day(first)))
+        if plan_id is None:
+            return None
         # ONE-214: a channel already posting every day gets no second post a day.
         daily = set(c.execute(text("""SELECT channel FROM content_plan_items WHERE month = :m AND status <> 'skipped'
           AND planned_on > :t AND channel = ANY(:ch) GROUP BY channel HAVING count(DISTINCT planned_on) >= :days"""),
@@ -405,17 +429,17 @@ def run_topup(engine, org, now=None):
         count = min(TOPUP_MAX_ITEMS, -(-shortfall // TOPUP_PER_ITEM))
         items = topup_items(first, today, channels, keywords, products, best, used, count,
                             content_plan.video_uses(c, first))
-        ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup")
+        ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup", plan_id=plan_id)
+        action_plans.close_if_empty(c, plan_id)
         summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
                    "actual": k["actual"], "shortfall": shortfall, "content_items": len(ids),
                    "channels": sorted({i["channel"] for i in items})}
-        plan_id = uuid4()
         note = (f"Khách hỏi tháng này dự phóng {k['projected']}/{k['target']} (thiếu {shortfall}). "
-                + (f"ONE đã thêm {len(ids)} mục vào lịch nội dung từ {items[0]['planned_on']:%d/%m} đến "
+                + (f"ONE đề xuất thêm {len(ids)} mục nội dung từ {items[0]['planned_on']:%d/%m} đến "
                    f"{items[-1]['planned_on']:%d/%m} (" + ", ".join(
                        f"{sum(1 for i in items if i['channel'] == ch)} {CHANNEL_VI.get(ch, ch)}"
-                       for ch in summary["channels"]) + "), chủ đề xem nhiều trước; app Marketing tự nhận và đăng. "
-                   "Anh sửa hoặc bỏ mục ở trang Lịch nội dung."
+                       for ch in summary["channels"]) + "), chủ đề xem nhiều trước. CHỜ ANH DUYỆT ở trang Kế hoạch "
+                   "chờ duyệt; chưa duyệt thì app Marketing chưa nhận, quá hạn thì bỏ."
                    if ids else "Tháng không còn ngày trống để thêm bài: anh tự giao thêm."))
         case_id, _created = cases.open_case(c, org, TOPUP_PLAN, title=f"Giao bù: khách hỏi chậm (tuần {monday:%d/%m})",
                                             assignee_type="user", assignee_id=owner, subject_type=SUBJECT,

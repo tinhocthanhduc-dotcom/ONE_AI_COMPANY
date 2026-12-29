@@ -87,7 +87,11 @@ function CaseActions({ c, inquiry, prospect, ask }) {
       main.push(<AskForms key="main" id={ask.id} back="/my" part="main" />);
       more.push(<AskForms key="more" id={ask.id} back="/my" part="more" />);
     } else if (c.form === "ad_plan") main.push(<a key="ads" className="btn" href="/ads">Mở trang Quảng cáo Google</a>);
-    else if (c.form === "app") {
+    else if (c.form === "plan") {
+      // ONE-239: "Báo xong" is no approval; the API refuses it while the plan still waits.
+      main.push(<a key="plan" className="btn" href="/action-plans">Xem và duyệt kế hoạch</a>);
+      more.push(<Act key="plan-done" id={c.id} action="done" label="Đóng Việc (kế hoạch không còn chờ duyệt)" quiet />);
+    } else if (c.form === "app") {
       if (appLink(c.app_link)) main.push(<a key="app" className="btn" href={appLink(c.app_link)} target="_blank" rel="noopener noreferrer">Mở trong app</a>);
       main.push(<span key="app-note" className="row-meta">Làm xong trong app thì Việc tự đóng</span>);
     } else if (c.level === "A") main.push(<span key="wait" className="row-meta">Đang chờ, hệ thống tự chuyển bước</span>);

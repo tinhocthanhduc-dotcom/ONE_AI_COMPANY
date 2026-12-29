@@ -77,7 +77,7 @@ export function minutes(value) {
 
 // ONE-160: state of the reply the owner approved for a review the marketing app sent.
 export const REPLY_STATES = { queued: "Đã duyệt, chờ app đăng", claimed: "App đang đăng", posted: "Đã đăng", failed: "App đăng không được", cancelled: "Đã lấy lại" };
-export const REPLY_ERRORS = { quota: "Google từ chối do hạn mức", not_found: "Đánh giá không còn trên Google", auth: "App mất quyền Google, kết nối lại ở app Marketing", taken_back: "Chủ đã lấy lại (app không báo kết quả)" };
+export const REPLY_ERRORS = { quota: "Google từ chối do hạn mức", not_found: "Đánh giá không còn trên Google", already_replied: "Đánh giá đã có câu trả lời khác trên Google, app không ghi đè", auth: "App mất quyền Google, kết nối lại ở app Marketing", taken_back: "Chủ đã lấy lại (app không báo kết quả)" };
 
 export function replyNote(reply) {
   if (!reply || typeof reply !== "object" || !Object.hasOwn(REPLY_STATES, reply.status)) return "";

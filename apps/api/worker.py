@@ -7,6 +7,7 @@ import os
 import time
 from uuid import UUID, uuid4
 
+import action_plans
 import ads  # noqa: F401  (registers the ad plan process for case ticks)
 import agent_staff
 import agent_work
@@ -576,9 +577,9 @@ def main():
                             review_asks.expire_stale(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("review ask pass failed for organization %s", org)
-                try:  # ONE-164: ZNS follow-up after a repair, sent by the sales app
+                try:  # ONE-239: the sales app picks its own ZNS follow-ups; what ONE handed out before runs out
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        review_asks.open_followups(conn, org)
+                        review_asks.expire_followups(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("ZNS follow-up pass failed for organization %s", org)
         if sales_push_enabled and time.monotonic() >= next_sales_push:
@@ -668,6 +669,10 @@ def main():
                 LOGGER.error("auto plan discovery failed")
                 plan_orgs = []
             for org in plan_orgs:
+                try:  # ONE-239: a plan the owner did not answer in time is void before a new one is made
+                    action_plans.expire(engine, org)
+                except Exception:  # noqa: BLE001
+                    LOGGER.error("action plan expiry failed for organization %s", org)
                 try:
                     month_plan.run(engine, org)
                 except Exception:  # noqa: BLE001
