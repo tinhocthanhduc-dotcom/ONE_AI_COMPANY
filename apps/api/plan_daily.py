@@ -159,7 +159,7 @@ def yesterday(conn, day):
     y = day - timedelta(days=1)
     tz = biz_metrics._timezone(conn)
     row = conn.execute(text("""SELECT
-        (SELECT count(*) FROM content_plan_items WHERE planned_on = :y AND status <> 'skipped') AS planned,
+        (SELECT count(*) FROM content_plan_items WHERE planned_on = :y AND status = 'planned') AS planned,
         (SELECT count(*) FROM content_plan_items WHERE (posted_at AT TIME ZONE :tz)::date = :y) AS posted,
         (SELECT count(*) FROM cases WHERE process_key = :p AND status = 'open') AS late,
         (SELECT coalesce(sum(greatest(0, (s.metrics->>'views')::bigint - coalesce((SELECT (b.metrics->>'views')::bigint

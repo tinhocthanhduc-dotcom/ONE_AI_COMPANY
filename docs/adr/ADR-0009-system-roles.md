@@ -1,6 +1,7 @@
 # ADR-0009 — Phân vai ONE và các app phòng ban: mỗi dữ liệu một nơi gốc, mỗi quyết định một nơi, mỗi kênh một app
 
 - Trạng thái: **Founder đồng ý nội dung** trên thẻ quyết định trong kênh dự án ngày 20/12/2026 lúc 08:15 (giờ VN): "Chốt, dọn lần lượt 1→7". Có hiệu lực khi PR merge sau review độc lập PASS.
+- **Thay một phần bởi ADR-0010** (29/12/2026): luật D2.2 và các dòng ở D1, D3, D4 nói ONE quyết còn app chỉ thực thi không còn hiệu lực. D2.1 và D2.3 giữ nguyên.
 - Ngày: 20/12/2026 · Ticket: ONE-201 (tài liệu) · Triển khai: các PR ở mục D5
 - Liên quan: ADR-0003 (dữ liệu chung + bộ kết nối), ADR-0006 (tự động hóa phòng ban), ADR-0007 (công ty tự vận hành, Việc), ONE-114 (App kết nối), ONE-121 (giao việc cho app), ONE-153 (Gửi qua Zalo nhờ app), ONE-158 (bản tin sáng), ONE-160 (đánh giá Google), ONE-161 (công tắc Tin gửi đi)
 

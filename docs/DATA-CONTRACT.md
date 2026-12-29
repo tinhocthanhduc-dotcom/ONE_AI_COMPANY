@@ -1674,3 +1674,20 @@ Founder 27/12/2026: "thiết kế lại trang lịch nội dung để dễ quả
 - **Bỏ qua** xét theo `status` (bài chưa đăng), không theo `state`: bài đã soạn có `state` theo phiếu duyệt. Bỏ qua không hủy phiếu duyệt; dòng đó vẫn có link tới phiếu.
 - Form sửa gấp trong "Chi tiết, sửa" và không gửi `status`; nút "Bỏ qua" / "Khôi phục" chỉ gửi `status`. Bài đã đăng không còn form sửa; mục bỏ qua phải khôi phục trước khi sửa.
 - Quay lại: revert PR.
+
+## 161. Cổng duyệt: kế hoạch ONE tự lập chỉ sang app khi chủ duyệt (ONE-239, ADR-0010 luật 3) — E2 (migration 134; ONE không gửi ra ngoài, không gọi model)
+
+Founder 29/12/2026: ONE phân tích và đưa kế hoạch hành động, "tôi xem và nhấn duyệt sau đó mới triển khai cho 2 app". Trước đây kế hoạch tháng và giao bù ghi thẳng vào lịch, app nhận trước khi chủ xem.
+
+- **`action_plans`**: mỗi kế hoạch ONE tự lập có việc cho app là một dòng (`month`, `topup`; một dòng mỗi kỳ), trạng thái `pending` → `approved` | `rejected` | `expired`, hoặc `empty` khi không có gì cho app. Trả lời một lần (trigger chặn đổi lại), không xóa.
+- **Mục nội dung** của kế hoạch có `status = 'proposed'` và `action_plan_id`. Mọi chỗ đọc `planned` tự bỏ qua mục này: app không thấy (`GET /ext/v1/content-plan`), không nhận được dù biết id (404), không thành "Bài trễ", ONE không soạn bài từ mục đó. Duyệt thì thành `planned`; bỏ thì `skipped`.
+- **Chỉ tiêu từng người** do kế hoạch tháng chia mang `staff_targets.action_plan_id`; `GET /ext/v1/staff-targets` chỉ trả khi kế hoạch được duyệt kèm chỉ tiêu, trang của nhân viên cũng vậy. Tháng đã có người bấm Chia chỉ tiêu thì kế hoạch không chia lại. Chỉ tiêu phòng ban là số nội bộ của ONE, không cần duyệt.
+- **Hạn trả lời**: kế hoạch tháng hết ngày 7 của tháng đó; giao bù hết thứ Ba tuần sau (trước kỳ giao bù kế tiếp, không quá cuối tháng). Quá hạn: worker bỏ cả bản, đóng Việc, ghi audit `action_plan.expire`. Tháng đó chủ vẫn lập lịch tay được; ONE không đề xuất lại cùng kỳ.
+- `GET /org/action-plans` (admin+): bản đang chờ với từng dòng, và 10 bản đã trả lời gần nhất. `POST /org/action-plans/{id}/decide` (owner) `{"decision": "approve"|"reject", "items": [id], "targets": bool}`: duyệt thì chỉ dòng gửi lên và chưa qua ngày được giao, còn lại bỏ; không còn dòng nào thì 422 `nothing`; đã trả lời hoặc quá hạn thì 409. Audit `action_plan.approve|reject {kind, period, items, items_dropped, targets}`.
+- Sửa chữ, đổi ngày, bỏ, khôi phục từng mục ở Lịch nội dung vẫn được khi đang chờ; khôi phục không vượt cổng (mục trở lại `proposed`; kế hoạch đã bỏ thì 409).
+- Việc "Duyệt kế hoạch tháng", "Giao bù": bấm "Báo xong" không phải là duyệt, API từ chối khi kế hoạch còn chờ. Trả lời kế hoạch thì Việc tự đóng.
+- Web: trang **Kế hoạch chờ duyệt** (`/action-plans`), Duyệt buổi sáng và bản tin sáng đếm số bản đang chờ.
+- **Người làm thì không qua cổng**: lập lịch tay, đổi số bài, thay video trùng, đặt hoặc chia chỉ tiêu. Dữ liệu trước migration này không thuộc kế hoạch nào và giữ nguyên (đã giao rồi).
+- **ZNS hỏi thăm sau sửa** (§112, ONE-164): worker thôi mở lượt mới vì app bán hàng tự chọn khách; lượt đã giao vẫn nhận kết quả hoặc tự hết hạn.
+- Câu trả lời đánh giá Google app trả về `already_replied`: trang hiện "Đánh giá đã có câu trả lời khác trên Google, app không ghi đè".
+- Quay lại: revert PR. `alembic downgrade 133_platform_notices` từ chối khi đã có dòng `action_plans` (bản cũ sẽ đưa cả mục chưa duyệt cho app).

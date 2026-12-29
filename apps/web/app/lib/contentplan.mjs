@@ -28,6 +28,7 @@ export const PACE = [
 export const STATE_LABELS = {
   planned: "chưa soạn",
   skipped: "bỏ qua",
+  proposed: "chờ duyệt kế hoạch",
   awaiting_approval: "chờ chủ duyệt",
   approved: "đã duyệt, chờ đăng",
   sent: "đã đăng",

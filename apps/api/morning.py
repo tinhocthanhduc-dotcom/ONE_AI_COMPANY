@@ -8,7 +8,7 @@ money_cards (ONE-210) on the same page:
 - subtasks: tasks the CEO agent proposes (approval "ceo.subtask");
 - restock (ONE-226): purchase proposals per supplier, the quantities as listed (to change them he opens the Việc).
 What needs reading in full (mail, posts sent by ONE itself, A+ rules) and Việc waiting for a real choice are only
-counted, with a link to their page: `others` and `exceptions`.
+counted, with a link to their page: `others` and `exceptions`; so are ONE's plans for the apps (`plans`, ONE-239).
 
 `checked` is the default tick: on only when the screen shows all he needs to say yes (a result was written; every Việc
 of the request is done; the whole proposal). Never on for a post (ONE does not hold its text, he opens it in the app)
@@ -21,6 +21,7 @@ Nothing here sends anything outside ONE. Owner only.
 from typing import Literal
 from uuid import UUID
 
+import action_plans
 import agent_staff
 import app_decisions
 import biz_metrics
@@ -135,7 +136,7 @@ def build(conn, user_id):
       AND NOT (process_key || '.' || step_key) = ANY(:accept)"""), {"accept": cases_api.step_keys()[0]})
     return {"posts": _posts(conn), "accept": _accept(conn, user_id), "requests": _requests(conn),
             "subtasks": _subtasks(conn), "restock": _restock(conn),
-            "others": others, "exceptions": exceptions}
+            "others": others, "exceptions": exceptions, "plans": action_plans.waiting(conn)}
 
 
 @router.get("/org/morning")

@@ -52,6 +52,7 @@ export function nextStep(item, today) {
   }
   if (state === "awaiting_approval") return { text: "Xem và duyệt", href: approval };
   if (state === "rejected" || state === "expired") return { text: "Soạn lại từ báo cáo Marketing, hoặc bỏ qua." };
+  if (state === "proposed") return { text: "Chờ anh duyệt kế hoạch, app chưa thấy mục này", href: "/action-plans" };
   if (!daysLate(item, today)) return null;
   if (state === "in_app") {
     return { text: item.channel === "video" ? "Tải video thành phẩm lên app Marketing, dời ngày hoặc bỏ qua."
@@ -67,7 +68,7 @@ function utc(day) {
 
 // Days past the planned day for an item that has not gone out; 0 when it is not late.
 export function daysLate(item, today) {
-  if (isOut(item) || isSkipped(item)) return 0;
+  if (isOut(item) || isSkipped(item) || item?.state === "proposed") return 0; // ONE-239: nobody has to do it yet
   const late = Math.round((utc(today) - utc(item?.planned_on)) / 86400000);
   return late > 0 ? late : 0;
 }

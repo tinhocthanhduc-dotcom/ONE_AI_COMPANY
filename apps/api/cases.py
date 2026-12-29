@@ -221,6 +221,11 @@ def note(conn, org, row, *, actor_id, body):
 
 # ---- staff (ONE-081, ADR-0007 D7): a person's own case ----------------------------------------------------------
 
+def _plan_waits(conn, row):
+    return conn.scalar(text("SELECT EXISTS(SELECT 1 FROM action_plans WHERE id::text = :ref AND status = 'pending')"),
+                       {"ref": row["subject_ref"]})
+
+
 STAFF_ACTIONS = ("accept", "start", "done", "decline")
 
 
@@ -255,7 +260,9 @@ def staff_action(conn, org, row, action, *, user_id, note="", amount_minor=None,
         # move it by hand on the case page.
         if step.level == "A" and step.check is not None:
             raise CaseError("waiting")
-        if step.form is not None:  # ONE-086: e.g. the quote step moves when the quote is entered
+        # ONE-086: e.g. the quote step moves when the quote is entered. ONE-239: "Xong" is no approval, so the case of a
+        # plan that waits closes only with the owner's answer; one with nothing to approve closes like any other.
+        if step.form is not None and not (step.form == "plan" and not _plan_waits(conn, row)):
             raise CaseError("form")
         if outcome is not None:  # ONE-085: close with a reason the step allows (Step.staff_outcomes)
             if outcome not in step.staff_outcomes:

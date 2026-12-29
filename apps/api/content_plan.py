@@ -91,7 +91,9 @@ REFRESH_ROUNDS = 10
 VIDEO_GAP_DAYS = 14  # days between two videos about the same product, when there are enough products
 MEASURE_DAYS = (7, 30)
 COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, product, key_message, cta, platforms, "
-           "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, created_at, updated_at")
+           "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, action_plan_id, created_at, updated_at")
+# ONE-239 (ADR-0010): an item of a plan the owner refused, or let expire, is void: no page, plan or app counts it.
+ALIVE = """NOT EXISTS (SELECT 1 FROM action_plans p WHERE p.id = action_plan_id AND p.status IN ('rejected', 'expired'))"""
 POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
@@ -356,7 +358,7 @@ def video_uses(c, first, without=()):
     out."""
     return [video_use(r.planned_on, r.topic, r.label) for r in c.execute(text("""SELECT planned_on, topic,
         coalesce(product, keyword, topic) AS label FROM content_plan_items
-      WHERE channel='video' AND status='planned' AND month >= :since AND id <> ALL(CAST(:without AS uuid[]))
+      WHERE channel='video' AND status IN ('planned', 'proposed') AND month >= :since AND id <> ALL(CAST(:without AS uuid[]))
       ORDER BY planned_on, id"""), {"since": add_months(first, -RECENT_MONTHS), "without": [str(i) for i in without]})]
 
 
@@ -518,7 +520,8 @@ def set_pace(data: PlanPace, request: Request):
                 OR EXISTS (SELECT 1 FROM audit_events e WHERE e.action = 'content_plan.change'
                   AND e.actor_type = 'user' AND e.target_id = content_plan_items.id
                   AND e.metadata->'fields' <> '["status"]'::jsonb) AS fixed
-              FROM content_plan_items WHERE month=:m AND channel=:ch AND status='planned' AND planned_on > :today
+              FROM content_plan_items WHERE month=:m AND channel=:ch AND status IN ('planned', 'proposed')
+                AND planned_on > :today
               ORDER BY planned_on, id FOR UPDATE"""), {"m": first, "ch": channel, "today": today}).mappings().all()
             live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
             active = [{**r, "fixed": r["fixed"] or r["id"] in live} for r in rows]
@@ -639,7 +642,8 @@ def current_pace(c, first, today):
     import month_plan  # imported late: month_plan imports this module
     recorded = month_plan.last_cadence(c) or {}
     counts = {r.channel: r.n for r in c.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
-      WHERE month=:m AND status='planned' AND planned_on > :today GROUP BY channel"""), {"m": first, "today": today})}
+      WHERE month=:m AND status IN ('planned', 'proposed') AND planned_on > :today GROUP BY channel"""),
+                                                    {"m": first, "today": today})}
     out = {}
     for channel, key in PACE_KEYS.items():
         totals = [len(plan_days(first, today, n)) for n in range(MAX_PER_WEEK[key] + 1)]
@@ -654,8 +658,8 @@ def current_pace(c, first, today):
 def recent_counts(c, first):
     """{channel: items} in `first`'s month and the RECENT_MONTHS before it: where a new item
     goes on in the list of topics and angles."""
-    return {r.channel: r.n for r in c.execute(text("""SELECT channel, count(*) AS n FROM content_plan_items
-      WHERE channel = ANY(:ch) AND month BETWEEN :since AND :m GROUP BY channel"""),
+    return {r.channel: r.n for r in c.execute(text(f"""SELECT channel, count(*) AS n FROM content_plan_items
+      WHERE channel = ANY(:ch) AND month BETWEEN :since AND :m AND {ALIVE} GROUP BY channel"""),
                                               {"ch": list(PACE_KEYS), "since": add_months(first, -RECENT_MONTHS),
                                                "m": first})}
 
@@ -664,21 +668,23 @@ CADENCE = ("web_per_week", "facebook_per_week", "video_per_week", "oa_per_week",
            "google_per_week")
 
 
-def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False, beside=()):
+def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, request=None, auto=False, beside=(),
+                plan_id=None):
     """Insert a month's items unless that month has a plan already (False); items of the `beside` channels are no plan. `cadence` (CADENCE keys) goes to the audit
-    event, where ONE-183 reads it back to plan the next month the same way; `auto` marks a plan the worker made."""
+    event, where ONE-183 reads it back to plan the next month the same way; `auto` marks a plan the worker made.
+    `plan_id` (ONE-239): the items are proposed with this action plan and no app sees them before the owner approves."""
     c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
-    if c.scalar(text("SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m AND channel <> ALL(:beside))"),
+    if c.scalar(text(f"SELECT EXISTS(SELECT 1 FROM content_plan_items WHERE month=:m AND channel <> ALL(:beside) AND {ALIVE})"),
                 {"m": first, "beside": list(beside)}):
         return False
     for item in items:
         c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
-          campaign,product,key_message,cta,platforms,broadcast,created_by)
-          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,:broadcast,:by)"""),
+          campaign,product,key_message,cta,platforms,broadcast,created_by,action_plan_id,status)
+          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,:broadcast,:by,:plan,:status)"""),
           {"id": uuid4(), "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
            "t": item["topic"], "k": item["keyword"], "code": campaign.new_code(), "by": user_id,
            "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
-           "platforms": item.get("platforms"), "broadcast": item.get("broadcast", False)})
+           "platforms": item.get("platforms"), "broadcast": item.get("broadcast", False), **_gate(plan_id)})
     audit.record(c, org, "content_plan.create", actor_type="system" if auto else "user",
                  actor_id=None if auto else user_id, target_type="content_plan", target_id=None, request=request,
                  metadata={"month": first.isoformat()[:7], "items": len(items), **cadence, "keywords": keywords,
@@ -686,20 +692,25 @@ def insert_plan(c, org, first, items, cadence, keywords, products, *, user_id, r
     return True
 
 
-def add_items(c, org, first, items, *, user_id, source):
+def _gate(plan_id):
+    return {"plan": plan_id, "status": "planned" if plan_id is None else "proposed"}
+
+
+def add_items(c, org, first, items, *, user_id, source, plan_id=None):
     """ONE-193: add items to a month that may already have a plan (ONE's top-up when a KPI is behind). Same columns as
-    insert_plan; the apps take them like any item. Audit `content_plan.add {month, items, source}` (system)."""
+    insert_plan; the apps take them like any item, once approved when they come with a `plan_id` (ONE-239). Audit
+    `content_plan.add {month, items, source}` (system)."""
     c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"content-plan:{org}"})
     ids = []
     for item in items:
         item_id = uuid4()
         c.execute(text("""INSERT INTO content_plan_items(id,organization_id,month,planned_on,channel,topic,keyword,
-          campaign,product,key_message,cta,platforms,broadcast,created_by)
-          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,false,:by)"""),
+          campaign,product,key_message,cta,platforms,broadcast,created_by,action_plan_id,status)
+          VALUES (:id,:org,:m,:d,:ch,:t,:k,:code,:product,:message,:cta,:platforms,false,:by,:plan,:status)"""),
           {"id": item_id, "org": org, "m": first, "d": item["planned_on"], "ch": item["channel"],
            "t": item["topic"][:TOPIC_CHARS], "k": item.get("keyword"), "code": campaign.new_code(), "by": user_id,
            "product": item.get("product"), "message": item.get("key_message"), "cta": item.get("cta"),
-           "platforms": item.get("platforms")})
+           "platforms": item.get("platforms"), **_gate(plan_id)})
         ids.append(str(item_id))
     if ids:
         audit.record(c, org, "content_plan.add", actor_type="system", target_type="content_plan", target_id=None,
@@ -745,6 +756,13 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
             values["keyword"] = (video_text if by_app else clean_label)(data.keyword, KEYWORD_CHARS) or None
         if data.status is not None:
             values["status"] = data.status
+            if data.status == "planned" and row["action_plan_id"] is not None:
+                # ONE-239: restoring a line never goes round the owner's approval of the plan it belongs to.
+                plan = c.scalar(text("SELECT status FROM action_plans WHERE id=:id"), {"id": row["action_plan_id"]})
+                if plan in ("rejected", "expired"):
+                    raise HTTPException(409, "Plan not approved")
+                if plan == "pending":
+                    values["status"] = "proposed"
         if data.product is not None:
             values["product"] = video_text(data.product, PRODUCT_CHARS) or None
         if data.key_message is not None:
@@ -792,7 +810,7 @@ def get_plan(request: Request, month: str = Query(min_length=7, max_length=7)):
 
 def _items(c, first):
     """Items of one month with results computed from outbound actions, Search Console rows and orders."""
-    rows = c.execute(text(f"SELECT {COLUMNS} FROM content_plan_items WHERE month=:m ORDER BY planned_on, channel, id"),
+    rows = c.execute(text(f"SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND {ALIVE} ORDER BY planned_on, channel, id"),
                      {"m": first}).mappings().all()
     if not rows:
         return []
@@ -840,6 +858,8 @@ def _items(c, first):
             state = ("skipped" if r["status"] == "skipped" else "posted" if r["posted_at"]
                      else "in_app" if r["app_id"] else "planned")
             went_out = r["posted_at"].astimezone(UTC).date() if r["posted_at"] else None
+        if r["status"] == "proposed":
+            state, went_out = "proposed", None  # ONE-239: waits for the owner's approval of the whole plan
         if r["channel"] == "video":
             item["script_brief"] = script_brief(item)
         item |= {"state": state, "went_out_on": went_out,
@@ -898,11 +918,13 @@ POST_APP_KEYS = ("id", "planned_on", "topic", "keyword", "campaign", "status", "
 
 def for_app(c, app, first, channel="video"):
     """Video (or, ONE-159, Zalo OA) items of one month for the app: every item, skipped ones too (so the app can
-    stop what it made), with `app_ref` only when this app took it. Code computes the script brief; nothing about
-    customers."""
+    stop what it made), with `app_ref` only when this app took it. ONE-239: items of a plan the owner has not approved
+    are left out. Code computes the script brief; nothing about customers."""
     if channel not in CHANNELS:
         raise ValueError(channel)
     rows = c.execute(text(f"""SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND channel=:ch
+        AND (action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans p WHERE p.id = action_plan_id
+          AND p.status = 'approved'))
       ORDER BY planned_on, id"""), {"m": first, "ch": channel}).mappings().all()
     keys = {"video": APP_KEYS, "zalo_oa": OA_APP_KEYS, "google_business": GOOGLE_APP_KEYS}.get(channel, POST_APP_KEYS)
     live = has_live_posts(c, [r["id"] for r in rows]) if channel in ACTION_TYPES else set()
@@ -948,8 +970,8 @@ def accept(c, org, app, item_id, app_ref, ext_id_re):
         raise Refused("app_ref")
     row = c.execute(text("""SELECT channel, status, app_id, app_ref FROM content_plan_items WHERE id=:id FOR UPDATE"""),
                     {"id": item_id}).mappings().first()
-    if row is None or row["channel"] not in CHANNELS:
-        raise Refused("not_found")
+    if row is None or row["channel"] not in CHANNELS or row["status"] == "proposed":
+        raise Refused("not_found")  # ONE-239: a proposed item does not exist for an app
     if row["app_id"] == app["app_id"] and row["app_ref"] == app_ref:
         return "accepted"
     if row["app_id"] is not None:

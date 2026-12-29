@@ -57,9 +57,10 @@ export default async function Morning({ searchParams }) {
         <>
           {view.sections.map((s) => <Section key={s.kind} s={s} />)}
           {view.sections.length === 0 ? <p className="empty-box">Không có bài, việc hay yêu cầu nào chờ duyệt.</p> : null}
-          {view.others || view.exceptions ? (
+          {view.plans || view.others || view.exceptions ? (
             <Panel title="Cần xem từng mục">
               <ul className="money-notes">
+                {view.plans ? <li><Link href="/action-plans">{view.plans} kế hoạch ONE chờ duyệt để giao cho app</Link></li> : null}
                 {view.others ? <li><Link href="/approvals">{view.others} thư, bài hoặc quy tắc chờ duyệt</Link></li> : null}
                 {view.exceptions ? <li><Link href="/approvals?type=exceptions">{view.exceptions} Việc chờ chủ quyết</Link></li> : null}
               </ul>

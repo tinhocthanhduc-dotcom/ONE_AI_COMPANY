@@ -71,7 +71,7 @@ def test_nc_184_02_topup_adds_plan_items_when_inquiries_behind_once_a_week(ctx):
     summary = month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)
     assert summary["shortfall"] == 60 and summary["content_items"] == 6 and summary["channels"] == ["facebook_page"]
     rows = added(ctx)
-    assert len(rows) == 6 and {r["status"] for r in rows} == {"planned"}
+    assert len(rows) == 6 and {r["status"] for r in rows} == {"proposed"}  # ONE-239: until the owner approves
     assert all(date(2026, 12, 24) <= r["planned_on"] <= date(2026, 12, 31) for r in rows)
     with ctx["admin"].begin() as conn:
         assert conn.scalar(text("SELECT count(*) FROM app_briefs WHERE organization_id=:a"), ctx) == 0  # no campaign
@@ -80,7 +80,7 @@ def test_nc_184_02_topup_adds_plan_items_when_inquiries_behind_once_a_week(ctx):
     assert audit.actor_type == "system" and audit.metadata == {"month": "2026-12", "items": 6, "source": "topup"}
     [case] = topup_cases(ctx)
     assert case["title"] == "Giao bù: khách hỏi chậm (tuần 21/12)" and "dự phóng 0/60" in case["note"]
-    assert "ONE đã thêm 6 mục vào lịch nội dung từ 24/12 đến 31/12 (6 bài Facebook)" in case["note"]
+    assert "ONE đề xuất thêm 6 mục nội dung từ 24/12 đến 31/12 (6 bài Facebook)" in case["note"]
     assert month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY) is None and len(added(ctx)) == 6
 
 

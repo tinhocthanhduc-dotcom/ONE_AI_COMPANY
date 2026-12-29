@@ -60,7 +60,7 @@ export function morningView(res) {
     return { kind, title: s.title, button: s.button, note: s.note, moreHref: s.moreHref, items, total,
       more: total - items.length, withApp: int(b[kind]?.with_app) };
   }).filter((s) => s.total || s.withApp);
-  return { sections, total: sections.reduce((n, s) => n + s.total, 0), others: int(b.others), exceptions: int(b.exceptions) };
+  return { sections, total: sections.reduce((n, s) => n + s.total, 0), others: int(b.others), plans: int(b.plans), exceptions: int(b.exceptions) };
 }
 
 export function approveRequest(form) {

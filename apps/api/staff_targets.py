@@ -142,16 +142,41 @@ def _rows(conn, month, key):
       WHERE month = :m AND kpi_key = :k"""), {"m": month, "k": key})}
 
 
-def _withdraw(conn, month, key, user_id, rule, actor_id):
+def _withdraw(conn, month, key, user_id, rule, actor_id, plan_id=None):
     conn.execute(text("""UPDATE staff_targets SET target = 0, basis = CAST(:basis AS jsonb), set_by = :by,
-        updated_at = now(), version = version + 1
+        action_plan_id = :plan, updated_at = now(), version = version + 1
       WHERE month = :m AND kpi_key = :k AND user_id = :u AND source = 'formula'
         AND basis->>'rule' IS DISTINCT FROM :rule"""),
-      {"m": month, "k": key, "u": user_id, "basis": _json({"rule": rule}), "rule": rule, "by": actor_id})
+      {"m": month, "k": key, "u": user_id, "basis": _json({"rule": rule}), "rule": rule, "by": actor_id,
+       "plan": plan_id})
 
 
-def split(conn, org, month, seller_history, *, actor_id, request=None, auto=False):
-    """Share the department targets of `month` among the people of the department. Returns a summary per KPI."""
+def withdraw_plan(conn, plan_id):
+    """ONE-239: the owner did not take the targets of this plan. They read as no target; the app never saw them."""
+    conn.execute(text("""UPDATE staff_targets SET target = 0, basis = CAST(:basis AS jsonb), updated_at = now(),
+        version = version + 1 WHERE action_plan_id = :plan AND source = 'formula'"""),
+                 {"plan": plan_id, "basis": _json({"rule": "unset"})})
+
+
+def of_plan(conn, plan_id):
+    """[{name, kpi, title, unit, target}] the plan proposes, for the owner's page."""
+    rows = conn.execute(text("""SELECT t.kpi_key, t.target, (SELECT d.display_name FROM org_member_directory() d
+          WHERE d.user_id = t.user_id) AS name FROM staff_targets t WHERE t.action_plan_id = :plan AND t.source = 'formula'
+        AND NOT (t.basis->>'rule' IN ('unset', 'left')) ORDER BY 3 NULLS LAST, t.user_id, t.kpi_key"""), {"plan": plan_id}).all()
+    return [{"name": r.name, "kpi": r.kpi_key, "title": BY_KEY[r.kpi_key].title, "unit": BY_KEY[r.kpi_key].unit,
+             "target": int(r.target)} for r in rows if r.kpi_key in BY_KEY]
+
+
+def split_by_person(conn, month):
+    """True when somebody already shared this month's targets by hand (they are at the app): a plan leaves them alone."""
+    return bool(conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM staff_targets WHERE month = :m AND source = 'formula'
+      AND action_plan_id IS NULL AND NOT (basis->>'rule' IN ('unset', 'left')))"""), {"m": month}))
+
+
+def split(conn, org, month, seller_history, *, actor_id, request=None, auto=False, plan_id=None):
+    """Share the department targets of `month` among the people of the department. Returns a summary per KPI.
+    `plan_id` (ONE-239): the plan ONE proposes them with; the app reads them once it is approved. Without one, a person
+    asked for the split and the app reads it at once."""
     department_targets = kpis.targets_of(conn, month)
     people = department_people(conn, org, SPLIT_DEPARTMENT)
     summary = {}
@@ -161,7 +186,7 @@ def split(conn, org, month, seller_history, *, actor_id, request=None, auto=Fals
         if target is None or not people:
             for user_id, row in rows.items():
                 if row.source == "formula":
-                    _withdraw(conn, month, key, user_id, "unset", actor_id)
+                    _withdraw(conn, month, key, user_id, "unset", actor_id, plan_id)
             summary[key] = {"people": 0, "reason": "no_target" if target is None else "no_staff"}
             continue
         owner_set = {u: rows[u].target for u in people if u in rows and rows[u].source == "owner"}
@@ -176,15 +201,17 @@ def split(conn, org, month, seller_history, *, actor_id, request=None, auto=Fals
             if used_history:
                 basis["history_revenue_minor"] = hist[user_id]
             conn.execute(text("""INSERT INTO staff_targets(id, organization_id, month, user_id, kpi_key, target, source,
-                basis, set_by) VALUES (:id, :org, :m, :u, :k, :t, 'formula', CAST(:basis AS jsonb), :by)
+                basis, set_by, action_plan_id) VALUES (:id, :org, :m, :u, :k, :t, 'formula', CAST(:basis AS jsonb), :by,
+                :plan)
               ON CONFLICT (organization_id, month, user_id, kpi_key) DO UPDATE SET target = EXCLUDED.target,
-                basis = EXCLUDED.basis, set_by = EXCLUDED.set_by, updated_at = now(), version = staff_targets.version + 1
+                basis = EXCLUDED.basis, set_by = EXCLUDED.set_by, action_plan_id = EXCLUDED.action_plan_id,
+                updated_at = now(), version = staff_targets.version + 1
               WHERE staff_targets.source = 'formula'"""),
               {"id": uuid4(), "org": org, "m": month, "u": user_id, "k": key, "t": amount, "basis": _json(basis),
-               "by": actor_id})
+               "by": actor_id, "plan": plan_id})
         for user_id, row in rows.items():
             if row.source == "formula" and user_id not in share_people:
-                _withdraw(conn, month, key, user_id, "left", actor_id)
+                _withdraw(conn, month, key, user_id, "left", actor_id, plan_id)
         summary[key] = {"people": len(amounts), "kept_owner": len(owner_set), "history": used_history}
     audit.record(conn, org, "kpi.split_people", actor_type="system" if auto else "user",
                  actor_id=None if auto else actor_id, target_type="month", request=request,
@@ -211,7 +238,7 @@ def set_target(conn, org, month, user_id, key, target, *, actor_id, request=None
     conn.execute(text("""INSERT INTO staff_targets(id, organization_id, month, user_id, kpi_key, target, source, set_by)
       VALUES (:id, :org, :m, :u, :k, :t, 'owner', :by)
       ON CONFLICT (organization_id, month, user_id, kpi_key) DO UPDATE SET target = EXCLUDED.target, source = 'owner',
-        basis = '{}'::jsonb, set_by = EXCLUDED.set_by, updated_at = now(), version = staff_targets.version + 1"""),
+        basis = '{}'::jsonb, action_plan_id = NULL, set_by = EXCLUDED.set_by, updated_at = now(), version = staff_targets.version + 1"""),
       {"id": uuid4(), "org": org, "m": month, "u": user_id, "k": key, "t": target, "by": actor_id})
     audit.record(conn, org, "kpi.staff_target_set", actor_id=actor_id, target_type="user", target_id=user_id,
                  request=request, metadata={"month": month.isoformat()[:7], "kpi": key,
@@ -226,7 +253,7 @@ def reset_target(conn, org, month, user_id, key, *, actor_id, request=None):
         raise TargetError("kpi")
     _member(conn, org, user_id)
     row = conn.execute(text("""UPDATE staff_targets SET source = 'formula', target = 0,
-        basis = CAST(:basis AS jsonb), set_by = :by, updated_at = now(), version = version + 1
+        basis = CAST(:basis AS jsonb), action_plan_id = NULL, set_by = :by, updated_at = now(), version = version + 1
       WHERE month = :m AND user_id = :u AND kpi_key = :k AND source = 'owner' RETURNING target"""),
       {"m": month, "u": user_id, "k": key, "basis": _json({"rule": "unset"}), "by": actor_id}).first()
     if row is None:
@@ -284,8 +311,11 @@ def build(conn, org, month, today, *, only=None):
     profiles = {str(r.user_id): r.seller_code for r in conn.execute(text(
         "SELECT user_id, seller_code FROM staff_profiles"))}
     rows = {}
-    for r in conn.execute(text("""SELECT user_id, kpi_key, target, source, basis FROM staff_targets WHERE month = :m
-        AND NOT (source = 'formula' AND basis->>'rule' IN ('unset', 'left'))"""), {"m": month}):
+    # ONE-239: a target the owner has not approved yet shows on his page only, never to the person.
+    for r in conn.execute(text("""SELECT user_id, kpi_key, target, source, basis FROM staff_targets t WHERE month = :m
+        AND NOT (source = 'formula' AND basis->>'rule' IN ('unset', 'left'))
+        AND (:everyone OR t.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans p
+          WHERE p.id = t.action_plan_id AND p.with_targets))"""), {"m": month, "everyone": only is None}):
         rows[(str(r.user_id), r.kpi_key)] = r
     seller_data = has_seller_data(conn)
     codes = {c.lower() for u, c in profiles.items() if c and any(p["user_id"] == u for p in people)}
@@ -336,10 +366,13 @@ def build(conn, org, month, today, *, only=None):
 def for_app(conn, month):
     """Targets of `month` of the people who have a seller code, for the connected sales app (scope targets.read).
     Only the seller code (the person's id in the app), the KPI key, the amount and who set it leave ONE; no name, no
-    e-mail. A withdrawn formula row (person left, KPI unset) goes out as 0 so the app clears its cell. Read-only."""
+    e-mail. A withdrawn formula row (person left, KPI unset) goes out as 0 so the app clears its cell. ONE-239: what a
+    plan proposes leaves only once the owner approved that plan with its targets. Read-only."""
     rows = conn.execute(text("""SELECT s.seller_code, t.kpi_key, t.target, t.source, t.updated_at
       FROM staff_targets t JOIN staff_profiles s ON s.organization_id = t.organization_id AND s.user_id = t.user_id
-      WHERE t.month = :m AND s.seller_code IS NOT NULL ORDER BY lower(s.seller_code), t.kpi_key"""), {"m": month}).all()
+      WHERE t.month = :m AND s.seller_code IS NOT NULL
+        AND (t.action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans p WHERE p.id = t.action_plan_id
+          AND p.with_targets)) ORDER BY lower(s.seller_code), t.kpi_key"""), {"m": month}).all()
     return [{"seller_code": r.seller_code, "kpi": r.kpi_key, "target": int(r.target), "unit": BY_KEY[r.kpi_key].unit,
              "set_by": "owner" if r.source == "owner" else "split", "updated_at": r.updated_at.isoformat()}
             for r in rows if r.kpi_key in BY_KEY]
