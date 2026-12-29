@@ -1,5 +1,6 @@
 """ONE-239 (ADR-0010): nothing ONE plans reaches an app before the owner approved the plan (synthetic data)."""
 # ruff: noqa: F811
+import inspect
 import os
 import subprocess
 from datetime import date, datetime, timedelta
@@ -9,6 +10,7 @@ import kpis
 import month_plan
 import pytest
 import staff_targets
+import worker
 from fastapi.testclient import TestClient
 from main import app as api
 from main import engine
@@ -244,3 +246,96 @@ def test_nc_239_11_a_plan_is_answered_once_and_downgrade_refuses(pctx):
     result = subprocess.run(["alembic", "downgrade", "133_platform_notices"], cwd=os.path.dirname(__file__),
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "action plans would be lost" in result.stderr
+
+
+def mine(c):
+    """What a person sees of their own targets in "Việc của tôi"."""
+    with tenant_transaction(engine(), TenantContext(c["a"])) as conn:
+        people = staff_targets.build(conn, c["a"], date(2027, 1, 1), date(2027, 1, 2), only=c["owner"])["people"]
+    return {t["key"]: t["target"] for p in people for t in p["items"] if t["target"] is not None}
+
+
+def test_nc_239_12_staff_see_targets_only_once_approved(pctx):
+    [plan] = plans(pctx)["pending"]
+    assert mine(pctx) == {}
+    decide(pctx, plan, items=[], targets=True)
+    assert mine(pctx)["sales.revenue"] > 0
+
+
+def test_nc_239_13_a_target_set_by_hand_leaves_the_plan(pctx):
+    key = connect(pctx, scopes=APP)["key"]
+    [plan] = plans(pctx)["pending"]
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        staff_targets.set_target(c, pctx["a"], date(2027, 1, 1), pctx["owner"], "sales.revenue", 7_000_000,
+                                 actor_id=pctx["owner"])
+    assert "sales.revenue" not in {t["kpi"] for t in plans(pctx)["pending"][0]["targets"]}
+    assert app_targets(pctx, key) == {"sales.revenue": 7_000_000}
+    decide(pctx, plan, "reject")
+    assert app_targets(pctx, key) == {"sales.revenue": 7_000_000}
+
+
+def test_nc_239_14_approving_without_the_targets_withdraws_them(pctx):
+    [plan] = plans(pctx)["pending"]
+    assert decide(pctx, plan, items=[i["id"] for i in plan["items"]]).json()["targets"] is False
+    assert mine(pctx) == {}
+    assert scalar(pctx, """SELECT count(*) FROM staff_targets WHERE organization_id=:a AND month='2027-01-01'
+      AND source='formula' AND NOT (basis->>'rule' IN ('unset', 'left'))""") == 0
+
+
+def test_nc_239_15_lines_whose_day_passed_are_not_handed_over(pctx):
+    key = connect(pctx, scopes=APP)["key"]
+    [plan] = plans(pctx)["pending"]
+    ids = [i["id"] for i in plan["items"]]
+    with tenant_transaction(engine(), TenantContext(pctx["a"])) as c:
+        done = action_plans.decide(c, pctx["a"], plan["id"], "approve", items=ids, user_id=pctx["owner"],
+                                   now=datetime(2027, 1, 7, 9, tzinfo=VN))
+    past = [i["id"] for i in plan["items"] if i["planned_on"] < "2027-01-07"]
+    assert past and done["dropped"] == len(past)
+    sent = {i["id"] for ch in ("wordpress", "facebook_page") for i in app_items(pctx, key, ch) if i["status"] == "planned"}
+    assert sent == set(ids) - set(past)
+
+
+def test_nc_239_16_only_the_owner_brings_back_a_line_he_left_out(pctx):
+    [plan] = plans(pctx)["pending"]
+    left_out, ticked = plan["items"][-1]["id"], plan["items"][-2]["id"]
+    assert decide(pctx, plan, items=[ticked]).status_code == 200
+    line = f"/org/content-plan/items/{left_out}"
+    with as_role(pctx, "admin") as admin:
+        assert admin.post(line, json={"status": "planned"}).status_code == 403
+        assert admin.post(f"/org/content-plan/items/{ticked}", json={"status": "planned"}).status_code == 200
+    assert sign_in(pctx).post(line, json={"status": "planned"}).json()["state"] == "planned"
+
+
+def test_nc_239_17_a_plan_answered_half_way_gets_nothing_more(ctx, monkeypatch):
+    last_plan_by_person(ctx, web_per_week=2)
+    key = connect(ctx, scopes=APP)["key"]
+    real = month_plan.cases.open_case
+
+    def broken(*_a, **_k):
+        raise RuntimeError("died")
+    monkeypatch.setattr(month_plan.cases, "open_case", broken)
+    with pytest.raises(RuntimeError):
+        run(ctx)
+    monkeypatch.setattr(month_plan.cases, "open_case", real)
+    [plan] = plans(ctx)["pending"]
+    assert decide(ctx, plan, "reject").status_code == 200
+    before = scalar(ctx, "SELECT count(*) FROM content_plan_items WHERE organization_id=:a")
+    assert run(ctx) is None
+    assert scalar(ctx, "SELECT count(*) FROM content_plan_items WHERE organization_id=:a") == before
+    assert plan_cases(ctx) == [] and app_items(ctx, key) == []
+
+
+def test_nc_239_18_a_line_left_as_a_proposal_in_an_approved_plan_stays_hidden(pctx):
+    key = connect(pctx, scopes=APP)["key"]
+    [plan] = plans(pctx)["pending"]
+    web = [i["id"] for i in plan["items"] if i["channel"] == "wordpress"]
+    decide(pctx, plan, items=web)
+    with pctx["admin"].begin() as c:
+        c.execute(text("UPDATE content_plan_items SET status='proposed' WHERE id=:id"), {"id": web[-1]})
+    assert web[-1] not in {i["id"] for i in app_items(pctx, key)}
+
+
+def test_nc_239_19_the_worker_voids_late_plans_and_picks_no_followups():
+    loop = inspect.getsource(worker.main)
+    assert loop.index("action_plans.expire(engine, org)") < loop.index("month_plan.run(engine, org)")
+    assert "open_followups" not in loop

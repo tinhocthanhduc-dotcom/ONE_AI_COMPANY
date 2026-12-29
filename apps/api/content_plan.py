@@ -763,6 +763,8 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
                     raise HTTPException(409, "Plan not approved")
                 if plan == "pending":
                     values["status"] = "proposed"
+                elif row["status"] == "skipped" and not row["skipped_by_app"] and s["role"] != "owner":
+                    raise HTTPException(403, "Owner only")  # it would hand over a line the owner did not approve
         if data.product is not None:
             values["product"] = video_text(data.product, PRODUCT_CHARS) or None
         if data.key_message is not None:
@@ -923,7 +925,7 @@ def for_app(c, app, first, channel="video"):
     if channel not in CHANNELS:
         raise ValueError(channel)
     rows = c.execute(text(f"""SELECT {COLUMNS} FROM content_plan_items WHERE month=:m AND channel=:ch
-        AND (action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans p WHERE p.id = action_plan_id
+        AND status <> 'proposed' AND (action_plan_id IS NULL OR EXISTS (SELECT 1 FROM action_plans p WHERE p.id = action_plan_id
           AND p.status = 'approved'))
       ORDER BY planned_on, id"""), {"m": first, "ch": channel}).mappings().all()
     keys = {"video": APP_KEYS, "zalo_oa": OA_APP_KEYS, "google_business": GOOGLE_APP_KEYS}.get(channel, POST_APP_KEYS)

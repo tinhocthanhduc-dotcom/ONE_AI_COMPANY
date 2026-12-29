@@ -208,6 +208,8 @@ def run(engine, org, now=None):
     expires_on = month.replace(day=MONTH_ANSWER_DAY)
     with tenant_transaction(engine, TenantContext(org)) as c:
         plan_id = action_plans.start(c, org, "month", month, expires_on)
+    if plan_id is None:
+        return None
     summary |= _targets(engine, org, owner, month, tz, plan_id)
     keywords, products, _today = content_plan.topic_sources(engine, org)
     summary |= _content(engine, org, owner, month, keywords, products, today, plan_id)
@@ -413,6 +415,8 @@ def run_topup(engine, org, now=None):
           AND status <> 'skipped'"""), {"m": first}).scalars())
         plan_id = action_plans.start(c, org, "topup", monday,
                                      min(monday + timedelta(days=7 + TOPUP_WEEKDAY - 1), kpis.last_day(first)))
+        if plan_id is None:
+            return None
         # ONE-214: a channel already posting every day gets no second post a day.
         daily = set(c.execute(text("""SELECT channel FROM content_plan_items WHERE month = :m AND status <> 'skipped'
           AND planned_on > :t AND channel = ANY(:ch) GROUP BY channel HAVING count(DISTINCT planned_on) >= :days"""),

@@ -48,11 +48,12 @@ def _engine():
 # ---- the worker's side -------------------------------------------------------------------------------------------
 
 def start(c, org, kind, period_start, expires_on):
-    """The id of the pending plan of this period. A pass that died half way finds the same plan again."""
+    """The id of the pending plan of this period; None when that plan is decided already. A pass that died half way finds
+    the same plan again, unless the owner answered it (or it ran out) in the meantime: then nothing is added to it."""
     c.execute(text("""INSERT INTO action_plans(id, organization_id, kind, period_start, expires_on)
       VALUES (:id, :org, :k, :p, :e) ON CONFLICT (organization_id, kind, period_start) DO NOTHING"""),
               {"id": uuid4(), "org": org, "k": kind, "p": period_start, "e": expires_on})
-    return c.scalar(text("SELECT id FROM action_plans WHERE kind = :k AND period_start = :p"),
+    return c.scalar(text("SELECT id FROM action_plans WHERE kind = :k AND period_start = :p AND status = 'pending'"),
                     {"k": kind, "p": period_start})
 
 
