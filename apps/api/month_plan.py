@@ -41,6 +41,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import action_plans
+import app_schedule
 import audit
 import biz_metrics
 import cases
@@ -164,6 +165,10 @@ def _content(engine, org, owner, month, keywords, products, today, plan_id=None)
                                          products, cadence["video_per_week"], cadence["oa_per_week"],
                                          cadence["oa_broadcasts"], cadence["google_per_week"],
                                          content_plan.recent_counts(c, month), content_plan.video_uses(c, month))
+        # ONE-240: nothing where the app takes nothing from ONE or posts by itself that day. The cadence stays as it is:
+        # next month starts from it again.
+        own = app_schedule.ahead(c)
+        items = [i for i in items if own.clash(i["channel"], i["planned_on"]) is None]
         if not items or not content_plan.insert_plan(c, org, month, items, cadence, len(keywords), len(products),
                                                      user_id=owner, auto=True, beside=planned, plan_id=plan_id):
             return {"content": "exists" if items or planned else "no_items"}
@@ -350,7 +355,7 @@ def _norm(value):
     return " ".join((value or "").lower().split())
 
 
-def topup_items(first, today, channels, keywords, products, best, used, count, videos=()):
+def topup_items(first, today, channels, keywords, products, best, used, count, videos=(), own=None):
     """`count` extra items from tomorrow to the month's end, channels in turn; topics: those the most viewed items named
     first (`best`), then best sellers, then search terms; topics already topped up this month (named in `used`, the
     texts of those items) last. A video keeps away from the `videos` planned around it (content_plan.pick_video) and
@@ -358,6 +363,9 @@ def topup_items(first, today, channels, keywords, products, best, used, count, v
     topic text and, for a search term, the keyword."""
     last = kpis.last_day(first)
     days = [today + timedelta(days=n) for n in range(1, (last - today).days + 1)]
+    if own is not None:  # a day the app fills on every one of these channels is no place for another post
+        days = [d for d in days if any(own.clash(ch, d) is None for ch in channels)]
+        used = set(used) | own.topics
     if not days or count <= 0:
         return []
     pool = [("p", p) for p in products] + [("kw", k) for k in keywords]
@@ -370,7 +378,8 @@ def topup_items(first, today, channels, keywords, products, best, used, count, v
     pool = pool or [("g", None)]
     items, videos = [], list(videos)
     for n, day in enumerate(content_plan.spread(days, min(count, len(days)))):
-        channel = channels[n % len(channels)]
+        turns = [channels[(n + k) % len(channels)] for k in range(len(channels))]
+        channel = next((ch for ch in turns if own is None or own.clash(ch, day) is None), turns[0])
         kind, label = pool[n % len(pool)]
         item = {"planned_on": day, "channel": channel, "keyword": label if kind == "kw" else None}
         if kind == "g":
@@ -423,12 +432,14 @@ def run_topup(engine, org, now=None):
                               {"m": first, "t": today, "ch": list(content_plan.DAILY_CHANNELS),
                                "days": max(1, (kpis.last_day(first) - today).days)}).scalars())
         channels = [ch for ch in TOPUP_CHANNELS if ch in present and ch not in daily] or [TOPUP_CHANNELS[0]]
+        own = app_schedule.ahead(c)  # ONE-240
+        channels = [ch for ch in channels if ch not in own.off]
         used = set(c.execute(text("""SELECT topic FROM content_plan_items WHERE month = :m AND topic LIKE :prefix"""),
                              {"m": first, "prefix": TOPUP_PREFIX + "%"}).scalars())
         best = learned(c, today - timedelta(days=LEARN_DAYS), channels)
         count = min(TOPUP_MAX_ITEMS, -(-shortfall // TOPUP_PER_ITEM))
         items = topup_items(first, today, channels, keywords, products, best, used, count,
-                            content_plan.video_uses(c, first))
+                            content_plan.video_uses(c, first), own) if channels else []
         ids = content_plan.add_items(c, org, first, items, user_id=owner, source="topup", plan_id=plan_id)
         action_plans.close_if_empty(c, plan_id)
         summary = {"week": monday.isoformat(), "target": k["target"], "projected": k["projected"],
@@ -440,7 +451,7 @@ def run_topup(engine, org, now=None):
                        f"{sum(1 for i in items if i['channel'] == ch)} {CHANNEL_VI.get(ch, ch)}"
                        for ch in summary["channels"]) + "), chủ đề xem nhiều trước. CHỜ ANH DUYỆT ở trang Kế hoạch "
                    "chờ duyệt; chưa duyệt thì app Marketing chưa nhận, quá hạn thì bỏ."
-                   if ids else "Tháng không còn ngày trống để thêm bài: anh tự giao thêm."))
+                   if ids else "Không còn chỗ thêm bài: tháng hết ngày trống, hoặc app đã tự xếp kín hay tắt nhận bài ONE."))
         case_id, _created = cases.open_case(c, org, TOPUP_PLAN, title=f"Giao bù: khách hỏi chậm (tuần {monday:%d/%m})",
                                             assignee_type="user", assignee_id=owner, subject_type=SUBJECT,
                                             subject_ref=str(plan_id), note=note[:1000])

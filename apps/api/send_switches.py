@@ -66,6 +66,25 @@ def outbox_kind_sql(col):
             f"WHEN 'repurchase' THEN 'repurchase' ELSE 'other_message' END)")
 
 
+# ONE-240 (ADR-0010 luật 5): care messages an app sent by itself. The app does not send ONE's message to a customer it
+# wrote to within APP_FIRST days, so ONE does not write one either.
+CARE = ("debt_reminder", "zns_debt", "repurchase", "zns_followup")
+APP_FIRST = 7
+
+
+def app_wrote_sql(customer):
+    """SQL: the sending app wrote to this customer (biz_customers id expression) within APP_FIRST days."""
+    return f"""EXISTS (SELECT 1 FROM sent_messages m JOIN connected_apps ma ON ma.id = m.app_id
+      JOIN biz_customers mc ON mc.source_id = ma.customer_source_id AND mc.external_id = m.customer_code
+      WHERE mc.id = {customer} AND m.status = 'sent' AND m.kind IN ({", ".join(f"'{k}'" for k in CARE)})
+        AND m.sent_at > now() - make_interval(days => {APP_FIRST}))"""
+
+
+def app_wrote(conn, customer_id):
+    return customer_id is not None and bool(conn.scalar(text("SELECT " + app_wrote_sql("CAST(:c AS uuid)")),
+                                                        {"c": str(customer_id)}))
+
+
 def paused(conn):
     """Kinds the apps may not send now."""
     return sorted(k for k, on in effective(conn).items() if not on)

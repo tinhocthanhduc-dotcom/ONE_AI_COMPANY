@@ -34,7 +34,7 @@ test("NC-153-W2 page: button only when an app sends; held messages cannot be mar
   assert.match(page, /form={`edit-\$\{d.id\}`} name="op" value="edit"/);
   assert.doesNotMatch(page, /Hidden id={`edit-/);
   assert.match(page, /inApp\(d\) \? null : <button type="submit" form={`sent-/);
-  assert.deepEqual(Object.keys(ZALO_STATE), ["queued", "claimed", "no_chat", "failed"]);
+  assert.deepEqual(Object.keys(ZALO_STATE), ["queued", "claimed", "no_chat", "failed", "app_sent", "app_off", "over_cap"]);  // ONE-240: the last three
 });
 
 test("NC-153-W3 App kết nối: send scope labelled and off by default for a new app", () => {

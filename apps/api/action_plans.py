@@ -16,6 +16,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import app_schedule
 import audit
 import biz_metrics
 import cases
@@ -120,6 +121,24 @@ def waiting(c):
     return int(c.scalar(text("SELECT count(*) FROM action_plans WHERE status = 'pending'")))
 
 
+def alerts(c, now=None):
+    """[{key, text}]: a reminder per waiting plan, and another one on its last day (ONE-240; the app sends each key once)."""
+    today, out = _today(c, now), []
+    for r in c.execute(text("""SELECT id, kind, period_start, expires_on FROM action_plans
+      WHERE status = 'pending' AND expires_on >= :t ORDER BY expires_on, id"""), {"t": today}).all():
+        items, targets = counts(c, r.id)
+        if not items and not targets:
+            continue
+        last = r.expires_on == today
+        name = (f"Kế hoạch tháng {r.period_start:%m/%Y}" if r.kind == "month"
+                else f"Kế hoạch giao bù tuần {r.period_start:%d/%m}")
+        what = " và ".join([f"{items} mục nội dung"] * bool(items) + ["chỉ tiêu nhân viên"] * bool(targets))
+        until = ("HÔM NAY là hạn duyệt cuối, không duyệt thì kế hoạch tự bỏ" if last
+                 else f"hạn duyệt {r.expires_on:%d/%m}")
+        out.append({"key": f"plan:{r.id}" + (":last" if last else ""), "text": f"{name}: {what}, {until}"})
+    return out
+
+
 def _plan(row):
     return {"id": str(row["id"]), "kind": row["kind"], "period_start": row["period_start"].isoformat(),
             "expires_on": row["expires_on"].isoformat(), "status": row["status"], "with_targets": row["with_targets"],
@@ -128,20 +147,26 @@ def _plan(row):
 
 def build(c):
     """{pending: [plan + items + targets], recent: [plan + handed, dropped]}."""
-    pending, recent = [], []
+    pending, recent, own = [], [], app_schedule.ahead(c)
     for row in c.execute(text("""SELECT * FROM action_plans WHERE status = 'pending' ORDER BY expires_on, id""")).mappings():
         items = c.execute(text("""SELECT id, planned_on, channel, topic, keyword, product, key_message, broadcast
           FROM content_plan_items WHERE action_plan_id = :id AND status = 'proposed' ORDER BY planned_on, channel, id"""),
                           {"id": row["id"]}).mappings()
         pending.append(_plan(row) | {
-            "items": [dict(i) | {"id": str(i["id"]), "planned_on": i["planned_on"].isoformat()} for i in items],
+            "items": [dict(i) | {"id": str(i["id"]), "planned_on": i["planned_on"].isoformat(),
+                                 "clash": own.clash(i["channel"], i["planned_on"])} for i in items],
             "targets": staff_targets.of_plan(c, row["id"])})
     for row in c.execute(text("""SELECT p.*,
           (SELECT count(*) FROM content_plan_items i WHERE i.action_plan_id = p.id AND i.status = 'planned') AS handed,
-          (SELECT count(*) FROM content_plan_items i WHERE i.action_plan_id = p.id AND i.status = 'skipped') AS dropped
+          (SELECT count(*) FROM content_plan_items i WHERE i.action_plan_id = p.id AND i.status = 'skipped'
+            AND NOT i.skipped_by_app) AS dropped,
+          (SELECT coalesce(jsonb_object_agg(w.why, w.n), '{}'::jsonb) FROM (
+            SELECT coalesce(i.skip_reason, 'other') AS why, count(*) AS n FROM content_plan_items i
+            WHERE i.action_plan_id = p.id AND i.skipped_by_app GROUP BY 1) w) AS app_dropped
         FROM action_plans p WHERE p.status NOT IN ('pending', 'empty') ORDER BY p.decided_at DESC, p.id LIMIT :n"""),
                          {"n": RECENT}).mappings():
-        recent.append(_plan(row) | {"handed": int(row["handed"]), "dropped": int(row["dropped"])})
+        recent.append(_plan(row) | {"handed": int(row["handed"]), "dropped": int(row["dropped"]),
+                                    "app_dropped": row["app_dropped"]})
     return {"pending": pending, "recent": recent}
 
 

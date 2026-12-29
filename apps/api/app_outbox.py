@@ -8,7 +8,8 @@ app_outbox.rule_id; autonomy.py decides whether it may go, again when the app ta
 
 - sent: the case moves on exactly as when the owner marks the message sent himself;
 - no_chat: the customer has no Zalo chat linked in the app; the draft stays with the owner to send by hand;
-- failed: the app could not send (Zalo error); the draft stays with the owner.
+- failed: the app could not send (Zalo error); the draft stays with the owner;
+- skipped (ONE-240): the app did not send it on purpose, with a reason (SKIPS); the draft stays with the owner.
 
 A message is taken by one app call; a claimed message the app has not reported within CLAIM_AGAIN is handed out again
 with the same id, so the app must not send one id twice (it keeps the id with its own record). Nothing here calls a
@@ -31,7 +32,11 @@ TAKE = 20
 CLAIM_AGAIN = timedelta(minutes=15)
 # A message the app took but never reported for this long can be taken back by the owner.
 CLAIM_STUCK = timedelta(hours=1)
-RESULTS = ("sent", "no_chat", "failed")
+RESULTS = ("sent", "no_chat", "failed", "skipped")
+# ONE-240: why the app left a message of ONE unsent -> the note on the case.
+SKIPS = {"app_sent": "App không gửi tin ONE: app hoặc nhân viên vừa nhắn khách này trong 7 ngày, chưa cần nhắn lại",
+         "app_off": "App không gửi tin ONE: anh đã tắt nhận tin ONE giao trong app Bán hàng",
+         "over_cap": "App không gửi tin ONE: đã đủ số tin ONE giao trong ngày, tin quay về chủ"}
 NOTES = {"no_chat": "App chưa gắn Zalo với khách này: tin quay về chủ gửi tay",
          "failed": "App gửi Zalo không được: tin quay về chủ gửi tay"}
 
@@ -82,12 +87,13 @@ def live(conn, draft_ids):
 
 
 def last_result(conn, draft_ids):
-    """{draft id: no_chat|failed} when the latest message of a still pending draft came back unsent."""
+    """{draft id: no_chat|failed|a SKIPS reason} when the latest message of a still pending draft came back unsent."""
     if not draft_ids:
         return {}
-    rows = conn.execute(text("""SELECT DISTINCT ON (draft_id) draft_id, status FROM app_outbox
+    rows = conn.execute(text("""SELECT DISTINCT ON (draft_id) draft_id,
+        coalesce(skip_reason, status) AS status FROM app_outbox
       WHERE draft_id = ANY(:ids) ORDER BY draft_id, queued_at DESC, id"""), {"ids": [str(i) for i in draft_ids]}).all()
-    return {str(r.draft_id): r.status for r in rows if r.status in ("no_chat", "failed")}
+    return {str(r.draft_id): r.status for r in rows if r.status in ("no_chat", "failed", *SKIPS)}
 
 
 def queue(conn, org, draft_id, *, user_id, body=None, request=None):
@@ -207,8 +213,8 @@ def _old_facts(conn, r):
     return draft_facts.check(conn, row, r["body"])
 
 
-def take(conn, app_id, now=None):
-    """Messages for the app: queued ones (now claimed) and claimed ones it has not reported for CLAIM_AGAIN.
+def take(conn, app_id, now=None, limit=TAKE):
+    """At most `limit` messages for the app (its room left today): queued ones (now claimed) and claimed ones it has not reported for CLAIM_AGAIN.
     A message whose draft is no longer live (the case moved on, the customer paid) is cancelled instead; so is one whose
     figures changed or stopped since the owner approved it (ONE-218), which goes back to the owner with a note."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
@@ -231,7 +237,7 @@ def take(conn, app_id, now=None):
       WHERE o.app_id = :app AND (o.rule_id IS NULL OR o.rule_id = ANY(:rules)) AND ((o.status = 'queued' AND NOT ({kind} = ANY(:held)))
         OR (o.status = 'claimed' AND o.claimed_at < :again AND NOT ({kind} = ANY(:held))))
       ORDER BY o.queued_at, o.id LIMIT :n FOR UPDATE OF o SKIP LOCKED"""),
-      {"app": app_id, "again": now - CLAIM_AGAIN, "n": TAKE, "held": held, "rules": rules}).mappings().all()
+      {"app": app_id, "again": now - CLAIM_AGAIN, "n": min(limit, TAKE), "held": held, "rules": rules}).mappings().all()
     out = []
     for r in rows:
         if r["status"] == "queued" and r["draft_status"] != "pending":
@@ -254,9 +260,9 @@ def take(conn, app_id, now=None):
     return out
 
 
-def report(conn, org, app_id, outbox_id, result, app_ref=None):
-    """The app's result for a message it took. Returns the outbox status after it ("sent", "no_chat", "failed")."""
-    if result not in RESULTS:
+def report(conn, org, app_id, outbox_id, result, app_ref=None, reason=None):
+    """The app's result for a message it took. Returns the outbox status after it (RESULTS)."""
+    if result not in RESULTS or (result == "skipped") != (reason in SKIPS):
         raise OutboxError("result")
     row = conn.execute(text("SELECT * FROM app_outbox WHERE id=:id AND app_id=:app FOR UPDATE"),
                        {"id": outbox_id, "app": app_id}).mappings().first()
@@ -266,8 +272,8 @@ def report(conn, org, app_id, outbox_id, result, app_ref=None):
         if row["status"] == result:
             return result  # the same report again
         raise OutboxError("closed")
-    conn.execute(text("UPDATE app_outbox SET status=:s, done_at=now(), app_ref=:ref WHERE id=:id"),
-                 {"s": result, "ref": (app_ref or "")[:60] or None, "id": outbox_id})
+    conn.execute(text("UPDATE app_outbox SET status=:s, done_at=now(), app_ref=:ref, skip_reason=:why WHERE id=:id"),
+                 {"s": result, "why": reason, "ref": (app_ref or "")[:60] or None, "id": outbox_id})
     draft = conn.execute(text("SELECT status FROM case_drafts WHERE id=:id"), {"id": row["draft_id"]}).scalar()
     if result == "sent":
         moved = None
@@ -282,9 +288,10 @@ def report(conn, org, app_id, outbox_id, result, app_ref=None):
             cases.event(conn, org, row["case_id"], "note", actor_type="system",
                         note="App đã gửi Zalo, nhưng Việc đã sang bước khác trước đó")
     else:
-        cases.event(conn, org, row["case_id"], "note", actor_type="system", note=NOTES[result])
+        cases.event(conn, org, row["case_id"], "note", actor_type="system", note=SKIPS[reason] if reason else NOTES[result])
     audit.record(conn, org, f"app_outbox.{result}", actor_type="system", target_type="case", target_id=row["case_id"],
-                 metadata={"template": row["template_key"], "app_id": str(app_id)})
+                 metadata={"template": row["template_key"], "app_id": str(app_id),
+                           **({"reason": reason} if reason else {})})
     return result
 
 

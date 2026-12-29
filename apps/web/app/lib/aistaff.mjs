@@ -14,6 +14,10 @@ export const ZALO_STATE = {
   claimed: "App đang gửi Zalo",
   no_chat: "Khách chưa gắn Zalo ở app: anh/chị tự gửi",
   failed: "App gửi Zalo lỗi: anh/chị tự gửi hoặc gửi lại",
+  // ONE-240: the app left it unsent on purpose.
+  app_sent: "App chưa gửi: app hoặc nhân viên vừa nhắn khách này trong 7 ngày, nên để sau",
+  app_off: "App chưa gửi: đang tắt nhận tin ONE giao trong app Bán hàng",
+  over_cap: "App chưa gửi: đã đủ số tin ONE giao trong ngày, mai gửi lại",
 };
 // ONE-149: A+ rules (GOVERNANCE v0.5). Limits mirror the API (autonomy.py); the API is the authority.
 export const AUTO = { maxAmount: 5_000_000, maxDaily: 200, maxDays: 30, firstHour: 8, lastHour: 20 };
@@ -29,7 +33,7 @@ export const ZALO_PROBLEM = {
 export function autoSent(t) {
   if (t?.mode === "dry_run") return "Chạy thử (chưa gửi)";
   return { queued: "Đang chờ app gửi Zalo", claimed: "App đang gửi Zalo", sent: "Đã gửi qua Zalo", no_chat: "Chưa gửi: khách chưa gắn Zalo",
-    failed: "Gửi Zalo lỗi", cancelled: "Đã rút lại, chưa gửi" }[t?.zalo] || "Chưa rõ kết quả gửi";
+    failed: "Gửi Zalo lỗi", skipped: "App không gửi (vừa nhắn khách, tắt nhận hoặc đủ số tin)", cancelled: "Đã rút lại, chưa gửi" }[t?.zalo] || "Chưa rõ kết quả gửi";
 }
 
 function int(f, name, lo, hi) {
