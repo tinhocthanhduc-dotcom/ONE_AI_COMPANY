@@ -22,10 +22,11 @@ function Pending({ p, owner }) {
             <ul className="rows">
               {c.items.map((i) => (
                 <li key={i.id} className="row">
-                  {i.past ? null : <input type="checkbox" name="item" value={i.id} defaultChecked disabled={!owner} aria-label={`Giao: ${i.day} ${i.topic}`} />}
+                  {i.past ? null : <input type="checkbox" name="item" value={i.id} defaultChecked={!i.clash} disabled={!owner} aria-label={`Giao: ${i.day} ${i.topic}`} />}
                   <div className="row-text">
                     <span className="row-title">{i.day} · {i.topic}</span>
                     {i.note ? <span className="row-meta">{i.note}</span> : null}
+                    {i.clash && !i.past ? <span className="note-warn">{i.clash}</span> : null}
                     {i.past ? <span className="note-warn">Đã qua ngày, không giao nữa</span> : null}
                   </div>
                 </li>

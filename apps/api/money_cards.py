@@ -59,7 +59,7 @@ def _message_card(conn, kind, drafts, rows, app, switches):
             counts["app"] += 1
         elif kind == "collect" and draft_facts.old_amount(d["body"], amount):
             counts["changed"] += 1
-        elif (paused or app is None or d["zalo"] in ("no_chat", "failed")
+        elif (paused or app is None or d["zalo"] in ("no_chat", "failed", "app_sent", "app_off")
               or not app_outbox._customer_code(conn, row, app["customer_source_id"])):
             counts["hand"] += 1
             hand_minor += amount or 0

@@ -91,9 +91,11 @@ REFRESH_ROUNDS = 10
 VIDEO_GAP_DAYS = 14  # days between two videos about the same product, when there are enough products
 MEASURE_DAYS = (7, 30)
 COLUMNS = ("id, month, planned_on, channel, topic, keyword, campaign, status, product, key_message, cta, platforms, "
-           "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, action_plan_id, created_at, updated_at")
+           "app_id, app_ref, accepted_at, broadcast, posted_at, post_url, action_plan_id, skip_reason, created_at, updated_at")
 # ONE-239 (ADR-0010): an item of a plan the owner refused, or let expire, is void: no page, plan or app counts it.
 ALIVE = """NOT EXISTS (SELECT 1 FROM action_plans p WHERE p.id = action_plan_id AND p.status IN ('rejected', 'expired'))"""
+# ONE-240: why the app dropped an item: its own posts fill the day or week, its cap of ONE items, its user.
+SKIP_REASONS = ("app_taken", "over_cap", "app_user")
 POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
@@ -540,7 +542,7 @@ def set_pace(data: PlanPace, request: Request):
                 items += [plan_item(channel, pool, n, day) for n, day in enumerate(days, used.get(channel, 0))]
         if skip:
             c.execute(text("""UPDATE content_plan_items SET status='skipped', broadcast=false, skipped_by_app=false,
-              updated_at=now() WHERE id = ANY(:ids)"""), {"ids": skip})
+              skip_reason=NULL, updated_at=now() WHERE id = ANY(:ids)"""), {"ids": skip})
         ids = add_items(c, org, first, items, user_id=s["user_id"], source="pace")
         audit.record(c, org, "content_plan.pace", actor_id=s["user_id"], target_type="content_plan", target_id=None,
                      request=request, metadata={"month": data.month, "added": len(ids), "skipped": len(skip), "kept_over": over, **pace})
@@ -579,7 +581,8 @@ def refresh_videos(data: VideoRefresh, request: Request):
         planned = [(r["id"], video_use(r["planned_on"], r["topic"], r["label"])) for r in rows]
         skip, items = replacements(pool, planned, uses) if products else ([], [])
         if skip:
-            c.execute(text("""UPDATE content_plan_items SET status='skipped', skipped_by_app=false, updated_at=now()
+            c.execute(text("""UPDATE content_plan_items SET status='skipped', skipped_by_app=false, skip_reason=NULL,
+              updated_at=now()
               WHERE id = ANY(:ids)"""), {"ids": skip})
         add_items(c, org, first, items, user_id=s["user_id"], source="video_refresh")
         audit.record(c, org, "content_plan.video_refresh", actor_id=s["user_id"], target_type="content_plan",
@@ -734,7 +737,7 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
         if row is None:
             raise HTTPException(404, "Not found")
         values = {k: row[k] for k in ("planned_on", "topic", "keyword", "status", "product", "key_message", "cta",
-                                      "platforms", "broadcast", "skipped_by_app")}
+                                      "platforms", "broadcast", "skipped_by_app", "skip_reason")}
         by_app = row["channel"] in APP_CHANNELS
         app_fields = [data.product, data.key_message, data.cta]
         if not by_app and any(v is not None for v in app_fields):
@@ -779,7 +782,8 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
             values["broadcast"] = data.broadcast
         if values["status"] == "skipped" and data.broadcast:
             raise HTTPException(422, "Skipped item cannot be a broadcast")
-        settle_status(values, by_app=row["skipped_by_app"] if data.status is None else False)
+        settle_status(values, by_app=row["skipped_by_app"] if data.status is None else False,
+                      reason=row["skip_reason"])
         if values["broadcast"] and not row["broadcast"]:
             # Under the lock above, every earlier marking has committed, so this count is the one that decides.
             marked = c.scalar(text("""SELECT count(*) FROM content_plan_items
@@ -789,7 +793,8 @@ def change_item(item_id: UUID, data: ItemChange, request: Request):
                 raise HTTPException(409, "Broadcast limit")
         c.execute(text("""UPDATE content_plan_items SET planned_on=:planned_on, topic=:topic, keyword=:keyword,
           status=:status, product=:product, key_message=:key_message, cta=:cta, platforms=:platforms,
-          broadcast=:broadcast, skipped_by_app=:skipped_by_app, updated_at=now() WHERE id=:id"""),
+          broadcast=:broadcast, skipped_by_app=:skipped_by_app, skip_reason=:skip_reason, updated_at=now()
+          WHERE id=:id"""),
                   values | {"id": item_id})
         audit.record(c, org, "content_plan.change", actor_id=s["user_id"], target_type="content_plan_item",
                      target_id=item_id, request=request,
@@ -992,16 +997,18 @@ def accept(c, org, app, item_id, app_ref, ext_id_re):
     return "accepted"
 
 
-def settle_status(values, by_app):
+def settle_status(values, by_app, reason=None):
     """What else changes with the status, for the owner's Bỏ qua (change_item) and the app's skip alike: skipping a
     Zalo OA post frees its broadcast place. Restoring does not bring the broadcast back; the owner marks it again.
-    ONE-188: `skipped_by_app` records whether the app skipped it (only then may the app restore it)."""
+    ONE-188: `skipped_by_app` records whether the app skipped it (only then may the app restore it).
+    ONE-240: `reason` (SKIP_REASONS) is why it did."""
     if values["status"] == "skipped":
         values["broadcast"] = False
     values["skipped_by_app"] = values["status"] == "skipped" and by_app
+    values["skip_reason"] = reason if values["skipped_by_app"] else None
 
 
-def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re):
+def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re, reason=None):
     """The app that took a video or Zalo OA item marks it skipped (its user dropped the video) or planned again.
     Only that app, with the same reference, sees the item here: any other case is 'not_found', so an app learns
     nothing about another app's items. Same status again is a no-op. ONE-182 (app PR DICH-VU-SEO #218)."""
@@ -1019,12 +1026,12 @@ def app_set_status(c, org, app, item_id, app_ref, status, ext_id_re):
     if status == "planned" and not row["skipped_by_app"]:
         raise Refused("owner_skipped")  # ONE-188: the owner skipped it on ONE; only the owner restores it
     values = {"status": status, "broadcast": row["broadcast"]}
-    settle_status(values, by_app=True)
+    settle_status(values, by_app=True, reason=reason)
     c.execute(text("""UPDATE content_plan_items SET status=:status, broadcast=:broadcast,
-      skipped_by_app=:skipped_by_app, updated_at=now() WHERE id=:id"""), values | {"id": item_id})
+      skipped_by_app=:skipped_by_app, skip_reason=:skip_reason, updated_at=now() WHERE id=:id"""), values | {"id": item_id})
     audit.record(c, org, "content_plan.app_skip" if status == "skipped" else "content_plan.app_unskip",
                  actor_type="system", target_type="content_plan_item", target_id=item_id,
-                 metadata={"app_id": str(app["app_id"]), "app_ref": app_ref})
+                 metadata={"app_id": str(app["app_id"]), "app_ref": app_ref, **({"reason": reason} if values["skip_reason"] else {})})
     return status
 
 
@@ -1048,7 +1055,7 @@ def mark_posted(c, org, app, item_id, app_ref, url, ext_id_re):
     if not back and row["posted_at"] is not None and url in (None, row["post_url"]):
         return row["posted_at"]
     posted_at = c.scalar(text("""UPDATE content_plan_items SET posted_at = coalesce(posted_at, now()),
-      status = 'planned', skipped_by_app = false, post_url = coalesce(:url, post_url), updated_at=now() WHERE id=:id RETURNING posted_at"""),
+      status = 'planned', skipped_by_app = false, skip_reason = NULL, post_url = coalesce(:url, post_url), updated_at=now() WHERE id=:id RETURNING posted_at"""),
                          {"url": url, "id": item_id})
     audit.record(c, org, "content_plan.app_posted", actor_type="system", target_type="content_plan_item",
                  target_id=item_id, metadata={"app_id": str(app["app_id"]), "app_ref": app_ref,

@@ -26,6 +26,7 @@ import cases
 import effect
 import processes
 import sales_agent
+import send_switches
 import support
 from processes import DONE, CheckResult, Process, Step
 from sqlalchemy import text
@@ -154,6 +155,8 @@ def open_due(conn, org, *, today=None, limit=OPEN_PER_PASS):
             OR (k.result = 'chuyen_noi_khac' AND k.called_at >= now() - make_interval(days => :elsewhere_days))))
         AND NOT EXISTS (SELECT 1 FROM biz_contracts t WHERE t.customer_id = o.customer_id AND {biz_metrics._LIVE.format(t="t")}
           AND t.status = 'active' AND (t.apply_until IS NULL OR t.apply_until >= CAST(:today AS date)))
+        -- ONE-240: the app wrote to this customer by itself in the last days; ONE waits.
+        AND NOT {send_switches.app_wrote_sql("o.customer_id")}
         -- ONE-155 (review #328 M1): a control customer (of any of the three processes) is skipped until the cool-down passes.
         AND {effect.cooling_sql("o", "cool")}
       GROUP BY o.customer_id, c.display_name"""),

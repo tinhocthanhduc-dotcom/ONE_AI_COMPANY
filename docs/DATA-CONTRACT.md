@@ -1691,3 +1691,15 @@ Founder 29/12/2026: ONE phân tích và đưa kế hoạch hành động, "tôi 
 - **ZNS hỏi thăm sau sửa** (§112, ONE-164): worker thôi mở lượt mới vì app bán hàng tự chọn khách; lượt đã giao vẫn nhận kết quả hoặc tự hết hạn.
 - Câu trả lời đánh giá Google app trả về `already_replied`: trang hiện "Đánh giá đã có câu trả lời khác trên Google, app không ghi đè".
 - Quay lại: revert PR. `alembic downgrade 133_platform_notices` từ chối khi đã có dòng `action_plans` (bản cũ sẽ đưa cả mục chưa duyệt cho app).
+
+## 162. Hai chiều với app: lý do app bỏ việc, lịch app tự xếp, nhắc có kế hoạch chờ duyệt (ONE-240, ADR-0010 đợt 3) — E2 (migration 135; ONE không gửi ra ngoài, không gọi model)
+
+- **App không gửi tin ONE**: `POST /ext/v1/outbox/{id}/result` nhận `{"result": "skipped", "reason": "app_sent"|"app_off"|"over_cap", "app_ref"?}`. `reason` bắt buộc khi và chỉ khi `skipped`. Tin đóng (`app_outbox.status = 'skipped'`, `skip_reason`), nháp quay về chủ, Việc ghi lý do; không tính là gửi lỗi nên không ngắt mạch quy tắc tự quyền.
+- **Lấy tin theo chỗ trống**: `POST /ext/v1/outbox/take` nhận thêm `{"limit": 0..1000}` (số tin app còn nhận hôm nay); mỗi lần vẫn tối đa 20. Không gửi body thì như cũ.
+- **App bỏ mục nội dung**: `POST /ext/v1/content-plan/{id}/skip` nhận thêm `"reason": "app_taken"|"over_cap"|"app_user"` (app cũ không gửi). Lưu ở `content_plan_items.skip_reason`, xóa khi khôi phục; hiện ở Lịch nội dung và trong "Đã trả lời gần đây" của trang Kế hoạch chờ duyệt (`recent[].app_dropped {lý do: số mục}`).
+- **Lịch app tự xếp**: `POST /ext/v1/schedule` (quyền `content.read`) `{"from": ngày, "days": 1..31, "items": [{"day", "channel", "topic"}], "off": [kênh]}`, kênh `wordpress|facebook_page|zalo_oa|google_business|video`, `off` thêm `campaign`; tối đa 300 mục, chủ đề 200 ký tự, `from` lệch hôm nay không quá 1 ngày. Mỗi lần thay cả bản cũ (`app_schedules`, một dòng mỗi app). Quá 2 ngày không gửi lại thì ONE coi như không có.
+- **ONE dùng lịch đó**: kế hoạch tháng và giao bù không đề xuất bài vào ngày app đã có bài cùng kênh, không đề xuất kênh app tắt nhận; giao bù xếp chủ đề app sắp đăng xuống cuối. Lịch app đổi sau khi ONE lập kế hoạch: `pending[].items[].clash` = `busy`|`off`, trang duyệt hiện lý do và để sẵn không chọn; chủ vẫn chọn lại được.
+- **ONE đọc nhật ký tin của app** (`sent_messages`, §110): app đã gửi khách tin chăm sóc (`debt_reminder`, `zns_debt`, `repurchase`, `zns_followup`) trong 7 ngày thì ONE chưa mở Việc mời mua lại và chưa soạn tin cho khách đó; hạn của bước lùi một lần tới hết 7 ngày, Việc ghi lý do. Tin xác nhận đơn và báo sửa xong không tính. Khách ghép theo mã trong nguồn dữ liệu gắn với app.
+- **Nhắc có kế hoạch chờ duyệt**: `GET /ext/v1/plan-alert` (quyền `reports.read`, chỉ đọc) → `{"plans": [{"key", "text"}]}`; `key` là `plan:<id>`, ngày hết hạn là `plan:<id>:last`. App nhắn giám đốc mỗi `key` một lần. Chỉ có số mục và hạn, không có nội dung.
+- App cũ với ONE mới, và ONE cũ với app mới, đều chạy: phần mới bỏ qua được ở cả hai phía.
+- Quay lại: revert PR, `alembic downgrade 134_action_plans` (tin `skipped` thành `failed`, mất lý do bỏ và lịch app; app gửi lại lịch ở lượt đồng bộ sau).

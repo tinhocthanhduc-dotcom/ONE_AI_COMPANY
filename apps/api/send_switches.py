@@ -66,6 +66,25 @@ def outbox_kind_sql(col):
             f"WHEN 'repurchase' THEN 'repurchase' ELSE 'other_message' END)")
 
 
+# ONE-240 (ADR-0010 luật 5): care messages an app sent by itself. The app does not send ONE's message to a customer it
+# wrote to within APP_FIRST days, so ONE does not write one either.
+CARE = ("debt_reminder", "zns_debt", "repurchase", "zns_followup")
+APP_FIRST = 7
+
+
+def app_wrote_sql(customer):
+    """SQL: the sending app wrote to this customer (biz_customers id expression) within APP_FIRST days."""
+    return f"""EXISTS (SELECT 1 FROM sent_messages m JOIN connected_apps ma ON ma.id = m.app_id
+      JOIN biz_customers mc ON mc.source_id = ma.customer_source_id AND mc.external_id = m.customer_code
+      WHERE mc.id = {customer} AND m.status = 'sent' AND m.kind IN ({", ".join(f"'{k}'" for k in CARE)})
+        AND m.sent_at > now() - make_interval(days => {APP_FIRST}))"""
+
+
+def app_wrote(conn, customer_id):
+    return customer_id is not None and bool(conn.scalar(text("SELECT " + app_wrote_sql("CAST(:c AS uuid)")),
+                                                        {"c": str(customer_id)}))
+
+
 def paused(conn):
     """Kinds the apps may not send now."""
     return sorted(k for k, on in effective(conn).items() if not on)
@@ -171,7 +190,7 @@ def _who(name):
 def today(conn):
     """Today's messages (Vietnam day), newest first: ONE's queued ones (app_outbox) and those the apps reported."""
     live = effective(conn)
-    outbox = conn.execute(text(f"""SELECT o.id, o.template_key, o.status, o.queued_at, o.claimed_at, o.done_at,
+    outbox = conn.execute(text(f"""SELECT o.id, o.template_key, o.status, o.skip_reason, o.queued_at, o.claimed_at, o.done_at,
         a.name AS app_name, {_name_sql("o.customer_code", "o.source_id")} AS customer, o.case_id
       FROM app_outbox o JOIN connected_apps a ON a.id = o.app_id
       WHERE o.queued_at >= {TODAY} OR o.done_at >= {TODAY} OR o.status IN ('queued', 'claimed')
@@ -185,8 +204,8 @@ def today(conn):
     for r in outbox:
         kind = outbox_kind(r["template_key"])
         status = {"queued": "queued", "claimed": "sending", "sent": "sent", "no_chat": "failed",
-                  "failed": "failed", "cancelled": "cancelled"}[r["status"]]
-        reason = {"no_chat": "no_chat", "failed": "app_error"}.get(r["status"])
+                  "failed": "failed", "cancelled": "cancelled", "skipped": "blocked"}[r["status"]]
+        reason = {"no_chat": "no_chat", "failed": "app_error", "skipped": r["skip_reason"]}.get(r["status"])
         if r["status"] == "queued" and not live[kind]:
             status, reason = "held", "switch_off"
         rows.append({"id": str(r["id"]), "source": "one", "kind": kind, "channel": "zalo_bot", "status": status,

@@ -30,7 +30,7 @@ Việc do **người** làm trên ONE (lập lịch nội dung bằng tay, đổ
 ## Triển khai
 - **Đợt 1** (hai app): gỡ mười chỗ phụ thuộc ONE, chặn trùng trong app, nhãn "ONE giao".
 - **Đợt 2** (ONE-239, DATA-CONTRACT §161): cổng duyệt trong ONE.
-- **Đợt 3**: màn "Việc ONE giao" trong hai app, công tắc nhận theo loại, trần riêng, lý do bỏ; ONE đọc nhật ký tin và lịch bài 14 ngày của app; báo cáo so hai nguồn; app nhắn chủ khi có kế hoạch chờ duyệt.
+- **Đợt 3** (ONE-240, DATA-CONTRACT §162): màn "Việc ONE giao" trong hai app, công tắc nhận theo loại, trần riêng, lý do bỏ; ONE đọc nhật ký tin và lịch bài 14 ngày của app; báo cáo so hai nguồn; app nhắn chủ khi có kế hoạch chờ duyệt.
 
 Dữ liệu trước ngày đổi (lịch nội dung, chỉ tiêu ONE đã giao) coi như đã duyệt.
 

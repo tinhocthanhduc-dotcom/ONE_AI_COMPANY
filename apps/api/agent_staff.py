@@ -267,6 +267,23 @@ def calls_today(conn):
       {"n": CALL_NOTE + "%", "tz": biz_metrics._timezone(conn)}))
 
 
+def _app_went_first(conn, org, row):
+    """ONE-240: the app wrote to this customer by itself within the last days, so ONE writes later. The step is not late
+    in the meantime (its deadline moves once to the end of the wait)."""
+    import send_switches  # imported late (cycle)
+    subject = _receivable(conn, row)
+    customer = subject["customer_id"] if subject is not None else _customer_case(row)
+    if not send_switches.app_wrote(conn, customer):
+        return False
+    if conn.execute(text("""UPDATE cases SET step_due_at = now() + make_interval(days => :d), updated_at = now(),
+        version = version + 1 WHERE id = :id AND step_due_at IS NOT NULL
+        AND step_due_at < step_started_at + make_interval(days => :d)"""),
+                    {"id": row["id"], "d": send_switches.APP_FIRST}).rowcount:
+        cases.event(conn, org, row["id"], "note", actor_type="system", from_step=row["step_key"],
+                    note=f"App vừa tự nhắn khách này; ONE chờ {send_switches.APP_FIRST} ngày rồi mới soạn tin")
+    return True
+
+
 def _draft(conn, org, row, owner, counts):
     """Write the agent's message for the case's step once (no template or no data: the owner gets the case)."""
     found = template_for(row)
@@ -282,7 +299,7 @@ def _draft(conn, org, row, owner, counts):
     # then the third reminder right after it).
     recent = conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM case_drafts WHERE case_id=:c AND status='sent'
       AND decided_at > now() - make_interval(hours => :h))"""), {"c": row["id"], "h": MIN_GAP_HOURS})
-    if exists or recent:
+    if exists or recent or _app_went_first(conn, org, row):
         return
     import wording  # ONE-229: the owner's approved wording; imported late (cycle)
     try:
@@ -410,14 +427,15 @@ def pending(conn, limit=200):
       ORDER BY c.step_due_at NULLS LAST, d.created_at, d.id LIMIT :n"""), {"n": limit}).mappings().all()
     ids = [r["id"] for r in rows]
     # ONE-153: where the message stands with the sending app (queued, claimed) or why it came back (no_chat, failed).
-    state = {str(d): s for d, s in conn.execute(text("""SELECT DISTINCT ON (draft_id) draft_id, status FROM app_outbox
+    state = {str(d): s for d, s in conn.execute(text("""SELECT DISTINCT ON (draft_id) draft_id,
+        coalesce(skip_reason, status) FROM app_outbox
       WHERE draft_id = ANY(:ids) ORDER BY draft_id, queued_at DESC, id"""), {"ids": ids}).all()} if ids else {}
     out = []
     for r in rows:
         step = _step(r)
         zalo = state.get(str(r["id"]))
         out.append({"id": str(r["id"]), "case_id": str(r["case_id"]), "template": r["template_key"],
-                    "zalo": zalo if zalo in ("queued", "claimed", "no_chat", "failed") else None,
+                    "zalo": zalo if zalo in ("queued", "claimed", "no_chat", "failed", "app_sent", "app_off", "over_cap") else None,
                     "body": r["body"], "created_at": r["created_at"].isoformat(), "case_title": r["case_title"],
                     "edited": r["edited_at"] is not None,
                     "department": r["department"],

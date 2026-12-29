@@ -2,6 +2,8 @@
 // computes every result; this file only checks form input and names things.
 import { isUuid } from "./api.mjs";
 
+// ONE-240: why the app dropped an item ONE gave it (skip_reason).
+export const SKIP_REASONS = { app_taken: "lịch app đã đủ bài", over_cap: "đã đủ số bài ONE giao trong tuần", app_user: "người dùng app bỏ" };
 export const MAX_TOPIC = 300;
 export const MAX_KEYWORD = 200;
 export const MAX_PRODUCT = 200;

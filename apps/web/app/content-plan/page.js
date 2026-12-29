@@ -1,6 +1,6 @@
 import { Nav, Notice } from "../lib/messages.js";
 import { PageHead } from "../lib/PageParts.js";
-import { CHANNEL_LABELS, DAILY_CHANNELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PACE, paceOf, PLATFORMS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
+import { CHANNEL_LABELS, DAILY_CHANNELS, MAX_BROADCASTS, MAX_CTA, MAX_KEYWORD, MAX_MESSAGE, MAX_PRODUCT, MAX_TOPIC, PACE, paceOf, PLATFORMS, SKIP_REASONS, STATE_LABELS, postLink, statsText, validMonth, vnMonth } from "../lib/contentplan.mjs";
 import { actionsOf, byDay, dayTitle, daysLate, GRID_HEAD, isOut, isSkipped, markerOf, monthCells, monthRange, monthTitle, movedTo, nextStep, pickView, planHref, shortDay, shortTopic, TABS, toneOf, vnToday } from "../lib/contentplanview.mjs";
 import { isUuid } from "../lib/api.mjs";
 import { CopyButton } from "../lib/CopyButton.js";
@@ -144,6 +144,7 @@ function PlanRow({ i, month, view, today, focus }) {
             {postLink(i.post_url) ? <> <a href={postLink(i.post_url)} target="_blank" rel="noopener noreferrer nofollow">xem bài</a></> : null}
           </p>
         ) : null}
+        {skipped && Object.hasOwn(SKIP_REASONS, i.skip_reason ?? "") ? <p className="row-meta">App không làm: {SKIP_REASONS[i.skip_reason]}.</p> : null}
         {next ? <p className="plan-next">{next.href ? <a href={next.href}>{next.text}</a> : next.text}</p> : null}
         {focus.saved ? <p className="plan-saved" role="status">Đã lưu mục này.</p> : null}
         {focus.failed ? <p role="alert">Chưa lưu được mục này. Lý do ở đầu trang.</p> : null}

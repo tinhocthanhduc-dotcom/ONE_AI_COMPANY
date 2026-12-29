@@ -39,12 +39,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import action_plans
 import app_briefs
 import app_decisions
 import app_inquiries
 import app_notes
 import app_outbox
 import app_reviews
+import app_schedule
 import biz_metrics
 import briefing
 import connected_apps
@@ -64,6 +66,7 @@ from pydantic import (
     Field,
     StrictInt,
     ValidationError,
+    model_validator,
 )
 from sqlalchemy import text
 from tenant import TenantContext, tenant_transaction
@@ -163,6 +166,26 @@ class BriefCreate(BaseModel):
 class BriefAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_ref: str = Field(min_length=1, max_length=80)
+
+
+class ContentSkip(BriefAccept):
+    # ONE-240: absent from an app of before.
+    reason: Literal[content_plan.SKIP_REASONS] | None = None
+
+
+class ScheduledPost(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: date
+    channel: Literal[app_schedule.CHANNELS]
+    topic: str = Field(min_length=1, max_length=app_schedule.MAX_TOPIC)
+
+
+class AppSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: date = Field(alias="from")
+    days: int = Field(ge=1, le=app_schedule.MAX_DAYS)
+    items: list[ScheduledPost] = Field(max_length=app_schedule.MAX_ITEMS)
+    off: list[Literal[app_schedule.OFF]] = Field(default_factory=list, max_length=len(app_schedule.OFF))
 
 
 class ContentPosted(BaseModel):
@@ -540,16 +563,43 @@ def app_accept_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)
         return {"id": str(item_id), "status": status}
 
 
-def _app_content_status(item_id, app, data, status):
+def _app_content_status(item_id, app, data, status, reason=None):
     org = app["organization_id"]
     with _tx(org) as c:
         try:
-            status = content_plan.app_set_status(c, org, app, item_id, data.app_ref, status, connected_apps.EXT_ID_RE)
+            status = content_plan.app_set_status(c, org, app, item_id, data.app_ref, status, connected_apps.EXT_ID_RE,
+                                                 reason)
         except content_plan.Refused as error:
             code = {"not_found": 404, "owner_skipped": 409}.get(str(error), 422)
             raise HTTPException(code, str(error)) from None
         connected_apps.touch(c, app["app_id"])
         return {"id": str(item_id), "status": status}
+
+
+async def _content_skip_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
+    return await _body(request, ContentSkip)
+
+
+async def _schedule_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
+    return await _body(request, AppSchedule)
+
+
+@router.post("/ext/v1/schedule")
+@access("public")
+def app_send_schedule(app: Annotated[dict, Depends(_content_app)], data: Annotated[AppSchedule, Depends(_schedule_body)]):
+    """ONE-240: the posts the app planned by itself for the coming days, and the channels closed to ONE's work. Replaces
+    what the app sent before."""
+    org = app["organization_id"]
+    if abs((data.start - _org_today(org)).days) > 1:
+        raise HTTPException(422, "from")
+    with _tx(org) as c:
+        try:
+            stored = app_schedule.record(c, org, app["app_id"], data.start, data.days,
+                                         [i.model_dump() for i in data.items], data.off)
+        except app_schedule.Invalid as error:
+            raise HTTPException(422, str(error)) from None
+        connected_apps.touch(c, app["app_id"])
+        return {"stored": stored}
 
 
 async def _content_posted_body(request: Request, app: Annotated[dict, Depends(_content_app)]):
@@ -611,8 +661,8 @@ def app_plan_stats(app: Annotated[dict, Depends(_results_app)], data: Annotated[
 @router.post("/ext/v1/content-plan/{item_id}/skip")
 @access("public")
 def app_skip_content(item_id: UUID, app: Annotated[dict, Depends(_content_app)],
-                     data: Annotated[BriefAccept, Depends(_content_accept_body)]):
-    return _app_content_status(item_id, app, data, "skipped")
+                     data: Annotated[ContentSkip, Depends(_content_skip_body)]):
+    return _app_content_status(item_id, app, data, "skipped", data.reason)
 
 
 @router.post("/ext/v1/content-plan/{item_id}/unskip")
@@ -650,6 +700,18 @@ class OutboxResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     result: Literal[app_outbox.RESULTS]
     app_ref: str | None = Field(default=None, max_length=60)
+    reason: Literal[tuple(app_outbox.SKIPS)] | None = None
+
+    @model_validator(mode="after")
+    def _why(self):
+        if (self.result == "skipped") != (self.reason is not None):
+            raise ValueError("reason")
+        return self
+
+
+class OutboxTake(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=app_outbox.TAKE, ge=0, le=1000)  # the app's room left today; TAKE a call at most
 
 
 def _sender_app(request: Request):
@@ -660,14 +722,18 @@ async def _outbox_body(request: Request, app: Annotated[dict, Depends(_sender_ap
     return await _body(request, OutboxResult)
 
 
+async def _take_body(request: Request, app: Annotated[dict, Depends(_sender_app)]):
+    return await _body(request, OutboxTake) if await request.body() else OutboxTake()
+
+
 @router.post("/ext/v1/outbox/take")
 @access("public")
-def app_take_outbox(app: Annotated[dict, Depends(_sender_app)]):
+def app_take_outbox(app: Annotated[dict, Depends(_sender_app)], data: Annotated[OutboxTake, Depends(_take_body)]):
     """Messages to send now. Each item: id, customer_code, kind, text. Send each id at most once. POST because taking
     marks the messages claimed (review #324 I3)."""
     org = app["organization_id"]
     with _tx(org) as c:
-        items = app_outbox.take(c, app["app_id"])
+        items = app_outbox.take(c, app["app_id"], limit=data.limit)
         connected_apps.touch(c, app["app_id"])
     return {"items": items}
 
@@ -704,7 +770,8 @@ def app_outbox_result(outbox_id: UUID, app: Annotated[dict, Depends(_sender_app)
     org = app["organization_id"]
     try:
         with _tx(org) as c:
-            return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref)}
+            return {"status": app_outbox.report(c, org, app["app_id"], outbox_id, data.result, data.app_ref,
+                                                   data.reason)}
     except app_outbox.OutboxError as e:
         raise HTTPException(404 if e.code == "not_found" else 409, e.code) from None
 
@@ -775,6 +842,16 @@ def app_health_alert(app: Annotated[dict, Depends(_reports_app)]):
         connected_apps.touch(c, app["app_id"])
         return {"problems": system_health.urgent(c)}
 
+
+
+@router.get("/ext/v1/plan-alert")
+@access("public")
+def app_plan_alert(app: Annotated[dict, Depends(_reports_app)]):
+    """ONE-240: the plans that wait for the owner, for the sales app to tell the company's own directors on Zalo (once
+    per key; a second key on the last day). Counts only; approving stays on ONE."""
+    with _tx(app["organization_id"]) as c:
+        connected_apps.touch(c, app["app_id"])
+        return {"plans": action_plans.alerts(c)}
 
 
 # ---- ONE-204: the targets ONE shared among the sales people, read by the sales app (scope targets.read) ------------

@@ -152,6 +152,6 @@ def test_nc_236_14_topup_passes_the_planned_videos_on(ctx, monkeypatch):
     plan_item(ctx, date(2026, 12, 10), "video")
     got = []
     real = month_plan.topup_items
-    monkeypatch.setattr(month_plan, "topup_items", lambda *a: got.append(a[-1]) or real(*a))
+    monkeypatch.setattr(month_plan, "topup_items", lambda *a: got.append(a[-2]) or real(*a))
     assert month_plan.run_topup(engine(), ctx["a"], now=WEDNESDAY)["channels"] == ["video"]
     assert [u["day"] for u in got[0]] == [date(2026, 12, 10)]
