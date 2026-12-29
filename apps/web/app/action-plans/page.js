@@ -18,7 +18,7 @@ function Pending({ p, owner }) {
         <input type="hidden" name="plan_id" value={p.id} />
         {p.channels.map((c) => (
           <details key={c.key} open={p.total <= 12}>
-            <summary><strong>{c.label}</strong>: {c.items.length} mục (App Marketing làm)</summary>
+            <summary><span><strong>{c.label}</strong>: {c.items.length} mục (App Marketing làm)</span></summary>
             <ul className="rows">
               {c.items.map((i) => (
                 <li key={i.id} className="row">
@@ -35,7 +35,7 @@ function Pending({ p, owner }) {
         ))}
         {p.targets.length ? (
           <>
-            <label className="check"><input type="checkbox" name="targets" value="1" defaultChecked disabled={!owner} /> <strong>Chỉ tiêu từng nhân viên bán hàng</strong> (App Bán hàng nhận)</label>
+            <label className="check"><input type="checkbox" name="targets" value="1" defaultChecked disabled={!owner} /> <span><strong>Chỉ tiêu từng nhân viên bán hàng</strong> (App Bán hàng nhận)</span></label>
             <table>
               <thead><tr><th scope="col">Nhân viên</th><th scope="col">Chỉ tiêu</th><th scope="col">Mức</th></tr></thead>
               <tbody>{p.targets.map((t, n) => <tr key={n}><td>{t.name}</td><td>{t.title}</td><td>{t.amount}</td></tr>)}</tbody>
