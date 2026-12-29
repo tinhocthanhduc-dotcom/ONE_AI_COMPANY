@@ -190,7 +190,7 @@ def _who(name):
 def today(conn):
     """Today's messages (Vietnam day), newest first: ONE's queued ones (app_outbox) and those the apps reported."""
     live = effective(conn)
-    outbox = conn.execute(text(f"""SELECT o.id, o.template_key, o.status, o.queued_at, o.claimed_at, o.done_at,
+    outbox = conn.execute(text(f"""SELECT o.id, o.template_key, o.status, o.skip_reason, o.queued_at, o.claimed_at, o.done_at,
         a.name AS app_name, {_name_sql("o.customer_code", "o.source_id")} AS customer, o.case_id
       FROM app_outbox o JOIN connected_apps a ON a.id = o.app_id
       WHERE o.queued_at >= {TODAY} OR o.done_at >= {TODAY} OR o.status IN ('queued', 'claimed')
@@ -204,8 +204,8 @@ def today(conn):
     for r in outbox:
         kind = outbox_kind(r["template_key"])
         status = {"queued": "queued", "claimed": "sending", "sent": "sent", "no_chat": "failed",
-                  "failed": "failed", "cancelled": "cancelled"}[r["status"]]
-        reason = {"no_chat": "no_chat", "failed": "app_error"}.get(r["status"])
+                  "failed": "failed", "cancelled": "cancelled", "skipped": "blocked"}[r["status"]]
+        reason = {"no_chat": "no_chat", "failed": "app_error", "skipped": r["skip_reason"]}.get(r["status"])
         if r["status"] == "queued" and not live[kind]:
             status, reason = "held", "switch_off"
         rows.append({"id": str(r["id"]), "source": "one", "kind": kind, "channel": "zalo_bot", "status": status,

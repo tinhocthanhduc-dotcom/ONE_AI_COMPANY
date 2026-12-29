@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { plansView } from "./app/lib/actionplans.mjs";
+import { REASONS } from "./app/lib/sendswitches.mjs";
 import { ZALO_STATE, autoSent } from "./app/lib/aistaff.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -26,5 +27,6 @@ test("NC-240-W3 a message the app left unsent says why", () => {
   assert.match(ZALO_STATE.app_sent, /7 ngày/);
   assert.match(ZALO_STATE.app_off, /tắt nhận/);
   assert.match(ZALO_STATE.over_cap, /đủ số tin/);
+  for (const k of ["app_sent", "app_off", "over_cap"]) assert.ok(REASONS[k]);
   assert.match(autoSent({ mode: "app_zalo", zalo: "skipped" }), /App không gửi/);
 });

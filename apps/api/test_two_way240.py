@@ -81,6 +81,8 @@ def test_nc_240_01_app_leaves_a_message_unsent_with_a_reason(octx, reason, words
     assert result(octx, app["key"], item["id"], result="sent").status_code == 409
     assert case_for(octx, debt)["step_key"] == "remind1"  # the message stays with the owner
     assert sign_in(octx).get("/org/agent-staff").json()["drafts"][0]["zalo"] == reason
+    [shown] = [m for m in sign_in(octx).get("/org/sent-today").json()["rows"] if m["source"] == "one"]
+    assert (shown["status"], shown["reason"]) == ("blocked", reason)  # "Tin gửi đi" still opens (review #496)
     with octx["admin"].connect() as c:
         notes = c.execute(text("SELECT note FROM case_events WHERE case_id=:c AND kind='note'"), {"c": row["id"]}).scalars()
         assert sum(words in (n or "") for n in notes) == 1
