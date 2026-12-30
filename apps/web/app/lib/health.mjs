@@ -13,6 +13,9 @@ export function healthAlert(health) {
   return { lines, more: Math.max(int(health.total) - lines.length, 0) };
 }
 
+// ONE-244: the kind of error and the place in ONE's code, for whoever repairs it. Anything else is not shown.
+const cause = (v) => (typeof v === "string" && /^[A-Za-z0-9_.:<>? -]{1,120}$/.test(v) ? v : "");
+
 export const SOURCE_STATES = { key_rejected: "Bị từ chối khóa", failed: "Đang lỗi", late: "Chậm đồng bộ" };
 
 export function healthView(res) {
@@ -24,7 +27,7 @@ export function healthView(res) {
     problems: list(b.problems).map((p) => text(p.text)).filter(Boolean),
     workerAlive: b.worker?.alive === true,
     lastBeat: vnDateTime(b.worker?.last_beat_at),
-    steps: list(b.steps).map((s) => ({ step: text(s.title) || text(s.step), at: vnDateTime(s.last_failed_at), failures: int(s.failures) })),
+    steps: list(b.steps).map((s) => ({ step: text(s.title) || text(s.step), at: vnDateTime(s.last_failed_at), failures: int(s.failures), cause: cause(s.cause) })),
     sources: list(b.sources).filter((s) => Object.hasOwn(SOURCE_STATES, s.state))
       .map((s) => ({ name: text(s.name), state: SOURCE_STATES[s.state], synced: vnDateTime(s.last_synced_at) || "chưa lần nào" })),
     apps: list(b.apps).map((a) => ({ name: text(a.name), silent: a.silent === true, used: vnDateTime(a.last_used_at) || "chưa lần nào" })),

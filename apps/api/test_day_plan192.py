@@ -222,12 +222,13 @@ def test_nc_243_08_switched_off_day_plan_still_closes_finished_plans(dctx):
     try:
         daily_plan.run_evening(engine(), ctx["a"], now=EVENING)
         tomorrow = TODAY + timedelta(days=1)
-        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING) == 0  # tomorrow's plan is not over yet
-        assert day_request(ctx, tomorrow)["status"] == "open"
-        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=1)) == 1
+        for days in (0, 1):  # not over yet: tomorrow's plan, then the plan of the day itself (the owner may still split it)
+            assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=days)) == 0
+            assert day_request(ctx, tomorrow)["status"] == "open"
+        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=2)) == 1
         assert day_request(ctx, tomorrow)["status"] == "cancelled"
         assert day_request(ctx, tomorrow + timedelta(days=1)) is None
-        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=1)) == 0
+        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=2)) == 0
     finally:
         with ctx["admin"].begin() as c:
             c.execute(text("UPDATE agents SET status='active' WHERE id=:agent"), ctx)

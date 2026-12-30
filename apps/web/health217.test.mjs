@@ -31,3 +31,9 @@ test("NC-217-12 health page for admin/owner in every sales model; alert on the h
   assert.match(readFileSync("app/page.js", "utf8"), /healthAlert\(cc\?\.health\)/);
   assert.match(readFileSync("app/brief/page.js", "utf8"), /healthAlert\(b\.health\)/);
 });
+
+test("NC-244-W1 a failing step shows its cause for the technician, and nothing that is not a cause", () => {
+  const steps = (cause) => healthView({ status: 200, body: { steps: [{ step: "zns follow-up failed", failures: 1, cause }] } }).steps[0].cause;
+  assert.equal(steps("TypeError review_asks.py:151 expire_followups"), "TypeError review_asks.py:151 expire_followups");
+  assert.deepEqual([steps(null), steps(undefined), steps(7), steps("Khách Nguyễn Văn A 0900000001"), steps("x".repeat(121)), steps("a\nb")], ["", "", "", "", "", ""]);
+});

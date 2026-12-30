@@ -26,8 +26,8 @@ export default async function Health() {
             <p>{h.workerAlive ? "Đang chạy" : "Không báo nhịp"} · nhịp cuối {h.lastBeat || "chưa có"}</p>
             {h.steps.length ? (
               <table>
-                <thead><tr><th>Bước lỗi trong 2 giờ qua</th><th>Lần cuối</th><th className="num">Tổng số lần</th></tr></thead>
-                <tbody>{h.steps.map((s, i) => <tr key={i}><td>{s.step}</td><td>{s.at}</td><td className="num">{s.failures}</td></tr>)}</tbody>
+                <thead><tr><th>Bước lỗi trong 2 giờ qua</th><th>Lần cuối</th><th className="num">Tổng số lần</th><th>Mã lỗi cho kỹ thuật</th></tr></thead>
+                <tbody>{h.steps.map((s, i) => <tr key={i}><td>{s.step}</td><td>{s.at}</td><td className="num">{s.failures}</td><td><code>{s.cause || "chưa ghi được"}</code></td></tr>)}</tbody>
               </table>
             ) : <p className="empty">Không có bước nào lỗi trong 2 giờ qua.</p>}
           </Panel>
