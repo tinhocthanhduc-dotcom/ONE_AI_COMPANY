@@ -62,7 +62,7 @@ export function plansView(res, today) {
       ? [`giao app ${count(p.handed)} mục`, count(p.dropped) ? `bỏ ${p.dropped} mục` : "", appDropped(p.app_dropped), p.with_targets === true ? "có chỉ tiêu nhân viên" : ""].filter(Boolean).join(", ")
       : "không giao app việc nào",
   }));
-  return { pending, recent };
+  return { pending, recent, autoOff: b.auto_plan === false };
 }
 
 // { plan, body } of the decide form, or { error }: "plan_pick" when approving with nothing ticked.

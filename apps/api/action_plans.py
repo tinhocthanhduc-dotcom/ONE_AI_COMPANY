@@ -20,6 +20,7 @@ import app_schedule
 import audit
 import biz_metrics
 import cases
+import process_switches
 import processes
 import staff_targets
 from fastapi import APIRouter, HTTPException, Request
@@ -224,7 +225,7 @@ class Decide(BaseModel):
 @access("admin")
 def list_plans(request: Request):
     with biz_metrics.snapshot_transaction(_engine(), TenantContext(request.state.session["organization_id"])) as c:
-        return build(c)
+        return build(c) | {"auto_plan": process_switches.on(c, process_switches.AUTO_PLAN)}
 
 
 @router.post("/org/action-plans/{plan_id}/decide")

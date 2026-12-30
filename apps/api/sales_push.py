@@ -281,13 +281,19 @@ def upsell_candidates(conn, today):
     return out
 
 
+def close_idle(conn, org, now=None):
+    """ONE-199 (A5): idle cases waiting for the owner close. Also runs while the process is switched off (ONE-243)."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
+    for key in (UPSELL, WINBACK):
+        cases.expire_owner_idle(conn, org, key, now)
+
+
 def open_due(conn, org, now=None):
     """Open today's win-back and upsell cases. Call in a tenant transaction. Returns {process: opened}."""
     now = now or conn.scalar(text("SELECT clock_timestamp()"))
     today = now.astimezone(ZoneInfo(biz_metrics._timezone(conn))).date()
     opened = {WINBACK: 0, UPSELL: 0}
-    for key in (UPSELL, WINBACK):  # ONE-199 (A5): idle cases waiting for the owner close first
-        cases.expire_owner_idle(conn, org, key, now)
+    close_idle(conn, org, now)  # idle cases waiting for the owner close first
     # Upsell first: a big customer is worth more, and is then busy for the win-back pass.
     room = _room(conn, UPSELL, UPSELL_PER_DAY, UPSELL_MAX_OPEN, now)
     split = effect.Splitter(conn, org, UPSELL, now)

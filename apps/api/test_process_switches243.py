@@ -41,6 +41,9 @@ def test_nc_243_02_the_worker_asks_each_switch_before_it_opens_or_plans():
         for call in calls:
             asked = rf"if process_switches\.on_for\(engine, org, process_switches\.{key}\):\n\s+{re.escape(call)}\(engine, org\)"
             assert len(re.findall(asked, source)) == 1 and source.count(f"{call}(engine") == 1
+    # Off stops new work only (review #502 M1, L1): what is already open still closes by itself.
+    assert re.search(r"sales_push\.open_due\(conn, org\)\n\s+else:\n\s+sales_push\.close_idle\(conn, org\)", source)
+    assert re.search(r"daily_plan\.run_evening\(engine, org\)\n\s+else:\n\s+daily_plan\.close_finished\(engine, org\)", source)
     # What only tidies up stays on for everybody: plans nobody answered run out, late posts still get their case.
     assert "action_plans.expire(engine, org)" in source and "plan_daily.run_late(engine, org)" in source
 
@@ -89,3 +92,32 @@ def test_nc_243_06_downgrade_refuses_while_a_new_switch_is_off(sctx, key):  # no
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "processes switched off would start again" in result.stderr
     assert scalar(sctx, "SELECT count(*) FROM process_switches WHERE organization_id=:a AND process_key=:k", k=key) == 1
+
+
+def test_nc_243_09_the_migration_switches_every_business_it_finds_on(sctx):  # noqa: F811
+    """Review #502 L2: a business that was running before 136 keeps everything it had."""
+    pairs = "SELECT organization_id::text || ':' || process_key FROM process_switches"
+    with sctx["admin"].connect() as c:
+        before = set(c.execute(text(pairs)).scalars())
+    try:
+        for target in ("135_app_two_way", "head"):
+            done = subprocess.run(["alembic", "downgrade" if target != "head" else "upgrade", target],
+                                  cwd=os.path.dirname(__file__), capture_output=True, text=True, check=False)
+            assert done.returncode == 0, done.stderr[-400:]
+        for org in (sctx["a"], sctx["b"]):
+            assert scalar(sctx, "SELECT array_agg(process_key ORDER BY process_key) FROM process_switches "
+                                "WHERE organization_id=:o AND enabled", o=org) == sorted(NEW)
+            assert all(process_switches.on_for(engine(), org, key) for key in NEW)
+        assert not process_switches.on_for(engine(), sctx["a"], "collect")  # the three older ones are not touched
+    finally:
+        with sctx["admin"].begin() as c:
+            c.execute(text("DELETE FROM process_switches WHERE NOT (organization_id::text || ':' || process_key = ANY(:keep))"),
+                      {"keep": sorted(before)})
+
+
+def test_nc_243_10_the_plans_page_is_told_when_one_no_longer_plans(sctx):  # noqa: F811
+    """Review #502 L3: the page must not promise a month plan that is switched off."""
+    assert sctx["client"].get("/org/action-plans").json()["auto_plan"] is False
+    assert sctx["client"].post("/org/start/processes", json={"key": "auto_plan", "enabled": True}).status_code == 200
+    body = sctx["client"].get("/org/action-plans").json()
+    assert body["auto_plan"] is True and body["pending"] == []

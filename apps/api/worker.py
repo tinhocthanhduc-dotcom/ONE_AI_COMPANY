@@ -597,6 +597,8 @@ def main():
                     with tenant_transaction(engine, TenantContext(org)) as conn:
                         if process_switches.on(conn, process_switches.SALES_PUSH):
                             sales_push.open_due(conn, org)
+                        else:
+                            sales_push.close_idle(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("sales push pass failed for organization %s", org)
         if billing_enabled and time.monotonic() >= next_billing:
@@ -699,6 +701,8 @@ def main():
                 try:  # ONE-192: from 20:00 the plan of tomorrow; the CEO's split becomes Việc without waiting
                     if process_switches.on_for(engine, org, process_switches.DAY_PLAN):
                         daily_plan.run_evening(engine, org)
+                    else:
+                        daily_plan.close_finished(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("day plan failed for organization %s", org)
                 try:
