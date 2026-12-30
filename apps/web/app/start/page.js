@@ -101,7 +101,15 @@ export default async function Start({ searchParams }) {
           </Panel>
           <Panel title="3. Làm tiếp">
             {v.unassigned.total ? (
-              <p className="note-warn">Có {v.unassigned.total} Việc đang mở chưa ai nhận ({v.unassigned.names.join(", ")}). Làm một mình: <Link href="/ai-staff">bật AI làm thay</Link> cho phòng đó, AI soạn sẵn tin gửi khách, việc cần người về anh/chị. Có nhân viên: <Link href="/staff">thêm người vào đúng phòng</Link> rồi bấm Giao tự động theo phòng.</p>
+              <div className="note-warn">
+                <p>Có {v.unassigned.total} Việc đang mở chưa ai nhận ({v.unassigned.names.join(", ")}).</p>
+                <ul>
+                  {v.unassigned.off.length ? <li>{v.unassigned.off.join(", ")}: làm một mình thì {owner ? <Link href="/ai-staff">bật AI làm thay</Link> : "nhờ chủ bật AI làm thay"} cho phòng này. AI soạn sẵn tin gửi khách, việc cần người về chủ.</li> : null}
+                  {v.unassigned.on.length ? <li>{v.unassigned.on.join(", ")}: đã bật AI làm thay. Việc còn lại đang chờ khách trả lời hoặc chờ tới lượt (mỗi ngày ONE chỉ đưa chủ một số cuộc gọi), không cần làm gì thêm.</li> : null}
+                  {v.unassigned.none.length ? <li>{v.unassigned.none.join(", ")}: phòng này chưa giao AI được, cần người nhận.</li> : null}
+                  <li>Có nhân viên: {owner ? <Link href="/staff">thêm người vào đúng phòng</Link> : "nhờ chủ thêm người vào đúng phòng"}, rồi bấm Giao tự động theo phòng ở <Link href="/staff">Nhân viên</Link>.</li>
+                </ul>
+              </div>
             ) : null}
             <p><Link href="/staff">Thêm nhân viên</Link> để chia Việc · <Link href="/profile">Điền hồ sơ doanh nghiệp</Link> để tin soạn đúng giọng · <Link href="/cases">Xem các Việc đã mở</Link></p>
           </Panel>

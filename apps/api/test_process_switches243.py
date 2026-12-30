@@ -130,7 +130,8 @@ def test_nc_245_01_the_start_page_is_told_which_viec_nobody_has(sctx):  # noqa: 
         c.execute(text("SET LOCAL session_replication_role = replica"))
         for org, department, status, who in ((sctx["a"], "sales", "open", None), (sctx["a"], "sales", "open", None),
                                              (sctx["a"], "finance", "open", None), (sctx["a"], "finance", "done", None),
-                                             (sctx["a"], "sales", "open", sctx["owner"]), (sctx["b"], "sales", "open", None)):
+                                             (sctx["a"], "sales", "open", sctx["owner"]), (sctx["b"], "sales", "open", None),
+                                             (sctx["a"], "service", "open", None)):
             c.execute(text("""INSERT INTO cases(id, organization_id, process_key, process_version, title, step_key,
                 step_started_at, department, status, closed_at, created_by, assignee_type, assignee_id)
               VALUES (gen_random_uuid(), :org, 'manual', 1, 'Việc thử', 'do', now(), :d, :st,
@@ -139,9 +140,17 @@ def test_nc_245_01_the_start_page_is_told_which_viec_nobody_has(sctx):  # noqa: 
                       {"org": org, "d": department, "st": status, "o": sctx["owner"], "who": who and str(who)})
     try:
         assert sctx["client"].get("/org/start").json()["unassigned"] == [
-            {"department": "finance", "department_name": "Tài chính", "count": 1},
-            {"department": "sales", "department_name": "Bán hàng", "count": 2}]
+            {"department": "finance", "department_name": "Tài chính", "count": 1, "ai": "off"},
+            {"department": "sales", "department_name": "Bán hàng", "count": 2, "ai": "off"},
+            {"department": "service", "department_name": "Dịch vụ kỹ thuật", "count": 1, "ai": "none"}]
+        # ONE-247 (review #506 L1): a department already handed to AI is not advised to switch it on again.
+        with sctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("INSERT INTO agent_departments(organization_id, department, enabled_by) VALUES (:a, 'sales', :owner), "
+                           "(:b, 'finance', :owner)"), sctx)  # the other business's switch does not count here
+        assert [u["ai"] for u in sctx["client"].get("/org/start").json()["unassigned"]] == ["off", "on", "none"]
     finally:
         with sctx["admin"].begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text("DELETE FROM cases WHERE organization_id IN (:a, :b) AND title = 'Việc thử'"), sctx)
+            c.execute(text("DELETE FROM agent_departments WHERE organization_id IN (:a, :b)"), sctx)
