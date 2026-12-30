@@ -12,7 +12,10 @@ POST /ext/v1/inquiries (key with scope inquiries.write) carries the app's recent
   its channel every few minutes). At most MAX_PER_HOUR per app per hour; the rest is skipped and comes again with the
   app's next pass;
 - an item already seen with `replied_at` (the app's channel answered it) moves a "new" inquiry to "replied";
-- source "website" is refused: the site's forms reach ONE directly (ONE-118), so it would be counted twice.
+- source "website" never creates an inquiry: the site's forms reach ONE directly (ONE-118), so it would be counted
+  twice. ONE-242: the sales app reads the same feed and answers those customers itself; an item it sends (by the
+  feed's id) is tied to the inquiry ONE already read, its `replied_at` moves that inquiry, and the answer lists the
+  ids ONE has under "website". web_form then stops opening a second answering case (see web_form.record).
 
 The app's ids stay in app_inquiries; the inquiry keeps only "app:" and a hash of the app and its id.
 """
@@ -29,6 +32,8 @@ REPLY_DAYS = 7
 FUTURE_SLACK = timedelta(minutes=5)
 MAX_ITEMS = 100
 MAX_PER_HOUR = 30
+WEBSITE = "website"
+CLAIM_DAYS = 30  # an app that took a website request this recently is the one answering them
 SOURCES = ("phone_call", "zalo", "facebook", "google_maps", "google_ads", "referral", "other", "zalo_oa", "tiktok",
            "youtube")
 NAMES = {"phone_call": "Khách gọi điện", "zalo": "Khách Zalo", "facebook": "Khách Facebook",
@@ -50,9 +55,30 @@ def _created_by(conn, app_id):
 
 
 def _room(conn, app_id):
-    used = conn.scalar(text("""SELECT count(*) FROM app_inquiries WHERE app_id=:app
-      AND created_at > clock_timestamp() - interval '1 hour'"""), {"app": app_id}) or 0
+    used = conn.scalar(text("""SELECT count(*) FROM app_inquiries a JOIN inquiries i ON i.id = a.inquiry_id
+      WHERE a.app_id=:app AND i.source <> 'website'
+        AND a.created_at > clock_timestamp() - interval '1 hour'"""), {"app": app_id}) or 0
     return max(MAX_PER_HOUR - used, 0)
+
+
+def website_claimed(conn):
+    """True when an app of this organization answers the website's requests itself (ONE-242)."""
+    return bool(conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM app_inquiries a JOIN inquiries i ON i.id = a.inquiry_id
+      JOIN connected_apps p ON p.id = a.app_id AND p.status = 'active'
+      WHERE i.source = 'website' AND a.created_at > now() - make_interval(days => :days))"""), {"days": CLAIM_DAYS}))
+
+
+def _tie_website(conn, org, app_id, items, known):
+    """Tie the app's website items to the inquiries ONE read from the same feed; adds them to `known`."""
+    refs = {f"web:{i['id']}": i["id"] for i in items if i["source"] == WEBSITE and i["id"] not in known}
+    if not refs:
+        return
+    for inquiry_id, ext_ref in conn.execute(text("""SELECT id, ext_ref FROM inquiries i WHERE source = 'website'
+        AND ext_ref = ANY(:refs) AND NOT EXISTS (SELECT 1 FROM app_inquiries a WHERE a.inquiry_id = i.id)"""),
+            {"refs": list(refs)}).all():
+        conn.execute(text("""INSERT INTO app_inquiries(organization_id, app_id, ext_id, inquiry_id)
+          VALUES (:org, :app, :ext, :inq)"""), {"org": org, "app": app_id, "ext": refs[ext_ref], "inq": inquiry_id})
+        known[refs[ext_ref]] = inquiry_id
 
 
 def _reply(conn, org, inquiry_id, replied_at, now):
@@ -71,7 +97,8 @@ def _reply(conn, org, inquiry_id, replied_at, now):
 
 
 def record(conn, org, app, items):
-    """Apply an app's recent items (validated by the route). Returns counts {created, replied, known, skipped}."""
+    """Apply an app's recent items (validated by the route). Returns counts {created, replied, known, skipped}, and
+    "website": the ids of website items ONE has, when the app sent any."""
     if len(items) > MAX_ITEMS:
         raise Invalid("items")
     if len({i["id"] for i in items}) != len(items):
@@ -83,6 +110,7 @@ def record(conn, org, app, items):
     ids = [i["id"] for i in items]
     known = dict(conn.execute(text("""SELECT ext_id, inquiry_id FROM app_inquiries
       WHERE app_id=:app AND ext_id = ANY(:ids)"""), {"app": app_id, "ids": ids}).all()) if ids else {}
+    _tie_website(conn, org, app_id, items, known)
     room = _room(conn, app_id)
     created_by = _created_by(conn, app_id)
     counts = {"created": 0, "replied": 0, "known": 0, "skipped": {}}
@@ -129,6 +157,9 @@ def record(conn, org, app, items):
         counts["created"] += 1
         if replied is not None:
             counts["replied"] += _reply(conn, org, inquiry_id, replied, now)
+    counted = {k: v for k, v in counts.items() if k != "skipped"} | {"skipped": sum(counts["skipped"].values())}
+    if any(i["source"] == WEBSITE for i in items):
+        counts["website"] = [i["id"] for i in items if i["source"] == WEBSITE and i["id"] in known]
     audit.record(conn, org, "app_inquiries.sync", actor_type="system", target_type="connected_app", target_id=app_id,
-                 metadata={k: v for k, v in counts.items() if k != "skipped"} | {"skipped": sum(counts["skipped"].values())})
+                 metadata=counted)
     return counts
