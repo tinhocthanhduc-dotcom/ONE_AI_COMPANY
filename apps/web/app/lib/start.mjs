@@ -19,6 +19,12 @@ const PROCESSES = {
   collect: ["Nhắc nợ đến hạn", "Mỗi khoản nợ tới hạn thành một Việc, có sẵn tin nhắc."],
   repurchase: ["Mời khách cũ mua lại", "Khách tới kỳ mua lại thành một Việc, dựa vào nhịp mua trước đây."],
   review_ask: ["Xin đánh giá sau đơn", "Vài ngày sau khi khách mua, một Việc nhắc hỏi thăm và xin đánh giá."],
+  // ONE-243: these ran for every organization before; each now has its own switch.
+  sales_push: ["Gọi lại khách lâu không mua, chào khách lớn", "Khách bỏ lâu và khách mua nhiều thành Việc gọi cho bán hàng."],
+  restock: ["Nhắc nhập hàng", "Mã hàng sắp hết thành một Việc nhập hàng theo nhà cung cấp, chờ chủ duyệt."],
+  repair: ["Gọi khách sắp hết bảo hành", "Máy sắp hết bảo hành thành một Việc gọi khách. Cần dữ liệu máy đã bán."],
+  auto_plan: ["Kế hoạch tháng và tuần ONE tự lập", "Từ ngày 25 ONE lập kế hoạch tháng sau, mỗi thứ Hai lập việc tuần, gửi chủ xem."],
+  day_plan: ["Kế hoạch ngày, CEO tự chia việc", "Mỗi tối agent CEO chia việc ngày mai cho các phòng. Tốn lượt model; nên có người ở từng phòng."],
 };
 const SHOPS = { kiotviet: "KiotViet", sapo: "Sapo" };
 const RUN = { queued: "đang chờ đọc", running: "đang đọc", succeeded: "đã đọc", failed: "đọc lỗi", cancelled: "đã hủy" };
@@ -57,7 +63,7 @@ export function pageView(res) {
   return {
     files, shops, empty: files.every((f) => f.lines.length === 0), reading: files.some((f) => f.reading),
     processes: list(b.processes).filter((p) => Object.hasOwn(PROCESSES, p?.key)).map((p) => ({ key: p.key, title: PROCESSES[p.key][0],
-      note: PROCESSES[p.key][1], on: p.enabled === true, would: p.enabled === true ? null : count(p.would_open) })),
+      note: PROCESSES[p.key][1], on: p.enabled === true, would: p.enabled === true || p.would_open === null ? null : count(p.would_open) })),
   };
 }
 

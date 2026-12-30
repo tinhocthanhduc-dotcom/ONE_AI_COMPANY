@@ -492,7 +492,8 @@ def main():
             for org in restock_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        restock_p7.open_due(conn, org)
+                        if process_switches.on(conn, restock_p7.PROCESS_KEY):
+                            restock_p7.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("restock pass failed for organization %s", org)
         if repair_enabled and time.monotonic() >= next_repair:
@@ -505,7 +506,8 @@ def main():
             for org in repair_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        repair_p4.open_due(conn, org)
+                        if process_switches.on(conn, process_switches.REPAIR):
+                            repair_p4.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("repair pass failed for organization %s", org)
         if web_form_key is not None and time.monotonic() >= next_web_form:
@@ -593,7 +595,8 @@ def main():
             for org in push_orgs:
                 try:
                     with tenant_transaction(engine, TenantContext(org)) as conn:
-                        sales_push.open_due(conn, org)
+                        if process_switches.on(conn, process_switches.SALES_PUSH):
+                            sales_push.open_due(conn, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("sales push pass failed for organization %s", org)
         if billing_enabled and time.monotonic() >= next_billing:
@@ -673,16 +676,20 @@ def main():
                     action_plans.expire(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("action plan expiry failed for organization %s", org)
+                # ONE-243: each plan asks the organization's own switch first; a switch that cannot be read fails the step.
                 try:
-                    month_plan.run(engine, org)
+                    if process_switches.on_for(engine, org, process_switches.AUTO_PLAN):
+                        month_plan.run(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("month plan failed for organization %s", org)
                 try:
-                    month_plan.run_week(engine, org)
+                    if process_switches.on_for(engine, org, process_switches.AUTO_PLAN):
+                        month_plan.run_week(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("week plan failed for organization %s", org)
                 try:  # ONE-184: one extra draft brief when the marketing inquiries KPI is behind
-                    month_plan.run_topup(engine, org)
+                    if process_switches.on_for(engine, org, process_switches.AUTO_PLAN):
+                        month_plan.run_topup(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("top-up plan failed for organization %s", org)
                 try:  # ONE-191: a Việc for each content plan item whose day passed without a post
@@ -690,11 +697,13 @@ def main():
                 except Exception:  # noqa: BLE001
                     LOGGER.error("late plan items failed for organization %s", org)
                 try:  # ONE-192: from 20:00 the plan of tomorrow; the CEO's split becomes Việc without waiting
-                    daily_plan.run_evening(engine, org)
+                    if process_switches.on_for(engine, org, process_switches.DAY_PLAN):
+                        daily_plan.run_evening(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("day plan failed for organization %s", org)
                 try:
-                    daily_plan.apply(engine, org)
+                    if process_switches.on_for(engine, org, process_switches.DAY_PLAN):
+                        daily_plan.apply(engine, org)
                 except Exception:  # noqa: BLE001
                     LOGGER.error("day plan split failed for organization %s", org)
         if notice_mail is not None and time.monotonic() >= notice_next:

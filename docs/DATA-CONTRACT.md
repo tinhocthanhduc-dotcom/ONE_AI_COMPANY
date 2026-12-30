@@ -1713,3 +1713,15 @@ Founder 30/12/2026: hai app chạy độc lập, ONE tắt vẫn đủ chức n�
 - **Không mở Việc trùng**: khi một app còn nối đã nhận ít nhất một form web trong 30 ngày, form web mới vẫn thành khách hỏi (KPI, nguồn khách đủ) nhưng không mở Việc 5 phút.
 - **Lưới an toàn**: khách hỏi web còn `new`, chưa app nào nhận sau 10 phút kể từ lúc ONE ghi, thì lượt đọc sau (mỗi 60 giây) mở Việc như trước, kể cả khi nguồn web đang lỗi. App tắt, tắt mục Nối website, hoặc bị ngắt kết nối đều rơi vào trường hợp này.
 - Quay lại: revert PR; dữ liệu không đổi dạng.
+
+## 164. Công tắc theo từng tổ chức cho mọi quy trình tự mở Việc (ONE-243) — E2 (migration 136; không gọi model, không gửi gì ra ngoài)
+
+Founder 30/12/2026: tạm ngừng tính năng mới, tối ưu cái đã có; ONE vẫn là công ty độc lập, phục vụ được khách không có app nào. Số thật 30 ngày của tổ chức đầu tiên: kế hoạch ngày mở 95 Việc, chưa Việc nào xong, 85 Việc đã leo lên chủ, và không có cách tắt riêng cho một tổ chức. Chạy thử một tổ chức mới không có app: ngoài ba quy trình chủ bật, ONE tự mở thêm Việc gọi lại khách cũ, nhập hàng và kế hoạch tháng.
+
+- `process_switches` nhận thêm năm khóa: `sales_push` (Việc gọi lại khách lâu không mua và chào khách lớn, §85), `restock` (§150), `repair` (Việc gọi khách sắp hết bảo hành, §151), `auto_plan` (kế hoạch tháng, tuần và giao bù ONE tự lập, §118–§119), `day_plan` (kế hoạch ngày, CEO tự chia Việc, §124).
+- Luật như §155: **không có dòng = tắt**. Migration 136 bật sẵn cả năm cho mọi tổ chức đang có nên không đổi gì với họ; tổ chức tạo sau đó không tự có Việc hay kế hoạch nào cho tới khi chủ bật. Tắt chỉ dừng Việc và kế hoạch mới; Việc đang mở giữ nguyên (kế hoạch ngày cũ: chủ hủy từng yêu cầu ở Yêu cầu giao phòng ban, Việc của nó hủy theo).
+- Worker hỏi công tắc của tổ chức trước mỗi lượt: `sales_push.open_due`, `restock_p7.open_due`, `repair_p4.open_due` (trong cùng giao dịch); `month_plan.run`, `run_week`, `run_topup` hỏi `auto_plan`; `daily_plan.run_evening`, `apply` hỏi `day_plan`. Không đọc được công tắc thì lượt đó tính là lỗi của bước, không chạy. Hai việc dọn dẹp chạy cho mọi tổ chức như cũ: kế hoạch quá hạn duyệt hết hiệu lực (§161), Việc cho bài đăng trễ (§123).
+- Các biến máy chủ `*_ENABLED` vẫn là cầu dao cho cả máy chủ; công tắc này là của từng tổ chức.
+- `POST /org/start/processes` (owner) nhận thêm năm khóa, audit `process.switch` như cũ. `GET /org/start` trả cả tám quy trình; `would_open` là số Việc lượt đầu sẽ mở (chạy thử rồi hoàn tác) với sáu quy trình mở Việc từ dữ liệu, và `null` với `auto_plan`, `day_plan` (gọi agent, theo giờ, không chạy thử được).
+- Trang **Bắt đầu** hiện cả tám công tắc.
+- Quay lại: bật lại công tắc. `alembic downgrade 135_app_two_way` từ chối khi có công tắc mới đang tắt (bản cũ sẽ tự chạy lại); tổ chức tạo sau migration chưa bật gì thì sau khi hạ sẽ có Việc như trước.

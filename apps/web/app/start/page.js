@@ -86,7 +86,7 @@ export default async function Start({ searchParams }) {
               {v.processes.map((p) => (
                 <li key={p.key} className="row"><div className="row-text">
                   <span className="row-title">{p.title}{p.on ? " · đang bật" : ""}</span>
-                  <span className="row-meta">{p.note}{p.on ? "" : p.would ? ` Bật bây giờ sẽ có ngay ${p.would} Việc.` : " Bây giờ chưa có khách nào tới lượt."}</span>
+                  <span className="row-meta">{p.note}{p.on || p.would === null ? "" : p.would ? ` Bật bây giờ sẽ có ngay ${p.would} Việc.` : " Bây giờ chưa có Việc nào tới lượt."}</span>
                   {owner ? (
                     <form method="post" action="/actions/start">
                       <input type="hidden" name="op" value="process" /><input type="hidden" name="key" value={p.key} />

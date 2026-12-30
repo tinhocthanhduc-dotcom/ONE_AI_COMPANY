@@ -1,0 +1,91 @@
+"""ONE-243 (DATA-CONTRACT §164): every pass that opens cases by itself asks the organization's own switch."""
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import process_switches
+import pytest
+import repair_p4
+import restock_p7
+import sales_push
+import worker
+from main import engine
+from sqlalchemy import text
+from tenant import TenantContext, tenant_transaction
+from test_auth import context, sign_in  # noqa: F401  (fixture)
+from test_ledger import as_role
+from test_start231 import scalar, sctx  # noqa: F401  (fixture)
+from test_sync import sync_engine, yctx  # noqa: F401  (fixtures)
+
+NEW = ("sales_push", "restock", "repair", "auto_plan", "day_plan")
+SWITCHES = "SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='process.switch'"
+
+
+def test_nc_243_01_every_new_switch_is_off_for_a_business_without_a_row(sctx):  # noqa: F811
+    assert set(process_switches.KEYS) == {"collect", "repurchase", "review_ask", *NEW}
+    assert (process_switches.SALES_PUSH, process_switches.REPAIR, restock_p7.PROCESS_KEY) == ("sales_push", "repair", "restock")
+    with tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+        assert not any(process_switches.on(c, key) for key in process_switches.KEYS)
+    assert not any(process_switches.on_for(engine(), sctx["a"], key) for key in NEW)
+
+
+def test_nc_243_02_the_worker_asks_each_switch_before_it_opens_or_plans():
+    source = Path(worker.__file__).read_text(encoding="utf-8")
+    for key, call in (("restock_p7.PROCESS_KEY", "restock_p7.open_due"), ("process_switches.REPAIR", "repair_p4.open_due"),
+                      ("process_switches.SALES_PUSH", "sales_push.open_due")):
+        assert len(re.findall(rf"if process_switches\.on\(conn, {re.escape(key)}\):\n\s+{re.escape(call)}\(conn, org\)", source)) == 1
+        assert source.count(f"{call}(") == 1  # no second, unasked call
+    for key, calls in (("AUTO_PLAN", ("month_plan.run", "month_plan.run_week", "month_plan.run_topup")),
+                       ("DAY_PLAN", ("daily_plan.run_evening", "daily_plan.apply"))):
+        for call in calls:
+            asked = rf"if process_switches\.on_for\(engine, org, process_switches\.{key}\):\n\s+{re.escape(call)}\(engine, org\)"
+            assert len(re.findall(asked, source)) == 1 and source.count(f"{call}(engine") == 1
+    # What only tidies up stays on for everybody: plans nobody answered run out, late posts still get their case.
+    assert "action_plans.expire(engine, org)" in source and "plan_daily.run_late(engine, org)" in source
+
+
+def test_nc_243_03_the_owner_turns_each_one_on_and_off_and_it_is_audited(sctx):  # noqa: F811
+    before = scalar(sctx, SWITCHES)
+    for role in ("admin", "operator", "viewer"):
+        assert as_role(sctx, role).post("/org/start/processes", json={"key": "day_plan", "enabled": True}).status_code == 403
+    owner = sign_in(sctx)
+    for key in NEW:
+        assert owner.post("/org/start/processes", json={"key": key, "enabled": True}).json() == {"key": key, "enabled": True}
+        assert process_switches.on_for(engine(), sctx["a"], key) and not process_switches.on_for(engine(), sctx["b"], key)
+    assert owner.post("/org/start/processes", json={"key": "day_plan", "enabled": False}).status_code == 200
+    assert owner.post("/org/start/processes", json={"key": "week_plan", "enabled": True}).status_code == 422
+    assert not process_switches.on_for(engine(), sctx["a"], "day_plan") and scalar(sctx, SWITCHES) == before + len(NEW) + 1
+
+
+def test_nc_243_04_the_page_counts_what_can_be_tried_and_says_none_for_plans(sctx):  # noqa: F811
+    body = {p["key"]: p for p in sctx["client"].get("/org/start").json()["processes"]}
+    assert list(body) == list(process_switches.KEYS)
+    assert all(body[k] == {"key": k, "enabled": False, "would_open": 0} for k in ("sales_push", "restock", "repair"))
+    assert all(body[k] == {"key": k, "enabled": False, "would_open": None} for k in ("auto_plan", "day_plan"))
+    assert sctx["client"].post("/org/start/processes", json={"key": "restock", "enabled": True}).status_code == 200
+    assert sctx["client"].get("/org/start").json()["processes"][4] == {"key": "restock", "enabled": True, "would_open": None}
+
+
+def test_nc_243_05_a_trial_adds_up_both_kinds_of_case_and_leaves_nothing(sctx, monkeypatch):  # noqa: F811
+    def both(conn, org):
+        conn.execute(text("""INSERT INTO process_switches(organization_id, process_key, enabled)
+          VALUES (:org, 'repair', true)"""), {"org": org})
+        return {"winback": 2, "upsell": 1}
+
+    monkeypatch.setitem(process_switches.OPEN, "sales_push", both)
+    with tenant_transaction(engine(), TenantContext(sctx["a"])) as c:
+        assert process_switches.would_open(c, sctx["a"], "sales_push") == 3
+        assert process_switches.would_open(c, sctx["a"], "day_plan") is None
+        assert not process_switches.on(c, "repair")
+    assert sales_push.open_due is not both and repair_p4.open_due.__module__ == "repair_p4"
+
+
+@pytest.mark.parametrize("key", ["sales_push", "day_plan"])
+def test_nc_243_06_downgrade_refuses_while_a_new_switch_is_off(sctx, key):  # noqa: F811
+    assert sctx["client"].post("/org/start/processes", json={"key": key, "enabled": True}).status_code == 200
+    assert sctx["client"].post("/org/start/processes", json={"key": key, "enabled": False}).status_code == 200
+    result = subprocess.run(["alembic", "downgrade", "135_app_two_way"], cwd=os.path.dirname(__file__),
+                            capture_output=True, text=True, check=False)
+    assert result.returncode != 0 and "processes switched off would start again" in result.stderr
+    assert scalar(sctx, "SELECT count(*) FROM process_switches WHERE organization_id=:a AND process_key=:k", k=key) == 1

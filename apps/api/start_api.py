@@ -1,6 +1,7 @@
 """Open a new business in one sitting (ONE-231, DATA-CONTRACT §155).
 
-GET /org/start (admin+): what is loaded, and the three first processes with the number of cases each would open.
+GET /org/start (admin+): what is loaded, and every process that opens cases by itself with the number of cases it would
+open (ONE-243: null for the plans ONE makes by itself, which cannot be tried).
 POST /org/start/shop (owner): one form connects every kind of data KiotViet or Sapo gives.
 POST /org/start/file/{entity} (owner): an Excel/CSV file as the sales software exports it; ONE finds the columns itself.
 POST /org/start/processes (owner): turn one process on or off (process_switches.py).
@@ -86,7 +87,7 @@ class Shop(BaseModel):
 
 class Process(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    key: Literal["collect", "repurchase", "review_ask"]
+    key: Literal["collect", "repurchase", "review_ask", "sales_push", "restock", "repair", "auto_plan", "day_plan"]
     enabled: bool = Field(strict=True)
 
 
