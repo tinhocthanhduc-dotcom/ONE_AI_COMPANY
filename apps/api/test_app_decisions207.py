@@ -146,4 +146,4 @@ def test_nc_207_04_downgrade_refuses_with_decisions(dctx):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0 and "would be lost" in result.stderr
     with dctx["admin"].connect() as c:
-        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "135_app_two_way"
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "136_more_process_switches"

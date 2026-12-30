@@ -28,6 +28,11 @@ test("NC-239-W2 answered plans say what went to the apps; a failed load shows no
   assert.equal(plansView({ status: 403 }, "2027-01-09"), null);
 });
 
+test("NC-243-W3 the empty page only says ONE no longer plans when the switch is known to be off", () => {
+  const off = (body) => plansView({ status: 200, body: { pending: [], recent: [], ...body } }, "2027-01-09").autoOff;
+  assert.deepEqual([off({ auto_plan: false }), off({ auto_plan: true }), off({}), off({ auto_plan: "false" })], [true, false, false, false]);
+});
+
 test("NC-239-W3 the form approves only ticked lines; refusing sends no line; nothing ticked is asked again", () => {
   const { plan: pid, body } = decideRequest(form({ plan_id: id(1), decision: "approve" }, [id(2), id(3)]));
   assert.ok(allowedPost(`/org/action-plans/${pid}/decide`));

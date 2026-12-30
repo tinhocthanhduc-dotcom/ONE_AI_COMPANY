@@ -71,7 +71,7 @@ export default async function ActionPlans({ searchParams }) {
       {view ? (
         <>
           {view.pending.map((p) => <Pending key={p.id} p={p} owner={role === "owner"} />)}
-          {view.pending.length ? null : <p className="empty-box">Không có kế hoạch nào chờ duyệt. ONE lập kế hoạch tháng từ ngày 25, và giao bù từ thứ Tư khi khách hỏi chậm hơn chỉ tiêu.</p>}
+          {view.pending.length ? null : <p className="empty-box">{view.autoOff ? "Không có kế hoạch nào chờ duyệt. Kế hoạch tháng và tuần ONE tự lập đang tắt; chủ bật lại ở Thiết lập, mục Bắt đầu." : "Không có kế hoạch nào chờ duyệt. ONE lập kế hoạch tháng từ ngày 25, và giao bù từ thứ Tư khi khách hỏi chậm hơn chỉ tiêu."}</p>}
           {view.recent.length ? (
             <Panel title="Đã trả lời gần đây">
               <ul className="rows">

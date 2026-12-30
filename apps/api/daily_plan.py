@@ -224,6 +224,13 @@ def _close_finished(c, org, today):
     return closed
 
 
+def close_finished(engine, org, now=None):
+    """ONE-243: while the day plan is switched off, earlier plans that are finished still close. Returns how many."""
+    with tenant_transaction(engine, TenantContext(org)) as c:
+        tz = biz_metrics._timezone(c)
+        return _close_finished(c, org, (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz)).date())
+
+
 def run_evening(engine, org, now=None):
     """Plan tomorrow once a day from EVENING_HOUR. Returns the summary or None."""
     owner, tz = month_plan._owner(engine, org)

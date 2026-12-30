@@ -184,7 +184,7 @@ def test_nc_231_08_only_the_owner_changes_and_each_switch_is_audited(sctx):
     before = scalar(sctx, "SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='process.switch'")
     for _ in range(2):
         assert owner.post("/org/start/processes", json=on).json() == on
-    assert owner.post("/org/start/processes", json={"key": "restock", "enabled": True}).status_code == 422
+    assert owner.post("/org/start/processes", json={"key": "inquiry", "enabled": True}).status_code == 422
     assert scalar(sctx, "SELECT count(*) FROM audit_events WHERE organization_id=:a AND action='process.switch'") == before + 1
     with tenant_transaction(engine(), TenantContext(sctx["b"])) as c:
         assert not process_switches.on(c, "collect")
@@ -197,4 +197,4 @@ def test_nc_231_09_the_worker_asks_the_switch(sctx):
     # Off stops new cases only: the ones already open still close by themselves.
     for name, close in (("repurchase_p1", "close_idle"), ("review_asks", "expire_stale")):
         assert re.search(rf"{name}\.open_due\(conn, org\)\n\s+else:\n\s+{name}\.{close}\(conn, org\)", source)
-    assert set(process_switches.KEYS) == {"collect", "repurchase", "review_ask"} and collections_p6.PROCESS_KEY == "collect"
+    assert set(process_switches.KEYS) >= {"collect", "repurchase", "review_ask"} and collections_p6.PROCESS_KEY == "collect"

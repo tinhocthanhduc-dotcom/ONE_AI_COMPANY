@@ -212,3 +212,22 @@ def test_nc_192_07_split_failure_is_audited_once(dctx, monkeypatch):
         rows = c.execute(text("""SELECT metadata->>'reason' FROM audit_events WHERE organization_id=:a
           AND action='auto_plan.day_not_applied'"""), ctx).scalars().all()
     assert rows == ["no_assignee"] and count(ctx, "cases") == 0
+
+
+def test_nc_243_08_switched_off_day_plan_still_closes_finished_plans(dctx):
+    """Review #502 L1: with the day plan off no new plan is made, but yesterday's finished or empty one closes."""
+    ctx = dctx
+    with ctx["admin"].begin() as c:
+        c.execute(text("UPDATE agents SET status='suspended' WHERE role_key='ceo' AND organization_id=:a"), ctx)
+    try:
+        daily_plan.run_evening(engine(), ctx["a"], now=EVENING)
+        tomorrow = TODAY + timedelta(days=1)
+        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING) == 0  # tomorrow's plan is not over yet
+        assert day_request(ctx, tomorrow)["status"] == "open"
+        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=1)) == 1
+        assert day_request(ctx, tomorrow)["status"] == "cancelled"
+        assert day_request(ctx, tomorrow + timedelta(days=1)) is None
+        assert daily_plan.close_finished(engine(), ctx["a"], now=EVENING + timedelta(days=1)) == 0
+    finally:
+        with ctx["admin"].begin() as c:
+            c.execute(text("UPDATE agents SET status='active' WHERE id=:agent"), ctx)

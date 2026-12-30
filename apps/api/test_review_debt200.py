@@ -172,3 +172,15 @@ def test_nc_200_06_sales_push_expires_both_processes_and_stops_at_backlog(sctx, 
         now = datetime.now(UTC)
         assert sales_push._room(c, sales_push.WINBACK, 10, 30, now) == 0
         assert sales_push._room(c, sales_push.UPSELL, 10, 30, now) > 0
+
+
+def test_nc_243_07_switched_off_sales_push_still_closes_idle_owner_cases(sctx):
+    """Review #502 M1: the pass of a business that switched sales_push off opens nothing, but idle cases still close."""
+    rctx = sctx
+    old, old_draft = owner_case(rctx, sales_push.WINBACK, step="call")
+    fresh, fresh_draft = owner_case(rctx, sales_push.UPSELL, idle_days=0, step="call")
+    with tenant_transaction(engine(), TenantContext(rctx["a"])) as c:
+        before = c.scalar(text("SELECT count(*) FROM cases"))
+        sales_push.close_idle(c, rctx["a"])
+        assert c.scalar(text("SELECT count(*) FROM cases")) == before
+    assert state(rctx, old, old_draft) == ("done", "stale") and state(rctx, fresh, fresh_draft) == ("open", "pending")

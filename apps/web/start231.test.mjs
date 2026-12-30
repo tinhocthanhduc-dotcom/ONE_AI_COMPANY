@@ -23,6 +23,13 @@ test("NC-231-21 the page says what is loaded, what is missing and what a switch 
   assert.deepEqual([by.products.failed, v.reading, v.empty], [true, true, false]);
   assert.deepEqual(v.shops, ["KiotViet"]);
   assert.deepEqual(v.processes.map((p) => [p.key, p.on, p.would]), [["collect", false, 3], ["repurchase", true, null]]);
+  // ONE-243: five more switches; a plan ONE cannot try beforehand has no count (null), a pass with nothing due has 0.
+  const more = view([], [{ key: "sales_push", enabled: false, would_open: 0 }, { key: "restock", enabled: false, would_open: 4 },
+    { key: "repair", enabled: true, would_open: null }, { key: "auto_plan", enabled: false, would_open: null },
+    { key: "day_plan", enabled: false, would_open: null }, { key: "week_plan", enabled: false, would_open: 1 }]);
+  assert.deepEqual(more.processes.map((p) => [p.key, p.on, p.would]),
+    [["sales_push", false, 0], ["restock", false, 4], ["repair", true, null], ["auto_plan", false, null], ["day_plan", false, null]]);
+  assert.ok(more.processes.every((p) => p.title && p.note));
   assert.equal(pageView({ status: 500, body: null }), null);
   assert.equal(view([]).empty, true);
 });
@@ -31,7 +38,8 @@ test("NC-231-22 forms become allowed calls, anything else is refused", () => {
   const shop = { op: "shop", kind: "sapo", shop: "https://Cua-Hang.mysapo.net/", key_id: " a ", key_secret: "b" };
   assert.deepEqual(startAction(form(shop)), ["/org/start/shop", { kind: "sapo", shop: "cua-hang", secret: "a:b" }]);
   assert.deepEqual(startAction(form({ op: "process", key: "collect", to: "off" })), ["/org/start/processes", { key: "collect", enabled: false }]);
-  for (const bad of [{ ...shop, kind: "x" }, { ...shop, shop: "" }, { op: "process", key: "restock", to: "on" }, { op: "process", key: "collect", to: "1" }, {}])
+  assert.deepEqual(startAction(form({ op: "process", key: "day_plan", to: "off" })), ["/org/start/processes", { key: "day_plan", enabled: false }]);
+  for (const bad of [{ ...shop, kind: "x" }, { ...shop, shop: "" }, { op: "process", key: "inquiry", to: "on" }, { op: "process", key: "collect", to: "1" }, {}])
     assert.equal(startAction(form(bad)), null);
   assert.ok(allowedPost("/org/start/shop") && allowedPost("/org/start/processes"));
   assert.ok(FILES.every((f) => allowedUpload(`/org/start/file/${f}`)) && !allowedUpload("/org/start/file/quotes"));
