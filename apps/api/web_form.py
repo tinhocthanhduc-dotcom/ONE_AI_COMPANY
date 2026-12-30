@@ -14,6 +14,11 @@ the five-minute answering case starts at once and is given to the least loaded s
 valid phone number or tax code, or with a bad id or time, is skipped (counted, never stored). Free text is masked
 like typed inquiries. Nothing is ever written to the site; the read goes only to the feed's host over https
 (egress guard, no redirects), with the key in the header.
+
+ONE-242 (Founder 30/12/2026, the apps work without ONE): when a department app reads the same feed and answers those
+customers itself (app_inquiries.website_claimed), the inquiry is recorded without an answering case, so nobody gets
+the same customer twice. If the app has not taken a request CLAIM_WAIT after ONE recorded it (app off, or its feed
+switched off), the next pass opens the case here as before.
 """
 import json
 import logging
@@ -22,6 +27,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
+import app_inquiries
 import audit
 import egress
 import httpx
@@ -40,6 +46,7 @@ MAX_BYTES = 1_000_000
 MAX_ITEMS = 200  # items read per pass; a longer feed is cut, the rest waits for the next pass
 MAX_PER_HOUR = 30  # inquiries (and 5-minute cases) opened per organization per hour
 MAX_URL = 300
+CLAIM_WAIT = timedelta(minutes=10)
 KEY = re.compile(r"[A-Za-z0-9_.~+/=-]{24,200}")
 ITEM_ID = re.compile(r"[a-z0-9][a-z0-9:_-]{0,59}")
 PATH = re.compile(r"(/[A-Za-z0-9._~%-]+)*/?")
@@ -254,6 +261,7 @@ def record(conn, org, items, created_by, now):
         else:
             ready.append(values)
     room = _room(conn, now)
+    with_case = not app_inquiries.website_claimed(conn)
     for values in sorted(ready, key=lambda v: v["received_at"]):
         if conn.scalar(text("SELECT EXISTS(SELECT 1 FROM inquiries WHERE ext_ref = :ref)"), {"ref": values["ext_ref"]}):
             continue
@@ -263,13 +271,31 @@ def record(conn, org, items, created_by, now):
         inquiry_id, _case, _at = inquiries.create(
             conn, org, created_by, name=values["name"], phone=values["phone"], tax_code=values["tax_code"],
             source="website", source_detail=values["source_detail"], need=values["need"],
-            campaign_code=values["campaign_code"], received_at=values["received_at"], ext_ref=values["ext_ref"])
+            campaign_code=values["campaign_code"], received_at=values["received_at"], ext_ref=values["ext_ref"],
+            with_case=with_case)
         audit.record(conn, org, "inquiry.create", actor_type="system", target_type="inquiry", target_id=inquiry_id,
                      metadata={"source": "website", "via": CHANNEL, "kind": values["kind"],
                                "has_phone": values["phone"] is not None, "has_tax_code": values["tax_code"] is not None,
                                "campaign_code": values["campaign_code"], "masked_values": values["masked"]})
         created += 1
     return created, skipped
+
+
+def open_unclaimed(conn, org, created_by):
+    """Open the answering case of recent website requests no app has taken after CLAIM_WAIT. Returns how many.
+    A "new" inquiry never changed stage, so its stage_at is the moment ONE recorded it."""
+    rows = conn.execute(text("""SELECT i.id, i.name FROM inquiries i
+      WHERE i.source = 'website' AND i.ext_ref LIKE 'web:%' AND i.stage = 'new'
+        AND i.stage_at BETWEEN now() - make_interval(secs => :back) AND now() - make_interval(secs => :wait)
+        AND NOT EXISTS (SELECT 1 FROM app_inquiries a WHERE a.inquiry_id = i.id)
+        AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.process_key = :p AND c.subject_type = :s
+          AND c.subject_ref = i.id::text)
+      ORDER BY i.stage_at LIMIT :limit"""),
+      {"back": LOOKBACK.total_seconds(), "wait": CLAIM_WAIT.total_seconds(), "p": inquiries.PROCESS_KEY,
+       "s": inquiries.SUBJECT, "limit": MAX_PER_HOUR}).all()
+    for inquiry_id, name in rows:
+        inquiries.open_case(conn, org, inquiry_id, name, datetime.now(UTC), created_by)
+    return len(rows)
 
 
 def pull(engine, org, private_key, *, client_factory=None, now=None):
@@ -283,6 +309,8 @@ def pull(engine, org, private_key, *, client_factory=None, now=None):
         except PullFailed as failed:
             _status(conn, org, now, error=failed.code)
             return 0
+        if found is not None:
+            open_unclaimed(conn, org, found[3])  # before the read: a broken feed must not hold it back
     if found is None:
         return 0
     feed_url, host, key, created_by = found

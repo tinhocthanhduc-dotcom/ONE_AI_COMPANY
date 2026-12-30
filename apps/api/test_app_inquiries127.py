@@ -118,7 +118,8 @@ def test_nc_127_05_website_old_future_and_bad_sources_skipped(apps):
                          item(4, minutes_ago=49 * 60),
                          item(5, received_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat())])
     assert r.status_code == 200, r.text
-    assert r.json() == {"created": 0, "replied": 0, "known": 0, "skipped": {"source": 3, "old": 1, "future": 1}}
+    assert r.json() == {"created": 0, "replied": 0, "known": 0, "skipped": {"source": 3, "old": 1, "future": 1},
+                        "website": []}
     assert rows(apps) == []
 
 
