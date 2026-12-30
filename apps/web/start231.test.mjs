@@ -69,8 +69,15 @@ test("NC-231-24 a sample per file; the page is in the menu of owner and admin on
 test("NC-245-W1 the page counts Việc nobody has, by department, and stays quiet when there is none", () => {
   const of = (unassigned) => pageView({ status: 200, body: { entities: [], processes: [], unassigned } }).unassigned;
   assert.deepEqual(of([{ department: "sales", department_name: "Bán hàng", count: 20 }, { department: "finance", department_name: "Tài chính", count: 7 }]),
-    { total: 27, names: ["Bán hàng 20", "Tài chính 7"] });
+    { total: 27, names: ["Bán hàng 20", "Tài chính 7"], off: [], on: [], none: ["Bán hàng", "Tài chính"] });
   for (const none of [undefined, [], [{ department_name: "Bán hàng", count: 0 }], [{ department_name: 7, count: 3 }], [{ department_name: "Bán hàng", count: -1 }], "x"]) {
-    assert.deepEqual(of(none), { total: 0, names: [] });
+    assert.deepEqual(of(none), { total: 0, names: [], off: [], on: [], none: [] });
   }
+});
+
+test("NC-247-W1 the advice is by what AI can still do in each department", () => {
+  const u = pageView({ status: 200, body: { entities: [], processes: [], unassigned: [
+    { department_name: "Bán hàng", count: 7, ai: "on" }, { department_name: "Tài chính", count: 4, ai: "off" },
+    { department_name: "Dịch vụ kỹ thuật", count: 2, ai: "none" }, { department_name: "Kiểm soát", count: 1, ai: "maybe" }, { department_name: "Marketing", count: 0, ai: "off" }] } }).unassigned;
+  assert.deepEqual([u.total, u.on, u.off, u.none], [14, ["Bán hàng"], ["Tài chính"], ["Dịch vụ kỹ thuật", "Kiểm soát"]]);
 });

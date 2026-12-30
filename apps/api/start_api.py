@@ -14,6 +14,7 @@ import unicodedata
 from typing import Literal
 from uuid import uuid4
 
+import agent_staff
 import data_sources
 import file_reader
 import process_switches
@@ -163,8 +164,11 @@ def get_start(request: Request):
             enabled = process_switches.on(c, key)
             processes.append({"key": key, "enabled": enabled,
                               "would_open": None if enabled else process_switches.would_open(c, org, key)})
-        # ONE-245: Việc nobody has, so a business of one person sees that step 3 is still to do.
-        waiting = staff.unassigned(c)
+        # ONE-245: Việc nobody has, so a business of one person sees that step 3 is still to do. ONE-247: and whether
+        # "AI làm thay" is already on for the department, still off, or cannot take its Việc at all.
+        handed = agent_staff.enabled(c)
+        waiting = [u | {"ai": "none" if u["department"] not in agent_staff.DEPARTMENT_ROLES
+                        else "on" if u["department"] in handed else "off"} for u in staff.unassigned(c)]
     return {"entities": [{"entity": e, "sources": [x for x in sources if x["entity"] == e]} for e in ENTITIES],
             "processes": processes, "unassigned": waiting}
 

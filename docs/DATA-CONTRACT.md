@@ -1747,5 +1747,6 @@ Founder 30/12/2026: ONE phục vụ được khách không có app nào; tạm n
 
 - `GET /org/start` trả thêm `unassigned`: Việc đang mở chưa có người nhận, theo phòng (`[{department, department_name, count}]`, cùng số với trang Nhân viên).
 - Trang **Bắt đầu**, bước 3: khi còn Việc chưa ai nhận thì nêu số theo phòng và hai lối đi đã có sẵn: làm một mình thì bật **AI làm thay** cho phòng đó; có nhân viên thì thêm người vào đúng phòng rồi bấm **Giao tự động theo phòng**. Không tự giao, không đổi luật giao Việc.
+- ONE-247 (Low của review #506): mỗi dòng `unassigned` thêm `ai`: `off` (phòng giao AI được, chưa bật), `on` (đã bật: Việc còn lại đang chờ khách hoặc chờ tới lượt cuộc gọi của chủ, §98–§99), `none` (phòng không giao Việc cho AI được, cần người). Trang chỉ khuyên bật AI cho phòng `off`; quản lý (admin) không có quyền vào AI làm thay và thêm nhân viên nên thấy lời "nhờ chủ" thay cho link.
 - Kèm theo (Low của review #504, §165): dòng log `one.health` nêu cả tổ chức mà lượt chạy lỗi (`cause of '<bước>' for organization <id>: …`); thêm test cho việc cắt 120 ký tự và giữ nguyên nhân khi nhịp không ghi được.
 - Quay lại: revert PR.
