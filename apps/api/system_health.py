@@ -10,7 +10,9 @@ Four checks, all by code from data ONE already has, nothing sent out and no mode
 The worker never stops because of this module: recording and writing swallow their own errors.
 """
 import logging
+import os
 import re
+import sys
 import threading
 import time
 from datetime import timedelta
@@ -31,6 +33,8 @@ WORKER_SILENT = timedelta(minutes=10)  # one agent run can hold the loop for min
 STEP_WINDOW = timedelta(hours=2)  # hourly passes: a step that keeps failing stays listed
 APP_SILENT = timedelta(hours=3)  # apps sync at least hourly
 MAX_STEPS, MAX_SOURCES, MAX_APPS, MAX_LINES = 10, 30, 20, 3
+MAX_CAUSE = 120  # ONE-244: the kind of error and where in ONE's code, never the error's own text
+HERE = os.path.dirname(os.path.abspath(__file__))
 STEP_RE = re.compile(r"^[a-z][a-z0-9 _-]{0,79}$")
 FOR_ORG = " for organization %s"
 # The step without its ending ("discovery failed", "pass failed", "failed") -> what it does, in the owner's words.
@@ -82,18 +86,43 @@ def _organization(record):
     return UUID(str(record.args[0]))
 
 
+def cause(exc):
+    """ONE-244: what kind of error and where in ONE's own code, e.g. "TypeError review_asks.py:151 expire_followups".
+    A database error adds its SQLSTATE. Never the error's message: that can hold customer data or SQL parameters."""
+    parts = [type(exc).__name__]
+    state = getattr(getattr(exc, "orig", exc), "sqlstate", None)
+    if isinstance(state, str):
+        parts.append(state)
+    where, tb = None, exc.__traceback__
+    while tb is not None:  # the deepest frame that is ONE's code, not a library's
+        code = tb.tb_frame.f_code
+        if os.path.dirname(os.path.abspath(code.co_filename)) == HERE:
+            where = f"{os.path.basename(code.co_filename)}:{tb.tb_lineno} {code.co_name}"
+        tb = tb.tb_next
+    if where:
+        parts.append(where)
+    return re.sub(r"[^A-Za-z0-9_.:<> -]+", "?", " ".join(parts))[:MAX_CAUSE]
+
+
 class Recorder(logging.Handler):
-    """Counts the worker's error records by (step, organization or None) until the next beat takes them."""
+    """Counts the worker's error records by (step, organization or None) until the next beat takes them. The record
+    of a pass that failed is logged inside its `except`, so the error being handled is its cause (ONE-244)."""
 
     def __init__(self):
         super().__init__(level=logging.ERROR)
-        self._failed, self._guard = {}, threading.Lock()
+        self._failed, self._causes, self._guard = {}, {}, threading.Lock()
 
     def emit(self, record):
         try:
             key = (step_name(record.msg), _organization(record))
+            exc = sys.exc_info()[1]
+            why = cause(exc) if isinstance(exc, Exception) else None
             with self._guard:
                 self._failed[key] = self._failed.get(key, 0) + 1
+                if why:
+                    self._causes[key] = why
+            if why:  # "one.health", not the worker's logger: this line must not count as a second failure
+                LOGGER.warning("cause of '%s': %s", key[0], why)
         except Exception:  # noqa: BLE001
             self.handleError(record)
 
@@ -102,27 +131,38 @@ class Recorder(logging.Handler):
             failed, self._failed = self._failed, {}
         return failed
 
-    def give_back(self, failed):
+    def take_causes(self):
+        """The last cause seen for each (step, organization) since the previous call."""
+        with self._guard:
+            causes, self._causes = self._causes, {}
+        return causes
+
+    def give_back(self, failed, causes=None):
         with self._guard:
             for key, n in failed.items():
                 self._failed[key] = self._failed.get(key, 0) + n
+            for key, why in (causes or {}).items():
+                self._causes.setdefault(key, why)  # a newer cause wins
 
 
-def _add_failures(conn, org, failed):
+def _add_failures(conn, org, failed, causes=None):
     for (step, of), n in sorted(failed.items(), key=lambda f: f[0][0]):
         if of == org:
-            conn.execute(text("""INSERT INTO service_health(service, step, organization_id, last_failed_at, failures)
-              VALUES (:s, :step, :org, now(), :n)
+            # A failure without a known cause keeps the cause written before it.
+            conn.execute(text("""INSERT INTO service_health(service, step, organization_id, last_failed_at, failures,
+                last_cause) VALUES (:s, :step, :org, now(), :n, :why)
               ON CONFLICT (service, step, organization_id) DO UPDATE SET last_failed_at = now(),
-                failures = service_health.failures + :n"""), {"s": SERVICE, "step": step, "org": org, "n": n})
+                failures = service_health.failures + :n,
+                last_cause = coalesce(excluded.last_cause, service_health.last_cause)"""),
+                         {"s": SERVICE, "step": step, "org": org, "n": n, "why": (causes or {}).get((step, of))})
 
 
-def write_beat(engine, failed):
+def write_beat(engine, failed, causes=None):
     """The loop is alive now, and the failures of the service itself (no organization)."""
     with engine.begin() as conn:
         conn.execute(text("""INSERT INTO service_health(service, step, last_ok_at) VALUES (:s, :step, now())
           ON CONFLICT (service, step, organization_id) DO UPDATE SET last_ok_at = now()"""), {"s": SERVICE, "step": LOOP})
-        _add_failures(conn, None, failed)
+        _add_failures(conn, None, failed, causes)
 
 
 class Beat:
@@ -135,17 +175,17 @@ class Beat:
         if self.clock() < self.next:
             return False
         self.next = self.clock() + self.every
-        failed = self.recorder.take()
+        failed, causes = self.recorder.take(), self.recorder.take_causes()
         try:
-            write_beat(self.engine, failed)
+            write_beat(self.engine, failed, causes)
         except Exception:  # noqa: BLE001
-            self.recorder.give_back(failed)
+            self.recorder.give_back(failed, causes)
             LOGGER.warning("health beat not written")
             return False
         for org in {of for _, of in failed if of is not None}:
             try:
                 with tenant_transaction(self.engine, TenantContext(org)) as conn:
-                    _add_failures(conn, org, failed)
+                    _add_failures(conn, org, failed, causes)
             except Exception:  # noqa: BLE001
                 # Not kept: an organization that cannot take its row (purged meanwhile) must not pile up here.
                 LOGGER.warning("health of one organization not written")
@@ -158,7 +198,7 @@ def _clock(moment, tz):
 
 
 def _worker(conn, now, tz, problems):
-    rows = conn.execute(text("""SELECT step, last_ok_at, last_failed_at, failures FROM service_health
+    rows = conn.execute(text("""SELECT step, last_ok_at, last_failed_at, failures, last_cause FROM service_health
       WHERE service = :s ORDER BY step, organization_id NULLS FIRST"""), {"s": SERVICE}).mappings().all()
     beat = next((r["last_ok_at"] for r in rows if r["step"] == LOOP), None)
     alive = beat is not None and beat > now - WORKER_SILENT
@@ -168,8 +208,8 @@ def _worker(conn, now, tz, problems):
                                                          "có thể đang đứng"})
     failing = sorted((r for r in rows if r["step"] != LOOP and r["last_failed_at"] is not None
                       and r["last_failed_at"] > now - STEP_WINDOW), key=lambda r: r["last_failed_at"], reverse=True)
-    steps = [{"step": r["step"], "title": step_title(r["step"]), "last_failed_at": r["last_failed_at"].isoformat(), "failures": int(r["failures"])}
-             for r in failing[:MAX_STEPS]]
+    steps = [{"step": r["step"], "title": step_title(r["step"]), "last_failed_at": r["last_failed_at"].isoformat(),
+              "failures": int(r["failures"]), "cause": r["last_cause"]} for r in failing[:MAX_STEPS]]
     for r in failing[:MAX_STEPS]:
         problems.append({"key": "worker_step", "text": f"Bộ chạy nền báo lỗi ở phần {step_title(r['step'])}, lần cuối "
                                                        f"{_clock(r['last_failed_at'], tz)}"})

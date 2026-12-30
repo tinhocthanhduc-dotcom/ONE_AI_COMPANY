@@ -225,10 +225,12 @@ def _close_finished(c, org, today):
 
 
 def close_finished(engine, org, now=None):
-    """ONE-243: while the day plan is switched off, earlier plans that are finished still close. Returns how many."""
+    """ONE-243: while the day plan is switched off, plans of days that are over still close when finished or empty.
+    Today's plan is left alone (review #502): the owner may still split it by hand. Returns how many."""
     with tenant_transaction(engine, TenantContext(org)) as c:
         tz = biz_metrics._timezone(c)
-        return _close_finished(c, org, (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz)).date())
+        today = (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz)).date()
+        return _close_finished(c, org, today - timedelta(days=1))
 
 
 def run_evening(engine, org, now=None):
