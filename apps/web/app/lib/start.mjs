@@ -60,7 +60,10 @@ export function pageView(res) {
       missing: [...new Set(sources.flatMap((x) => list(x?.missing)))].map((k) => columnName(key, k)).filter(Boolean) };
   });
   const shops = [...new Set([...by.values()].flat().map((s) => SHOPS[s?.kind]).filter(Boolean))];
+  // ONE-245: Việc nobody has yet, by department; the names come from ONE's own list of departments.
+  const waiting = list(b.unassigned).map((u) => ({ name: typeof u?.department_name === "string" ? u.department_name.trim().slice(0, 40) : "", n: count(u?.count) })).filter((u) => u.name && u.n > 0).slice(0, 12);
   return {
+    unassigned: { total: waiting.reduce((sum, u) => sum + u.n, 0), names: waiting.map((u) => `${u.name} ${u.n}`) },
     files, shops, empty: files.every((f) => f.lines.length === 0), reading: files.some((f) => f.reading),
     processes: list(b.processes).filter((p) => Object.hasOwn(PROCESSES, p?.key)).map((p) => ({ key: p.key, title: PROCESSES[p.key][0],
       note: PROCESSES[p.key][1], on: p.enabled === true, would: p.enabled === true || p.would_open === null ? null : count(p.would_open) })),

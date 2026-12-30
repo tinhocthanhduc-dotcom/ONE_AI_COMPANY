@@ -100,6 +100,9 @@ export default async function Start({ searchParams }) {
             <p><small>Bật chỉ mở Việc trong ONE, chưa gửi gì cho khách. Gửi đi vẫn cần anh/chị duyệt.</small></p>
           </Panel>
           <Panel title="3. Làm tiếp">
+            {v.unassigned.total ? (
+              <p className="note-warn">Có {v.unassigned.total} Việc đang mở chưa ai nhận ({v.unassigned.names.join(", ")}). Làm một mình: <Link href="/ai-staff">bật AI làm thay</Link> cho phòng đó, AI soạn sẵn tin gửi khách, việc cần người về anh/chị. Có nhân viên: <Link href="/staff">thêm người vào đúng phòng</Link> rồi bấm Giao tự động theo phòng.</p>
+            ) : null}
             <p><Link href="/staff">Thêm nhân viên</Link> để chia Việc · <Link href="/profile">Điền hồ sơ doanh nghiệp</Link> để tin soạn đúng giọng · <Link href="/cases">Xem các Việc đã mở</Link></p>
           </Panel>
         </>

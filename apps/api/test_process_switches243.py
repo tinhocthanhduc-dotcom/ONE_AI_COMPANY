@@ -121,3 +121,27 @@ def test_nc_243_10_the_plans_page_is_told_when_one_no_longer_plans(sctx):  # noq
     assert sctx["client"].post("/org/start/processes", json={"key": "auto_plan", "enabled": True}).status_code == 200
     body = sctx["client"].get("/org/action-plans").json()
     assert body["auto_plan"] is True and body["pending"] == []
+
+
+def test_nc_245_01_the_start_page_is_told_which_viec_nobody_has(sctx):  # noqa: F811
+    """ONE-245: a business of one person opens Việc that nobody takes; step 3 of the page must say so."""
+    assert sctx["client"].get("/org/start").json()["unassigned"] == []
+    with sctx["admin"].begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for org, department, status, who in ((sctx["a"], "sales", "open", None), (sctx["a"], "sales", "open", None),
+                                             (sctx["a"], "finance", "open", None), (sctx["a"], "finance", "done", None),
+                                             (sctx["a"], "sales", "open", sctx["owner"]), (sctx["b"], "sales", "open", None)):
+            c.execute(text("""INSERT INTO cases(id, organization_id, process_key, process_version, title, step_key,
+                step_started_at, department, status, closed_at, created_by, assignee_type, assignee_id)
+              VALUES (gen_random_uuid(), :org, 'manual', 1, 'Việc thử', 'do', now(), :d, :st,
+                CASE WHEN :st = 'done' THEN now() END, :o,
+                CASE WHEN CAST(:who AS uuid) IS NULL THEN NULL ELSE 'user' END, CAST(:who AS uuid))"""),
+                      {"org": org, "d": department, "st": status, "o": sctx["owner"], "who": who and str(who)})
+    try:
+        assert sctx["client"].get("/org/start").json()["unassigned"] == [
+            {"department": "finance", "department_name": "Tài chính", "count": 1},
+            {"department": "sales", "department_name": "Bán hàng", "count": 2}]
+    finally:
+        with sctx["admin"].begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM cases WHERE organization_id IN (:a, :b) AND title = 'Việc thử'"), sctx)

@@ -122,7 +122,7 @@ class Recorder(logging.Handler):
                 if why:
                     self._causes[key] = why
             if why:  # "one.health", not the worker's logger: this line must not count as a second failure
-                LOGGER.warning("cause of '%s': %s", key[0], why)
+                LOGGER.warning("cause of '%s'%s: %s", key[0], f" for organization {key[1]}" if key[1] else "", why)
         except Exception:  # noqa: BLE001
             self.handleError(record)
 
