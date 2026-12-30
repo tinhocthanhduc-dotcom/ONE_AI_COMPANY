@@ -275,8 +275,9 @@ def open_followups(conn, org, now=None):
     return len(rows)
 
 
-def expire_followups(conn, org, now):
+def expire_followups(conn, org, now=None):
     """ZNS asks no app took within HAND_DAYS, or took and never reported within REPORT_DAYS, close as not_needed."""
+    now = now or conn.scalar(text("SELECT clock_timestamp()"))
     n = conn.execute(text("""UPDATE review_asks SET result='not_needed', result_at=:now, updated_at=now(),
         version=version+1,
         result_note=CASE WHEN handed_at IS NULL THEN 'App chưa nhận để gửi' ELSE 'App không báo kết quả gửi' END
