@@ -56,7 +56,7 @@ Làm trên web, chủ đăng nhập rồi mở **Thiết lập › Bắt đầu*
 1. **Đưa dữ liệu vào:** nối KiotViet hoặc Sapo bằng một form, hoặc xuất file từ phần mềm đang dùng rồi tải lên (khách hàng, sản phẩm, đơn hàng, công nợ, tồn kho). Giữ nguyên tên cột; thiếu cột nào trang sẽ nói tên cột đó. Có file mẫu để tải.
 2. Đợi khoảng một phút, tải lại trang: xem đã đọc bao nhiêu dòng.
 3. **Bật việc ONE nhắc:** nhắc nợ đến hạn, mời khách cũ mua lại, xin đánh giá sau đơn, gọi lại khách lâu không mua, nhắc nhập hàng, gọi khách sắp hết bảo hành, kế hoạch tháng và tuần, kế hoạch ngày (ONE-243). Trang nói trước sẽ mở bao nhiêu Việc với các việc đếm được. Tổ chức mới mặc định tắt tất cả; khách có app riêng đã tự làm phần nào thì để tắt phần đó.
-4. Thêm nhân viên và điền hồ sơ doanh nghiệp.
+4. Điền hồ sơ doanh nghiệp. Có nhân viên thì thêm người vào đúng phòng để ONE tự giao Việc; làm một mình thì bật **AI làm thay** cho từng phòng. Trang Bắt đầu báo số Việc chưa ai nhận cho tới khi làm xong bước này.
 
 Khách chỉ bán trên Shopee / TikTok Shop vẫn tải file đơn của sàn ở **Nguồn dữ liệu**.
 

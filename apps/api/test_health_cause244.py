@@ -55,7 +55,9 @@ def test_nc_244_02_a_failed_step_keeps_its_cause_through_the_beat_and_the_page_r
     finally:
         log.removeHandler(recorder)
     said = [r.getMessage() for r in caplog.records if r.name == "one.health"]
-    assert len(said) == 2 and said[0].startswith("cause of 'zns follow-up failed': TypeError test_health_cause244.py:")
+    assert len(said) == 2 and said[0].startswith(  # review #504 L2: the line names the organization the pass failed for
+        f"cause of 'zns follow-up failed' for organization {hctx['a']}: TypeError test_health_cause244.py:")
+    assert said[1].startswith("cause of 'brief discovery failed': KeyError ")
     assert all("hunter2" not in line and "0900000001" not in line for line in said)
     assert system_health.Beat(hctx["app_engine"], recorder).tick() is True
     assert recorder.take() == {} and recorder.take_causes() == {}
@@ -113,3 +115,35 @@ def test_nc_244_05_downgrade_drops_only_the_column_and_upgrade_brings_it_back(hc
     with hctx["admin"].connect() as c:
         assert c.execute(text("SELECT failures, last_cause FROM service_health WHERE step = 'x'")).one() == (3, None)
         assert c.scalar(text("SELECT has_column_privilege('one_app', 'service_health', 'last_cause', 'UPDATE')"))
+
+
+def a_function_whose_name_is_far_too_long_to_fit_into_the_cause_column_of_the_health_table_together_with_the_file_and_line():
+    raise LookupError(SECRET)
+
+
+def test_nc_244_06_a_long_cause_is_cut_and_a_lost_beat_keeps_the_cause_it_had(hctx):
+    """Review #504 L1: without the cut the beat's write fails on the column's length; a beat that could not be written
+    gives the cause back, and only a newer cause replaces it."""
+    recorder, log = system_health.Recorder(), logging.getLogger("one.worker.test244")
+    log.addHandler(recorder)
+    try:
+        try:
+            a_function_whose_name_is_far_too_long_to_fit_into_the_cause_column_of_the_health_table_together_with_the_file_and_line()
+        except LookupError as error:
+            long = system_health.cause(error)
+            log.error("brief discovery failed")
+        assert len(long) == system_health.MAX_CAUSE and long.startswith("LookupError test_health_cause244.py:")
+
+        class Broken:
+            def begin(self):
+                raise RuntimeError("database away")
+
+        assert system_health.Beat(Broken(), recorder).tick() is False
+        assert system_health.Beat(hctx["app_engine"], recorder).tick() is True  # no new failure: the kept cause is written
+        assert causes(hctx)[("brief discovery failed", None)] == long
+    finally:
+        log.removeHandler(recorder)
+    key = ("brief discovery failed", None)
+    recorder.give_back({key: 1}, {key: "Old a.py:1 f"})
+    recorder.give_back({key: 1}, {key: "Older b.py:2 g"})  # what is already there is newer than what comes back
+    assert recorder.take() == {key: 2} and recorder.take_causes() == {key: "Old a.py:1 f"}

@@ -17,6 +17,7 @@ from uuid import uuid4
 import data_sources
 import file_reader
 import process_switches
+import staff
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
@@ -162,8 +163,10 @@ def get_start(request: Request):
             enabled = process_switches.on(c, key)
             processes.append({"key": key, "enabled": enabled,
                               "would_open": None if enabled else process_switches.would_open(c, org, key)})
+        # ONE-245: Việc nobody has, so a business of one person sees that step 3 is still to do.
+        waiting = staff.unassigned(c)
     return {"entities": [{"entity": e, "sources": [x for x in sources if x["entity"] == e]} for e in ENTITIES],
-            "processes": processes}
+            "processes": processes, "unassigned": waiting}
 
 
 @router.post("/org/start/shop", status_code=201)

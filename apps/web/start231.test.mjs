@@ -65,3 +65,12 @@ test("NC-231-24 a sample per file; the page is in the menu of owner and admin on
   assert.deepEqual(["owner", "admin", "operator", "viewer"].map(has), [true, true, false, false]);
   assert.match(readFileSync("app/start/page.js", "utf8"), /chưa gửi gì cho khách/);
 });
+
+test("NC-245-W1 the page counts Việc nobody has, by department, and stays quiet when there is none", () => {
+  const of = (unassigned) => pageView({ status: 200, body: { entities: [], processes: [], unassigned } }).unassigned;
+  assert.deepEqual(of([{ department: "sales", department_name: "Bán hàng", count: 20 }, { department: "finance", department_name: "Tài chính", count: 7 }]),
+    { total: 27, names: ["Bán hàng 20", "Tài chính 7"] });
+  for (const none of [undefined, [], [{ department_name: "Bán hàng", count: 0 }], [{ department_name: 7, count: 3 }], [{ department_name: "Bán hàng", count: -1 }], "x"]) {
+    assert.deepEqual(of(none), { total: 0, names: [] });
+  }
+});

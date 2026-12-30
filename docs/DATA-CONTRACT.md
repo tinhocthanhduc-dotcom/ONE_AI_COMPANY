@@ -1740,3 +1740,12 @@ Founder 30/12/2026: tạm ngừng tính năng mới, tối ưu cái đã có. V�
 - Quyền: `one_app` được `UPDATE (last_cause)`; CHECK của cột chặn mọi chuỗi sai dạng.
 - Kèm theo (Low của review #502, §164): khi "Kế hoạch ngày" đang tắt, `daily_plan.close_finished` chỉ đóng kế hoạch của **ngày đã qua**; kế hoạch của hôm nay để yên cho chủ tự chia.
 - Quay lại: `alembic downgrade 136_more_process_switches` bỏ cột (chỉ là dữ liệu chẩn đoán, worker ghi lại ở lần lỗi sau).
+
+## 166. Trang Bắt đầu báo Việc chưa ai nhận (ONE-245) — E2 (không migration, chỉ đọc)
+
+Founder 30/12/2026: ONE phục vụ được khách không có app nào; tạm ngừng tính năng mới, tối ưu cái đã có. Chạy thử một tổ chức mới chỉ có chủ: 27 trên 33 Việc ONE mở ra không ai nhận, vì tự giao chỉ chọn người có hồ sơ nhân viên đúng phòng (§84) và "AI làm thay" (§98) chưa bật; trang Bắt đầu không nói gì về việc này.
+
+- `GET /org/start` trả thêm `unassigned`: Việc đang mở chưa có người nhận, theo phòng (`[{department, department_name, count}]`, cùng số với trang Nhân viên).
+- Trang **Bắt đầu**, bước 3: khi còn Việc chưa ai nhận thì nêu số theo phòng và hai lối đi đã có sẵn: làm một mình thì bật **AI làm thay** cho phòng đó; có nhân viên thì thêm người vào đúng phòng rồi bấm **Giao tự động theo phòng**. Không tự giao, không đổi luật giao Việc.
+- Kèm theo (Low của review #504, §165): dòng log `one.health` nêu cả tổ chức mà lượt chạy lỗi (`cause of '<bước>' for organization <id>: …`); thêm test cho việc cắt 120 ký tự và giữ nguyên nhân khi nhịp không ghi được.
+- Quay lại: revert PR.
